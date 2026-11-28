@@ -43,12 +43,28 @@ def open_app_window(url):
     return False
 
 
+def get_lan_ip():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description="NextTrans 桌面启动器")
+    ap.add_argument("--lan", action="store_true", help="允许局域网手机/平板通过浏览器访问")
+    args = ap.parse_args()
+    host = "0.0.0.0" if args.lan else "127.0.0.1"
     port = find_free_port(8765)
     url = f"http://127.0.0.1:{port}"
-    t = threading.Thread(target=run_server, args=("127.0.0.1", port), daemon=True)
+    t = threading.Thread(target=run_server, args=(host, port), daemon=True)
     t.start()
     time.sleep(0.5)
+    if args.lan:
+        print(f"手机/平板局域网访问地址：http://{get_lan_ip()}:{port}")
     blocking = open_app_window(url)
     if not blocking:
         print(f"已在桌面窗口打开 {url}，关闭本终端将停止后台服务。")

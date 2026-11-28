@@ -30,21 +30,26 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>NextTrans <span class="badge">Phase 2</span></h1>
-  <div class="sub">Ren'Py / RPG Maker MV-MZ 双轨游戏翻译工作台（支持桌面端与移动端浏览器）</div>
+  <h1>NextTrans <span class="badge">Phase 3</span></h1>
+  <div class="sub">Ren'Py / RPG Maker MV-MZ / Unity 全能双轨游戏翻译工作台</div>
 
   <div class="card">
     <div class="row">
-      <input id="gameDir" placeholder="输入游戏目录路径（如 D:\Games\HSTutor-0.21.0-pc）" />
-      <button onclick="openGame()">识别并添加游戏</button>
+      <input id="gameDir" placeholder="选择或输入游戏目录路径（支持 Ren'Py / RPG Maker MV-MZ / Unity）" />
+      <button class="sec" onclick="pickFolder()">选择目录</button>
+      <button onclick="openGame()">识别并添加</button>
     </div>
     <div class="row" style="margin-top:10px">
+      <select id="engine" style="background:#0b1220;color:var(--text);border:1px solid var(--bd);border-radius:8px;padding:9px 10px;font-size:13px">
+        <option value="llm">大模型精翻（+Google兜底）</option>
+        <option value="google">免费 Google 翻译（免Key）</option>
+      </select>
       <input id="apiBase" placeholder="API Base（留空读取 .env）" />
       <input id="apiKey" type="password" placeholder="API Key（留空读取 .env）" />
-      <input id="model" placeholder="模型名（留空读取 .env）" style="max-width:220px" />
+      <input id="model" placeholder="模型名（留空读取 .env）" style="max-width:200px" />
+      <button id="stopBtn" class="err" style="display:none" onclick="stopTask()">停止翻译</button>
     </div>
   </div>
-
   <div class="card">
     <div class="row" style="justify-content:space-between">
       <strong>游戏项目列表</strong>
@@ -97,25 +102,45 @@ async function act(id, action, extra={}) {
   } catch (e) { log(`${action} 失败：` + e.message); }
 }
 
+let activeTaskId = '';
 function startTranslate(id) {
-  act(id, 'translate', {
-    api_base: $('apiBase').value.trim(),
-    api_key: $('apiKey').value.trim(),
-    model: $('model').value.trim(),
-  });
+  act(id, 'translate', { engine: $('engine').value, ...llmCfg() });
+}
+
+async function stopTask() {
+  if (!activeTaskId) return;
+  await api(`/api/tasks/${activeTaskId}/stop`, {});
+  log('已发送停止信号，正在安全保存已完成译文……');
+}
+
+async function pickFolder() {
+  try {
+    const d = await api('/api/browse-folder', {});
+    if (d.path) { $('gameDir').value = d.path; openGame(); }
+  } catch (e) { log('选择目录失败：' + e.message); }
+}
+
+async function importDict(pid) {
+  try {
+    const f = await api('/api/browse-file', {});
+    if (!f.path) return;
+    await act(pid, 'import-dict', { path: f.path });
+  } catch (e) { log('导入词库失败：' + e.message); }
 }
 
 async function poll(tid) {
+  activeTaskId = tid;
+  $('stopBtn').style.display = 'inline-block';
   const t = await api(`/api/tasks/${tid}`);
   if (t.status === 'running') {
     const p = t.progress || {};
-    log(`翻译进度：任务 ${p.done_jobs||0}/${p.total_jobs||0}，已译 +${p.translated||0}，失败 ${p.failed||0}`);
+    log(`进度：任务 ${p.done_jobs||0}/${p.total_jobs||0}，已译 +${p.translated||0}，失败 ${p.failed||0}`);
     setTimeout(() => poll(tid), 2000);
-  } else if (t.status === 'done') {
-    log('翻译完成：' + JSON.stringify(t.result));
-    refresh();
   } else {
-    log('翻译出错：' + t.error);
+    activeTaskId = '';
+    $('stopBtn').style.display = 'none';
+    log((t.status === 'error' ? '出错：' + t.error : `${t.status}：` + JSON.stringify(t.result)));
+    refresh();
   }
 }
 
@@ -124,28 +149,49 @@ async function refresh() {
   $('list').innerHTML = d.projects.length ? d.projects.map(p => `
     <div class="proj">
       <div class="row" style="justify-content:space-between">
-        <div><strong>${p.name}</strong> <span class="badge">${p.engine}</span> ${p.hook_installed ? '<span class="badge on">已挂载</span>' : ''}</div>
+        <div><strong>${esc(p.name)}</strong> <span class="badge">${p.engine}</span> ${p.hook_installed ? '<span class="badge on">已挂载</span>' : ''}</div>
         <span>${p.translated} / ${p.total_unique} (${p.coverage_pct}%)</span>
       </div>
-      <div class="meta">${p.game_dir} · 场景 ${p.scenes} · UI ${p.ui_items} · 失败 ${p.failed} · Google兜底 ${p.google_fallback}</div>
+      <div class="meta">${esc(p.game_dir)} · 场景 ${p.scenes} · UI ${p.ui_items} · 失败 ${p.failed} · Google兜底 ${p.google_fallback}</div>
       <div class="bar"><i style="width:${p.coverage_pct}%"></i></div>
       <div class="row">
         <button class="sec" onclick="act('${p.id}','extract')">1. 提取</button>
-        <button class="sec" onclick="openGlossary('${p.id}','${p.name}')">角色人设</button>
+        <button class="sec" onclick="importDict('${p.id}')">导入词库</button>
+        <button class="sec" onclick="openGlossary('${p.id}','${esc(p.name)}')">人设</button>
+        <button class="sec" onclick="openTerms('${p.id}','${esc(p.name)}')">术语</button>
         <button onclick="startTranslate('${p.id}')">2. 翻译</button>
         <button class="ok" onclick="act('${p.id}','mount')">3. 挂载</button>
+        <button class="ok" onclick="act('${p.id}','launch')">启动游戏</button>
         <button class="err" onclick="act('${p.id}','unmount')">卸载</button>
         <button class="sec" onclick="act('${p.id}','import-missed')">回收漏句</button>
-        <button class="sec" onclick="openQA('${p.id}','${p.name}')">质检/校对</button>
+        <button class="sec" onclick="openQA('${p.id}','${esc(p.name)}')">校对</button>
         <button class="sec" onclick="act('${p.id}','export-mtool')">导出MTool</button>
       </div>
-    </div>`).join('') : '<div class="meta" style="margin-top:10px">暂无项目，请在上方输入游戏目录（支持 Ren\'Py / RPG Maker MV-MZ）。</div>';
+    </div>`).join('') : '<div class="meta" style="margin-top:10px">暂无项目，点击上方“选择目录”添加游戏（支持 Ren\'Py / RPG Maker MV-MZ / Unity）。</div>';
 }
-
 let curPid = '', curGlossary = [];
 function llmCfg() { return { api_base:$('apiBase').value.trim(), api_key:$('apiKey').value.trim(), model:$('model').value.trim() }; }
 function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+async function openTerms(pid, name) {
+  curPid = pid;
+  const txt = Object.entries(d.terms || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
+  $('drawerTitle').textContent = `固定术语表 — ${name}`;
+  $('drawerBody').innerHTML = `
+    <div class="meta">每行一条，格式：英文术语 = 中文译名（翻译时自动匹配注入）</div>
+    <textarea id="termsBox" style="width:100%;height:180px;background:#0b1220;color:var(--text);border:1px solid var(--bd);border-radius:8px;padding:10px;font-size:13px">${esc(txt)}</textarea>
+    <div class="row" style="margin-top:8px"><button onclick="saveTerms()">保存术语表</button></div>`;
+  $('drawer').style.display = 'block';
+}
+
+async function saveTerms() {
+  const terms = {};
+  $('termsBox').value.split(/\r?\n/).forEach(line => {
+    const i = line.indexOf('=');
+    if (i > 0) { const k = line.slice(0, i).trim(), v = line.slice(i + 1).trim(); if (k && v) terms[k] = v; }
+  });
+  await act(curPid, 'terms', { terms });
+}
 async function openGlossary(pid, name) {
   curPid = pid;
   const d = await api(`/api/projects/${pid}/glossary`);

@@ -240,7 +240,8 @@ class Translator:
 
     def _translate_items(self, items, build_payload):
         pending, fb, reasons = list(items), {}, {}
-        for rnd in range(self.cfg.get("rounds", 3)):
+        rounds = 0 if self.cfg.get("engine") == "google" else self.cfg.get("rounds", 3)
+        for rnd in range(rounds):
             if not pending or self.stop.is_set():
                 break
             sz = max(1, math.ceil(len(pending) / (2 ** rnd)))
