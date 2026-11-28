@@ -175,6 +175,7 @@ function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<
 
 async function openTerms(pid, name) {
   curPid = pid;
+  const d = await api(`/api/projects/${pid}/terms`);
   const txt = Object.entries(d.terms || {}).map(([k, v]) => `${k} = ${v}`).join('\n');
   $('drawerTitle').textContent = `固定术语表 — ${name}`;
   $('drawerBody').innerHTML = `
