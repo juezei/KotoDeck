@@ -1,12 +1,13 @@
 """引擎插件注册表与自动识别。"""
 from adapters.renpy.adapter import RenPyAdapter
+from adapters.rpgmaker.adapter import RPGMakerAdapter
 
 ADAPTERS = [
     RenPyAdapter(),
+    RPGMakerAdapter(),
 ]
 
 BY_NAME = {a.name: a for a in ADAPTERS}
-
 
 def detect_adapter(game_dir: str):
     for a in ADAPTERS:

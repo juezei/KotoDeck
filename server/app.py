@@ -3,16 +3,18 @@ import http.server
 import json
 import os
 import threading
+import urllib.parse
 import uuid
 
 from adapters import detect_adapter, get_adapter
-from core.common import ROOT_DIR, load_dotenv
+from core.common import ROOT_DIR, load_dotenv, load_json, save_json, validate
+from core.profiler import build_profiles
 from core.project import Project, list_projects, open_or_create_project
 from core.qa import run_qa
 from core.translator import translate_project
+TASKS = {}
 
 WEB_DIR = os.path.join(ROOT_DIR, "web")
-TASKS = {}
 TASKS_LOCK = threading.Lock()
 
 
@@ -62,7 +64,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        path, _, qs = self.path.partition("?")
+        if path in ("/", "/index.html"):
             body = open(os.path.join(WEB_DIR, "index.html"), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -70,13 +73,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/api/projects":
+        if path == "/api/projects":
             return self._send_json(200, {"projects": list_projects()})
-        if self.path.startswith("/api/tasks/"):
-            tid = self.path.split("/")[-1]
+        if path.startswith("/api/tasks/"):
+            tid = path.split("/")[-1]
             with TASKS_LOCK:
                 t = TASKS.get(tid)
             return self._send_json(200, t) if t else self._send_json(404, {"error": "task not found"})
+        parts = [p for p in path.split("/") if p]
+        if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
+            proj, sub = Project(parts[2]), parts[3]
+            if sub == "glossary":
+                return self._send_json(200, {"glossary": load_json(proj.glossary_path, [])})
+            if sub == "qa-issues":
+                params = urllib.parse.parse_qs(qs)
+                cat = (params.get("category") or [""])[0]
+                lim = int((params.get("limit") or ["100"])[0])
+                rep = load_json(proj.qa_path, {"counts": {}, "issues": []})
+                issues = [x for x in rep.get("issues", []) if not cat or x.get("category") == cat][:lim]
+                return self._send_json(200, {"counts": rep.get("counts", {}), "issues": issues})
         self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -88,10 +103,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send_json(400, {"error": f"目录不存在：{gdir}"})
                 ad = detect_adapter(gdir)
                 if not ad:
-                    return self._send_json(400, {"error": "未识别出支持的游戏引擎（当前支持：Ren'Py）"})
+                    return self._send_json(400, {"error": "未识别出支持的游戏引擎（当前支持：Ren'Py / RPG Maker MV-MZ）"})
                 proj = open_or_create_project(gdir, ad.name)
                 return self._send_json(200, {"project": proj.stats()})
-
             parts = [p for p in self.path.split("/") if p]
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
                 proj = Project(parts[2])
@@ -113,7 +127,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if action == "export-mtool":
                     res = ad.export_mtool(proj, template_path=body.get("template_path") or None)
                     return self._send_json(200, {"result": res})
-                if action == "translate":
+                if action == "glossary":
+                    save_json(proj.glossary_path, body.get("glossary") or [])
+                    return self._send_json(200, {"result": {"saved": len(body.get("glossary") or [])}})
+                if action == "cache-update":
+                    src, dst = body.get("src", ""), body.get("dst", "")
+                    err = validate(src, dst)
+                    if err:
+                        return self._send_json(400, {"error": err})
+                    cache = proj.load_cache()
+                    cache[src] = dst
+                    proj.save_cache(cache)
+                    return self._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
+                if action == "import-missed":
+                    mp = os.path.join(gdir, "nexttrans_missed.json")
+                    if not os.path.exists(mp):
+                        return self._send_json(200, {"result": {"imported": 0, "note": "未发现运行期漏句文件 nexttrans_missed.json"}})
+                    missed = load_json(mp, {})
+                    ui = load_json(proj.ui_path, {"count": 0, "items": []})
+                    exist = {x["text"] for x in ui["items"]}
+                    added = 0
+                    for k in missed:
+                        if k not in exist:
+                            ui["items"].append({"id": f"runtime:{len(ui['items'])}", "file": "runtime_missed", "type": "runtime", "text": k, "dst": ""})
+                            exist.add(k)
+                            added += 1
+                    ui["count"] = len(ui["items"])
+                    save_json(proj.ui_path, ui)
+                    return self._send_json(200, {"result": {"imported": added}, "project": proj.stats()})
+                if action in ("translate", "retranslate", "profiles"):
                     load_dotenv()
                     cfg = {
                         "api_base": body.get("api_base") or os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
@@ -126,7 +168,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     }
                     if not cfg["api_key"]:
                         return self._send_json(400, {"error": "请填写 API Key 或在 .env 中配置 OPENAI_API_KEY"})
-                    tid = start_bg_task(lambda cb: translate_project(proj, cfg, progress_cb=cb))
+                    if action == "profiles":
+                        tid = start_bg_task(lambda cb: build_profiles(proj, cfg, force=bool(body.get("force")), progress_cb=cb))
+                    else:
+                        if action == "retranslate":
+                            src_kind = body.get("source", "qa")
+                            cfg["retranslate"] = proj.google_path if src_kind == "google" else proj.qa_path
+                            cfg["category"] = body.get("category", "")
+                        tid = start_bg_task(lambda cb: translate_project(proj, cfg, progress_cb=cb))
                     return self._send_json(200, {"task_id": tid})
             self._send_json(404, {"error": "unknown endpoint"})
         except Exception as e:

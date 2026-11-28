@@ -30,8 +30,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>NextTrans <span class="badge">Phase 1 MVP</span></h1>
-  <div class="sub">静态结构化抓取 + 非侵入式插值前挂载（支持桌面端与移动端浏览器）</div>
+  <h1>NextTrans <span class="badge">Phase 2</span></h1>
+  <div class="sub">Ren'Py / RPG Maker MV-MZ 双轨游戏翻译工作台（支持桌面端与移动端浏览器）</div>
 
   <div class="card">
     <div class="row">
@@ -52,6 +52,14 @@
     </div>
     <div id="list"></div>
   </div>
+  <div class="card" id="drawer" style="display:none">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <strong id="drawerTitle">面板</strong>
+      <button class="sec" onclick="$('drawer').style.display='none'">关闭</button>
+    </div>
+    <div id="drawerBody"></div>
+  </div>
+
 
   <div class="card">
     <strong style="display:block;margin-bottom:8px">运行日志</strong>
@@ -122,14 +130,77 @@ async function refresh() {
       <div class="meta">${p.game_dir} · 场景 ${p.scenes} · UI ${p.ui_items} · 失败 ${p.failed} · Google兜底 ${p.google_fallback}</div>
       <div class="bar"><i style="width:${p.coverage_pct}%"></i></div>
       <div class="row">
-        <button class="sec" onclick="act('${p.id}','extract')">1. 提取原文</button>
-        <button onclick="startTranslate('${p.id}')">2. 增量翻译</button>
-        <button class="ok" onclick="act('${p.id}','mount')">3. 一键挂载</button>
-        <button class="err" onclick="act('${p.id}','unmount')">卸载还原</button>
-        <button class="sec" onclick="act('${p.id}','qa')">质检</button>
-        <button class="sec" onclick="act('${p.id}','export-mtool')">导出 MTool JSON</button>
+        <button class="sec" onclick="act('${p.id}','extract')">1. 提取</button>
+        <button class="sec" onclick="openGlossary('${p.id}','${p.name}')">角色人设</button>
+        <button onclick="startTranslate('${p.id}')">2. 翻译</button>
+        <button class="ok" onclick="act('${p.id}','mount')">3. 挂载</button>
+        <button class="err" onclick="act('${p.id}','unmount')">卸载</button>
+        <button class="sec" onclick="act('${p.id}','import-missed')">回收漏句</button>
+        <button class="sec" onclick="openQA('${p.id}','${p.name}')">质检/校对</button>
+        <button class="sec" onclick="act('${p.id}','export-mtool')">导出MTool</button>
       </div>
-    </div>`).join('') : '<div class="meta" style="margin-top:10px">暂无项目，请在上方输入游戏目录并添加。</div>';
+    </div>`).join('') : '<div class="meta" style="margin-top:10px">暂无项目，请在上方输入游戏目录（支持 Ren\'Py / RPG Maker MV-MZ）。</div>';
+}
+
+let curPid = '', curGlossary = [];
+function llmCfg() { return { api_base:$('apiBase').value.trim(), api_key:$('apiKey').value.trim(), model:$('model').value.trim() }; }
+function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function openGlossary(pid, name) {
+  curPid = pid;
+  const d = await api(`/api/projects/${pid}/glossary`);
+  curGlossary = d.glossary || [];
+  $('drawerTitle').textContent = `角色人设卡 — ${name}（${curGlossary.length} 人）`;
+  $('drawerBody').innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <button onclick="saveGlossary()">保存全部修改</button>
+      <button class="sec" onclick="act('${pid}','profiles',llmCfg())">AI 自动生成语气/称谓</button>
+    </div>
+    ${curGlossary.map((g, i) => `
+      <div class="proj" style="padding:10px">
+        <div class="meta"><strong>${esc(g.name)}</strong> [${esc(g.var)}] ${esc(g.note)}</div>
+        <div class="row">
+          <input value="${esc(g.zh)}" placeholder="固定中文名" onchange="curGlossary[${i}].zh=this.value" style="max-width:160px" />
+          <input value="${esc(g.style)}" placeholder="说话语气与性格" onchange="curGlossary[${i}].style=this.value" />
+          <input value="${esc(g.relations)}" placeholder="称呼方式与人称" onchange="curGlossary[${i}].relations=this.value" />
+        </div>
+      </div>`).join('') || '<div class="meta">暂无角色，请先点击“1. 提取”。</div>'}`;
+  $('drawer').style.display = 'block';
+}
+
+async function saveGlossary() {
+  await act(curPid, 'glossary', { glossary: curGlossary });
+}
+
+async function openQA(pid, name, cat='') {
+  curPid = pid;
+  await api(`/api/projects/${pid}/qa`, {});
+  const d = await api(`/api/projects/${pid}/qa-issues?category=${encodeURIComponent(cat)}&limit=80`);
+  const c = d.counts || {};
+  $('drawerTitle').textContent = `在线质检校对台 — ${name}`;
+  $('drawerBody').innerHTML = `
+    <div class="row" style="margin-bottom:10px">
+      <button class="sec" onclick="openQA('${pid}','${name}','')">全部</button>
+      <button class="sec" onclick="openQA('${pid}','${name}','residual_english')">残留英文(${c.residual_english||0})</button>
+      <button class="sec" onclick="openQA('${pid}','${name}','name_mismatch')">人名未统一(${c.name_mismatch||0})</button>
+      <button class="sec" onclick="openQA('${pid}','${name}','length_anomaly')">长度异常(${c.length_anomaly||0})</button>
+      <button onclick="act('${pid}','retranslate',{...llmCfg(),source:'qa',category:'${cat}'})">AI 一键定向重翻当前类</button>
+    </div>
+    ${(d.issues||[]).map((it, i) => `
+      <div class="proj" style="padding:10px">
+        <div class="meta"><span class="badge">${esc(it.category)}</span> ${esc(it.detail)}</div>
+        <div style="font-size:13px;margin:6px 0;color:#cbd5e1">${esc(it.src)}</div>
+        <div class="row">
+          <input id="qa_${i}" value="${esc(it.dst)}" />
+          <button class="ok" onclick="saveOne(${i}, decodeURIComponent('${encodeURIComponent(it.src)}'))">校验并保存</button>
+        </div>
+      </div>`).join('') || '<div class="meta">当前分类无问题！</div>'}`;
+  $('drawer').style.display = 'block';
+}
+
+async function saveOne(idx, src) {
+  const dst = $('qa_' + idx).value;
+  await act(curPid, 'cache-update', { src, dst });
 }
 refresh();
 </script>
