@@ -65,7 +65,7 @@ class RenPyAdapter(EngineAdapter):
             "builtin_added": added_builtin,
         }
 
-    def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
+    def install_hook(self, proj, game_dir: str, capture_missed: bool = True, auto_font: bool = True) -> dict:
         _, gdir = resolve_renpy_game_dir(game_dir)
         cache = proj.load_cache()
         merged = dict(RENPY_BUILTIN_ZH)
@@ -86,14 +86,15 @@ class RenPyAdapter(EngineAdapter):
         os.replace(dict_path + ".tmp", dict_path)
 
         tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.rpy")
-        code = open(tpl_path, "r", encoding="utf-8").read().replace("__CAPTURE_MISSED__", "True" if capture_missed else "False")
+        code = (open(tpl_path, "r", encoding="utf-8").read()
+                .replace("__CAPTURE_MISSED__", "True" if capture_missed else "False")
+                .replace("__AUTO_FONT__", "True" if auto_font else "False"))
         loader_path = os.path.join(gdir, LOADER_NAME)
         with open(loader_path, "w", encoding="utf-8") as f:
             f.write(code)
 
-        proj.save_meta(hook_installed=True)
-        return {"loader": loader_path, "dict": dict_path, "entries": len(merged), "bytes": len(packed)}
-
+        proj.save_meta(hook_installed=True, auto_font=auto_font)
+        return {"loader": loader_path, "dict": dict_path, "entries": len(merged), "bytes": len(packed), "auto_font": auto_font}
     def uninstall_hook(self, proj, game_dir: str) -> dict:
         _, gdir = resolve_renpy_game_dir(game_dir)
         removed = []

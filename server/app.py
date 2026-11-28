@@ -2,24 +2,68 @@
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import threading
+import time
 import urllib.parse
 import uuid
 import zlib
 
 from adapters import detect_adapter, get_adapter
-from core.common import ROOT_DIR, load_dotenv, load_json, save_json, unique_source_texts, validate
+from core.common import PROJECTS_DIR, ROOT_DIR, load_dotenv, load_json, save_json, unique_source_texts, validate
 from core.profiler import build_profiles
 from core.project import Project, list_projects, open_or_create_project
-from core.qa import run_qa
-from core.translator import translate_project
+from core.qa import export_review_csv, import_review_csv, run_qa
+from core.translator import call_llm, translate_project
 
 WEB_DIR = os.path.join(ROOT_DIR, "web")
+SETTINGS_PATH = os.path.join(PROJECTS_DIR, "_settings.json")
 TASKS = {}
 TASKS_LOCK = threading.Lock()
 
 
+def _load_settings():
+    load_dotenv()
+    s = load_json(SETTINGS_PATH, {})
+    return {
+        "engine": s.get("engine", "llm"),
+        "api_base": s.get("api_base") or os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        "api_key": s.get("api_key") or os.getenv("OPENAI_API_KEY", ""),
+        "model": s.get("model") or os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        "batch_size": int(s.get("batch_size") or 30),
+        "workers": int(s.get("workers") or 4),
+        "auto_font": bool(s.get("auto_font", True)),
+    }
+
+
+def _save_settings(patch):
+    cur = _load_settings()
+    for k in ("engine", "api_base", "api_key", "model", "batch_size", "workers", "auto_font"):
+        if k in patch and patch[k] is not None:
+            cur[k] = patch[k]
+    save_json(SETTINGS_PATH, cur)
+    return cur
+
+
+def _search_entries(proj, q, flt, page, size):
+    dc, ui = load_json(proj.contexts_path, {"scenes": []}), load_json(proj.ui_path, {"items": []})
+    srcs = unique_source_texts(dc, ui)
+    cache = proj.load_cache()
+    gf = load_json(proj.google_path, {})
+    qa_map = {x["src"]: x["detail"] for x in load_json(proj.qa_path, {}).get("issues", [])}
+    matched = []
+    for s in srcs:
+        d = cache.get(s, "")
+        if flt == "untranslated" and d: continue
+        if flt == "translated" and not d: continue
+        if flt == "google" and s not in gf: continue
+        if flt == "qa" and s not in qa_map: continue
+        if q and q not in s.lower() and q not in d.lower(): continue
+        tag = "qa" if s in qa_map else ("google" if s in gf else ("ok" if d else "todo"))
+        matched.append({"src": s, "dst": d, "tag": tag, "note": qa_map.get(s, "")})
+    start = (page - 1) * size
+    return {"total": len(matched), "page": page, "size": size, "items": matched[start:start + size]}
 def start_bg_task(fn):
     tid = uuid.uuid4().hex[:10]
     stop_ev = threading.Event()
@@ -138,6 +182,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/projects":
             return self._send_json(200, {"projects": list_projects()})
+        if path == "/api/settings":
+            return self._send_json(200, {"settings": _load_settings()})
         if path.startswith("/api/tasks/"):
             tid = path.split("/")[-1]
             with TASKS_LOCK:
@@ -151,6 +197,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send_json(200, {"glossary": load_json(proj.glossary_path, [])})
             if sub == "terms":
                 return self._send_json(200, {"terms": load_json(proj.terms_path, {})})
+            if sub == "entries":
+                params = urllib.parse.parse_qs(qs)
+                q = (params.get("q") or [""])[0].strip().lower()
+                flt = (params.get("filter") or ["all"])[0]
+                page = max(1, int((params.get("page") or ["1"])[0]))
+                size = min(100, max(10, int((params.get("size") or ["40"])[0])))
+                return self._send_json(200, _search_entries(proj, q, flt, page, size))
             if sub == "qa-issues":
                 params = urllib.parse.parse_qs(qs)
                 cat = (params.get("category") or [""])[0]
@@ -163,6 +216,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             body = self._read_json()
+            if self.path == "/api/settings":
+                return self._send_json(200, {"settings": _save_settings(body)})
+            if self.path == "/api/test-llm":
+                st = _load_settings()
+                cfg = {"api_base": body.get("api_base") or st["api_base"], "api_key": body.get("api_key") or st["api_key"],
+                       "model": body.get("model") or st["model"], "http_retries": 1, "timeout": 20, "temperature": 0}
+                if not cfg["api_key"]:
+                    return self._send_json(400, {"error": "请先填写 API Key"})
+                t0 = time.time()
+                reply = call_llm(cfg, [{"role": "user", "content": "Reply OK"}])
+                return self._send_json(200, {"ok": True, "ms": int((time.time() - t0) * 1000), "reply": reply[:60]})
             if self.path == "/api/browse-folder":
                 return self._send_json(200, {"path": _pick_dialog("folder")})
             if self.path == "/api/browse-file":
@@ -192,7 +256,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if action == "extract":
                     return self._send_json(200, {"result": ad.extract(proj, gdir), "project": proj.stats()})
                 if action == "mount":
-                    return self._send_json(200, {"result": ad.install_hook(proj, gdir, capture_missed=body.get("capture_missed", True)), "project": proj.stats()})
+                    kw = {"capture_missed": body.get("capture_missed", True)}
+                    if ad.name == "renpy":
+                        kw["auto_font"] = bool(body.get("auto_font", _load_settings().get("auto_font", True)))
+                    return self._send_json(200, {"result": ad.install_hook(proj, gdir, **kw), "project": proj.stats()})
                 if action == "unmount":
                     return self._send_json(200, {"result": ad.uninstall_hook(proj, gdir), "project": proj.stats()})
                 if action == "launch":
@@ -201,6 +268,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         return self._send_json(400, {"error": "未在游戏目录找到可启动的 .exe"})
                     subprocess.Popen([exe], cwd=os.path.dirname(exe))
                     return self._send_json(200, {"result": {"launched": exe}})
+                if action == "delete":
+                    shutil.rmtree(proj.dir, ignore_errors=True)
+                    return self._send_json(200, {"result": {"deleted": proj.id}})
+                if action == "open-dir":
+                    target = proj.dir if body.get("which") == "project" else gdir
+                    if os.path.isdir(target):
+                        os.startfile(target)
+                    return self._send_json(200, {"result": {"opened": target}})
+                if action == "export-csv":
+                    out_csv = os.path.join(proj.dir, "review.csv")
+                    src_j = proj.google_path if body.get("source") == "google" else proj.qa_path
+                    n = export_review_csv(proj, src_j, out_csv, category=body.get("category") or None)
+                    return self._send_json(200, {"result": {"csv": out_csv, "rows": n}})
+                if action == "import-csv":
+                    cp = (body.get("path") or "").strip() or os.path.join(proj.dir, "review.csv")
+                    if not os.path.exists(cp):
+                        return self._send_json(400, {"error": f"CSV 不存在：{cp}"})
+                    return self._send_json(200, {"result": import_review_csv(proj, cp), "project": proj.stats()})
                 if action == "qa":
                     rep = run_qa(proj)
                     return self._send_json(200, {"counts": rep["counts"], "total_checked": rep["total_checked"]})
@@ -243,16 +328,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     save_json(proj.ui_path, ui)
                     return self._send_json(200, {"result": {"imported": added}, "project": proj.stats()})
                 if action in ("translate", "retranslate", "profiles"):
-                    load_dotenv()
-                    eng = body.get("engine") or "llm"
+                    st = _load_settings()
+                    eng = body.get("engine") or st.get("engine", "llm")
                     cfg = {
                         "engine": eng,
-                        "api_base": body.get("api_base") or os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-                        "api_key": body.get("api_key") or os.getenv("OPENAI_API_KEY", ""),
-                        "model": body.get("model") or os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-                        "batch_size": int(body.get("batch_size") or 30),
+                        "api_base": body.get("api_base") or st["api_base"],
+                        "api_key": body.get("api_key") or st["api_key"],
+                        "model": body.get("model") or st["model"],
+                        "batch_size": int(body.get("batch_size") or st.get("batch_size", 30)),
                         "window": int(body.get("window") or 50),
-                        "workers": int(body.get("workers") or 4),
+                        "workers": int(body.get("workers") or st.get("workers", 4)),
                         "google_fallback": True,
                     }
                     if eng != "google" and not cfg["api_key"]:

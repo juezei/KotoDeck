@@ -100,3 +100,16 @@ init -999 python:
 
     config.say_menu_text_filter = _nt_before_interp
     config.replace_text = _nt_after_interp
+
+    if __AUTO_FONT__:
+        try:
+            for _fp in (
+                r"C:\Windows\Fonts\msyh.ttc",
+                r"C:\Windows\Fonts\msyh.ttf",
+                r"C:\Windows\Fonts\simhei.ttf",
+            ):
+                if os.path.exists(_fp):
+                    style.default.font = _fp
+                    break
+        except Exception:
+            pass
