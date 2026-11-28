@@ -1,0 +1,261 @@
+"""Ren'Py .rpy 结构化源码提取器（支持立绘属性对话、Character 变体、三引号、局部 label、漏抓自检）。"""
+import os
+import re
+from collections import defaultdict
+
+SKIP_DIRS = {"tl", "cache", "saves", "__pycache__"}
+UI_ONLY_FILES = {"gui.rpy", "options.rpy", "screens.rpy", "010audio.rpy", "010transforms.rpy"}
+RENPY_KEYWORDS = {
+    "label", "define", "default", "image", "scene", "show", "hide", "with", "jump", "call", "return",
+    "if", "elif", "else", "while", "for", "pass", "menu", "python", "init", "transform", "screen",
+    "style", "translate", "play", "stop", "queue", "voice", "sound", "music", "pause", "window",
+    "nvl", "camera", "at", "as", "behind", "onlayer", "zorder", "key", "use", "add", "vbox", "hbox",
+    "grid", "frame", "fixed", "null", "timer", "action", "sensitive", "hovered", "unhovered", "clicked",
+    "drag", "draggroup", "viewport", "bar", "vbar", "hotspot", "hotbar", "imagemap", "modal", "tag",
+    "variant", "properties", "text_align", "xpos", "ypos", "xalign", "yalign", "size", "color", "font",
+    "outlines", "background", "foreground", "padding", "spacing", "xsize", "ysize", "xysize", "pos",
+    "anchor", "align", "offset", "alpha", "zoom", "rotate", "linear", "ease", "easein", "easeout",
+    "repeat", "parallel", "block", "choice", "contains", "function", "on", "event",
+}
+
+RE_CHAR_DEF = re.compile(
+    r'^\s*(?:define\s+)?([A-Za-z_]\w*)\s*=\s*(?:Dynamic)?Character\s*\(\s*(?:(?:_\(\s*)?([\'"])(.*?)\2\s*\)?|None)(.*)\)\s*(?:#\s*(.*))?$'
+)
+RE_ALIAS_DEF = re.compile(r'^\s*define\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*(?:#.*)?$')
+RE_LABEL = re.compile(r'^\s*label\s+(\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\s*(?:\([^)]*\))?\s*:')
+RE_MENU = re.compile(r'^\s*menu(?:\s+[A-Za-z_]\w*)?\s*:')
+RE_BRANCH = re.compile(r'^\s*(if|elif|else)\b(.*):')
+RE_UI_TEXT = re.compile(r'\b(textbutton|text|tooltip|Notify|renpy\.notify)\s*\(?\s*(?:_\(\s*)?([\'"])((?:\\.|(?!\2).)*)\2')
+RE_TRANS_FUNC = re.compile(r'_\(\s*([\'"])((?:\\.|(?!\1).)*)\1\s*\)')
+RE_PY_CALL = re.compile(r'\b(?:renpy\.notify|renpy\.input|Notify)\s*\(\s*(?:_\(\s*)?([\'"])((?:\\.|(?!\1).)*)\1(?=\s*[,)])')
+RE_QUOTED_ALPHA = re.compile(r'(["\'])(?:\\.|(?!\1).)*[A-Za-z](?:\\.|(?!\1).)*\1')
+
+
+def unescape_renpy(s):
+    return s.replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
+
+
+def parse_quoted_prefix(s):
+    if not s or s[0] not in ('"', "'"):
+        return None
+    q, i, n = s[0], 1, len(s)
+    while i < n:
+        if s[i] == "\\":
+            i += 2
+            continue
+        if s[i] == q:
+            return unescape_renpy(s[1:i]), s[i + 1:]
+        i += 1
+    return None
+
+
+def consume_triple_quoted(lines, line_no, tail):
+    q3 = '"""' if tail.startswith('"""') else "'''"
+    rest = tail[3:]
+    if q3 in rest:
+        return unescape_renpy(rest.split(q3, 1)[0]), line_no
+    buf, end_l = [rest], line_no
+    for k in range(line_no, len(lines)):
+        if q3 in lines[k]:
+            buf.append(lines[k].split(q3, 1)[0])
+            end_l = k + 1
+            break
+        buf.append(lines[k])
+    return unescape_renpy("\n".join(buf).strip()), end_l
+
+
+def is_meaningful(text):
+    t = text.strip()
+    if not t:
+        return False
+    c = re.sub(r"\[[^\]]+\]|\{[^}]+\}", "", t).strip()
+    return bool(c) and not re.fullmatch(r"[\d\s\W_]+", c)
+
+
+def collect_characters(game_dir):
+    chars, aliases = {}, {}
+    for root, dirs, files in os.walk(game_dir):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for fn in sorted(f for f in files if f.endswith(".rpy")):
+            p = os.path.join(root, fn)
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                for ln, line in enumerate(f, 1):
+                    m = RE_CHAR_DEF.match(line)
+                    if m:
+                        var, _, name, _, note = m.groups()
+                        chars[var] = {"var": var, "name": unescape_renpy(name or ""), "aliases": [],
+                                      "note": (note or "").strip(), "defined_at": f"{os.path.relpath(p, game_dir)}:{ln}"}
+                        continue
+                    m2 = RE_ALIAS_DEF.match(line)
+                    if m2:
+                        aliases[m2.group(1)] = m2.group(2)
+    v2c = dict(chars)
+    for av, tv in aliases.items():
+        cur, vis = tv, set()
+        while cur in aliases and cur not in vis:
+            vis.add(cur)
+            cur = aliases[cur]
+        if cur in chars:
+            chars[cur]["aliases"].append(av)
+            v2c[av] = chars[cur]
+    return chars, v2c
+
+
+def extract_renpy_game(game_dir, old_glossary=None):
+    chars, v2c = collect_characters(game_dir)
+    contexts, ui_items, audit_missed = [], [], []
+    stats, ui_cnt = defaultdict(int), defaultdict(int)
+
+    def add_ui(rel, ln, kind, txt, suf=""):
+        key = f"{rel}:{ln}{suf}"
+        n = ui_cnt[key]
+        ui_cnt[key] += 1
+        ui_items.append({"id": key if n == 0 else f"{key}#{n}", "file": rel, "line": ln, "type": kind, "text": txt, "dst": ""})
+        stats["ui_text"] += 1
+
+    for root, dirs, files in os.walk(game_dir):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for fn in sorted(f for f in files if f.endswith(".rpy")):
+            if fn == "00_nexttrans_loader.rpy":
+                continue
+            fp = os.path.join(root, fn)
+            rel = os.path.relpath(fp, game_dir).replace("\\", "/")
+            lines = open(fp, "r", encoding="utf-8", errors="replace").readlines()
+            cur_lbl = parent_lbl = None
+            cur_ents, bstack, skip_until = [], [], -1
+
+            def flush():
+                nonlocal cur_ents
+                if cur_lbl and cur_ents:
+                    contexts.append({"scene_id": f"{rel}::{cur_lbl}", "file": rel, "label": cur_lbl, "count": len(cur_ents), "entries": cur_ents})
+                cur_ents = []
+
+            def add_ent(ln, kind, txt, spk_var=None, spk=None):
+                br = " | ".join(d for _, k, d in bstack if k == "branch")
+                e = {"id": f"{rel}:{ln}", "line": ln, "type": kind, "speaker_var": spk_var, "speaker": spk, "text": txt, "dst": ""}
+                if br:
+                    e["branch"] = br
+                cur_ents.append(e)
+                stats[kind] += 1
+
+            for ln, raw in enumerate(lines, 1):
+                if ln <= skip_until:
+                    continue
+                st = raw.strip()
+                if not st or st.startswith("#"):
+                    continue
+                ind = len(raw) - len(raw.lstrip(" \t"))
+                while bstack and ind <= bstack[-1][0]:
+                    bstack.pop()
+                in_py = any(k == "python" for _, k, _ in bstack)
+                in_menu = any(k == "menu" for _, k, _ in bstack)
+                in_scr = any(k == "screen" for _, k, _ in bstack)
+
+                if not in_scr and not in_py:
+                    ml = RE_LABEL.match(raw)
+                    if ml:
+                        flush()
+                        lbl = ml.group(1)
+                        cur_lbl = f"{parent_lbl}{lbl}" if (lbl.startswith(".") and parent_lbl) else lbl
+                        if not lbl.startswith("."):
+                            parent_lbl = lbl
+                        if ind == 0:
+                            bstack.clear()
+                        continue
+                if re.match(r"^\s*screen\s+\w+", raw):
+                    bstack.append((ind, "screen", st)); continue
+                if re.match(r"^\s*(init\s+(?:-?\d+\s+)?)?python\b.*:", raw):
+                    bstack.append((ind, "python", st)); continue
+                if RE_MENU.match(raw):
+                    bstack.append((ind, "menu", "menu")); continue
+                if RE_BRANCH.match(raw) and not in_py and not in_scr:
+                    bstack.append((ind, "branch", st.rstrip(":"))); continue
+                if st.startswith("$"):
+                    seen = set()
+                    for rx, kind in ((RE_PY_CALL, "python_call"), (RE_TRANS_FUNC, "python_i18n")):
+                        for m in rx.finditer(st):
+                            t = unescape_renpy(m.group(2))
+                            if t not in seen and is_meaningful(t):
+                                seen.add(t); add_ui(rel, ln, kind, t)
+                    continue
+                if '_p("""' in st or "_p('''" in st:
+                    q3 = '"""' if '_p("""' in st else "'''"
+                    t, end_l = consume_triple_quoted(lines, ln, raw[raw.find(q3):])
+                    skip_until = end_l
+                    if is_meaningful(t):
+                        add_ui(rel, ln, "ui_multiline", t, suf=f"-{end_l}")
+                    continue
+                if rel in UI_ONLY_FILES or in_scr or in_py:
+                    found = False
+                    for m in RE_UI_TEXT.finditer(st):
+                        t = unescape_renpy(m.group(3))
+                        if is_meaningful(t):
+                            add_ui(rel, ln, f"ui_{m.group(1).lower()}", t); found = True
+                    if not found:
+                        for m in RE_TRANS_FUNC.finditer(st):
+                            t = unescape_renpy(m.group(2))
+                            if is_meaningful(t):
+                                add_ui(rel, ln, "ui_i18n", t)
+                    continue
+                if not cur_lbl:
+                    continue
+                if in_menu and st[0] in ('"', "'"):
+                    p = parse_quoted_prefix(st)
+                    if p and (p[1].strip().startswith("if ") or p[1].strip().startswith(":")):
+                        if is_meaningful(p[0]):
+                            add_ent(ln, "choice", p[0])
+                        continue
+                ms = re.match(r"^([A-Za-z_]\w*)(?:\s+[A-Za-z_@-][\w-]*)*\s*(['\"].*)$", st)
+                if ms and ms.group(1) not in RENPY_KEYWORDS and ms.group(1) in v2c:
+                    sv, tail = ms.groups()
+                    if tail.startswith(('"""', "'''")):
+                        t, skip_until = consume_triple_quoted(lines, ln, tail)
+                        p = (t, "")
+                    else:
+                        p = parse_quoted_prefix(tail)
+                    if p and is_meaningful(p[0]):
+                        add_ent(ln, "dialogue", p[0], sv, v2c[sv]["name"])
+                    continue
+                msp = re.match(r"^(centered|extend)\s+(['\"].*)$", st)
+                if msp:
+                    p = parse_quoted_prefix(msp.group(2))
+                    if p and is_meaningful(p[0]):
+                        add_ent(ln, msp.group(1), p[0])
+                    continue
+                if st.startswith(('"""', "'''")):
+                    t, skip_until = consume_triple_quoted(lines, ln, st)
+                    if is_meaningful(t):
+                        add_ent(ln, "narration", t)
+                    continue
+                if st[0] in ('"', "'"):
+                    p = parse_quoted_prefix(st)
+                    if p:
+                        rs = p[1].strip()
+                        if rs and rs[0] in ('"', "'"):
+                            p2 = parse_quoted_prefix(rs)
+                            if p2 and is_meaningful(p2[0]):
+                                add_ent(ln, "dialogue", p2[0], None, p[0])
+                            continue
+                        if not rs.endswith(":") and is_meaningful(p[0]):
+                            add_ent(ln, "narration", p[0])
+                        continue
+                if st.split(None, 1)[0].rstrip(":") not in RENPY_KEYWORDS and RE_QUOTED_ALPHA.search(st):
+                    stats["audit_missed"] += 1
+                    if len(audit_missed) < 100:
+                        audit_missed.append(f"{rel}:{ln}: {st[:120]}")
+            flush()
+
+    old_g = {g.get("var"): g for g in (old_glossary or [])}
+    glossary = [{
+        "var": c["var"], "name": c["name"],
+        "zh": old_g.get(c["var"], {}).get("zh", ""),
+        "style": old_g.get(c["var"], {}).get("style", ""),
+        "relations": old_g.get(c["var"], {}).get("relations", ""),
+        "aliases": c["aliases"], "note": c["note"], "defined_at": c["defined_at"],
+    } for c in chars.values()]
+    return {
+        "glossary": glossary,
+        "contexts": {"engine": "Ren'Py", "total_scenes": len(contexts), "stats": dict(stats), "scenes": contexts},
+        "ui": {"count": len(ui_items), "items": ui_items},
+        "audit": {"missed_count": stats.get("audit_missed", 0), "samples": audit_missed},
+    }

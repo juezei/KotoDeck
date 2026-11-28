@@ -1,0 +1,21 @@
+"""引擎插件注册表与自动识别。"""
+from adapters.renpy.adapter import RenPyAdapter
+
+ADAPTERS = [
+    RenPyAdapter(),
+]
+
+BY_NAME = {a.name: a for a in ADAPTERS}
+
+
+def detect_adapter(game_dir: str):
+    for a in ADAPTERS:
+        if a.detect(game_dir):
+            return a
+    return None
+
+
+def get_adapter(name: str):
+    if name not in BY_NAME:
+        raise ValueError(f"未知引擎插件：{name}（可用：{list(BY_NAME)}）")
+    return BY_NAME[name]

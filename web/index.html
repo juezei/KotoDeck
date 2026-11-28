@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>NextTrans — 双轨游戏翻译工作台</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --text:#f1f5f9; --pri:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --bd:#334155; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; display:flex; align-items:center; gap:10px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:18px; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  input { background:#0b1220; color:var(--text); border:1px solid var(--bd); border-radius:8px; padding:9px 12px; font-size:14px; flex:1; min-width:200px; }
+  button { background:var(--pri); color:#082f49; border:none; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; font-size:13px; }
+  button.sec { background:#334155; color:var(--text); }
+  button.ok { background:var(--ok); color:#052e16; }
+  button.err { background:var(--err); color:#fff; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .proj { border:1px solid var(--bd); border-radius:10px; padding:14px; margin-top:10px; background:#0b1220; }
+  .meta { color:var(--muted); font-size:12px; margin:4px 0 10px; word-break:break-all; }
+  .bar { height:8px; background:#1e293b; border-radius:99px; overflow:hidden; margin:8px 0 12px; }
+  .bar > i { display:block; height:100%; background:linear-gradient(90deg, var(--pri), var(--ok)); }
+  .badge { font-size:11px; padding:2px 8px; border-radius:99px; background:#1e293b; border:1px solid var(--bd); color:var(--pri); }
+  .badge.on { color:var(--ok); border-color:var(--ok); }
+  pre { background:#020617; border:1px solid var(--bd); border-radius:8px; padding:12px; font-size:12px; color:#cbd5e1; max-height:220px; overflow:auto; margin:0; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>NextTrans <span class="badge">Phase 1 MVP</span></h1>
+  <div class="sub">静态结构化抓取 + 非侵入式插值前挂载（支持桌面端与移动端浏览器）</div>
+
+  <div class="card">
+    <div class="row">
+      <input id="gameDir" placeholder="输入游戏目录路径（如 D:\Games\HSTutor-0.21.0-pc）" />
+      <button onclick="openGame()">识别并添加游戏</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="apiBase" placeholder="API Base（留空读取 .env）" />
+      <input id="apiKey" type="password" placeholder="API Key（留空读取 .env）" />
+      <input id="model" placeholder="模型名（留空读取 .env）" style="max-width:220px" />
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>游戏项目列表</strong>
+      <button class="sec" onclick="refresh()">刷新</button>
+    </div>
+    <div id="list"></div>
+  </div>
+
+  <div class="card">
+    <strong style="display:block;margin-bottom:8px">运行日志</strong>
+    <pre id="log">就绪。</pre>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = msg => { $('log').textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + $('log').textContent; };
+
+async function api(url, body) {
+  const opt = body ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) } : {};
+  const r = await fetch(url, opt);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+async function openGame() {
+  try {
+    const d = await api('/api/projects/open', { game_dir: $('gameDir').value.trim() });
+    log(`已添加项目：${d.project.name}（引擎：${d.project.engine}）`);
+    refresh();
+  } catch (e) { log('错误：' + e.message); }
+}
+
+async function act(id, action, extra={}) {
+  try {
+    log(`开始 ${action} ...`);
+    const d = await api(`/api/projects/${id}/${action}`, extra);
+    if (d.task_id) { poll(d.task_id); return; }
+    log(`${action} 完成：` + JSON.stringify(d.result || d));
+    refresh();
+  } catch (e) { log(`${action} 失败：` + e.message); }
+}
+
+function startTranslate(id) {
+  act(id, 'translate', {
+    api_base: $('apiBase').value.trim(),
+    api_key: $('apiKey').value.trim(),
+    model: $('model').value.trim(),
+  });
+}
+
+async function poll(tid) {
+  const t = await api(`/api/tasks/${tid}`);
+  if (t.status === 'running') {
+    const p = t.progress || {};
+    log(`翻译进度：任务 ${p.done_jobs||0}/${p.total_jobs||0}，已译 +${p.translated||0}，失败 ${p.failed||0}`);
+    setTimeout(() => poll(tid), 2000);
+  } else if (t.status === 'done') {
+    log('翻译完成：' + JSON.stringify(t.result));
+    refresh();
+  } else {
+    log('翻译出错：' + t.error);
+  }
+}
+
+async function refresh() {
+  const d = await api('/api/projects');
+  $('list').innerHTML = d.projects.length ? d.projects.map(p => `
+    <div class="proj">
+      <div class="row" style="justify-content:space-between">
+        <div><strong>${p.name}</strong> <span class="badge">${p.engine}</span> ${p.hook_installed ? '<span class="badge on">已挂载</span>' : ''}</div>
+        <span>${p.translated} / ${p.total_unique} (${p.coverage_pct}%)</span>
+      </div>
+      <div class="meta">${p.game_dir} · 场景 ${p.scenes} · UI ${p.ui_items} · 失败 ${p.failed} · Google兜底 ${p.google_fallback}</div>
+      <div class="bar"><i style="width:${p.coverage_pct}%"></i></div>
+      <div class="row">
+        <button class="sec" onclick="act('${p.id}','extract')">1. 提取原文</button>
+        <button onclick="startTranslate('${p.id}')">2. 增量翻译</button>
+        <button class="ok" onclick="act('${p.id}','mount')">3. 一键挂载</button>
+        <button class="err" onclick="act('${p.id}','unmount')">卸载还原</button>
+        <button class="sec" onclick="act('${p.id}','qa')">质检</button>
+        <button class="sec" onclick="act('${p.id}','export-mtool')">导出 MTool JSON</button>
+      </div>
+    </div>`).join('') : '<div class="meta" style="margin-top:10px">暂无项目，请在上方输入游戏目录并添加。</div>';
+}
+refresh();
+</script>
+</body>
+</html>
