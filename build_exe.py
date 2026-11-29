@@ -1,4 +1,4 @@
-"""NextTrans Windows .exe 一键打包与发布 ZIP 生成脚本（基于 PyInstaller）。"""
+"""KotoDeck Windows .exe 一键打包与发布 ZIP 生成脚本（基于 PyInstaller）。"""
 import argparse
 import hashlib
 import os
@@ -27,7 +27,7 @@ def make_release_zip(folder_dir, zip_path):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="打包 NextTrans.exe 与发布压缩包")
+    ap = argparse.ArgumentParser(description="打包 KotoDeck.exe 与发布压缩包")
     ap.add_argument("--onefile", action="store_true", help="打包为单文件 exe（默认推荐绿色目录版 --onedir）")
     ap.add_argument("--console", action="store_true", help="保留控制台窗口（默认无黑框）")
     ap.add_argument("--no-zip", action="store_true", help="跳过生成发布 ZIP 包")
@@ -46,7 +46,7 @@ def main():
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--name", "NextTrans",
+        "--name", "KotoDeck",
         "--onefile" if args.onefile else "--onedir",
         "--console" if args.console else "--windowed",
     ]
@@ -65,16 +65,16 @@ def main():
     cmd.append(os.path.join(ROOT, "start_desktop.py"))
     subprocess.run(cmd, cwd=ROOT, check=True)
 
-    out_dir = os.path.join(ROOT, "dist") if args.onefile else os.path.join(ROOT, "dist", "NextTrans")
+    out_dir = os.path.join(ROOT, "dist") if args.onefile else os.path.join(ROOT, "dist", "KotoDeck")
     env_example = os.path.join(ROOT, ".env.example")
     if os.path.isfile(env_example) and os.path.isdir(out_dir):
         shutil.copy2(env_example, os.path.join(out_dir, ".env.example"))
 
-    exe_path = os.path.join(out_dir, "NextTrans.exe")
+    exe_path = os.path.join(out_dir, "KotoDeck.exe")
     print(f"\n打包完成！可执行文件：{exe_path}")
 
     if not args.onefile and not args.no_zip and os.path.isdir(out_dir):
-        zip_path = os.path.join(ROOT, "dist", f"NextTrans-v{APP_VERSION}-win64.zip")
+        zip_path = os.path.join(ROOT, "dist", f"KotoDeck-v{APP_VERSION}-win64.zip")
         make_release_zip(out_dir, zip_path)
         mb = os.path.getsize(zip_path) / (1024 * 1024)
         h = hashlib.sha256()

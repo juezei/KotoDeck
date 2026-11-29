@@ -27,7 +27,7 @@ let _scanResults = [];
 function openScanWizard() {
   openModal('📁 批量扫盘导入游戏库', `
     <div class="meta" style="margin-bottom:10px">
-      选择一个存放多款游戏的总目录（如 <code>D:\\Galgame</code>），NextTrans 会递归识别所有 Ren'Py / RPG Maker / TyranoScript / Unity 游戏，并通过<strong>内部硬指纹 + 剧情内容指纹</strong>自动发现改名换版本的老游戏。
+      选择一个存放多款游戏的总目录（如 <code>D:\\Galgame</code>），KotoDeck 会递归识别所有 Ren'Py / RPG Maker / TyranoScript / Unity 游戏，并通过<strong>内部硬指纹 + 剧情内容指纹</strong>自动发现改名换版本的老游戏。
     </div>
     <div class="row" style="margin-bottom:10px">
       <input id="scanRootInput" class="grow" placeholder="选择或粘贴游戏总目录路径..." />
@@ -409,7 +409,7 @@ async function pollStatusBar() {
       } else if (activeTasks > 0) {
         sbRun.textContent = `⚙️ 正在执行 ${activeTasks} 个后台任务`;
       } else {
-        sbRun.textContent = 'NextTrans 就绪';
+        sbRun.textContent = 'KotoDeck 就绪';
       }
     }
     if ($('taskCount')) $('taskCount').textContent = activeTasks;

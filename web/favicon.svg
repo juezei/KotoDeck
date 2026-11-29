@@ -6,5 +6,5 @@
     </linearGradient>
   </defs>
   <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#g)" stroke="#bae6fd" stroke-width="4"/>
-  <text x="64" y="83" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="58" fill="#f8fafc" letter-spacing="-2">NT</text>
+  <text x="64" y="83" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="56" fill="#f8fafc" letter-spacing="-2">KD</text>
 </svg>

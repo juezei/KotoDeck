@@ -39,7 +39,7 @@ def open_app_window(url):
     try:
         import webview  # 原生桌面窗口（Windows WebView2，不启动浏览器）
         webview.create_window(
-            "NextTrans — 双轨游戏翻译工作台",
+            "KotoDeck — 本地游戏启动器 & 智能翻译管理器",
             url,
             width=1220,
             height=820,
