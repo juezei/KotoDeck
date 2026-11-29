@@ -35,7 +35,18 @@ function fmtMonth(p) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-const NT_TOKEN = (document.querySelector('meta[name="nt-token"]')?.content || '').trim();
+const NT_TOKEN = (() => {
+  const fromMeta = (document.querySelector('meta[name="nt-token"]')?.content || '').trim();
+  if (fromMeta) return fromMeta;
+  const u = new URLSearchParams(location.search);
+  const fromQs = (u.get('token') || '').trim();
+  if (fromQs) {
+    try { sessionStorage.setItem('nt_token', fromQs); } catch (_) {}
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
+    return fromQs;
+  }
+  try { return (sessionStorage.getItem('nt_token') || '').trim(); } catch (_) { return ''; }
+})();
 
 async function api(url, body) {
   const headers = {};

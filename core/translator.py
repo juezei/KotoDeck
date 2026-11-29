@@ -553,10 +553,12 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
 
 
 _RUNTIME_LOCK = threading.Lock()
+_INFLIGHT_LOCK = threading.Lock()
+_INFLIGHT_EVENTS = {}  # (project_id, src) -> threading.Event
 
 
 def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto"):
-    """运行期实时翻译（低延迟、小批量）：先查项目缓存，未命中再调 LLM / Google，并落盘回写缓存。"""
+    """运行期实时翻译（低延迟、小批量、支持 singleflight 防并发重复调 LLM）：先查缓存，未命中再调 LLM / Google，并落盘回写。"""
     clean = []
     seen = set()
     for t in (texts or []):
@@ -586,64 +588,102 @@ def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="aut
     if not missing:
         return {"translations": result, "newly_translated": 0}
 
-    pre_missing, dnt_by_idx = [], {}
-    for i, src in enumerate(missing):
-        pre_s, saved_dnt = apply_pre_rules(src, rules)
-        pre_missing.append(pre_s)
-        if saved_dnt:
-            dnt_by_idx[i] = saved_dnt
+    # singleflight：按 (project_id, src) 去重并发请求，同一文本只触发一次 LLM 调用
+    own_missing, own_events, wait_events = [], {}, []
+    with _INFLIGHT_LOCK:
+        # 二次检查缓存，避免刚好在进锁前已被其他线程写入
+        cache2 = proj.load_cache()
+        for src in missing:
+            hit2 = cache2.get(src)
+            if hit2 and not validate(src, hit2, engine=engine, source_lang=src_lang):
+                result[src] = hit2
+                continue
+            key = (proj.id, src)
+            ev = _INFLIGHT_EVENTS.get(key)
+            if ev is not None:
+                wait_events.append((src, ev))
+            else:
+                new_ev = threading.Event()
+                _INFLIGHT_EVENTS[key] = new_ev
+                own_events[key] = new_ev
+                own_missing.append(src)
 
     new_map = {}
-    eng = (cfg.get("engine") or "llm").lower()
-    proto = (cfg.get("protocol") or "openai").lower()
-    has_llm = (eng != "google") and (proto == "ollama" or bool(cfg.get("api_key")))
-
-    if has_llm:
+    if own_missing:
         try:
-            glossary = load_json(proj.glossary_path, [])
-            g_lines = [f"{g['name']}={g['zh']}" for g in glossary if isinstance(g, dict) and g.get("name") and g.get("zh")][:40]
-            terms = load_json(proj.terms_path, {})
-            t_lines = [f"{k}={v}" for k, v in list(terms.items())[:40] if k and v] if isinstance(terms, dict) else []
-            hint = ""
-            if g_lines:
-                hint += "角色译名：" + "，".join(g_lines) + "\n"
-            if t_lines:
-                hint += "固定术语：" + "，".join(t_lines) + "\n"
-            payload = [{"id": str(i), "text": s} for i, s in enumerate(pre_missing)]
-            msgs = [
-                {"role": "system", "content": build_system_prompt(cfg, src_lang)},
-                {"role": "user", "content": (
-                    f"{hint}请将下面 JSON 数组中的 text 翻译为自然简体中文，保留所有占位符和格式标签。"
-                    f"严格返回等长 JSON 数组 [{{\"id\":\"0\",\"dst\":\"译文\"}}]，不要输出任何多余解释：\n"
-                    + json.dumps(payload, ensure_ascii=False)
-                )},
-            ]
-            rt_cfg = dict(cfg)
-            rt_cfg["timeout"] = min(int(cfg.get("timeout") or 30), 25)
-            raw = call_llm(rt_cfg, msgs)
-            by_id = parse_json_array(raw)
-            for i, src in enumerate(missing):
-                dst = (by_id.get(str(i)) or "").strip()
-                dst = apply_post_rules(dst, rules, dnt_by_idx.get(i))
-                if dst and not validate(src, dst, engine=engine, source_lang=src_lang):
-                    new_map[src] = dst
-        except Exception as e:
-            sys.stderr.write(f"[NextTrans] runtime LLM fallback to google: {e}\n")
-    # 剩余未译项用 Google 免费翻译兜底（保证局内实时响应）
-    for i, src in enumerate(missing):
-        if src in new_map:
-            continue
-        try:
-            raw_g = google_translate(pre_missing[i], engine=engine, source_lang=src_lang)
-            dst = apply_post_rules(raw_g, rules, dnt_by_idx.get(i))
-            if dst and not validate(src, dst, engine=engine, source_lang=src_lang):
-                new_map[src] = dst
-        except Exception:
-            pass
+            pre_missing, dnt_by_idx = [], {}
+            for i, src in enumerate(own_missing):
+                pre_s, saved_dnt = apply_pre_rules(src, rules)
+                pre_missing.append(pre_s)
+                if saved_dnt:
+                    dnt_by_idx[i] = saved_dnt
 
-    if new_map:
-        proj.update_cache(new_map, source=source, status="auto", respect_locked=True)
-        result.update(new_map)
+            eng = (cfg.get("engine") or "llm").lower()
+            proto = (cfg.get("protocol") or "openai").lower()
+            has_llm = (eng != "google") and (proto == "ollama" or bool(cfg.get("api_key")))
+
+            if has_llm:
+                try:
+                    glossary = load_json(proj.glossary_path, [])
+                    g_lines = [f"{g['name']}={g['zh']}" for g in glossary if isinstance(g, dict) and g.get("name") and g.get("zh")][:40]
+                    terms = load_json(proj.terms_path, {})
+                    t_lines = [f"{k}={v}" for k, v in list(terms.items())[:40] if k and v] if isinstance(terms, dict) else []
+                    hint = ""
+                    if g_lines:
+                        hint += "角色译名：" + "，".join(g_lines) + "\n"
+                    if t_lines:
+                        hint += "固定术语：" + "，".join(t_lines) + "\n"
+                    payload = [{"id": str(i), "text": s} for i, s in enumerate(pre_missing)]
+                    msgs = [
+                        {"role": "system", "content": build_system_prompt(cfg, src_lang)},
+                        {"role": "user", "content": (
+                            f"{hint}请将下面 JSON 数组中的 text 翻译为自然简体中文，保留所有占位符和格式标签。"
+                            f"严格返回等长 JSON 数组 [{{\"id\":\"0\",\"dst\":\"译文\"}}]，不要输出任何多余解释：\n"
+                            + json.dumps(payload, ensure_ascii=False)
+                        )},
+                    ]
+                    rt_cfg = dict(cfg)
+                    rt_cfg["timeout"] = min(int(cfg.get("timeout") or 30), 25)
+                    raw = call_llm(rt_cfg, msgs)
+                    by_id = parse_json_array(raw)
+                    for i, src in enumerate(own_missing):
+                        dst = (by_id.get(str(i)) or "").strip()
+                        dst = apply_post_rules(dst, rules, dnt_by_idx.get(i))
+                        if dst and not validate(src, dst, engine=engine, source_lang=src_lang):
+                            new_map[src] = dst
+                except Exception as e:
+                    sys.stderr.write(f"[NextTrans] runtime LLM fallback to google: {e}\n")
+            # 剩余未译项用 Google 免费翻译兜底（保证局内实时响应）
+            for i, src in enumerate(own_missing):
+                if src in new_map:
+                    continue
+                try:
+                    raw_g = google_translate(pre_missing[i], engine=engine, source_lang=src_lang)
+                    dst = apply_post_rules(raw_g, rules, dnt_by_idx.get(i))
+                    if dst and not validate(src, dst, engine=engine, source_lang=src_lang):
+                        new_map[src] = dst
+                except Exception:
+                    pass
+
+            if new_map:
+                proj.update_cache(new_map, source=source, status="auto", respect_locked=True)
+                result.update(new_map)
+        finally:
+            with _INFLIGHT_LOCK:
+                for key, ev in own_events.items():
+                    if _INFLIGHT_EVENTS.get(key) is ev:
+                        del _INFLIGHT_EVENTS[key]
+                    ev.set()
+
+    if wait_events:
+        for _, ev in wait_events:
+            ev.wait(timeout=30.0)
+        latest = proj.load_cache()
+        for src, _ in wait_events:
+            hit = latest.get(src)
+            if hit and not validate(src, hit, engine=engine, source_lang=src_lang):
+                result[src] = hit
+
     return {"translations": result, "newly_translated": len(new_map)}
 
 

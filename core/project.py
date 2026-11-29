@@ -28,10 +28,30 @@ def make_project_id(game_dir):
     return f"{slug}_{h}"
 
 
+PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9_\u4e00-\u9fff-]{1,80}$")
+
+
+def validate_project_id(project_id):
+    """严格校验 project_id，阻止 ../、绝对路径、盘符与非法分隔符。"""
+    if not isinstance(project_id, str):
+        raise ValueError("无效的 project_id")
+    pid = project_id.strip()
+    if not pid or pid in (".", "..") or not PROJECT_ID_RE.fullmatch(pid):
+        raise ValueError(f"非法的 project_id：{project_id!r}")
+    root_real = os.path.realpath(PROJECTS_DIR)
+    target_real = os.path.realpath(os.path.join(root_real, pid))
+    try:
+        if os.path.commonpath([root_real, target_real]) != root_real or target_real == root_real:
+            raise ValueError(f"project_id 路径越界：{project_id!r}")
+    except ValueError as e:
+        raise ValueError(f"project_id 路径越界：{project_id!r}") from e
+    return pid
+
+
 class Project:
     def __init__(self, project_id):
-        self.id = project_id
-        self.dir = os.path.join(PROJECTS_DIR, project_id)
+        self.id = validate_project_id(project_id)
+        self.dir = os.path.realpath(os.path.join(PROJECTS_DIR, self.id))
         os.makedirs(self.dir, exist_ok=True)
         self.meta_path = os.path.join(self.dir, "meta.json")
         self.contexts_path = os.path.join(self.dir, "dialogue_contexts.json")

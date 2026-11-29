@@ -282,9 +282,20 @@ class RPGMakerAdapter(EngineAdapter):
                 removed.append(os.path.basename(p))
         pjs = os.path.join(jdir, "plugins.js")
         bak = pjs + ".ntbak"
+        if os.path.isfile(pjs):
+            with open(pjs, "r", encoding="utf-8-sig") as f:
+                raw = f.read()
+            if f'"{PLUGIN_NAME}"' in raw:
+                new_raw = re.sub(
+                    r',?\s*\{\s*"name"\s*:\s*"NextTransLoader"[^}]*\}\s*,?',
+                    lambda m: "," if (m.group(0).lstrip().startswith(",") and m.group(0).rstrip().endswith(",")) else "\n",
+                    raw,
+                )
+                with open(pjs, "w", encoding="utf-8") as f:
+                    f.write(new_raw)
+                removed.append("removed NextTransLoader from plugins.js")
         if os.path.exists(bak):
-            shutil.move(bak, pjs)
-            removed.append("restored plugins.js")
+            os.remove(bak)
         proj.save_meta(hook_installed=False)
         return {"removed": removed}
 

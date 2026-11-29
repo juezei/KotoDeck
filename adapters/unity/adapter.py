@@ -136,13 +136,17 @@ class UnityAdapter(EngineAdapter):
 
         ini_configured = False
         ini_path = os.path.join(root, XUNITY_INI_REL)
+        patch_meta_path = ini_path + ".ntpatch.json"
         if configure_custom_endpoint and os.path.isfile(ini_path):
-            bak_path = ini_path + ".ntbak"
-            if not os.path.exists(bak_path):
-                shutil.copy2(ini_path, bak_path)
             cp = configparser.RawConfigParser()
             cp.optionxform = str
             cp.read(ini_path, encoding="utf-8-sig")
+            if not os.path.exists(patch_meta_path):
+                prev_meta = {
+                    "prev_endpoint": cp.get("Service", "Endpoint", fallback=None),
+                    "prev_custom_url": cp.get("Custom", "Url", fallback=None),
+                }
+                save_json(patch_meta_path, prev_meta)
             if not cp.has_section("Service"):
                 cp.add_section("Service")
             cp.set("Service", "Endpoint", "CustomTranslate")
@@ -170,8 +174,35 @@ class UnityAdapter(EngineAdapter):
             os.remove(out_p)
             removed.append(OUT_REL)
         ini_path = os.path.join(root, XUNITY_INI_REL)
+        patch_meta_path = ini_path + ".ntpatch.json"
         bak_path = ini_path + ".ntbak"
-        if os.path.exists(bak_path):
+        if os.path.isfile(ini_path) and os.path.isfile(patch_meta_path):
+            meta = load_json(patch_meta_path, {})
+            cp = configparser.RawConfigParser()
+            cp.optionxform = str
+            cp.read(ini_path, encoding="utf-8-sig")
+            if cp.has_section("Service"):
+                if meta.get("prev_endpoint") is not None:
+                    cp.set("Service", "Endpoint", meta["prev_endpoint"])
+                else:
+                    cp.remove_option("Service", "Endpoint")
+                if not cp.options("Service"):
+                    cp.remove_section("Service")
+            if cp.has_section("Custom"):
+                if meta.get("prev_custom_url") is not None:
+                    cp.set("Custom", "Url", meta["prev_custom_url"])
+                else:
+                    cp.remove_option("Custom", "Url")
+                if not cp.options("Custom"):
+                    cp.remove_section("Custom")
+            import io as _io
+            buf = _io.StringIO()
+            cp.write(buf, space_around_delimiters=False)
+            with open(ini_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(buf.getvalue().rstrip("\n") + "\n")
+            os.remove(patch_meta_path)
+            removed.append("reverted NextTrans keys in AutoTranslatorConfig.ini")
+        elif os.path.exists(bak_path):
             shutil.move(bak_path, ini_path)
             removed.append("restored AutoTranslatorConfig.ini")
         proj.save_meta(hook_installed=False)

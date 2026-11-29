@@ -3,11 +3,18 @@
     "use strict";
     var LIVE_URL = "__LIVE_URL__";
     var PROJECT_ID = "__PROJECT_ID__";
+    var CAPTURE_MISSED = __CAPTURE_MISSED__;
+    var MAX_RETRIES = 3;
+    var MAX_QUEUE = 80;
     var dict = {};
     var livePending = [];
-    var liveAsked = Object.create(null);
+    var liveInflight = Object.create(null);
+    var liveDone = Object.create(null);
+    var liveRetries = Object.create(null);
+    var liveFailed = Object.create(null);
     var liveTimer = null;
     var liveBackoffUntil = 0;
+    var consecutiveFails = 0;
     var RE_CJK = /[\u4e00-\u9fff]/;
     var RE_NEED = /[A-Za-z]{2,}|[\u3040-\u30ff]|[\uac00-\ud7af]/;
 
@@ -25,50 +32,100 @@
         }
     }
 
+    function requeueOnFailure(batch) {
+        consecutiveFails = Math.min(consecutiveFails + 1, 5);
+        var delay = Math.min(30000, 3000 * Math.pow(2, consecutiveFails - 1));
+        liveBackoffUntil = Date.now() + delay;
+        for (var i = 0; i < batch.length; i++) {
+            var k = batch[i];
+            delete liveInflight[k];
+            if (liveDone[k]) continue;
+            var cnt = (liveRetries[k] || 0) + 1;
+            liveRetries[k] = cnt;
+            if (cnt <= MAX_RETRIES) {
+                if (livePending.length < MAX_QUEUE && livePending.indexOf(k) < 0) {
+                    livePending.push(k);
+                }
+            } else {
+                liveFailed[k] = 1;
+            }
+        }
+        if (livePending.length && !liveTimer) {
+            liveTimer = setTimeout(flushLive, delay + 50);
+        }
+    }
+
     function flushLive() {
         liveTimer = null;
-        if (!LIVE_URL || !PROJECT_ID || !livePending.length) return;
-        if (Date.now() < liveBackoffUntil) return;
+        if (!CAPTURE_MISSED || !LIVE_URL || !PROJECT_ID || !livePending.length) return;
+        var now = Date.now();
+        if (now < liveBackoffUntil) {
+            liveTimer = setTimeout(flushLive, Math.max(200, liveBackoffUntil - now + 50));
+            return;
+        }
         var batch = livePending.splice(0, 8);
+        for (var i = 0; i < batch.length; i++) liveInflight[batch[i]] = 1;
+        var settled = false;
+        function finishFail() {
+            if (settled) return;
+            settled = true;
+            requeueOnFailure(batch);
+        }
         try {
             var xhr = new XMLHttpRequest();
             xhr.open("POST", LIVE_URL.replace(/\/+$/, "") + "/api/runtime/translate", true);
             xhr.setRequestHeader("Content-Type", "application/json");
             xhr.timeout = 12000;
             xhr.onreadystatechange = function () {
-                if (xhr.readyState !== 4) return;
+                if (xhr.readyState !== 4 || settled) return;
                 if (xhr.status === 200) {
+                    settled = true;
+                    consecutiveFails = 0;
+                    var trs = {};
                     try {
                         var res = JSON.parse(xhr.responseText || "{}");
-                        var trs = res.translations || {};
-                        Object.keys(trs).forEach(function (k) {
-                            if (trs[k]) dict[k] = trs[k];
-                        });
-                    } catch (e) {}
+                        trs = res.translations || {};
+                    } catch (e) {
+                        requeueOnFailure(batch);
+                        return;
+                    }
+                    var missing = [];
+                    for (var j = 0; j < batch.length; j++) {
+                        var src = batch[j];
+                        delete liveInflight[src];
+                        if (trs[src]) {
+                            dict[src] = trs[src];
+                            liveDone[src] = 1;
+                        } else {
+                            missing.push(src);
+                        }
+                    }
+                    if (missing.length) requeueOnFailure(missing);
+                    else if (livePending.length && !liveTimer) {
+                        liveTimer = setTimeout(flushLive, 350);
+                    }
                 } else {
-                    liveBackoffUntil = Date.now() + 15000;
-                }
-                if (livePending.length && Date.now() >= liveBackoffUntil) {
-                    liveTimer = setTimeout(flushLive, 350);
+                    finishFail();
                 }
             };
-            xhr.onerror = xhr.ontimeout = function () {
-                liveBackoffUntil = Date.now() + 15000;
-            };
+            xhr.onerror = xhr.ontimeout = finishFail;
             xhr.send(JSON.stringify({ project_id: PROJECT_ID, texts: batch }));
         } catch (e) {
-            liveBackoffUntil = Date.now() + 15000;
+            finishFail();
         }
     }
 
     function queueLive(text) {
-        if (!LIVE_URL || !PROJECT_ID || Date.now() < liveBackoffUntil) return;
+        if (!CAPTURE_MISSED || !LIVE_URL || !PROJECT_ID) return;
         if (!text || text.length < 2 || text.length > 360) return;
         if (RE_CJK.test(text) || !RE_NEED.test(text)) return;
-        if (liveAsked[text] || livePending.length >= 80) return;
-        liveAsked[text] = 1;
+        if (liveDone[text] || liveInflight[text] || liveFailed[text]) return;
+        if (livePending.indexOf(text) >= 0 || livePending.length >= MAX_QUEUE) return;
         livePending.push(text);
-        if (!liveTimer) liveTimer = setTimeout(flushLive, 300);
+        if (!liveTimer) {
+            var wait = Math.max(300, liveBackoffUntil - Date.now());
+            liveTimer = setTimeout(flushLive, wait);
+        }
     }
 
     function tr(text) {

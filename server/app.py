@@ -45,8 +45,33 @@ TASKS_LOCK = threading.Lock()
 LIVE_LOCK = threading.Lock()
 LIVE_RECENT = {}      # project_id -> list[{"src": str, "dst": str, "ts": float}]
 LIVE_OVERRIDES = {}   # project_id -> list[{"src": str, "dst": str, "ts": float}]
+RATE_LOCK = threading.Lock()
+RUNTIME_RATE_BUCKETS = {}  # client_ip -> list[timestamp]
+RUNTIME_RATE_LIMIT_PER_MIN = 60
+RUNTIME_MAX_BODY_BYTES = 64 * 1024
+API_MAX_BODY_BYTES = 16 * 1024 * 1024
 LAST_PING = 0.0
 API_TOKEN = os.environ.get("NEXTTRANS_API_TOKEN") or secrets.token_urlsafe(24)
+
+
+class PayloadTooLargeError(Exception):
+    pass
+
+
+def _check_runtime_rate_limit(client_ip):
+    """滑动窗口速率限制：每分钟每 IP 最多 RUNTIME_RATE_LIMIT_PER_MIN 次 Runtime 请求。"""
+    now = time.time()
+    cutoff = now - 60.0
+    with RATE_LOCK:
+        bucket = RUNTIME_RATE_BUCKETS.get(client_ip)
+        if bucket is None:
+            bucket = []
+            RUNTIME_RATE_BUCKETS[client_ip] = bucket
+        bucket[:] = [t for t in bucket if t > cutoff]
+        if len(bucket) >= RUNTIME_RATE_LIMIT_PER_MIN:
+            return False
+        bucket.append(now)
+        return True
 
 
 def _mask_secret(val):
@@ -482,6 +507,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def _is_loopback_client(self):
+        ip = (self.client_address[0] if self.client_address else "") or ""
+        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
     def _is_runtime_path(self, path=None):
         p = (path if path is not None else self.path).partition("?")[0]
         return p.startswith("/api/runtime/") or p == "/api/xunity/translate"
@@ -495,14 +524,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return True
         return False
 
+    def _extract_token(self):
+        tok = (self.headers.get("X-NT-Token") or "").strip()
+        if tok:
+            return tok
+        _, _, qs = self.path.partition("?")
+        if qs:
+            params = urllib.parse.parse_qs(qs)
+            return (params.get("token") or [""])[0].strip()
+        return ""
+
     def _check_auth(self, path, is_post=False):
         if not path.startswith("/api/"):
             return True
         if self._is_runtime_path(path):
+            # 本机回环游戏免 Token，非本机（LAN）必须携带有效 Token
+            if not self._is_loopback_client():
+                tok = self._extract_token()
+                if not tok or not secrets.compare_digest(tok, API_TOKEN):
+                    self._send_json(401, {"error": "unauthorized"})
+                    return False
+            ip = (self.client_address[0] if self.client_address else "unknown")
+            if not _check_runtime_rate_limit(ip):
+                self._send_json(429, {"error": "rate limit exceeded"})
+                return False
             return True
         if not is_post and self._is_public_get(path):
             return True
-        tok = (self.headers.get("X-NT-Token") or "").strip()
+        tok = self._extract_token()
         if not tok or not secrets.compare_digest(tok, API_TOKEN):
             self._send_json(401, {"error": "unauthorized"})
             return False
@@ -518,8 +567,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json(self):
+    def _read_json(self, max_bytes=None):
+        limit = max_bytes if max_bytes is not None else (
+            RUNTIME_MAX_BODY_BYTES if self._is_runtime_path() else API_MAX_BODY_BYTES
+        )
         n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > limit:
+            raise PayloadTooLargeError(f"请求体过大（上限 {limit} 字节）")
         return json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
 
     def do_OPTIONS(self):
@@ -544,11 +598,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         fp = os.path.join(WEB_DIR, "index.html")
         with open(fp, "r", encoding="utf-8") as f:
             html = f.read()
-        meta_tag = f'<meta name="nt-token" content="{API_TOKEN}">'
-        if "</head>" in html:
-            html = html.replace("</head>", f"  {meta_tag}\n</head>", 1)
-        else:
-            html = meta_tag + html
+        # 仅向本机回环客户端注入 API Token，LAN 匿名访问绝不暴露 Token
+        if self._is_loopback_client():
+            meta_tag = f'<meta name="nt-token" content="{API_TOKEN}">'
+            if "</head>" in html:
+                html = html.replace("</head>", f"  {meta_tag}\n</head>", 1)
+            else:
+                html = meta_tag + html
         body = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -591,7 +647,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not pid:
                     st = _load_settings()
                     pid = st.get("last_project_id") or "_xunity_default"
-                proj = Project(pid)
+                try:
+                    proj = Project(pid)
+                except ValueError as e:
+                    return self._send_json(400, {"error": str(e)})
                 cfg = _load_settings()
                 res = translate_runtime_texts(proj, [text], cfg, source="xunity", source_lang=src_lang)
                 translated = (res.get("translations") or {}).get(text) or text
@@ -620,7 +679,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pid = (params.get("project_id") or [""])[0].strip()
             if not pid:
                 return self._send_json(400, {"error": "missing project_id"})
-            proj = Project(pid)
+            try:
+                proj = Project(pid)
+            except ValueError as e:
+                return self._send_json(400, {"error": str(e)})
             merged = {s: d for s, d in proj.load_cache().items() if not validate(s, d)}
             for ch in load_json(proj.glossary_path, []):
                 nm, zh = ch.get("name", ""), (ch.get("zh") or "").strip()
@@ -648,7 +710,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json(200, view) if view else self._send_json(404, {"error": "task not found"})
         parts = [p for p in path.split("/") if p]
         if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
-            proj, sub = Project(parts[2]), parts[3]
+            try:
+                proj = Project(parts[2])
+            except ValueError as e:
+                return self._send_json(400, {"error": str(e)})
+            sub = parts[3]
             if sub == "save-dirs":
                 return self._send_json(200, detect_save_dirs(proj))
             if sub == "estimate":
@@ -1328,6 +1394,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         tid = start_bg_task(lambda cb, stop_ev: translate_project(proj, cfg, progress_cb=cb, stop_event=stop_ev))
                     return self._send_json(200, {"task_id": tid})
             self._send_json(404, {"error": "unknown endpoint"})
+        except PayloadTooLargeError as e:
+            self._send_json(413, {"error": str(e)})
+        except ValueError as e:
+            self._send_json(400, {"error": str(e)})
         except Exception as e:
             self._send_json(500, {"error": str(e)})
 

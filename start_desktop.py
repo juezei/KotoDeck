@@ -103,7 +103,7 @@ def main():
     t.start()
     wait_port_ready(port, timeout=8.0)
     if args.lan:
-        print(f"手机/平板局域网访问地址：http://{get_lan_ip()}:{port}")
+        print(f"手机/平板局域网访问地址：http://{get_lan_ip()}:{port}/?token={srv_app.API_TOKEN}")
     mode = open_app_window(url)
     if mode == "heartbeat":
         # 等待窗口加载并发出心跳；窗口打开期间持续保活，关闭窗口超过 10 秒后自动静默退出

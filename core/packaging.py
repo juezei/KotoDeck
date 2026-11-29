@@ -104,7 +104,7 @@ def export_standalone_patch(proj, out_zip=None):
             zf.writestr("data/nexttrans_dict.json", json.dumps(merged, ensure_ascii=False, indent=2).encode("utf-8"))
             tpl_p = os.path.join(RESOURCE_DIR, "adapters", "tyrano", "loader_template.js")
             with open(tpl_p, "r", encoding="utf-8") as f:
-                code = f.read().replace("__LIVE_URL__", "").replace("__PROJECT_ID__", "")
+                code = f.read().replace("__LIVE_URL__", "").replace("__PROJECT_ID__", "").replace("__CAPTURE_MISSED__", "false")
             zf.writestr("tyrano/nexttrans_loader.js", code.encode("utf-8"))
             readme = (
                 "NextTrans 独立汉化补丁（TyranoScript）\n"

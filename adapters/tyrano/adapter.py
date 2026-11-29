@@ -8,7 +8,9 @@ from core.common import load_json, save_json, unique_source_texts, validate
 
 LOADER_REL = os.path.join("tyrano", "nexttrans_loader.js")
 DICT_REL = os.path.join("data", "nexttrans_dict.json")
-SCRIPT_TAG = '<script src="./tyrano/nexttrans_loader.js"></script>'
+SCRIPT_TAG = '<!-- NextTrans:BEGIN --><script src="./tyrano/nexttrans_loader.js"></script><!-- NextTrans:END -->'
+RE_NT_BLOCK = re.compile(r"\s*<!-- NextTrans:BEGIN -->[\s\S]*?<!-- NextTrans:END -->\s*")
+RE_NT_LEGACY_TAG = re.compile(r'\s*<script\s+src=["\']\./tyrano/nexttrans_loader\.js["\']\s*></script>\s*', re.I)
 
 RE_LABEL = re.compile(r"^\*([A-Za-z0-9_\-]+)")
 RE_ATTR = re.compile(r'([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s\]]+))')
@@ -218,7 +220,12 @@ class TyranoAdapter(EngineAdapter):
         tpl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.js")
         live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
         with open(tpl, "r", encoding="utf-8") as f:
-            code = f.read().replace("__LIVE_URL__", live_url).replace("__PROJECT_ID__", proj.id)
+            code = (
+                f.read()
+                .replace("__LIVE_URL__", live_url)
+                .replace("__PROJECT_ID__", proj.id)
+                .replace("__CAPTURE_MISSED__", "true" if capture_missed else "false")
+            )
         loader_path = os.path.join(root, LOADER_REL)
         os.makedirs(os.path.dirname(loader_path), exist_ok=True)
         with open(loader_path, "w", encoding="utf-8") as f:
@@ -254,9 +261,17 @@ class TyranoAdapter(EngineAdapter):
                 removed.append(rel)
         idx_path = os.path.join(root, "index.html")
         bak_path = idx_path + ".ntbak"
+        if os.path.isfile(idx_path):
+            with open(idx_path, "r", encoding="utf-8-sig", errors="replace") as f:
+                html = f.read()
+            new_html = RE_NT_BLOCK.sub("\n", html)
+            new_html = RE_NT_LEGACY_TAG.sub("\n", new_html)
+            if new_html != html:
+                with open(idx_path, "w", encoding="utf-8") as f:
+                    f.write(new_html)
+                removed.append("removed NextTrans tag from index.html")
         if os.path.exists(bak_path):
-            shutil.move(bak_path, idx_path)
-            removed.append("restored index.html")
+            os.remove(bak_path)
         proj.save_meta(hook_installed=False)
         return {"removed": removed}
 

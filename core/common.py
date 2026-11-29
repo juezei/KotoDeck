@@ -5,7 +5,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.8.1"
 DEFAULT_UPDATE_REPO = "juezei/NextTrans"
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR
@@ -24,7 +24,7 @@ LATIN_PHRASE_RE = re.compile(r"[A-Za-z]{2,}(?:[\s'-]+[A-Za-z]+){2,}")
 
 
 def detect_source_lang(texts):
-    """根据文本样本自动识别主要源语言：ja / ko / en。"""
+    """根据文本样本自动识别主要源语言：ja / ko / en（兼容短句，如 本当に？ / 정말?）。"""
     kana = hangul = latin = 0
     for t in texts or []:
         if not isinstance(t, str):
@@ -32,9 +32,9 @@ def detect_source_lang(texts):
         kana += len(KANA_RE.findall(t))
         hangul += len(HANGUL_RE.findall(t))
         latin += len(re.findall(r"[A-Za-z]", t))
-    if kana >= 10 and kana * 3 >= latin:
+    if kana >= 1 and (kana >= latin or (kana >= 2 and kana * 3 >= latin)):
         return "ja"
-    if hangul >= 10 and hangul * 3 >= latin:
+    if hangul >= 1 and (hangul >= latin or (hangul >= 2 and hangul * 3 >= latin)):
         return "ko"
     return "en"
 
