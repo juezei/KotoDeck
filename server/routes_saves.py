@@ -1,0 +1,111 @@
+"""存档备份与云同步路由模块（从 server/app.py 解耦）。"""
+import os
+import urllib.parse
+
+from core.project import Project
+from core.saves import (
+    create_backup,
+    delete_backup,
+    get_vault_dir,
+    list_backups,
+    make_cloud_backend,
+    restore_backup,
+    sync_cloud,
+)
+from server.settings_store import is_masked
+
+
+def handle_saves_get(handler, path, qs, *, load_settings_fn) -> bool:
+    if path == "/api/saves":
+        params = urllib.parse.parse_qs(qs)
+        pid = (params.get("project_id") or [""])[0].strip()
+        st = load_settings_fn()
+        vdir = get_vault_dir(st.get("save_backup_dir"))
+        handler._send_json(200, {"vault_dir": vdir, "backups": list_backups(vdir, project_id=pid)})
+        return True
+    return False
+
+
+def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
+    if path == "/api/saves/backup":
+        pid = (body.get("project_id") or "").strip()
+        if not pid:
+            handler._send_json(400, {"error": "请先选择要备份的游戏"})
+            return True
+        st = load_settings_fn()
+        meta = create_backup(
+            Project(pid),
+            st.get("save_backup_dir"),
+            save_dir=body.get("save_dir", ""),
+            note=body.get("note", ""),
+            game_version=body.get("game_version", ""),
+        )
+        handler._send_json(200, {"backup": meta})
+        return True
+
+    if path == "/api/saves/restore":
+        snap_id = (body.get("snap_id") or "").strip()
+        tpid = (body.get("target_project_id") or "").strip()
+        if not snap_id or not tpid:
+            handler._send_json(400, {"error": "缺少快照 ID 或目标游戏"})
+            return True
+        st = load_settings_fn()
+        res = restore_backup(
+            st.get("save_backup_dir"),
+            snap_id,
+            Project(tpid),
+            target_dir=body.get("target_dir", ""),
+            safety_backup=bool(body.get("safety_backup", True)),
+        )
+        handler._send_json(200, {"result": res})
+        return True
+
+    if path == "/api/saves/delete":
+        snap_id = (body.get("snap_id") or "").strip()
+        st = load_settings_fn()
+        handler._send_json(200, {"result": delete_backup(st.get("save_backup_dir"), snap_id)})
+        return True
+
+    if path == "/api/saves/open-vault":
+        st = load_settings_fn()
+        vdir = get_vault_dir(st.get("save_backup_dir"))
+        if os.path.isdir(vdir):
+            os.startfile(vdir)
+        handler._send_json(200, {"result": {"opened": vdir}})
+        return True
+
+    if path == "/api/saves/cloud/test":
+        st = load_settings_fn()
+        cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
+        handler._send_json(200, make_cloud_backend(cfg).test())
+        return True
+
+    if path == "/api/saves/cloud/sync":
+        st = load_settings_fn()
+        cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
+        res = sync_cloud(
+            cfg.get("save_backup_dir"),
+            cfg,
+            direction=body.get("direction") or "both",
+            project_id=(body.get("project_id") or "").strip(),
+        )
+        handler._send_json(200, {"result": res})
+        return True
+
+    if path == "/api/saves/cloud/list":
+        st = load_settings_fn()
+        cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
+        handler._send_json(200, {"files": make_cloud_backend(cfg).list_files()})
+        return True
+
+    if path == "/api/saves/cloud/delete":
+        st = load_settings_fn()
+        fn = (body.get("filename") or "").strip()
+        if not fn:
+            handler._send_json(400, {"error": "缺少云端文件名"})
+            return True
+        make_cloud_backend(st).delete(fn)
+        handler._send_json(200, {"result": {"deleted": fn}})
+        return True
+
+    return False

@@ -118,6 +118,14 @@ def _extract_event_list(cmds, scene_id, entries):
 class RPGMakerAdapter(EngineAdapter):
     name = "rpgmaker"
     display_name = "RPG Maker MV/MZ"
+    capabilities = {
+        "runtime_translate": True,
+        "live_override": True,
+        "saves_backup": True,
+        "standalone_patch": True,
+        "font_config": True,
+        "tl_export": False,
+    }
 
     def detect(self, game_dir: str) -> bool:
         _, ddir, jdir = resolve_rm_dirs(game_dir)

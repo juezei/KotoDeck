@@ -45,6 +45,14 @@ def _meaningful(s):
 class TyranoAdapter(EngineAdapter):
     name = "tyrano"
     display_name = "TyranoScript"
+    capabilities = {
+        "runtime_translate": True,
+        "live_override": False,
+        "saves_backup": True,
+        "standalone_patch": True,
+        "font_config": True,
+        "tl_export": False,
+    }
 
     def detect(self, game_dir: str) -> bool:
         root = resolve_tyrano_root(game_dir)

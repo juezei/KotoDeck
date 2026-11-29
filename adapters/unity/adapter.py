@@ -56,6 +56,14 @@ def _parse_xunity_txt(path):
 class UnityAdapter(EngineAdapter):
     name = "unity"
     display_name = "Unity (BepInEx)"
+    capabilities = {
+        "runtime_translate": True,
+        "live_override": False,
+        "saves_backup": True,
+        "standalone_patch": True,
+        "font_config": False,
+        "tl_export": False,
+    }
 
     def detect(self, game_dir: str) -> bool:
         p = os.path.abspath(game_dir)

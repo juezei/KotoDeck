@@ -4,10 +4,20 @@
 class EngineAdapter:
     name = "base"
     display_name = "Base Engine"
+    capabilities = {
+        "runtime_translate": False,
+        "live_override": False,
+        "saves_backup": True,
+        "standalone_patch": True,
+        "font_config": False,
+        "tl_export": False,
+    }
+
+    def get_capabilities(self) -> dict:
+        return dict(self.capabilities)
 
     def detect(self, game_dir: str) -> bool:
         raise NotImplementedError
-
     def extract(self, proj, game_dir: str) -> dict:
         raise NotImplementedError
 

@@ -101,6 +101,37 @@ class Project:
     def get_cache_meta(self):
         with get_cache_lock(self.id):
             return self.cache_store.get_meta_map()
+    def resolve_cached(self, src, speaker="", scene_id="", prev_src="", next_src="", engine="", source_lang="", target_lang="zh-CN", exclude_sources=None):
+        with get_cache_lock(self.id):
+            return self.cache_store.resolve_translation(
+                src, speaker=speaker, scene_id=scene_id,
+                prev_src=prev_src, next_src=next_src,
+                engine=engine or self.meta.get("engine", ""),
+                source_lang=source_lang, target_lang=target_lang,
+                exclude_sources=exclude_sources,
+            )
+
+    def update_context_cache(self, items, source="llm", status="auto", respect_locked=True):
+        if not items:
+            return 0
+        eng = self.meta.get("engine", "")
+        norm_items = []
+        for it in items:
+            if isinstance(it, dict):
+                row = dict(it)
+                if not row.get("engine") and eng:
+                    row["engine"] = eng
+                norm_items.append(row)
+        with get_cache_lock(self.id):
+            return self.cache_store.upsert_context_many(norm_items, source=source, status=status, respect_locked=respect_locked)
+    def list_context_entries(self, src=None, limit=500):
+        with get_cache_lock(self.id):
+            return self.cache_store.list_context_entries(src=src, limit=limit)
+
+    def delete_context_entry(self, context_hash):
+        with get_cache_lock(self.id):
+            return self.cache_store.delete_context_entry(context_hash)
+
     def cover_path(self):
         cov = self.meta.get("cover", "")
         if not cov:
@@ -132,6 +163,7 @@ class Project:
             "translated": covered,
             "missing": len(srcs) - covered,
             "cache_size": len(cache),
+            "context_cache_size": self.cache_store.context_count(),
             "coverage_pct": round(covered / len(srcs) * 100, 2) if srcs else 0.0,
             "scenes": len(dc.get("scenes", [])),
             "ui_items": len(ui.get("items", [])),

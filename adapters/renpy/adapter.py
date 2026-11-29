@@ -30,6 +30,14 @@ def resolve_renpy_game_dir(path):
 class RenPyAdapter(EngineAdapter):
     name = "renpy"
     display_name = "Ren'Py"
+    capabilities = {
+        "runtime_translate": True,
+        "live_override": True,
+        "saves_backup": True,
+        "standalone_patch": True,
+        "font_config": True,
+        "tl_export": True,
+    }
 
     def detect(self, game_dir: str) -> bool:
         root, gdir = resolve_renpy_game_dir(game_dir)
