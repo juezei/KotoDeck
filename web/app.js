@@ -1,8 +1,8 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const ENGINE_LABELS = { renpy: "Ren'Py", rpgmaker: "RPG Maker MV/MZ", unity: "Unity (BepInEx)" };
+const ENGINE_LABELS = { renpy: "Ren'Py", rpgmaker: "RPG Maker MV/MZ", tyrano: "TyranoScript", unity: "Unity (BepInEx)" };
 
-let projects = [], curId = '', curView = 'current', curSubTab = 'pipe';
+let projects = [], curId = '', curView = 'library', curSubTab = 'pipe';
 let activeTask = '', settings = {}, curGlossary = [];
 let dictState = { q: '', filter: 'all', page: 1 };
 let libTagFilter = '', showTagBar = false;
@@ -155,8 +155,12 @@ async function saveFontOpts() {
 function switchView(v) {
   curView = v;
   document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-  ['current', 'library', 'saves', 'settings', 'prefs'].forEach(k => $('view_' + k).classList.toggle('active', k === v));
+  ['library', 'current', 'tasks', 'saves', 'settings', 'prefs'].forEach(k => {
+    const el = $('view_' + k);
+    if (el) el.classList.toggle('active', k === v);
+  });
   if (v === 'library') renderLibrary();
+  else if (v === 'tasks' && typeof renderTasksView === 'function') renderTasksView();
   else if (v === 'saves') renderSaves();
   else if (v === 'settings') renderSettings();
   else if (v === 'prefs') renderPrefs();
@@ -769,9 +773,11 @@ function renderLibrary() {
   const q = ($('libSearch').value || '').trim().toLowerCase();
   const flt = $('libFilter').value || 'all';
   const filtered = projects.filter(p => {
+    if (flt === 'favorite' && !p.favorite) return false;
+    if (flt === 'running' && !p.running) return false;
     if (flt === 'mounted' && !p.hook_installed) return false;
     if (flt === 'unmounted' && p.hook_installed) return false;
-    if (['renpy', 'rpgmaker', 'unity'].includes(flt) && p.engine !== flt) return false;
+    if (['renpy', 'rpgmaker', 'tyrano', 'unity'].includes(flt) && p.engine !== flt) return false;
     if (libTagFilter && !(p.tags || []).includes(libTagFilter)) return false;
     if (!q) return true;
     const hay = `${p.name} ${p.note || ''} ${(p.tags || []).join(' ')} ${p.game_dir} ${p.engine}`.toLowerCase();
@@ -781,8 +787,11 @@ function renderLibrary() {
   if (!filtered.length) {
     $('libraryBody').innerHTML = `<div class="card" style="text-align:center;padding:42px 20px">
       <div style="font-size:16px;margin-bottom:8px">${projects.length ? '没有匹配筛选条件的游戏' : '游戏库还是空的'}</div>
-      <div class="meta" style="margin-bottom:14px">点击上方「+ 添加游戏」或在「当前游戏」页面选择 Game.exe / 目录来添加</div>
-      <button onclick="pickGameFolder()">+ 添加游戏目录</button>
+      <div class="meta" style="margin-bottom:14px">点击「📁 批量扫盘」一次性导入整个游戏文件夹，或点击「+ 添加游戏」单独添加</div>
+      <div class="row" style="justify-content:center">
+        <button onclick="openScanWizard()">📁 批量扫盘导入</button>
+        <button class="sec" onclick="pickGameFolder()">+ 添加单个游戏</button>
+      </div>
     </div>`;
     return;
   }
@@ -795,7 +804,7 @@ function renderLibrary() {
     groups.get(m).push(p);
   });
 
-  const layout = localStorage.getItem('nexttrans_lib_layout') || 'list';
+  const layout = localStorage.getItem('nexttrans_lib_layout') || 'grid';
   $('btnLayoutList')?.classList.toggle('active', layout === 'list');
   $('btnLayoutGrid')?.classList.toggle('active', layout === 'grid');
 
@@ -815,24 +824,28 @@ function setLibLayout(mode) {
 }
 
 function renderLibGridCard(p) {
+  const playTxt = typeof formatPlayTime === 'function' ? formatPlayTime(p.play_seconds) : '';
   return `
-  <div class="lib-gcard ${p.id === curId ? 'is-current' : ''}">
-    <div class="lib-cover" onclick="enterWorkspace('${p.id}')" title="点击进入翻译工作台">
+  <div class="lib-gcard ${p.id === curId ? 'is-current' : ''}" ondblclick="launchProject('${p.id}')">
+    <div class="lib-cover" onclick="enterWorkspace('${p.id}')" title="单击进入详情与翻译工作台，双击卡片直接启动游戏">
       ${p.has_cover
         ? `<img src="${esc(p.cover_url)}" alt="${esc(p.name)}" />`
         : `<div class="lib-cover-placeholder"><span class="icon">✦</span><span class="meta">${esc(ENGINE_LABELS[p.engine] || p.engine)}</span></div>`}
       <div class="lib-cover-badges">
         <span class="badge">${esc(ENGINE_LABELS[p.engine] || p.engine)}</span>
-        ${p.hook_installed ? '<span class="badge on">已挂载</span>' : ''}
+        ${p.running ? '<span class="badge running">● 运行中</span>' : (p.hook_installed ? '<span class="badge on">已挂载</span>' : '')}
       </div>
     </div>
     <div class="lib-gcard-body">
-      <div class="lib-gcard-title" title="${esc(p.name)}">${esc(p.name)}</div>
-      <div class="row between"><span class="meta">覆盖率 ${p.coverage_pct}%</span><span class="meta">${p.translated}/${p.total_unique}</span></div>
+      <div class="row between" style="gap:4px">
+        <div class="lib-gcard-title grow" title="${esc(p.name)}">${esc(p.name)}</div>
+        <button class="fav-btn ${p.favorite ? 'on' : ''}" onclick="event.stopPropagation();toggleFavorite('${p.id}',${!p.favorite})" title="${p.favorite ? '取消收藏' : '加入收藏'}">${p.favorite ? '★' : '☆'}</button>
+      </div>
+      <div class="row between"><span class="meta">覆盖率 ${p.coverage_pct}%</span><span class="meta">${playTxt ? '⏱ ' + playTxt : (p.translated + '/' + p.total_unique)}</span></div>
       <div class="bar"><i style="width:${p.coverage_pct}%"></i></div>
       <div class="row" style="margin-top:4px">
-        <button class="sm grow" onclick="enterWorkspace('${p.id}')">工作台</button>
-        <button class="ok sm" onclick="launchProject('${p.id}')">启动</button>
+        <button class="sm grow" onclick="enterWorkspace('${p.id}')">详情 / 翻译</button>
+        <button class="ok sm" onclick="launchProject('${p.id}')">${p.running ? '运行中' : '启动'}</button>
         <button class="sec sm" onclick="relocateGameDialog('${p.id}')" title="换新版目录">换新版</button>
       </div>
     </div>

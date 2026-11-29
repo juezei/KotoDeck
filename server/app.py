@@ -59,6 +59,10 @@ from server.settings_store import (
     save_settings as _store_save_settings,
 )
 from server.tasks import TASKS, TASKS_LOCK, start_bg_task
+from core.identity import match_existing_project, scan_games_root
+from core.process_manager import GAME_PROCESSES
+from core.project import list_project_objects
+from server.tasks import cancel_task, get_task, list_tasks
 from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
 from server.routes_runtime import handle_runtime_get, handle_runtime_post
 from server.routes_saves import handle_saves_get, handle_saves_post
@@ -252,11 +256,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json(200, {"version": APP_VERSION, "is_frozen": bool(getattr(sys, "frozen", False))})
         if handle_saves_get(self, path, qs, load_settings_fn=_load_settings):
             return
+        if path == "/api/games/running":
+            return self._send_json(200, {"running": GAME_PROCESSES.list_running()})
+        if path == "/api/tasks":
+            params = urllib.parse.parse_qs(qs)
+            pid = (params.get("project_id") or [""])[0].strip()
+            lim = min(200, max(1, int((params.get("limit") or ["50"])[0])))
+            return self._send_json(200, {"tasks": list_tasks(project_id=pid, limit=lim)})
         if path.startswith("/api/tasks/"):
             tid = path.split("/")[-1]
-            with TASKS_LOCK:
-                t = TASKS.get(tid)
-                view = {k: v for k, v in t.items() if k != "_stop"} if t else None
+            view = get_task(tid)
             return self._send_json(200, view) if view else self._send_json(404, {"error": "task not found"})
         parts = [p for p in path.split("/") if p]
         if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
@@ -406,6 +415,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send_json(200, {"path": _pick_dialog("file")})
             if handle_saves_post(self, path, body, load_settings_fn=_load_settings):
                 return
+            if self.path == "/api/projects/identify":
+                raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
+                gdir = os.path.dirname(os.path.abspath(raw)) if os.path.isfile(raw) else raw
+                if not gdir or not os.path.isdir(gdir):
+                    return self._send_json(400, {"error": f"目录不存在：{gdir}"})
+                forced_eng = (body.get("engine") or "").strip()
+                ad = get_adapter(forced_eng) if forced_eng in BY_NAME else detect_adapter(gdir)
+                if not ad:
+                    return self._send_json(400, {"error": "未识别出支持的游戏引擎"})
+                m = match_existing_project(gdir, ad.name, list_project_objects())
+                mp = m["project"]
+                return self._send_json(200, {
+                    "engine": ad.name,
+                    "engine_display": ad.display_name,
+                    "matched": m["matched"],
+                    "match_type": m["match_type"],
+                    "confidence": m["confidence"],
+                    "reason": m["reason"],
+                    "fingerprint": m["fingerprint"],
+                    "matched_project": mp.stats() if mp else None,
+                })
+            if self.path == "/api/projects/scan":
+                root_dir = (body.get("root_dir") or body.get("path") or "").strip().strip('"')
+                if not root_dir or not os.path.isdir(root_dir):
+                    return self._send_json(400, {"error": f"扫描目录不存在：{root_dir}"})
+                depth = int(body.get("max_depth") or 3)
+                found = scan_games_root(root_dir, list_project_objects(), max_depth=depth)
+                return self._send_json(200, {"root_dir": os.path.abspath(root_dir), "count": len(found), "games": found})
             if self.path == "/api/projects/open":
                 raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
                 if not raw:
@@ -429,12 +466,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     _save_settings({"last_project_id": proj.id})
                     return self._send_json(200, {"project": proj.stats(), "relocated": True})
                 if not body.get("force_new") and not find_project_by_dir(gdir):
-                    fp = compute_game_fingerprint(gdir, ad.name)
-                    matched = find_project_by_fingerprint(fp, exclude_dir=gdir) if fp else None
+                    m = match_existing_project(gdir, ad.name, list_project_objects())
+                    matched = m["project"] if (m["matched"] and m["match_type"] != "exact_dir") else None
                     if matched:
                         return self._send_json(200, {
                             "need_confirm": True,
-                            "fingerprint": fp,
+                            "fingerprint": m["fingerprint"],
+                            "match_type": m["match_type"],
+                            "confidence": m["confidence"],
+                            "reason": m["reason"],
                             "new_game_dir": os.path.abspath(gdir),
                             "new_exe_path": exe_path,
                             "engine": ad.name,
@@ -445,12 +485,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 _save_settings({"last_project_id": proj.id})
                 return self._send_json(200, {"project": proj.stats()})
             parts = [p for p in self.path.split("/") if p]
-            if len(parts) == 4 and parts[0] == "api" and parts[1] == "tasks" and parts[3] == "stop":
-                with TASKS_LOCK:
-                    t = TASKS.get(parts[2])
-                    if t:
-                        t["_stop"].set()
-                return self._send_json(200, {"ok": bool(t)})
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "tasks" and parts[3] in ("stop", "cancel"):
+                ok = cancel_task(parts[2])
+                return self._send_json(200, {"ok": ok})
 
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
                 proj, action = Project(parts[2]), parts[3]
@@ -496,6 +533,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         upd["tags"] = clean
                     if "engine" in body and body["engine"] in BY_NAME:
                         upd["engine"] = body["engine"]
+                    if "favorite" in body:
+                        upd["favorite"] = bool(body["favorite"])
                     if upd:
                         proj.save_meta(**upd)
                     return self._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
@@ -578,14 +617,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             auto_backed = bk["id"]
                         except Exception:
                             pass
-                    subprocess.Popen([exe], cwd=os.path.dirname(exe))
-                    now = int(time.time())
-                    upd = {"last_launched_at": now}
-                    if not proj.meta.get("first_launched_at"):
-                        upd["first_launched_at"] = now
-                    proj.save_meta(**upd)
+                    def _on_exit(p_obj, elapsed_sec, _st=st):
+                        if elapsed_sec >= 10 and bool(_st.get("auto_backup_on_launch", False)):
+                            try:
+                                create_backup(p_obj, _st.get("save_backup_dir"), note="退出游戏后自动备份", auto=True)
+                            except Exception:
+                                pass
+                    launch_info = GAME_PROCESSES.launch(proj, exe, on_exit=_on_exit)
                     _save_settings({"last_project_id": proj.id})
-                    return self._send_json(200, {"result": {"launched": exe, "auto_mounted": mounted_now, "auto_backup": auto_backed}, "project": proj.stats()})
+                    return self._send_json(200, {
+                        "result": {
+                            "launched": exe,
+                            "pid": launch_info["pid"],
+                            "auto_mounted": mounted_now,
+                            "auto_backup": auto_backed,
+                        },
+                        "project": proj.stats(),
+                    })
                 if action == "save-dir":
                     sd = (body.get("save_dir") or "").strip()
                     proj.save_meta(save_dir=os.path.abspath(sd) if sd else "")

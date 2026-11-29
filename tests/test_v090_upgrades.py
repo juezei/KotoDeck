@@ -265,7 +265,7 @@ class TestV090Upgrades(unittest.TestCase):
 
     # ── Batch 3B: 失败分类 + XML 协议自动切换 + 可选多轮会话（连续/断裂/失败重置） ──
     def test_batch3_failure_classification_xml_fallback_and_multi_turn_session(self):
-        self.assertEqual(APP_VERSION, "0.9.0")
+        self.assertGreaterEqual(tuple(int(x) for x in APP_VERSION.split(".")), (0, 9, 0))
         self.assertEqual(tr_mod.classify_translation_failure(exc=NonRetryableHTTP("401")), "auth")
         self.assertEqual(tr_mod.classify_translation_failure(exc=RuntimeError("HTTP 429 rate limit")), "rate_limit")
         self.assertEqual(tr_mod.classify_translation_failure(exc=TimeoutError("timed out")), "timeout_net")

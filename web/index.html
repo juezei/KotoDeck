@@ -3,227 +3,278 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>NextTrans — 双轨游戏翻译工作台</title>
+<title>NextTrans — 本地游戏启动器 & 智能翻译管理器</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="stylesheet" href="/style.css" />
 </head>
-<body>
-<header class="topbar">
-  <div class="brand-box">
-    <div class="brand-logo">NT</div>
-    <div>
-      <div class="row" style="gap:6px">
-        <div class="brand-title">NextTrans</div>
-        <span id="verBadge" class="badge" style="cursor:pointer" onclick="openUpdateSection()" title="点击查看版本与自动更新设置">v0.9.0</span>
-      </div>
-      <div id="topStatus" class="brand-sub">正在等待选择游戏...</div>
-    </div>
-  </div>
-  <nav class="nav-tabs">
-    <button class="nav-tab active" data-view="current" onclick="switchView('current')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
-      当前游戏
-    </button>
-    <button class="nav-tab" data-view="library" onclick="switchView('library')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-      游戏库 <span id="libCount" class="nav-count">0</span>
-    </button>
-    <button class="nav-tab" data-view="saves" onclick="switchView('saves')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
-      存档库 <span id="saveCount" class="nav-count">0</span>
-    </button>
-    <button class="nav-tab" data-view="settings" onclick="switchView('settings')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.5"/></svg>
-      AI 配置
-    </button>
-    <button class="nav-tab" data-view="prefs" onclick="switchView('prefs')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
-      设置
-    </button>
-  </nav>
-  <div class="topbar-right">
-    <button class="sec sm" onclick="triggerScreenOcr()" title="框选屏幕任意游戏画面/图片进行实时 OCR 翻译" style="white-space:nowrap">📷 截屏 OCR</button>
-    <div class="theme-switcher" title="切换界面主题">
-      <button class="theme-dot" data-theme="ocean" style="--dot:#38bdf8" onclick="applyTheme('ocean')" title="深海琉璃（默认）"></button>
-      <button class="theme-dot" data-theme="sky" style="--dot:#0ea5e9" onclick="applyTheme('sky')" title="晴空蓝（经典通透）"></button>
-      <button class="theme-dot" data-theme="violet" style="--dot:#a78bfa" onclick="applyTheme('violet')" title="暗夜紫晶"></button>
-      <button class="theme-dot" data-theme="light" style="--dot:#f8fafc" onclick="applyTheme('light')" title="极简浅色"></button>
-    </div>
-  </div>
-</header>
-
-<main class="page-wrap">
-  <!-- 视图 1：当前游戏 -->
-  <section id="view_current" class="view active">
-    <div id="launcherPane">
-    <div id="dropZone" class="dropzone" onclick="pickGameExe()">
-      <div class="dropzone-icon">✦</div>
-      <div class="dropzone-title">拖入游戏目录或点击选择 Game.exe 开始</div>
-      <div class="dropzone-sub">自动识别 Ren'Py · RPG Maker MV/MZ · TyranoScript · Unity (BepInEx)</div>
-      <div class="dropzone-actions" onclick="event.stopPropagation()">
-        <input id="manualDir" class="grow" placeholder="粘贴游戏目录或 .exe 路径后回车..." onkeydown="if(event.key==='Enter') openDir(this.value)" />
-        <button onclick="pickGameExe()">选择 Game.exe</button>
-        <button class="sec" onclick="pickGameFolder()">选择目录</button>
-        <button class="sec" onclick="openDir($('manualDir').value)">加载</button>
+<body class="app-shell">
+<div class="shell-body">
+  <!-- 左侧主导航栏 -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-logo">NT</div>
+      <div style="min-width:0">
+        <div class="row" style="gap:6px">
+          <div class="brand-title">NextTrans</div>
+          <span id="verBadge" class="badge" style="cursor:pointer" onclick="openUpdateSection()" title="点击查看版本与自动更新设置">v1.0.0</span>
+        </div>
+        <div id="topStatus" class="brand-sub" title="当前状态">游戏管理与翻译中心</div>
       </div>
     </div>
 
-    <div class="card ctrl-grid">
-      <div class="ctrl-row ctrl-primary">
-        <div class="row">
-          <button class="ok lg" id="btnLaunchCur" onclick="pAct('launch')">▶ 启动游戏</button>
-          <button id="btnOpenWs" onclick="openWorkspaceCurrent()">进入翻译工作台</button>
-          <button class="sec" id="btnLaunchLast" onclick="launchLastGame()">启动上次游戏</button>
+    <div class="sidebar-section-label">游戏管理</div>
+    <nav class="side-nav">
+      <button class="nav-tab active" data-view="library" onclick="switchView('library')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span class="nav-label">游戏库</span>
+        <span id="libCount" class="nav-count">0</span>
+      </button>
+      <button class="nav-tab" data-view="current" onclick="switchView('current')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
+        <span class="nav-label">当前游戏</span>
+      </button>
+      <button class="nav-tab" data-view="tasks" onclick="switchView('tasks')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span class="nav-label">任务中心</span>
+        <span id="taskCount" class="nav-count">0</span>
+      </button>
+      <button class="nav-tab" data-view="saves" onclick="switchView('saves')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+        <span class="nav-label">存档库</span>
+        <span id="saveCount" class="nav-count">0</span>
+      </button>
+
+      <div class="sidebar-section-label" style="margin-top:10px">系统与 AI</div>
+      <button class="nav-tab" data-view="settings" onclick="switchView('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.5"/></svg>
+        <span class="nav-label">AI 配置</span>
+      </button>
+      <button class="nav-tab" data-view="prefs" onclick="switchView('prefs')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        <span class="nav-label">设置</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button class="sec sm" style="width:100%" onclick="triggerScreenOcr()" title="框选屏幕任意游戏画面/图片进行实时 OCR 翻译">📷 截屏 OCR</button>
+      <div class="row between" style="margin-top:8px">
+        <span class="meta" style="font-size:11px">主题</span>
+        <div class="theme-switcher" title="切换界面主题">
+          <button class="theme-dot" data-theme="ocean" style="--dot:#38bdf8" onclick="applyTheme('ocean')" title="深海琉璃（默认）"></button>
+          <button class="theme-dot" data-theme="sky" style="--dot:#0ea5e9" onclick="applyTheme('sky')" title="晴空蓝（经典通透）"></button>
+          <button class="theme-dot" data-theme="violet" style="--dot:#a78bfa" onclick="applyTheme('violet')" title="暗夜紫晶"></button>
+          <button class="theme-dot" data-theme="light" style="--dot:#f8fafc" onclick="applyTheme('light')" title="极简浅色"></button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右侧主内容区 -->
+  <main class="page-wrap app-main">
+    <!-- 视图 1（默认首页）：游戏库 -->
+    <section id="view_library" class="view active">
+      <div class="lib-header-row">
+        <div>
+          <h2 style="margin:0;font-size:20px;letter-spacing:.2px">我的游戏库</h2>
+          <div class="meta" style="margin-top:2px">本地游戏集中管理 · 跨版本智能识别 · 一键启动与双轨汉化</div>
         </div>
         <div class="row">
-          <button class="sec sm" id="btnMountCur" onclick="pAct('mount')">一键挂载</button>
-          <button class="sec sm" id="btnQuickBackup" onclick="quickBackupCurrent()">💾 备份存档</button>
-          <button class="sec sm" id="btnOpenDirCur" onclick="pAct('open-dir',{which:'game'})">游戏目录</button>
-          <button class="sec sm" onclick="openSaveVault()">存档库</button>
-          <button class="err sm" id="btnUnmountCur" onclick="pAct('unmount')">卸载还原</button>
+          <button class="sec" onclick="openScanWizard()" title="递归扫描整个游戏根目录，自动发现所有游戏与疑似新版本">📁 批量扫盘</button>
+          <button class="sec" onclick="loadProjects()" title="刷新游戏库">刷新</button>
+          <button onclick="pickGameFolder()">+ 添加游戏</button>
         </div>
       </div>
 
-      <details class="adv-fold">
-        <summary>启动选项、引擎指定与中文字体设置</summary>
-        <div class="adv-fold-body">
-          <div class="ctrl-row">
-            <span class="meta">游戏引擎：</span>
-            <select id="engineSelect" style="min-width:200px" onchange="onEngineChange(this.value)">
-              <option value="">自动检测</option>
-              <option value="renpy">Ren'Py</option>
-              <option value="rpgmaker">RPG Maker MV/MZ</option>
-              <option value="tyrano">TyranoScript</option>
-              <option value="unity">Unity (BepInEx)</option>
-            </select>
-            <label class="chk"><input type="checkbox" id="optAutoMount" onchange="saveQuickOpts()" /> 启动前自动挂载</label>
-            <label class="chk"><input type="checkbox" id="optAutoBackup" onchange="saveQuickOpts()" /> 启动前自动备份存档</label>
-            <label class="chk"><input type="checkbox" id="optCaptureMissed" onchange="saveQuickOpts()" /> 运行期捕获漏句</label>
-            <label class="chk"><input type="checkbox" id="optAutoFont" onchange="saveQuickOpts()" /> 自动中文字体修复</label>
-          </div>
-          <div class="ctrl-row">
-            <span class="meta">游戏字体：</span>
-            <select id="fontSelect" onchange="saveFontOpts()">
-              <option value="Microsoft YaHei">微软雅黑 (Microsoft YaHei)</option>
-              <option value="SimHei">黑体 (SimHei)</option>
-              <option value="SimSun">宋体 (SimSun)</option>
-              <option value="KaiTi">楷体 (KaiTi)</option>
-              <option value="Noto Sans SC, Microsoft YaHei">思源黑体 (Noto Sans SC)</option>
-            </select>
-            <span class="meta">字号：</span>
-            <input id="fontSizeInput" type="number" min="0" max="72" style="width:72px" value="0" onchange="saveFontOpts()" title="0 表示跟随游戏默认字号" />
-            <span id="fontPreview" class="font-preview">预览: 012 Abc ああ 你好</span>
-          </div>
-        </div>
-      </details>
-    </div>
-    </div>
-
-    <!-- 启动游戏 / 进入工作台后才展开的双轨翻译工作台 -->
-    <div id="workspace" style="display:none">
-      <div class="game-hero">
-        <div id="heroBg" class="game-hero-bg"></div>
-        <div class="game-hero-content">
-          <div id="heroCover" class="game-hero-cover" onclick="pickCover(curId)" title="点击更换游戏封面"></div>
-          <div class="grow" style="min-width:220px">
-            <div class="row" style="margin-bottom:4px">
-              <h2 id="pTitle" style="margin:0;font-size:21px;letter-spacing:.2px"></h2>
-              <span id="pEng" class="badge"></span>
-              <span id="pHook" class="badge"></span>
-            </div>
-            <div id="pPath" class="meta" style="margin-bottom:10px"></div>
-            <div class="row">
-              <button class="ok sm" onclick="pAct('launch')">▶ 启动游戏</button>
-              <button class="sec sm" onclick="pAct('mount')">一键挂载</button>
-              <button class="sec sm" onclick="openUpgradeVersionModal()">🚀 升级新版</button>
-              <button class="sec sm" onclick="promptRename(curId)">重命名</button>
-              <button class="err sm" onclick="pAct('unmount')">卸载还原</button>
-              <button class="sec sm" onclick="backToLauncher()">← 返回</button>
-            </div>
-          </div>
+      <div class="lib-toolbar">
+        <input id="libSearch" class="grow" placeholder="搜索游戏名、备注、标签或目录..." oninput="renderLibrary()" />
+        <select id="libFilter" onchange="renderLibrary()">
+          <option value="all">全部游戏</option>
+          <option value="favorite">⭐ 已收藏</option>
+          <option value="running">🎮 运行中</option>
+          <option value="renpy">Ren'Py</option>
+          <option value="rpgmaker">RPG Maker MV/MZ</option>
+          <option value="tyrano">TyranoScript</option>
+          <option value="unity">Unity (BepInEx)</option>
+          <option value="mounted">已挂载</option>
+          <option value="unmounted">未挂载</option>
+        </select>
+        <button id="btnTagToggle" class="sec" onclick="toggleTagBar()" title="按标签筛选">🏷 标签</button>
+        <div class="layout-toggle" title="切换列表或封面墙视图">
+          <button id="btnLayoutList" class="sec sm" onclick="setLibLayout('list')">列表</button>
+          <button id="btnLayoutGrid" class="sec sm active" onclick="setLibLayout('grid')">封面墙</button>
         </div>
       </div>
-      <div class="kpis">
-        <div class="kpi"><span class="meta">去重原文总数</span><b id="kTotal">0</b></div>
-        <div class="kpi"><span class="meta">已完成 / 覆盖率</span><b id="kDone">0%</b></div>
-        <div class="kpi"><span class="meta">剩余未译</span><b id="kMiss">0</b></div>
-        <div class="kpi"><span class="meta">Google兜底 / 失败</span><b id="kWarn">0 / 0</b></div>
+      <div id="tagFilterBar" class="tag-filter-bar" style="display:none"></div>
+      <div id="libraryBody"></div>
+    </section>
+
+    <!-- 视图 2：当前游戏详情 & 翻译工作台 -->
+    <section id="view_current" class="view">
+      <div id="launcherPane">
+      <div id="dropZone" class="dropzone" onclick="pickGameExe()">
+        <div class="dropzone-icon">✦</div>
+        <div class="dropzone-title">拖入游戏目录或点击选择 Game.exe 开始</div>
+        <div class="dropzone-sub">自动识别 Ren'Py · RPG Maker MV/MZ · TyranoScript · Unity (BepInEx) · 跨版本内容指纹识别</div>
+        <div class="dropzone-actions" onclick="event.stopPropagation()">
+          <input id="manualDir" class="grow" placeholder="粘贴游戏目录或 .exe 路径后回车..." onkeydown="if(event.key==='Enter') openDir(this.value)" />
+          <button onclick="pickGameExe()">选择 Game.exe</button>
+          <button class="sec" onclick="pickGameFolder()">选择目录</button>
+          <button class="sec" onclick="openScanWizard()">批量扫盘</button>
+          <button class="sec" onclick="openDir($('manualDir').value)">加载</button>
+        </div>
       </div>
 
-      <div class="sub-tabs">
-        <button class="sub-tab active" data-t="pipe" onclick="switchSubTab('pipe')">翻译流水线</button>
-        <button class="sub-tab" data-t="dict" onclick="switchSubTab('dict')">词库搜索与精校</button>
-        <button class="sub-tab" data-t="meta" onclick="switchSubTab('meta')">角色人设 &amp; 术语</button>
-        <button class="sub-tab" data-t="images" onclick="switchSubTab('images')">🖼️ 图片翻译</button>
-        <button class="sub-tab" data-t="tools" onclick="switchSubTab('tools')">工具箱 &amp; 附加功能</button>
-      </div>
-
-      <section id="tab_pipe" class="card"></section>
-      <section id="tab_dict" class="card" style="display:none"></section>
-      <section id="tab_meta" class="card" style="display:none"></section>
-      <section id="tab_images" class="card" style="display:none"></section>
-      <section id="tab_tools" class="card" style="display:none"></section>
-
-      <div id="taskProgressCard" class="card" style="display:none;border-color:var(--bd-hi)">
-        <div class="row between" style="margin-bottom:8px">
+      <div class="card ctrl-grid">
+        <div class="ctrl-row ctrl-primary">
           <div class="row">
-            <strong id="tpTitle" style="font-size:14px">正在执行任务...</strong>
-            <span id="tpPct" class="badge on">0%</span>
+            <button class="ok lg" id="btnLaunchCur" onclick="pAct('launch')">▶ 启动游戏</button>
+            <button id="btnOpenWs" onclick="openWorkspaceCurrent()">进入翻译工作台</button>
+            <button class="sec" id="btnLaunchLast" onclick="launchLastGame()">启动上次游戏</button>
           </div>
-          <button class="err sm" onclick="stopTask()">⏹ 安全停止</button>
+          <div class="row">
+            <button class="sec sm" id="btnMountCur" onclick="pAct('mount')">一键挂载</button>
+            <button class="sec sm" id="btnQuickBackup" onclick="quickBackupCurrent()">💾 备份存档</button>
+            <button class="sec sm" id="btnOpenDirCur" onclick="pAct('open-dir',{which:'game'})">游戏目录</button>
+            <button class="sec sm" onclick="openSaveVault()">存档库</button>
+            <button class="err sm" id="btnUnmountCur" onclick="pAct('unmount')">卸载还原</button>
+          </div>
         </div>
-        <div class="bar" style="height:10px;margin-bottom:8px"><i id="tpBar" style="width:0%"></i></div>
-        <div id="tpDetail" class="meta">正在准备...</div>
+
+        <details class="adv-fold">
+          <summary>启动选项、引擎指定与中文字体设置</summary>
+          <div class="adv-fold-body">
+            <div class="ctrl-row">
+              <span class="meta">游戏引擎：</span>
+              <select id="engineSelect" style="min-width:200px" onchange="onEngineChange(this.value)">
+                <option value="">自动检测</option>
+                <option value="renpy">Ren'Py</option>
+                <option value="rpgmaker">RPG Maker MV/MZ</option>
+                <option value="tyrano">TyranoScript</option>
+                <option value="unity">Unity (BepInEx)</option>
+              </select>
+              <label class="chk"><input type="checkbox" id="optAutoMount" onchange="saveQuickOpts()" /> 启动前自动挂载</label>
+              <label class="chk"><input type="checkbox" id="optAutoBackup" onchange="saveQuickOpts()" /> 启动/退出自动备份存档</label>
+              <label class="chk"><input type="checkbox" id="optCaptureMissed" onchange="saveQuickOpts()" /> 运行期捕获漏句</label>
+              <label class="chk"><input type="checkbox" id="optAutoFont" onchange="saveQuickOpts()" /> 自动中文字体修复</label>
+            </div>
+            <div class="ctrl-row">
+              <span class="meta">游戏字体：</span>
+              <select id="fontSelect" onchange="saveFontOpts()">
+                <option value="Microsoft YaHei">微软雅黑 (Microsoft YaHei)</option>
+                <option value="SimHei">黑体 (SimHei)</option>
+                <option value="SimSun">宋体 (SimSun)</option>
+                <option value="KaiTi">楷体 (KaiTi)</option>
+                <option value="Noto Sans SC, Microsoft YaHei">思源黑体 (Noto Sans SC)</option>
+              </select>
+              <span class="meta">字号：</span>
+              <input id="fontSizeInput" type="number" min="0" max="72" style="width:72px" value="0" onchange="saveFontOpts()" title="0 表示跟随游戏默认字号" />
+              <span id="fontPreview" class="font-preview">预览: 012 Abc ああ 你好</span>
+            </div>
+          </div>
+        </details>
+      </div>
       </div>
 
-      <details class="card log-fold">
-        <summary>
-          <span>实时运行日志（点击展开）</span>
-          <button id="stopBtn" class="err sm" style="display:none" onclick="event.stopPropagation();stopTask()">⏹ 停止当前任务</button>
-        </summary>
-        <pre id="log">就绪。</pre>
-      </details>
-    </div>
-  </section>
+      <!-- 游戏详情与双轨翻译工作台 -->
+      <div id="workspace" style="display:none">
+        <div class="game-hero">
+          <div id="heroBg" class="game-hero-bg"></div>
+          <div class="game-hero-content">
+            <div id="heroCover" class="game-hero-cover" onclick="pickCover(curId)" title="点击更换游戏封面"></div>
+            <div class="grow" style="min-width:220px">
+              <div class="row" style="margin-bottom:4px">
+                <h2 id="pTitle" style="margin:0;font-size:21px;letter-spacing:.2px"></h2>
+                <span id="pEng" class="badge"></span>
+                <span id="pHook" class="badge"></span>
+                <span id="pPlayBadge" class="badge" style="display:none"></span>
+              </div>
+              <div id="pPath" class="meta" style="margin-bottom:10px"></div>
+              <div class="row">
+                <button class="ok sm" onclick="pAct('launch')">▶ 启动游戏</button>
+                <button class="sec sm" onclick="pAct('mount')">一键挂载</button>
+                <button class="sec sm" onclick="openUpgradeVersionModal()">🚀 升级新版</button>
+                <button class="sec sm" onclick="openContextCacheModal()" title="查看/编辑同句在不同角色与场景下的专属上下文译文">🧩 上下文译文</button>
+                <button class="sec sm" onclick="promptRename(curId)">重命名</button>
+                <button class="err sm" onclick="pAct('unmount')">卸载还原</button>
+                <button class="sec sm" onclick="switchView('library')">← 返回游戏库</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><span class="meta">去重原文总数</span><b id="kTotal">0</b></div>
+          <div class="kpi"><span class="meta">已完成 / 覆盖率</span><b id="kDone">0%</b></div>
+          <div class="kpi"><span class="meta">剩余未译</span><b id="kMiss">0</b></div>
+          <div class="kpi"><span class="meta">Google兜底 / 失败</span><b id="kWarn">0 / 0</b></div>
+        </div>
 
-  <!-- 视图 2：游戏库 -->
-  <section id="view_library" class="view">
-    <div class="lib-toolbar">
-      <input id="libSearch" class="grow" placeholder="搜索游戏名、备注、标签或目录..." oninput="renderLibrary()" />
-      <select id="libFilter" onchange="renderLibrary()">
-        <option value="all">全部</option>
-        <option value="renpy">Ren'Py</option>
-        <option value="rpgmaker">RPG Maker MV/MZ</option>
-        <option value="tyrano">TyranoScript</option>
-        <option value="unity">Unity (BepInEx)</option>
-        <option value="mounted">已挂载</option>
-        <option value="unmounted">未挂载</option>
-      </select>
-      <button id="btnTagToggle" class="sec" onclick="toggleTagBar()" title="按标签筛选">🏷 标签</button>
-      <div class="layout-toggle" title="切换列表或封面墙视图">
-        <button id="btnLayoutList" class="sec sm active" onclick="setLibLayout('list')">列表</button>
-        <button id="btnLayoutGrid" class="sec sm" onclick="setLibLayout('grid')">封面墙</button>
+        <div class="sub-tabs">
+          <button class="sub-tab active" data-t="pipe" onclick="switchSubTab('pipe')">翻译流水线</button>
+          <button class="sub-tab" data-t="dict" onclick="switchSubTab('dict')">词库搜索与精校</button>
+          <button class="sub-tab" data-t="meta" onclick="switchSubTab('meta')">角色人设 &amp; 术语</button>
+          <button class="sub-tab" data-t="images" onclick="switchSubTab('images')">🖼️ 图片翻译</button>
+          <button class="sub-tab" data-t="tools" onclick="switchSubTab('tools')">工具箱 &amp; 附加功能</button>
+        </div>
+
+        <section id="tab_pipe" class="card"></section>
+        <section id="tab_dict" class="card" style="display:none"></section>
+        <section id="tab_meta" class="card" style="display:none"></section>
+        <section id="tab_images" class="card" style="display:none"></section>
+        <section id="tab_tools" class="card" style="display:none"></section>
+
+        <div id="taskProgressCard" class="card" style="display:none;border-color:var(--bd-hi)">
+          <div class="row between" style="margin-bottom:8px">
+            <div class="row">
+              <strong id="tpTitle" style="font-size:14px">正在执行任务...</strong>
+              <span id="tpPct" class="badge on">0%</span>
+            </div>
+            <button class="err sm" onclick="stopTask()">⏹ 安全停止</button>
+          </div>
+          <div class="bar" style="height:10px;margin-bottom:8px"><i id="tpBar" style="width:0%"></i></div>
+          <div id="tpDetail" class="meta">正在准备...</div>
+        </div>
+
+        <details class="card log-fold">
+          <summary>
+            <span>实时运行日志（点击展开）</span>
+            <button id="stopBtn" class="err sm" style="display:none" onclick="event.stopPropagation();stopTask()">⏹ 停止当前任务</button>
+          </summary>
+          <pre id="log">就绪。</pre>
+        </details>
       </div>
-      <button class="sec" onclick="loadProjects()" title="刷新游戏库">刷新</button>
-      <button onclick="pickGameFolder()">+ 添加游戏</button>
-    </div>
-    <div id="tagFilterBar" class="tag-filter-bar" style="display:none"></div>
-    <div id="libraryBody"></div>
-  </section>
+    </section>
 
-  <!-- 视图 3：存档库 & 云存档 -->
-  <section id="view_saves" class="view">
-    <div id="savesBody"></div>
-  </section>
-  <!-- 视图 4：AI 翻译与接口配置 -->
-  <section id="view_settings" class="view">
-    <div id="settingsBody"></div>
-  </section>
-  <!-- 视图 5：软件设置与自动更新 -->
-  <section id="view_prefs" class="view">
-    <div id="prefsBody"></div>
-  </section>
-</main>
+    <!-- 视图 3：统一任务中心 -->
+    <section id="view_tasks" class="view">
+      <div id="tasksBody"></div>
+    </section>
+
+    <!-- 视图 4：存档库 & 云存档 -->
+    <section id="view_saves" class="view">
+      <div id="savesBody"></div>
+    </section>
+    <!-- 视图 5：AI 翻译与接口配置 -->
+    <section id="view_settings" class="view">
+      <div id="settingsBody"></div>
+    </section>
+    <!-- 视图 6：软件设置与自动更新 -->
+    <section id="view_prefs" class="view">
+      <div id="prefsBody"></div>
+    </section>
+  </main>
+</div>
+
+<!-- 底部全局状态栏 -->
+<footer class="statusbar">
+  <div class="row" style="gap:10px">
+    <span class="sb-dot" id="sbDot"></span>
+    <span id="sbRunning" class="sb-text">NextTrans 就绪</span>
+  </div>
+  <div class="row" style="gap:12px">
+    <button class="sb-pill" id="sbTasksPill" onclick="switchView('tasks')" title="打开统一任务中心">后台任务 0</button>
+    <button class="sb-pill" id="sbRtPill" onclick="openRuntimeStatsModal()" title="查看 Runtime 实时翻译缓存与熔断指标">⚡ Runtime 命中 0%</button>
+  </div>
+</footer>
 
 <!-- 通用信息/输入弹窗 -->
 <div id="modalMask" class="modal-mask" onclick="if(event.target===this) closeModal()">
@@ -235,5 +286,6 @@
 </div>
 <div id="toast" class="toast"></div>
 <script src="/app.js"></script>
+<script src="/launcher.js"></script>
 </body>
 </html>

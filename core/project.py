@@ -171,13 +171,24 @@ class Project:
             "google_fallback": len(load_json(self.google_path, {})),
             "tags": m.get("tags") if isinstance(m.get("tags"), list) else [],
             "note": m.get("note", ""),
+            "favorite": bool(m.get("favorite", False)),
             "has_cover": has_cov,
             "cover_url": f"/api/projects/{self.id}/cover?t={upd}" if has_cov else "",
             "created_at": created,
             "updated_at": upd,
             "first_launched_at": first_l,
             "last_launched_at": last_l,
+            "play_seconds": int(m.get("play_seconds") or 0),
+            "launch_count": int(m.get("launch_count") or 0),
+            "running": self._is_running(),
         }
+
+    def _is_running(self):
+        try:
+            from core.process_manager import GAME_PROCESSES
+            return GAME_PROCESSES.is_running(self.id)
+        except Exception:
+            return False
 
 
 def _norm_fp_token(s):
@@ -185,52 +196,9 @@ def _norm_fp_token(s):
 
 
 def compute_game_fingerprint(game_dir, engine_name):
-    """提取引擎内部唯一指纹（不受文件夹改名/版本号影响），用于识别同游戏不同版本。"""
-    gdir = os.path.abspath(game_dir)
-    if engine_name == "renpy":
-        opt = os.path.join(gdir, "game", "options.rpy")
-        if os.path.isfile(opt):
-            try:
-                txt = open(opt, "r", encoding="utf-8", errors="ignore").read()
-                m = re.search(r'config\.save_directory\s*=\s*["\']([^"\']+)["\']', txt)
-                if m:
-                    raw = re.sub(r"-\d{6,}$", "", m.group(1).strip())
-                    tok = _norm_fp_token(raw)
-                    if tok:
-                        return f"renpy:{tok}"
-                for pat in (r'build\.name\s*=\s*["\']([^"\']+)["\']', r'config\.name\s*=\s*(?:_\()?["\']([^"\']+)["\']'):
-                    m2 = re.search(pat, txt)
-                    if m2:
-                        tok = _norm_fp_token(m2.group(1))
-                        if tok:
-                            return f"renpy:{tok}"
-            except OSError:
-                pass
-    elif engine_name == "rpgmaker":
-        for sub in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
-            sp = os.path.join(gdir, sub)
-            if os.path.isfile(sp):
-                sys_data = load_json(sp, {})
-                gid = (sys_data.get("advanced") or {}).get("gameId")
-                title = _norm_fp_token(sys_data.get("gameTitle") or "")
-                if gid and str(gid) != "0":
-                    return f"rpgmaker:{gid}:{title}" if title else f"rpgmaker:{gid}"
-                if title:
-                    return f"rpgmaker:{title}"
-    elif engine_name == "unity":
-        try:
-            for fn in os.listdir(gdir):
-                if fn.endswith("_Data") and os.path.isdir(os.path.join(gdir, fn)):
-                    info = os.path.join(gdir, fn, "app.info")
-                    if os.path.isfile(info):
-                        lines = [x.strip() for x in open(info, "r", encoding="utf-8", errors="ignore").read().splitlines() if x.strip()]
-                        if len(lines) >= 2:
-                            c, p = _norm_fp_token(lines[0]), _norm_fp_token(lines[1])
-                            if c or p:
-                                return f"unity:{c}/{p}"
-        except OSError:
-            pass
-    return ""
+    """提取引擎内部唯一指纹（不受文件夹改名/版本号影响），委托至 core.identity.compute_hard_fingerprint。"""
+    from core.identity import compute_hard_fingerprint
+    return compute_hard_fingerprint(game_dir, engine_name)
 
 
 def _iter_project_ids():
@@ -273,10 +241,12 @@ def find_project_by_fingerprint(fingerprint, exclude_dir=""):
 
 
 def relocate_project(proj, new_game_dir, new_engine="", exe_path=""):
-    """原地升级版本 / 更换游戏目录：保留全部词库、人设、术语、封面与标签。"""
+    """原地升级版本 / 更换游戏目录：保留全部词库、人设、术语、封面与标签，并刷新内容指纹。"""
+    from core.identity import compute_content_signature_from_dir
     norm_dir = os.path.abspath(new_game_dir)
     eng = new_engine or proj.meta.get("engine", "renpy")
     fp = compute_game_fingerprint(norm_dir, eng) or proj.meta.get("fingerprint", "")
+    csig = compute_content_signature_from_dir(norm_dir, eng)
     upd = {
         "game_dir": norm_dir,
         "engine": eng,
@@ -284,6 +254,8 @@ def relocate_project(proj, new_game_dir, new_engine="", exe_path=""):
         "fingerprint": fp,
         "hook_installed": False,
     }
+    if csig:
+        upd["content_sig"] = csig
     proj.save_meta(**upd)
     return proj
 
@@ -342,8 +314,10 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         if os.path.exists(proj.meta_path) and os.path.abspath(proj.meta.get("game_dir", "")).lower() != norm_dir.lower():
             pid = f"{pid}_{hashlib.sha1(f'{norm_dir}:{time.time()}'.encode()).hexdigest()[:4]}"
             proj = Project(pid)
+    from core.identity import compute_content_signature_from_dir
     now = int(time.time())
     fp = compute_game_fingerprint(norm_dir, engine_name)
+    csig = compute_content_signature_from_dir(norm_dir, engine_name)
     if not os.path.exists(proj.meta_path):
         proj.save_meta(
             name=os.path.basename(norm_dir.rstrip("\\/")),
@@ -351,13 +325,17 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             exe_path=os.path.abspath(exe_path) if exe_path else "",
             engine=engine_name,
             fingerprint=fp,
+            content_sig=csig,
             hook_installed=False,
             tags=[],
             note="",
+            favorite=False,
             cover="",
             created_at=now,
             first_launched_at=0,
             last_launched_at=0,
+            play_seconds=0,
+            launch_count=0,
         )
     else:
         upd = {"game_dir": os.path.abspath(game_dir), "engine": engine_name}
@@ -365,10 +343,16 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             upd["exe_path"] = os.path.abspath(exe_path)
         if fp:
             upd["fingerprint"] = fp
+        if csig:
+            upd["content_sig"] = csig
         if not proj.meta.get("created_at"):
             upd["created_at"] = int(proj.meta.get("updated_at") or now)
         proj.save_meta(**upd)
     return proj
+
+
+def list_project_objects():
+    return [Project(name) for name in _iter_project_ids()]
 
 
 def list_projects():
