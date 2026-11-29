@@ -1,0 +1,278 @@
+"""TyranoScript 引擎适配器：自动识别、.ks 结构化提取、非侵入式 JS 挂载/卸载。"""
+import os
+import re
+import shutil
+
+from adapters.base import EngineAdapter
+from core.common import load_json, save_json, unique_source_texts, validate
+
+LOADER_REL = os.path.join("tyrano", "nexttrans_loader.js")
+DICT_REL = os.path.join("data", "nexttrans_dict.json")
+SCRIPT_TAG = '<script src="./tyrano/nexttrans_loader.js"></script>'
+
+RE_LABEL = re.compile(r"^\*([A-Za-z0-9_\-]+)")
+RE_ATTR = re.compile(r'([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s\]]+))')
+RE_TAG = re.compile(r"\[([^\[\]]+)\]")
+RE_INLINE_CTRL = re.compile(r"\[(?:p|l|r|lr|cm|ct|er|resetfont|endlink|wait[^\]]*)\]", re.I)
+
+
+def resolve_tyrano_root(game_dir):
+    """兼容游戏根目录与 Electron 打包的 resources/app/ 目录。"""
+    p = os.path.abspath(game_dir)
+    for cand in (p, os.path.join(p, "resources", "app")):
+        if os.path.isdir(os.path.join(cand, "tyrano")) and os.path.isdir(os.path.join(cand, "data", "scenario")):
+            return cand
+    return p
+
+
+def _parse_attrs(s):
+    out = {}
+    for m in RE_ATTR.finditer(s or ""):
+        val = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4))
+        out[m.group(1).lower()] = val or ""
+    return out
+
+
+def _meaningful(s):
+    if not isinstance(s, str):
+        return False
+    plain = RE_TAG.sub("", s).strip()
+    return bool(plain) and not re.fullmatch(r"[\d\s\W_]+", plain)
+
+
+class TyranoAdapter(EngineAdapter):
+    name = "tyrano"
+    display_name = "TyranoScript"
+
+    def detect(self, game_dir: str) -> bool:
+        root = resolve_tyrano_root(game_dir)
+        return (
+            os.path.isdir(os.path.join(root, "tyrano"))
+            and os.path.isdir(os.path.join(root, "data", "scenario"))
+            and os.path.isfile(os.path.join(root, "index.html"))
+        )
+
+    def extract(self, proj, game_dir: str) -> dict:
+        root = resolve_tyrano_root(game_dir)
+        scen_dir = os.path.join(root, "data", "scenario")
+        old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
+        chars = {}
+        scenes, ui_items = [], []
+
+        for r, dirs, files in os.walk(scen_dir):
+            dirs.sort()
+            for fn in sorted(files):
+                if not fn.lower().endswith(".ks"):
+                    continue
+                fp = os.path.join(r, fn)
+                rel = os.path.relpath(fp, scen_dir).replace("\\", "/")
+                with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                    lines = f.readlines()
+
+                cur_label = "start"
+                speaker = None
+                in_script = False
+                ents = []
+
+                def flush_scene():
+                    nonlocal ents
+                    if ents:
+                        scenes.append({
+                            "scene_id": f"{rel}::{cur_label}",
+                            "file": rel,
+                            "label": cur_label,
+                            "count": len(ents),
+                            "entries": ents,
+                        })
+                        ents = []
+
+                for ln, raw in enumerate(lines, 1):
+                    st = raw.strip()
+                    if not st or st.startswith(";"):
+                        continue
+                    low = st.lower()
+                    if low.startswith("[iscript") or low.startswith("@iscript"):
+                        in_script = True
+                        continue
+                    if low.startswith("[endscript") or low.startswith("@endscript"):
+                        in_script = False
+                        continue
+                    if in_script:
+                        continue
+
+                    ml = RE_LABEL.match(st)
+                    if ml:
+                        flush_scene()
+                        cur_label = ml.group(1)
+                        continue
+
+                    if st.startswith("#"):
+                        spk_name = st[1:].strip()
+                        speaker = spk_name or None
+                        if spk_name and spk_name not in chars:
+                            old = old_g.get(spk_name, {})
+                            chars[spk_name] = {
+                                "var": spk_name,
+                                "name": spk_name,
+                                "zh": old.get("zh", ""),
+                                "style": old.get("style", ""),
+                                "relations": old.get("relations", ""),
+                                "aliases": [],
+                                "note": old.get("note", ""),
+                                "defined_at": f"{rel}:{ln}",
+                            }
+                        continue
+
+                    # 检查行内或 @ 指令中的角色定义与选项按钮
+                    if st.startswith("@"):
+                        cmd_parts = st[1:].split(None, 1)
+                        cname = cmd_parts[0].lower() if cmd_parts else ""
+                        attrs = _parse_attrs(cmd_parts[1] if len(cmd_parts) > 1 else "")
+                        if cname == "chara_new" and attrs.get("name"):
+                            v = attrs["name"]
+                            jname = attrs.get("jname") or v
+                            old = old_g.get(v, {})
+                            chars[v] = {
+                                "var": v,
+                                "name": jname,
+                                "zh": old.get("zh", ""),
+                                "style": old.get("style", ""),
+                                "relations": old.get("relations", ""),
+                                "aliases": [],
+                                "note": old.get("note", ""),
+                                "defined_at": f"{rel}:{ln}",
+                            }
+                        elif cname in ("glink", "button") and _meaningful(attrs.get("text", "")):
+                            ents.append({
+                                "id": f"{rel}:{ln}#glink",
+                                "type": "choice",
+                                "speaker_var": None,
+                                "speaker": None,
+                                "text": attrs["text"],
+                                "dst": "",
+                            })
+                        continue
+
+                    # 处理 [chara_new ...] / [glink ...] 标签
+                    for tm in RE_TAG.finditer(st):
+                        inner = tm.group(1).strip()
+                        parts = inner.split(None, 1)
+                        tname = parts[0].lower() if parts else ""
+                        attrs = _parse_attrs(parts[1] if len(parts) > 1 else "")
+                        if tname == "chara_new" and attrs.get("name"):
+                            v = attrs["name"]
+                            jname = attrs.get("jname") or v
+                            old = old_g.get(v, {})
+                            chars[v] = {
+                                "var": v,
+                                "name": jname,
+                                "zh": old.get("zh", ""),
+                                "style": old.get("style", ""),
+                                "relations": old.get("relations", ""),
+                                "aliases": [],
+                                "note": old.get("note", ""),
+                                "defined_at": f"{rel}:{ln}",
+                            }
+                        elif tname in ("glink", "button") and _meaningful(attrs.get("text", "")):
+                            ents.append({
+                                "id": f"{rel}:{ln}#glink",
+                                "type": "choice",
+                                "speaker_var": None,
+                                "speaker": None,
+                                "text": attrs["text"],
+                                "dst": "",
+                            })
+
+                    # 去除纯控制标签后提取剧情文本
+                    cleaned = RE_INLINE_CTRL.sub("", st).strip()
+                    if _meaningful(cleaned) and not (cleaned.startswith("[") and cleaned.endswith("]")):
+                        ents.append({
+                            "id": f"{rel}:{ln}",
+                            "type": "dialogue" if speaker else "narration",
+                            "speaker_var": speaker,
+                            "speaker": (chars[speaker]["name"] if speaker in chars else speaker),
+                            "text": cleaned,
+                            "dst": "",
+                        })
+                flush_scene()
+
+        glossary = list(chars.values())
+        save_json(proj.glossary_path, glossary)
+        save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items)}, "scenes": scenes})
+        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
+        save_json(proj.audit_path, {"missed_count": 0, "samples": []})
+        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items)}
+
+    def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
+        root = resolve_tyrano_root(game_dir)
+        cache = proj.load_cache(exclude_sources=("ocr",))
+        merged = {s: d for s, d in cache.items() if not validate(s, d, engine="tyrano")}
+        for ch in load_json(proj.glossary_path, []):
+            nm, zh = (ch.get("name") or "").strip(), (ch.get("zh") or "").strip()
+            if nm and zh and nm not in merged:
+                merged[nm] = zh
+
+        dict_path = os.path.join(root, DICT_REL)
+        save_json(dict_path, merged, indent=2)
+
+        tpl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.js")
+        live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
+        with open(tpl, "r", encoding="utf-8") as f:
+            code = f.read().replace("__LIVE_URL__", live_url).replace("__PROJECT_ID__", proj.id)
+        loader_path = os.path.join(root, LOADER_REL)
+        os.makedirs(os.path.dirname(loader_path), exist_ok=True)
+        with open(loader_path, "w", encoding="utf-8") as f:
+            f.write(code)
+
+        idx_path = os.path.join(root, "index.html")
+        bak_path = idx_path + ".ntbak"
+        if os.path.isfile(idx_path):
+            if not os.path.exists(bak_path):
+                shutil.copy2(idx_path, bak_path)
+            with open(idx_path, "r", encoding="utf-8-sig", errors="replace") as f:
+                html = f.read()
+            if "nexttrans_loader.js" not in html:
+                if "</body>" in html:
+                    html = html.replace("</body>", f"  {SCRIPT_TAG}\n</body>", 1)
+                elif "</head>" in html:
+                    html = html.replace("</head>", f"  {SCRIPT_TAG}\n</head>", 1)
+                else:
+                    html += f"\n{SCRIPT_TAG}\n"
+                with open(idx_path, "w", encoding="utf-8") as f:
+                    f.write(html)
+
+        proj.save_meta(hook_installed=True)
+        return {"loader": loader_path, "dict": dict_path, "entries": len(merged)}
+
+    def uninstall_hook(self, proj, game_dir: str) -> dict:
+        root = resolve_tyrano_root(game_dir)
+        removed = []
+        for rel in (LOADER_REL, DICT_REL):
+            p = os.path.join(root, rel)
+            if os.path.exists(p):
+                os.remove(p)
+                removed.append(rel)
+        idx_path = os.path.join(root, "index.html")
+        bak_path = idx_path + ".ntbak"
+        if os.path.exists(bak_path):
+            shutil.move(bak_path, idx_path)
+            removed.append("restored index.html")
+        proj.save_meta(hook_installed=False)
+        return {"removed": removed}
+
+    def export_mtool(self, proj, out_path: str = None, template_path: str = None, include_empty: bool = False) -> dict:
+        out_path = out_path or proj.mtool_path
+        dc, ui = load_json(proj.contexts_path, {"scenes": []}), load_json(proj.ui_path, {"items": []})
+        cache = proj.load_cache()
+        mtool, translated, missing = {}, 0, 0
+        for src in unique_source_texts(dc, ui):
+            dst = cache.get(src)
+            if dst is None or validate(src, dst, engine="tyrano"):
+                missing += 1
+                if include_empty:
+                    mtool[src] = src
+            else:
+                mtool[src] = dst
+                translated += 1
+        save_json(out_path, mtool, indent=4)
+        return {"out": out_path, "total": len(mtool), "translated": translated, "missing": missing}

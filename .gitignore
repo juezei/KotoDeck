@@ -14,3 +14,8 @@ projects/
 *.tmp
 *.log
 review.csv
+
+# PyInstaller 打包产物
+build/
+dist/
+*.spec

@@ -6,12 +6,14 @@ import zlib
 
 from adapters.base import EngineAdapter
 from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
-from adapters.renpy.extractor import extract_renpy_game
+from adapters.renpy.extractor import SKIP_DIRS, extract_renpy_game
+from adapters.renpy.rpyc_reader import extract_from_rpyc_and_rpa
 from core.common import TOKEN_RE, load_json, save_json, unique_source_texts, validate
 
 LOADER_NAME = "00_nexttrans_loader.rpy"
 DICT_NAME = "nexttrans_dict.zlib"
 ALPHA_RE = re.compile(r"[A-Za-z]")
+RENPY_TAG_RE = re.compile(r"\{[^{}]*\}")
 
 
 def resolve_renpy_game_dir(path):
@@ -41,7 +43,47 @@ class RenPyAdapter(EngineAdapter):
 
     def extract(self, proj, game_dir: str) -> dict:
         _, gdir = resolve_renpy_game_dir(game_dir)
-        res = extract_renpy_game(gdir, load_json(proj.glossary_path, []))
+        existing_glossary = load_json(proj.glossary_path, [])
+        res = extract_renpy_game(gdir, existing_glossary)
+
+        # 收集磁盘上已解析的 .rpy 相对路径前缀，避免与同名 .rpyc 重复提取
+        rpy_stems = set()
+        for root, dirs, files in os.walk(gdir):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for fn in files:
+                if fn.lower().endswith(".rpy") and not fn.startswith("00_nexttrans"):
+                    rel = os.path.relpath(os.path.join(root, fn), gdir).replace("\\", "/")
+                    rpy_stems.add(rel[:-4].lower())
+
+        rpyc_res = extract_from_rpyc_and_rpa(gdir, res["glossary"], skip_stems=rpy_stems)
+        rpyc_files = rpyc_res.get("rpyc_files", 0)
+        if rpyc_files > 0:
+            # 合并角色表
+            by_var = {c.get("var", ""): c for c in res["glossary"] if isinstance(c, dict)}
+            for ch in rpyc_res.get("glossary", []):
+                v = ch.get("var", "")
+                if v and v not in by_var:
+                    by_var[v] = ch
+                    res["glossary"].append(ch)
+            # 合并剧情场景
+            scene_map = {s["scene_id"]: s for s in res["contexts"]["scenes"]}
+            for s in rpyc_res["contexts"]["scenes"]:
+                sid = s["scene_id"]
+                if sid in scene_map:
+                    scene_map[sid]["entries"].extend(s["entries"])
+                    scene_map[sid]["count"] = len(scene_map[sid]["entries"])
+                else:
+                    res["contexts"]["scenes"].append(s)
+                    scene_map[sid] = s
+            res["contexts"]["total_scenes"] = len(res["contexts"]["scenes"])
+            for k, v in rpyc_res["contexts"].get("stats", {}).items():
+                res["contexts"]["stats"][k] = res["contexts"]["stats"].get(k, 0) + v
+            # 合并 UI
+            if rpyc_res["ui"]["items"]:
+                res["ui"]["items"].extend(rpyc_res["ui"]["items"])
+                res["ui"]["count"] = len(res["ui"]["items"])
+            res["audit"]["rpyc_files"] = rpyc_files
+
         save_json(proj.glossary_path, res["glossary"])
         save_json(proj.contexts_path, res["contexts"])
         save_json(proj.ui_path, res["ui"])
@@ -63,32 +105,64 @@ class RenPyAdapter(EngineAdapter):
             "stats": res["contexts"]["stats"],
             "audit_missed": res["audit"]["missed_count"],
             "builtin_added": added_builtin,
+            "rpyc_files": rpyc_files,
         }
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, auto_font: bool = True) -> dict:
         _, gdir = resolve_renpy_game_dir(game_dir)
-        cache = proj.load_cache()
+        cache = proj.load_cache(exclude_sources=("ocr",))
         merged = dict(RENPY_BUILTIN_ZH)
         for src, dst in cache.items():
             if not validate(src, dst):
                 merged[src] = dst
                 if "\n" in src:
                     merged[src.replace("\n", "\\n")] = dst.replace("\n", "\\n")
+                    # 多行等长文本自动补录逐行映射（适配个人档案/状态栏按行渲染）
+                    slines, dlines = src.split("\n"), dst.split("\n")
+                    if len(slines) == len(dlines) and len(slines) <= 12:
+                        for sl, dl in zip(slines, dlines):
+                            ss, dd = sl.strip(), dl.strip()
+                            if ss and dd and ALPHA_RE.search(ss) and ss not in merged:
+                                merged[ss] = dd
+                # 带 {...} 标签文本：1) 派生去标签纯文本映射（长度>=3）；2) 标签序列一致时按标签边界派生分段映射（适配 {image=...}/{/color} 分段送入 replace_text）
+                if "{" in src and "}" in src:
+                    ps = RENPY_TAG_RE.sub("", src).strip()
+                    pd = RENPY_TAG_RE.sub("", dst).strip()
+                    if len(ps) >= 3 and pd and ps != src and ALPHA_RE.search(ps) and ps not in merged:
+                        merged[ps] = pd
+                    stags = RENPY_TAG_RE.findall(src)
+                    if stags and stags == RENPY_TAG_RE.findall(dst):
+                        for ss, dd in zip(RENPY_TAG_RE.split(src), RENPY_TAG_RE.split(dst)):
+                            sk, dk = ss.strip(), dd.strip()
+                            if len(sk) >= 3 and dk and ALPHA_RE.search(sk) and sk not in merged:
+                                merged[sk] = dk
         for ch in load_json(proj.glossary_path, []):
-            name, zh = ch.get("name", ""), (ch.get("zh") or "").strip()
+            name, zh = (ch.get("name") or "").strip(), (ch.get("zh") or "").strip()
             if name and zh and "[" not in name and name not in merged:
                 merged[name] = zh
+            for al in (ch.get("aliases") or []):
+                al_s = (al or "").strip() if isinstance(al, str) else ""
+                if al_s and zh and "[" not in al_s and al_s not in merged:
+                    merged[al_s] = zh
+        terms = load_json(proj.terms_path, {})
+        if isinstance(terms, dict):
+            for k, v in terms.items():
+                ks, vs = (k or "").strip(), (v or "").strip()
+                if ks and vs and 2 <= len(ks) <= 80 and "[" not in ks and "{" not in ks and ks not in merged:
+                    merged[ks] = vs
 
         dict_path = os.path.join(gdir, DICT_NAME)
         packed = zlib.compress(json.dumps(merged, ensure_ascii=False).encode("utf-8"))
         with open(dict_path + ".tmp", "wb") as f:
             f.write(packed)
         os.replace(dict_path + ".tmp", dict_path)
-
         tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.rpy")
+        live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
         code = (open(tpl_path, "r", encoding="utf-8").read()
                 .replace("__CAPTURE_MISSED__", "True" if capture_missed else "False")
-                .replace("__AUTO_FONT__", "True" if auto_font else "False"))
+                .replace("__AUTO_FONT__", "True" if auto_font else "False")
+                .replace("__LIVE_URL__", live_url)
+                .replace("__PROJECT_ID__", proj.id))
         loader_path = os.path.join(gdir, LOADER_NAME)
         with open(loader_path, "w", encoding="utf-8") as f:
             f.write(code)

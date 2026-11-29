@@ -2,16 +2,47 @@
 import json
 import os
 import re
+import sys
 import urllib.parse
 import urllib.request
-
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP_VERSION = "0.8.0"
+DEFAULT_UPDATE_REPO = "juezei/NextTrans"
+RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR
 PROJECTS_DIR = os.path.join(ROOT_DIR, "projects")
-
 TOKEN_RE = re.compile(r"\[\[|\{\{|\[[^\[\]]*\]|\{[^{}]*\}")
+ENGINE_TOKEN_RES = {
+    "renpy": TOKEN_RE,
+    "rpgmaker": re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\\{}]|%\d+|\[[^\[\]]*\]|\{[^{}]*\}"),
+    "tyrano": re.compile(r"\[[^\[\]]+\]|&[A-Za-z_][\w.]*;?|\{[^{}]*\}"),
+    "unity": re.compile(r"</?[A-Za-z][^>]*>|\{[^{}]*\}|%\d*\$?[sdif]|\[[^\[\]]*\]"),
+}
 CJK_RE = re.compile(r"[\u3400-\u9fff]")
+KANA_RE = re.compile(r"[\u3040-\u30ff]")
+HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 LATIN_PHRASE_RE = re.compile(r"[A-Za-z]{2,}(?:[\s'-]+[A-Za-z]+){2,}")
 
+
+def detect_source_lang(texts):
+    """根据文本样本自动识别主要源语言：ja / ko / en。"""
+    kana = hangul = latin = 0
+    for t in texts or []:
+        if not isinstance(t, str):
+            continue
+        kana += len(KANA_RE.findall(t))
+        hangul += len(HANGUL_RE.findall(t))
+        latin += len(re.findall(r"[A-Za-z]", t))
+    if kana >= 10 and kana * 3 >= latin:
+        return "ja"
+    if hangul >= 10 and hangul * 3 >= latin:
+        return "ko"
+    return "en"
+
+
+def get_token_regex(engine=None):
+    if not engine:
+        return TOKEN_RE
+    return ENGINE_TOKEN_RES.get(str(engine).strip().lower(), TOKEN_RE)
 
 def load_json(path, default=None):
     if default is not None and not os.path.exists(path):
@@ -58,27 +89,36 @@ def unique_source_texts(contexts_data, ui_data):
     return list(seen)
 
 
-def tokens(s):
-    return sorted(TOKEN_RE.findall(s))
+def tokens(s, engine=None):
+    return sorted(get_token_regex(engine).findall(s))
 
 
-def validate(src, dst):
+def validate(src, dst, engine=None, source_lang="auto"):
     """校验译文是否可安全用于游戏；通过返回 None，否则返回错误原因。"""
     if not isinstance(dst, str) or not dst.strip():
         return "译文为空"
-    st, dt = tokens(src), tokens(dst)
+    rx = get_token_regex(engine)
+    st, dt = sorted(rx.findall(src)), sorted(rx.findall(dst))
     if st != dt:
         return f"占位符/标签不一致：原文 {st}，译文 {dt}"
-    rest = TOKEN_RE.sub("", dst)
+    rest = rx.sub("", dst)
     if "[" in rest or "{" in rest:
         return "译文含未配对的 [ 或 {（请改用【】）"
-    if not CJK_RE.search(dst) and LATIN_PHRASE_RE.search(TOKEN_RE.sub("", src)):
+    src_plain = rx.sub("", src).strip()
+    if not CJK_RE.search(dst) and LATIN_PHRASE_RE.search(src_plain):
         return "译文没有中文（疑似未翻译或模型拒答）"
+    if (source_lang == "ja" or (source_lang == "auto" and KANA_RE.search(src_plain))) and len(src_plain) >= 6:
+        if dst.strip() == src.strip():
+            return "日文原文未翻译（译文与原文完全相同）"
+    if (source_lang == "ko" or (source_lang == "auto" and HANGUL_RE.search(src_plain))) and len(src_plain) >= 4:
+        if HANGUL_RE.search(rest) and dst.strip() == src.strip():
+            return "韩文原文未翻译（译文与原文完全相同）"
     return None
 
 
-def google_translate(src, target="zh-CN", timeout=15):
+def google_translate(src, target="zh-CN", timeout=15, engine=None, source_lang="auto"):
     """Google 翻译兜底：先保护占位符/标签再翻译，译完精确还原。"""
+    rx = get_token_regex(engine)
     saved = []
 
     def _mask(m):
@@ -86,8 +126,11 @@ def google_translate(src, target="zh-CN", timeout=15):
         saved.append(m.group(0))
         return f" __RPT{idx}__ "
 
-    masked = TOKEN_RE.sub(_mask, src)
-    params = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": target, "dt": "t", "q": masked})
+    masked = rx.sub(_mask, src)
+    sl = (source_lang or "auto").strip().lower()
+    if sl not in ("auto", "en", "ja", "ko"):
+        sl = "auto"
+    params = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": target, "dt": "t", "q": masked})
     url = f"https://translate.googleapis.com/translate_a/single?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:

@@ -29,6 +29,36 @@ def _meaningful(s):
     return bool(t) and not re.fullmatch(r"[\d\s\W_]+", t)
 
 
+PLUGIN_TEXT_KEYS = {
+    "text", "message", "msg", "title", "description", "desc",
+    "name", "label", "choice", "help", "content", "subtitle", "header",
+}
+RE_SCRIPT_MSG = re.compile(r'\$gameMessage\.add\s*\(\s*([\'"])((?:\\.|(?!\1).)+)\1\s*\)')
+RE_NOTE_TAG = re.compile(r"<(?:desc|help|name|title|subtitle)\s*:\s*([^<>\r\n]+)>", re.I)
+
+
+def _walk_plugin_args(obj, out):
+    """递归扫描 MZ code 357 插件指令参数，按白名单键名提取自然语言文本。"""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = str(k or "").strip().lower()
+            if isinstance(v, str):
+                vs = v.strip()
+                if vs.startswith(("{", "[")) and vs.endswith(("}", "]")):
+                    try:
+                        _walk_plugin_args(json.loads(vs), out)
+                        continue
+                    except Exception:
+                        pass
+                if kl in PLUGIN_TEXT_KEYS and _meaningful(vs):
+                    out.append(vs)
+            elif isinstance(v, (dict, list)):
+                _walk_plugin_args(v, out)
+    elif isinstance(obj, list):
+        for it in obj:
+            _walk_plugin_args(it, out)
+
+
 def _extract_event_list(cmds, scene_id, entries):
     speaker = None
     buf = []
@@ -46,10 +76,9 @@ def _extract_event_list(cmds, scene_id, entries):
         code, params = cmd.get("code"), cmd.get("parameters") or []
         if code == 101:
             flush_buf(idx)
-            # MZ params[4] is speaker name; MV falls back to faceName
-            spk = (params[4] if len(params) > 4 and isinstance(params[4], str) and params[4].strip()
-                   else (params[0] if params and isinstance(params[0], str) else ""))
-            speaker = spk.strip() or None
+            # MZ params[4] is speaker name; MV params[0] is face image filename (not a speaker name)
+            spk = params[4].strip() if len(params) > 4 and isinstance(params[4], str) and params[4].strip() else ""
+            speaker = spk or None
         elif code in (401, 405):
             if params and isinstance(params[0], str):
                 buf.append(params[0])
@@ -59,6 +88,28 @@ def _extract_event_list(cmds, scene_id, entries):
                 if _meaningful(ch):
                     entries.append({"id": f"{scene_id}:{idx}#c{ci}", "type": "choice",
                                     "speaker_var": None, "speaker": None, "text": ch, "dst": ""})
+        elif code in (320, 324, 325):
+            flush_buf(idx)
+            if len(params) > 1 and isinstance(params[1], str) and _meaningful(params[1]):
+                entries.append({"id": f"{scene_id}:{idx}#cmd{code}", "type": "ui_rename",
+                                "speaker_var": None, "speaker": None, "text": params[1], "dst": ""})
+        elif code == 357:
+            flush_buf(idx)
+            # MZ 插件指令：params = [pluginName, commandName, commandText, argsDict]
+            if len(params) >= 4 and isinstance(params[3], dict):
+                p_texts = []
+                _walk_plugin_args(params[3], p_texts)
+                for pi, pt in enumerate(p_texts):
+                    entries.append({"id": f"{scene_id}:{idx}#p357_{pi}", "type": "plugin_text",
+                                    "speaker_var": None, "speaker": None, "text": pt, "dst": ""})
+        elif code in (355, 655):
+            flush_buf(idx)
+            if params and isinstance(params[0], str):
+                for mi, m in enumerate(RE_SCRIPT_MSG.finditer(params[0])):
+                    val = m.group(2).replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
+                    if _meaningful(val):
+                        entries.append({"id": f"{scene_id}:{idx}#scr_{mi}", "type": "script_msg",
+                                        "speaker_var": None, "speaker": None, "text": val, "dst": ""})
         else:
             flush_buf(idx)
     flush_buf(len(cmds or []))
@@ -78,10 +129,12 @@ class RPGMakerAdapter(EngineAdapter):
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, [])}
         glossary = []
 
-        # 1. 地图事件与公共事件（保留剧情顺序与说话人上下文）
+        # 1. 地图事件、地图显示名、公共事件与战斗事件（保留剧情顺序与说话人上下文）
         for fn in sorted(os.listdir(ddir)):
             if re.fullmatch(r"Map\d+\.json", fn):
                 mp = load_json(os.path.join(ddir, fn), {})
+                if _meaningful(mp.get("displayName", "")):
+                    ui_items.append({"id": f"{fn}:displayName", "file": fn, "type": "map_name", "text": mp["displayName"], "dst": ""})
                 for ev in mp.get("events") or []:
                     if not isinstance(ev, dict):
                         continue
@@ -91,6 +144,12 @@ class RPGMakerAdapter(EngineAdapter):
                         _extract_event_list(pg.get("list"), sid, ents)
                         if ents:
                             scenes.append({"scene_id": sid, "file": fn, "label": f"ev{ev.get('id')}_p{pi}", "count": len(ents), "entries": ents})
+
+        mi_path = os.path.join(ddir, "MapInfos.json")
+        if os.path.exists(mi_path):
+            for it in load_json(mi_path, []) or []:
+                if isinstance(it, dict) and _meaningful(it.get("name", "")):
+                    ui_items.append({"id": f"MapInfos.json:{it.get('id', 0)}", "file": "MapInfos.json", "type": "map_info", "text": it["name"], "dst": ""})
 
         ce_path = os.path.join(ddir, "CommonEvents.json")
         if os.path.exists(ce_path):
@@ -102,6 +161,18 @@ class RPGMakerAdapter(EngineAdapter):
                 _extract_event_list(ev.get("list"), sid, ents)
                 if ents:
                     scenes.append({"scene_id": sid, "file": "CommonEvents.json", "label": ev.get("name") or sid, "count": len(ents), "entries": ents})
+
+        tr_path = os.path.join(ddir, "Troops.json")
+        if os.path.exists(tr_path):
+            for tr in load_json(tr_path, []) or []:
+                if not isinstance(tr, dict):
+                    continue
+                for pi, pg in enumerate(tr.get("pages") or []):
+                    ents = []
+                    sid = f"Troops.json::tr{tr.get('id')}_p{pi}"
+                    _extract_event_list(pg.get("list"), sid, ents)
+                    if ents:
+                        scenes.append({"scene_id": sid, "file": "Troops.json", "label": tr.get("name") or sid, "count": len(ents), "entries": ents})
 
         # 2. 数据库与系统词条
         db_files = ("Actors.json", "Classes.json", "Skills.json", "Items.json", "Weapons.json", "Armors.json", "Enemies.json", "States.json")
@@ -126,6 +197,12 @@ class RPGMakerAdapter(EngineAdapter):
                     val = it.get(fld)
                     if _meaningful(val):
                         ui_items.append({"id": f"{fn}:{iid}:{fld}", "file": fn, "type": f"db_{fld}", "text": val, "dst": ""})
+                note_val = it.get("note")
+                if isinstance(note_val, str) and "<" in note_val:
+                    for ni, nm in enumerate(RE_NOTE_TAG.finditer(note_val)):
+                        nt = nm.group(1).strip()
+                        if _meaningful(nt):
+                            ui_items.append({"id": f"{fn}:{iid}:note_{ni}", "file": fn, "type": "db_note_tag", "text": nt, "dst": ""})
 
         sys_data = load_json(os.path.join(ddir, "System.json"), {})
         if _meaningful(sys_data.get("gameTitle", "")):
@@ -138,6 +215,12 @@ class RPGMakerAdapter(EngineAdapter):
         for k, val in (terms.get("messages") or {}).items():
             if _meaningful(val):
                 ui_items.append({"id": f"System.json:msg:{k}", "file": "System.json", "type": "ui_msg", "text": val, "dst": ""})
+        if _meaningful(sys_data.get("currencyUnit", "")):
+            ui_items.append({"id": "System.json:currencyUnit", "file": "System.json", "type": "ui_currency", "text": sys_data["currencyUnit"], "dst": ""})
+        for sec in ("elements", "skillTypes", "weaponTypes", "armorTypes", "equipTypes"):
+            for i, val in enumerate(sys_data.get(sec) or []):
+                if _meaningful(val):
+                    ui_items.append({"id": f"System.json:{sec}:{i}", "file": "System.json", "type": f"ui_{sec}", "text": val, "dst": ""})
 
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items)}, "scenes": scenes})
@@ -147,16 +230,29 @@ class RPGMakerAdapter(EngineAdapter):
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         _, ddir, jdir = resolve_rm_dirs(game_dir)
-        cache = proj.load_cache()
-        merged = {s: d for s, d in cache.items() if not validate(s, d)}
+        cache = proj.load_cache(exclude_sources=("ocr",))
+        merged = {}
+        for s, d in cache.items():
+            if not validate(s, d, engine="rpgmaker"):
+                merged[s] = d
+                if "\n" in s:
+                    slines, dlines = s.split("\n"), d.split("\n")
+                    if len(slines) == len(dlines) and len(slines) <= 8:
+                        for sl, dl in zip(slines, dlines):
+                            if sl and dl and _meaningful(sl) and sl not in merged:
+                                merged[sl] = dl
         dict_path = os.path.join(ddir, DICT_FILE)
         save_json(dict_path, merged, indent=2)
-
         pdir = os.path.join(jdir, "plugins")
         os.makedirs(pdir, exist_ok=True)
         tpl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.js")
+        live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
+        code = (open(tpl, "r", encoding="utf-8").read()
+                .replace("__LIVE_URL__", live_url)
+                .replace("__PROJECT_ID__", proj.id))
         plugin_path = os.path.join(pdir, PLUGIN_FILE)
-        shutil.copy2(tpl, plugin_path)
+        with open(plugin_path, "w", encoding="utf-8") as f:
+            f.write(code)
 
         pjs = os.path.join(jdir, "plugins.js")
         bak = pjs + ".ntbak"
@@ -199,7 +295,7 @@ class RPGMakerAdapter(EngineAdapter):
         mtool, translated, missing = {}, 0, 0
         for src in unique_source_texts(dc, ui):
             dst = cache.get(src)
-            if dst is None or validate(src, dst):
+            if dst is None or validate(src, dst, engine="rpgmaker"):
                 missing += 1
                 if include_empty:
                     mtool[src] = src

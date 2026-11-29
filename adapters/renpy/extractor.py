@@ -1,6 +1,8 @@
-"""Ren'Py .rpy 结构化源码提取器（支持立绘属性对话、Character 变体、三引号、局部 label、漏抓自检）。"""
+"""Ren'Py .rpy 结构化源码提取器（支持立绘属性对话、Character 变体、三引号、局部 label、Python AST 补抓、漏抓自检）。"""
+import ast
 import os
 import re
+import textwrap
 from collections import defaultdict
 
 SKIP_DIRS = {"tl", "cache", "saves", "__pycache__"}
@@ -64,6 +66,55 @@ def consume_triple_quoted(lines, line_no, tail):
     return unescape_renpy("\n".join(buf).strip()), end_l
 
 
+RE_CODE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
+RE_FILE_EXT = re.compile(r"\.(?:png|jpg|jpeg|webp|ogg|mp3|wav|webm|mp4|rpy|rpyc|ttf|otf|json|txt|wav)$", re.I)
+
+
+def _is_natural_ast_string(s):
+    """判断 Python 代码块中的字符串字面量是否为需要翻译的自然语言文案（过滤路径/代码键/颜色码）。"""
+    if not isinstance(s, str):
+        return False
+    t = s.strip()
+    if len(t) < 4 or len(t) > 500:
+        return False
+    if t.startswith(("#", "/", "./", "http://", "https://", "renpy.", "gui.", "config.")):
+        return False
+    if RE_FILE_EXT.search(t) or RE_CODE_IDENT.match(t):
+        return False
+    plain = re.sub(r"\[[^\]]+\]|\{[^}]+\}", "", t).strip()
+    if not plain or re.fullmatch(r"[\d\s\W_]+", plain):
+        return False
+    # 含空格的英文短语/句子，或含日/韩/中文字符
+    has_space_words = bool(re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", plain))
+    has_cjk_kana = bool(re.search(r"[\u3040-\u30ff\uac00-\ud7af]", plain))
+    return has_space_words or has_cjk_kana
+
+
+def extract_python_block_strings(py_lines):
+    """用 Python AST 提取 init python / python 块中的自然语言文案（如手机短信、任务字典、角色档案）。"""
+    if not py_lines:
+        return []
+    src = textwrap.dedent("".join(py_lines))
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    found, seen = [], set()
+    # 跳过模块/函数/类文档字符串
+    doc_nodes = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+                doc_nodes.add(node.body[0].value)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in doc_nodes:
+            val = node.value
+            if val not in seen and _is_natural_ast_string(val):
+                seen.add(val)
+                found.append((getattr(node, "lineno", 1), val))
+    return found
+
+
 def is_meaningful(text):
     t = text.strip()
     if not t:
@@ -123,6 +174,14 @@ def extract_renpy_game(game_dir, old_glossary=None):
             lines = open(fp, "r", encoding="utf-8", errors="replace").readlines()
             cur_lbl = parent_lbl = None
             cur_ents, bstack, skip_until = [], [], -1
+            py_buf, py_start_ln = [], 0
+
+            def flush_py():
+                nonlocal py_buf, py_start_ln
+                if py_buf:
+                    for rel_ln, txt in extract_python_block_strings(py_buf):
+                        add_ui(rel, py_start_ln + rel_ln - 1, "python_ast", txt)
+                    py_buf, py_start_ln = [], 0
 
             def flush():
                 nonlocal cur_ents
@@ -148,6 +207,8 @@ def extract_renpy_game(game_dir, old_glossary=None):
                 while bstack and ind <= bstack[-1][0]:
                     bstack.pop()
                 in_py = any(k == "python" for _, k, _ in bstack)
+                if not in_py and py_buf:
+                    flush_py()
                 in_menu = any(k == "menu" for _, k, _ in bstack)
                 in_scr = any(k == "screen" for _, k, _ in bstack)
 
@@ -165,7 +226,10 @@ def extract_renpy_game(game_dir, old_glossary=None):
                 if re.match(r"^\s*screen\s+\w+", raw):
                     bstack.append((ind, "screen", st)); continue
                 if re.match(r"^\s*(init\s+(?:-?\d+\s+)?)?python\b.*:", raw):
-                    bstack.append((ind, "python", st)); continue
+                    flush_py()
+                    bstack.append((ind, "python", st))
+                    py_start_ln = ln + 1
+                    continue
                 if RE_MENU.match(raw):
                     bstack.append((ind, "menu", "menu")); continue
                 if RE_BRANCH.match(raw) and not in_py and not in_scr:
@@ -186,6 +250,8 @@ def extract_renpy_game(game_dir, old_glossary=None):
                         add_ui(rel, ln, "ui_multiline", t, suf=f"-{end_l}")
                     continue
                 if rel in UI_ONLY_FILES or in_scr or in_py:
+                    if in_py:
+                        py_buf.append(raw)
                     found = False
                     for m in RE_UI_TEXT.finditer(st):
                         t = unescape_renpy(m.group(3))
@@ -243,6 +309,7 @@ def extract_renpy_game(game_dir, old_glossary=None):
                     stats["audit_missed"] += 1
                     if len(audit_missed) < 100:
                         audit_missed.append(f"{rel}:{ln}: {st[:120]}")
+            flush_py()
             flush()
 
     old_g = {g.get("var"): g for g in (old_glossary or [])}
