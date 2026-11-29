@@ -1185,7 +1185,7 @@ function renderPrefs() {
       <div class="row">
         <strong style="font-size:15px">🔄 版本与自动更新</strong>
         <span class="badge">当前版本 v${esc(appInfo.version || '0.6.0')}</span>
-        <span class="badge on">已内置更新源：${esc(settings.update_repo || 'juezei/NextTrans')}</span>
+        <span class="badge on">已内置更新源：${esc(settings.update_repo || 'juezei/KotoDeck')}</span>
       </div>
       <label class="chk"><input id="u_auto" type="checkbox" ${settings.auto_check_update !== false ? 'checked' : ''} onchange="saveUpdateCfg(true)" /> 启动时自动检查更新</label>
     </div>
@@ -1202,7 +1202,7 @@ function renderPrefs() {
     </div>
     <div id="updateResultBox" style="margin-bottom:10px">${renderUpdateResultHtml()}</div>
     <details style="margin-top:8px">
-      <summary class="meta" style="cursor:pointer;user-select:none">高级更新源设置（默认已内置 juezei/NextTrans，通常无需修改）</summary>
+      <summary class="meta" style="cursor:pointer;user-select:none">高级更新源设置（默认已内置 juezei/KotoDeck，通常无需修改）</summary>
       <div class="grid2" style="margin-top:10px">
         <label class="entry" style="margin-bottom:0">
           <span class="meta">更新源类型</span>
@@ -1213,7 +1213,7 @@ function renderPrefs() {
         </label>
         <label id="u_repo_box" class="entry" style="margin-bottom:0;display:${settings.update_source === 'manifest' ? 'none' : 'block'}">
           <span class="meta">GitHub 仓库</span>
-          <input id="u_repo" style="width:100%;margin-top:6px" value="${esc(settings.update_repo || 'juezei/NextTrans')}" />
+          <input id="u_repo" style="width:100%;margin-top:6px" value="${esc(settings.update_repo || 'juezei/KotoDeck')}" />
         </label>
         <label id="u_murl_box" class="entry" style="margin-bottom:0;display:${settings.update_source === 'manifest' ? 'block' : 'none'}">
           <span class="meta">自定义 version.json 地址</span>
