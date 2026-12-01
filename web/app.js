@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const ENGINE_LABELS = { renpy: "Ren'Py", rpgmaker: "RPG Maker MV/MZ", tyrano: "TyranoScript", unity: "Unity (BepInEx)" };
+const ENGINE_LABELS = { renpy: "Ren'Py", rpgmaker: "RPG Maker MV/MZ", tyrano: "TyranoScript", unity: "Unity (BepInEx)", generic: "通用游戏" };
 
 let projects = [], curId = '', curView = 'library', curSubTab = 'pipe';
 let activeTask = '', settings = {}, curGlossary = [];
@@ -775,9 +775,12 @@ function renderLibrary() {
   const filtered = projects.filter(p => {
     if (flt === 'favorite' && !p.favorite) return false;
     if (flt === 'running' && !p.running) return false;
+    if (flt === 'playing' && p.play_status !== 'playing') return false;
+    if (flt === 'completed' && p.play_status !== 'completed') return false;
+    if (flt === 'official_zh' && p.translation_mode !== 'official_zh' && p.engine !== 'generic') return false;
     if (flt === 'mounted' && !p.hook_installed) return false;
     if (flt === 'unmounted' && p.hook_installed) return false;
-    if (['renpy', 'rpgmaker', 'tyrano', 'unity'].includes(flt) && p.engine !== flt) return false;
+    if (['renpy', 'rpgmaker', 'tyrano', 'unity', 'generic'].includes(flt) && p.engine !== flt) return false;
     if (libTagFilter && !(p.tags || []).includes(libTagFilter)) return false;
     if (!q) return true;
     const hay = `${p.name} ${p.note || ''} ${(p.tags || []).join(' ')} ${p.game_dir} ${p.engine}`.toLowerCase();
@@ -786,7 +789,6 @@ function renderLibrary() {
 
   if (!filtered.length) {
     $('libraryBody').innerHTML = `<div class="card" style="text-align:center;padding:42px 20px">
-      <div style="font-size:16px;margin-bottom:8px">${projects.length ? '没有匹配筛选条件的游戏' : '游戏库还是空的'}</div>
       <div class="meta" style="margin-bottom:14px">点击「📁 批量扫盘」一次性导入整个游戏文件夹，或点击「+ 添加游戏」单独添加</div>
       <div class="row" style="justify-content:center">
         <button onclick="openScanWizard()">📁 批量扫盘导入</button>
@@ -825,15 +827,18 @@ function setLibLayout(mode) {
 
 function renderLibGridCard(p) {
   const playTxt = typeof formatPlayTime === 'function' ? formatPlayTime(p.play_seconds) : '';
+  const isOfficial = p.translation_mode === 'official_zh' || p.engine === 'generic';
+  const statusMap = { unplayed: '未玩', playing: '🕹 游玩中', completed: '🏆 已通关', dropped: '⏸ 搁置' };
+  const stLabel = statusMap[p.play_status || 'unplayed'] || '未玩';
   return `
   <div class="lib-gcard ${p.id === curId ? 'is-current' : ''}" ondblclick="launchProject('${p.id}')">
-    <div class="lib-cover" onclick="enterWorkspace('${p.id}')" title="单击进入详情与翻译工作台，双击卡片直接启动游戏">
+    <div class="lib-cover" onclick="enterWorkspace('${p.id}')" title="单击进入详情，双击卡片直接启动游戏">
       ${p.has_cover
         ? `<img src="${esc(p.cover_url)}" alt="${esc(p.name)}" />`
         : `<div class="lib-cover-placeholder"><span class="icon">✦</span><span class="meta">${esc(ENGINE_LABELS[p.engine] || p.engine)}</span></div>`}
       <div class="lib-cover-badges">
         <span class="badge">${esc(ENGINE_LABELS[p.engine] || p.engine)}</span>
-        ${p.running ? '<span class="badge running">● 运行中</span>' : (p.hook_installed ? '<span class="badge on">已挂载</span>' : '')}
+        ${p.running ? '<span class="badge running">● 运行中</span>' : (isOfficial ? '<span class="badge on">官中/直玩</span>' : (p.hook_installed ? '<span class="badge on">已挂载</span>' : ''))}
       </div>
     </div>
     <div class="lib-gcard-body">
@@ -841,10 +846,11 @@ function renderLibGridCard(p) {
         <div class="lib-gcard-title grow" title="${esc(p.name)}">${esc(p.name)}</div>
         <button class="fav-btn ${p.favorite ? 'on' : ''}" onclick="event.stopPropagation();toggleFavorite('${p.id}',${!p.favorite})" title="${p.favorite ? '取消收藏' : '加入收藏'}">${p.favorite ? '★' : '☆'}</button>
       </div>
-      <div class="row between"><span class="meta">覆盖率 ${p.coverage_pct}%</span><span class="meta">${playTxt ? '⏱ ' + playTxt : (p.translated + '/' + p.total_unique)}</span></div>
-      <div class="bar"><i style="width:${p.coverage_pct}%"></i></div>
+      ${isOfficial
+        ? `<div class="row between"><span class="meta">${stLabel}</span><span class="meta">${playTxt ? '⏱ ' + playTxt : ('启动 ' + (p.launch_count || 0) + ' 次')}</span></div>`
+        : `<div class="row between"><span class="meta">覆盖率 ${p.coverage_pct}% · ${stLabel}</span><span class="meta">${playTxt ? '⏱ ' + playTxt : (p.translated + '/' + p.total_unique)}</span></div><div class="bar"><i style="width:${p.coverage_pct}%"></i></div>`}
       <div class="row" style="margin-top:4px">
-        <button class="sm grow" onclick="enterWorkspace('${p.id}')">详情 / 翻译</button>
+        <button class="sm grow" onclick="enterWorkspace('${p.id}')">${isOfficial ? '详情 / 存档' : '详情 / 翻译'}</button>
         <button class="ok sm" onclick="launchProject('${p.id}')">${p.running ? '运行中' : '启动'}</button>
         <button class="sec sm" onclick="relocateGameDialog('${p.id}')" title="换新版目录">换新版</button>
       </div>

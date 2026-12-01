@@ -280,6 +280,55 @@ class TestV100Phase1(unittest.TestCase):
         reloaded = load_settings(settings_path=sp)
         self.assertEqual(reloaded["context_mode"], "hybrid")
 
+    # ── 7) 通用本地游戏自动入库 + 官中免翻模式 + 游玩状态切换 ──
+    def test_generic_game_import_and_official_zh_play_status(self):
+        pc_dir = os.path.join(self.tmp, "NormalPCGame")
+        os.makedirs(pc_dir, exist_ok=True)
+        pc_exe = os.path.join(pc_dir, "MyGame.exe")
+        with open(pc_exe, "wb") as f:
+            f.write(b"MZ")
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server_app.Handler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            # 1) 打开普通单机 .exe 自动归类为 generic + official_zh
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request(
+                "POST",
+                "/api/projects/open",
+                body=json.dumps({"path": pc_exe}),
+                headers={"Content-Type": "application/json", "X-NT-Token": server_app.API_TOKEN},
+            )
+            r = conn.getresponse()
+            data = json.loads(r.read().decode("utf-8"))
+            self.assertEqual(r.status, 200)
+            proj_info = data["project"]
+            self.assertEqual(proj_info["engine"], "generic")
+            self.assertEqual(proj_info["translation_mode"], "official_zh")
+            self.assertEqual(proj_info["play_status"], "unplayed")
+            conn.close()
+
+            # 2) 更新游玩状态为 completed
+            pid = proj_info["id"]
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request(
+                "POST",
+                f"/api/projects/{pid}/update-meta",
+                body=json.dumps({"play_status": "completed", "favorite": True}),
+                headers={"Content-Type": "application/json", "X-NT-Token": server_app.API_TOKEN},
+            )
+            r = conn.getresponse()
+            upd = json.loads(r.read().decode("utf-8"))
+            self.assertEqual(r.status, 200)
+            self.assertEqual(upd["project"]["play_status"], "completed")
+            self.assertTrue(upd["project"]["favorite"])
+            conn.close()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

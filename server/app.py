@@ -461,7 +461,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 forced_eng = (body.get("engine") or "").strip()
                 ad = get_adapter(forced_eng) if forced_eng in BY_NAME else detect_adapter(gdir)
                 if not ad:
-                    return self._send_json(400, {"error": "未识别出支持的游戏引擎（当前支持：Ren'Py / RPG Maker MV-MZ / Unity）"})
+                    if exe_path or (body.get("allow_generic", True) and _find_game_exe(gdir)):
+                        ad = get_adapter("generic")
+                    else:
+                        return self._send_json(400, {"error": "未识别出支持的游戏引擎，且目录中未找到 .exe 主程序"})
                 reloc_id = (body.get("relocate_project_id") or "").strip()
                 if reloc_id:
                     proj = relocate_project(Project(reloc_id), gdir, new_engine=ad.name, exe_path=exe_path)
@@ -538,6 +541,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         upd["engine"] = body["engine"]
                     if "favorite" in body:
                         upd["favorite"] = bool(body["favorite"])
+                    if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh"):
+                        upd["translation_mode"] = body["translation_mode"]
+                    if "play_status" in body and body["play_status"] in ("unplayed", "playing", "completed", "dropped"):
+                        upd["play_status"] = body["play_status"]
                     if upd:
                         proj.save_meta(**upd)
                     return self._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
@@ -601,7 +608,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send_json(200, {"result": ad.uninstall_hook(proj, gdir), "project": proj.stats()})
                 if action == "launch":
                     st = _load_settings()
-                    auto_mount = body.get("auto_mount", st.get("auto_mount_on_launch", True))
+                    is_no_tr = (proj.meta.get("translation_mode") == "official_zh") or (ad.name == "generic")
+                    auto_mount = False if is_no_tr else body.get("auto_mount", st.get("auto_mount_on_launch", True))
                     mounted_now = False
                     if auto_mount and not proj.meta.get("hook_installed") and proj.load_cache():
                         kw = {"capture_missed": bool(body.get("capture_missed", st.get("capture_missed", True)))}
@@ -609,6 +617,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             kw["auto_font"] = bool(body.get("auto_font", st.get("auto_font", True)))
                         ad.install_hook(proj, gdir, **kw)
                         mounted_now = True
+                    if (proj.meta.get("play_status") or "unplayed") == "unplayed":
+                        proj.save_meta(play_status="playing")
                     saved_exe = proj.meta.get("exe_path", "")
                     exe = saved_exe if (saved_exe and os.path.isfile(saved_exe)) else _find_game_exe(gdir)
                     if not exe:

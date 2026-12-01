@@ -91,10 +91,14 @@
           <option value="all">全部游戏</option>
           <option value="favorite">⭐ 已收藏</option>
           <option value="running">🎮 运行中</option>
+          <option value="playing">🕹 游玩中</option>
+          <option value="completed">🏆 已通关</option>
+          <option value="official_zh">🇨🇳 官中 / 直玩</option>
           <option value="renpy">Ren'Py</option>
           <option value="rpgmaker">RPG Maker MV/MZ</option>
           <option value="tyrano">TyranoScript</option>
           <option value="unity">Unity (BepInEx)</option>
+          <option value="generic">通用本地游戏</option>
           <option value="mounted">已挂载</option>
           <option value="unmounted">未挂载</option>
         </select>
@@ -191,6 +195,13 @@
               <div id="pPath" class="meta" style="margin-bottom:10px"></div>
               <div class="row">
                 <button class="ok sm" onclick="pAct('launch')">▶ 启动游戏</button>
+                <select id="pPlayStatusSel" class="sm" onchange="updateCurPlayStatus(this.value)" title="设置游玩状态" style="padding:4px 8px;font-size:12px">
+                  <option value="unplayed">未玩</option>
+                  <option value="playing">🕹 游玩中</option>
+                  <option value="completed">🏆 已通关</option>
+                  <option value="dropped">⏸ 搁置</option>
+                </select>
+                <button id="btnToggleOfficialZh" class="sec sm" onclick="toggleCurOfficialZh()" title="标记为已有官中/已汉化，隐藏翻译进度条并跳过启动挂载">🇨🇳 官中免翻</button>
                 <button class="sec sm" onclick="pAct('mount')">一键挂载</button>
                 <button class="sec sm" onclick="openUpgradeVersionModal()">🚀 升级新版</button>
                 <button class="sec sm" onclick="openContextCacheModal()" title="查看/编辑同句在不同角色与场景下的专属上下文译文">🧩 上下文译文</button>

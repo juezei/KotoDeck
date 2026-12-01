@@ -1,4 +1,5 @@
 """引擎插件注册表与自动识别。"""
+from adapters.generic.adapter import GenericAdapter
 from adapters.renpy.adapter import RenPyAdapter
 from adapters.rpgmaker.adapter import RPGMakerAdapter
 from adapters.tyrano.adapter import TyranoAdapter
@@ -9,6 +10,7 @@ ADAPTERS = [
     RPGMakerAdapter(),
     TyranoAdapter(),
     UnityAdapter(),
+    GenericAdapter(),
 ]
 BY_NAME = {a.name: a for a in ADAPTERS}
 

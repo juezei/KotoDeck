@@ -631,6 +631,68 @@ if (typeof _origSwitchView === 'function') {
   };
 }
 
+
+/* ==================== 游玩状态 & 官中免翻模式切换 ==================== */
+function syncCurPlayMetaControls() {
+  const p = projects.find(x => x.id === curId);
+  if (!p) return;
+  const sel = $('pPlayStatusSel');
+  if (sel) sel.value = p.play_status || 'unplayed';
+  const btn = $('btnToggleOfficialZh');
+  const isOff = p.translation_mode === 'official_zh' || p.engine === 'generic';
+  if (btn) {
+    btn.textContent = isOff ? '🇨🇳 已设为官中直玩' : '🇨🇳 设为官中免翻';
+    btn.classList.toggle('ok', isOff);
+    btn.classList.toggle('sec', !isOff);
+  }
+  const pb = $('pPlayBadge');
+  if (pb) {
+    const pt = formatPlayTime(p.play_seconds);
+    if (pt || p.launch_count) {
+      pb.style.display = 'inline-block';
+      pb.textContent = `⏱ ${pt || '<1m'} · 启动 ${p.launch_count || 0} 次`;
+    } else {
+      pb.style.display = 'none';
+    }
+  }
+}
+
+async function updateCurPlayStatus(st) {
+  if (!curId) return;
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(curId)}/update-meta`, { play_status: st });
+    const idx = projects.findIndex(x => x.id === curId);
+    if (idx >= 0 && res.project) projects[idx] = res.project;
+    syncCurPlayMetaControls();
+    toast('游玩状态已更新');
+  } catch (e) {
+    toast('更新失败：' + e.message);
+  }
+}
+
+async function toggleCurOfficialZh() {
+  const p = projects.find(x => x.id === curId);
+  if (!p) return;
+  const nextMode = (p.translation_mode === 'official_zh') ? 'auto' : 'official_zh';
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(curId)}/update-meta`, { translation_mode: nextMode });
+    const idx = projects.findIndex(x => x.id === curId);
+    if (idx >= 0 && res.project) projects[idx] = res.project;
+    syncCurPlayMetaControls();
+    toast(nextMode === 'official_zh' ? '已设为「官中 / 直玩」模式（启动跳过翻译挂载）' : '已切回「需要翻译」模式');
+  } catch (e) {
+    toast('切换失败：' + e.message);
+  }
+}
+
+const _origRenderCurrentGame = window.renderCurrentGame;
+if (typeof _origRenderCurrentGame === 'function') {
+  window.renderCurrentGame = function () {
+    _origRenderCurrentGame();
+    syncCurPlayMetaControls();
+  };
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   // 默认激活游戏库视图，并启动状态栏 4 秒轮询
   setTimeout(() => {

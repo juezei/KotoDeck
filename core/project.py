@@ -181,6 +181,8 @@ class Project:
             "play_seconds": int(m.get("play_seconds") or 0),
             "launch_count": int(m.get("launch_count") or 0),
             "running": self._is_running(),
+            "translation_mode": m.get("translation_mode") or ("official_zh" if m.get("engine") == "generic" else "auto"),
+            "play_status": m.get("play_status") or ("playing" if int(m.get("play_seconds") or 0) > 0 or int(m.get("launch_count") or 0) > 0 else "unplayed"),
         }
 
     def _is_running(self):
@@ -336,6 +338,8 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             last_launched_at=0,
             play_seconds=0,
             launch_count=0,
+            translation_mode="official_zh" if engine_name == "generic" else "auto",
+            play_status="unplayed",
         )
     else:
         upd = {"game_dir": os.path.abspath(game_dir), "engine": engine_name}
