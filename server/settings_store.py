@@ -110,6 +110,10 @@ def load_settings(settings_path: str = None) -> dict:
         "webdav_dir": s.get("webdav_dir") or "NextTrans_Saves",
         "update_source": s.get("update_source") or "github",
         "update_repo": s.get("update_repo") or DEFAULT_UPDATE_REPO,
+        "context_mode": s.get("context_mode") if s.get("context_mode") in ("window", "hybrid", "multi_turn") else "window",
+        "fallback_profile_id": s.get("fallback_profile_id") or "",
+        "minimize_to_tray": bool(s.get("minimize_to_tray", True)),
+        "hotkey_ocr": str(s.get("hotkey_ocr") if s.get("hotkey_ocr") is not None else "Alt+Q"),
         "update_manifest_url": s.get("update_manifest_url") or "",
         "update_channel": s.get("update_channel") or "stable",
         "auto_check_update": bool(s.get("auto_check_update", True)),
@@ -128,6 +132,7 @@ def save_settings(patch: dict, settings_path: str = None) -> dict:
         "auto_font", "auto_mount_on_launch", "capture_missed",
         "font_family", "font_size", "last_project_id",
         "save_backup_dir", "auto_backup_on_launch",
+        "context_mode", "fallback_profile_id", "minimize_to_tray", "hotkey_ocr",
         "cloud_provider", "webdav_url", "webdav_user", "webdav_pass", "webdav_dir",
         "update_source", "update_repo", "update_manifest_url",
         "update_channel", "auto_check_update", "update_proxy_prefix",
@@ -162,3 +167,44 @@ def save_settings(patch: dict, settings_path: str = None) -> dict:
                 break
     save_json(path, cur)
     return load_settings(path)
+
+
+def detect_local_llm_services(timeout: float = 1.0) -> list[dict]:
+    """自动探测本机运行中的 Ollama / LM Studio / Sakura (llama.cpp) 本地推理服务。"""
+    import json
+    import urllib.request
+
+    found = []
+    # 1) Ollama (默认端口 11434)
+    try:
+        req = urllib.request.Request("http://127.0.0.1:11434/api/tags", method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            models = [m.get("name") for m in (data.get("models") or []) if isinstance(m, dict) and m.get("name")]
+            found.append({
+                "name": "本机 Ollama",
+                "protocol": "ollama",
+                "api_base": "http://127.0.0.1:11434",
+                "models": models,
+                "default_model": models[0] if models else "qwen2.5:7b",
+            })
+    except Exception:
+        pass
+
+    # 2) LM Studio / Sakura / llama.cpp OpenAI 兼容端口
+    for label, base in (("本机 LM Studio", "http://127.0.0.1:1234/v1"), ("本机 Sakura / llama.cpp", "http://127.0.0.1:8080/v1")):
+        try:
+            req = urllib.request.Request(f"{base}/models", method="GET")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                models = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
+                found.append({
+                    "name": label,
+                    "protocol": "openai",
+                    "api_base": base,
+                    "models": models,
+                    "default_model": models[0] if models else "sakura-14b-qwen2.5-v1.0",
+                })
+        except Exception:
+            pass
+    return found

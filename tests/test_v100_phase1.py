@@ -257,6 +257,29 @@ class TestV100Phase1(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    # ── 6) 全局热键解析 + 高阶设置持久化 + 本地模型探测 API ──
+    def test_desktop_hotkey_parser_and_strategy_settings(self):
+        from core.desktop_native import MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, WinHotkeyManager, parse_hotkey
+        from server.settings_store import load_settings, save_settings
+
+        self.assertEqual(parse_hotkey("Alt+Q"), (MOD_ALT | MOD_NOREPEAT, ord("Q")))
+        self.assertEqual(parse_hotkey("Ctrl+Shift+F9"), (MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 0x78))
+        self.assertIsNone(parse_hotkey(""))
+        self.assertIsNone(parse_hotkey("BadMod+Q"))
+        self.assertIsNone(parse_hotkey("Alt+F99"))
+
+        hk = WinHotkeyManager()
+        self.assertIsNotNone(hk.register("Alt+Q", lambda: None))
+        self.assertIsNone(hk.register("InvalidKey", lambda: None))
+
+        sp = os.path.join(self.tmp, "_test_settings.json")
+        saved = save_settings({"context_mode": "hybrid", "fallback_profile_id": "p2", "hotkey_ocr": "Ctrl+Alt+O"}, settings_path=sp)
+        self.assertEqual(saved["context_mode"], "hybrid")
+        self.assertEqual(saved["fallback_profile_id"], "p2")
+        self.assertEqual(saved["hotkey_ocr"], "Ctrl+Alt+O")
+        reloaded = load_settings(settings_path=sp)
+        self.assertEqual(reloaded["context_mode"], "hybrid")
+
 
 if __name__ == "__main__":
     unittest.main()

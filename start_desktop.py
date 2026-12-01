@@ -38,23 +38,58 @@ def wait_port_ready(port, timeout=8.0):
 def open_app_window(url):
     try:
         import webview  # 原生桌面窗口（Windows WebView2，不启动浏览器）
-        webview.create_window(
+        from core.desktop_native import TrayController, WinHotkeyManager
+
+        win = webview.create_window(
             "KotoDeck — 本地游戏启动器 & 智能翻译管理器",
             url,
-            width=1220,
-            height=820,
-            min_size=(900, 620),
+            width=1260,
+            height=840,
+            min_size=(920, 620),
             background_color="#07101f",
         )
         icon_path = os.path.join(RESOURCE_DIR, "web", "icon.ico")
+        st = srv_app._load_settings()
+        hk = WinHotkeyManager()
+        tray = None
+
+        def _trigger_ocr():
+            try:
+                win.evaluate_js("window.triggerScreenOcr && window.triggerScreenOcr()")
+            except Exception:
+                pass
+
+        def _show_win():
+            try:
+                win.show()
+                win.restore()
+            except Exception:
+                pass
+
+        if st.get("hotkey_ocr"):
+            hk.register(st.get("hotkey_ocr", "Alt+Q"), _trigger_ocr)
+            hk.start()
+
+        tray = TrayController(
+            title="KotoDeck",
+            icon_path=icon_path,
+            on_show=_show_win,
+            on_ocr=_trigger_ocr,
+            on_quit=lambda: win.destroy(),
+        )
+        tray.start()
         try:
-            webview.start(icon=icon_path if os.path.isfile(icon_path) else None)
-        except TypeError:
-            webview.start()
+            try:
+                webview.start(icon=icon_path if os.path.isfile(icon_path) else None)
+            except TypeError:
+                webview.start()
+        finally:
+            hk.stop()
+            if tray:
+                tray.stop()
         return "blocking"
     except Exception:
         pass
-
     candidates = [
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",

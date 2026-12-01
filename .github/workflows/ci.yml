@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install optional runtime deps
+        run: python -m pip install --upgrade pip pillow
+
+      - name: Check JS syntax
+        shell: pwsh
+        run: |
+          node --check web/app.js
+          node --check web/launcher.js
+          node --check adapters/tyrano/loader_template.js
+          node --check adapters/rpgmaker/loader_template.js
+
+      - name: Compile Python modules
+        shell: pwsh
+        run: python -m compileall -q core server adapters cli.py start_desktop.py build_exe.py
+
+      - name: Run unit tests
+        shell: pwsh
+        run: python -m unittest discover -s tests -v

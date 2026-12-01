@@ -249,6 +249,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/settings":
             return self._send_json(200, {"settings": _public_settings(_load_settings())})
+        if path == "/api/llm/detect-local":
+            from server.settings_store import detect_local_llm_services
+            return self._send_json(200, {"services": detect_local_llm_services()})
         if path == "/api/llm/presets":
             return self._send_json(200, {"presets": PROVIDER_PRESETS})
         if path == "/api/update/info":
@@ -797,6 +800,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "prompt_preset": body.get("prompt_preset") or st.get("prompt_preset", ""),
                         "output_format": body.get("output_format") or st.get("output_format", "json"),
                         "max_batch_chars": int(body.get("max_batch_chars") or st.get("max_batch_chars", 2200)),
+                        "context_mode": body.get("context_mode") or st.get("context_mode", "window"),
                         "polish_all": bool(body.get("polish_all", False)),
                         "reset_polish": bool(body.get("reset_polish", False)),
                         "google_fallback": True,

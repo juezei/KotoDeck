@@ -422,6 +422,215 @@ async function pollStatusBar() {
   } catch (_) {}
 }
 
+/* ==================== 条件词典可视化编辑器（rules.conditional） ==================== */
+async function openConditionalRulesModal() {
+  if (!curId) { toast('请先选择一款游戏'); return; }
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(curId)}/rules`);
+    const rules = res.rules || { pre_replace: [], post_replace: [], dnt: [], conditional: [] };
+    const conds = rules.conditional || [];
+    const rowsHtml = conds.length
+      ? `<div class="task-list" style="max-height:240px">` + conds.map((r, idx) => `
+          <div class="task-row">
+            <div class="grow" style="min-width:0">
+              <div class="row" style="gap:6px">
+                <strong style="font-size:13px">${esc(r.src)}</strong>
+                <span class="meta">→</span>
+                <strong style="font-size:13px;color:var(--ok)">${esc(r.dst)}</strong>
+                <span class="badge">${r.phase === 'post' ? '译后' : '译前'}</span>
+                <span class="badge">${esc(r.scope || 'global')}</span>
+                <span class="meta">P${r.priority ?? 100}</span>
+              </div>
+              <div class="meta" style="font-size:11px;margin-top:2px">
+                角色: ${esc(r.speaker || '不限')} · 场景: ${esc(r.scene || '不限')} · 包含词: ${esc((r.condition?.contains || []).join(',') || '无')} · 前句含: ${esc((r.condition?.prev_contains || []).join(',') || '无')}${r.once ? ' · 仅替换一次' : ''}
+              </div>
+            </div>
+            <button class="err sm" onclick="deleteConditionalRule(${idx})">删除</button>
+          </div>`).join('') + `</div>`
+      : `<div class="meta" style="padding:14px;text-align:center">暂无条件词典规则。可在下方按角色、场景或前后文条件添加精准替换规则。</div>`;
+
+    openModal('📐 条件词典规则管理（rules.conditional）', `
+      <div class="meta" style="margin-bottom:8px">支持按作用域（对话/旁白/UI）、说话人、场景名、当前句或前句关键词触发，按优先级降序执行。</div>
+      ${rowsHtml}
+      <div class="card" style="margin-top:12px;margin-bottom:0">
+        <div style="font-weight:600;margin-bottom:8px;font-size:13px">+ 新增条件规则</div>
+        <div class="row" style="margin-bottom:6px">
+          <input id="crSrc" class="grow" placeholder="匹配词（如 先輩）" />
+          <input id="crDst" class="grow" placeholder="替换为（如 学长）" />
+          <select id="crPhase"><option value="pre">译前</option><option value="post">译后</option></select>
+          <select id="crScope"><option value="dialogue">仅对话</option><option value="global">全局</option><option value="narration">仅旁白</option><option value="ui">仅 UI</option></select>
+        </div>
+        <div class="row" style="margin-bottom:6px">
+          <input id="crSpeaker" style="width:110px" placeholder="角色（可选）" />
+          <input id="crScene" style="width:110px" placeholder="场景（可选）" />
+          <input id="crContains" class="grow" placeholder="当前句包含词（逗号分隔）" />
+          <input id="crPrevContains" class="grow" placeholder="前句包含词（逗号分隔）" />
+        </div>
+        <div class="row between">
+          <div class="row">
+            <span class="meta">优先级</span>
+            <input id="crPrio" type="number" value="100" style="width:74px" />
+            <label class="chk"><input id="crOnce" type="checkbox" /> 仅替换一次</label>
+            <label class="chk"><input id="crRegex" type="checkbox" /> 正则</label>
+          </div>
+          <button class="ok sm" onclick="addConditionalRule()">添加规则</button>
+        </div>
+      </div>
+    `, `<button onclick="closeModal()">关闭</button>`);
+  } catch (e) {
+    toast('加载条件词典失败：' + e.message);
+  }
+}
+
+async function addConditionalRule() {
+  const src = ($('crSrc')?.value || '').trim();
+  const dst = ($('crDst')?.value || '').trim();
+  if (!src) { toast('请填写匹配词'); return; }
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(curId)}/rules`);
+    const rules = res.rules || { pre_replace: [], post_replace: [], dnt: [], conditional: [] };
+    const splitKw = s => (s || '').split(/[,，]/).map(x => x.trim()).filter(Boolean);
+    rules.conditional = rules.conditional || [];
+    rules.conditional.push({
+      src, dst,
+      phase: $('crPhase')?.value || 'pre',
+      scope: $('crScope')?.value || 'dialogue',
+      speaker: ($('crSpeaker')?.value || '').trim(),
+      scene: ($('crScene')?.value || '').trim(),
+      condition: {
+        contains: splitKw($('crContains')?.value),
+        prev_contains: splitKw($('crPrevContains')?.value),
+        next_contains: [],
+      },
+      priority: Number($('crPrio')?.value || 100),
+      once: !!$('crOnce')?.checked,
+      regex: !!$('crRegex')?.checked,
+      enabled: true,
+    });
+    await api(`/api/projects/${encodeURIComponent(curId)}/rules`, { rules });
+    toast('已添加条件词典规则');
+    openConditionalRulesModal();
+  } catch (e) {
+    toast('保存规则失败：' + e.message);
+  }
+}
+
+async function deleteConditionalRule(idx) {
+  try {
+    const res = await api(`/api/projects/${encodeURIComponent(curId)}/rules`);
+    const rules = res.rules || { pre_replace: [], post_replace: [], dnt: [], conditional: [] };
+    if (Array.isArray(rules.conditional)) rules.conditional.splice(idx, 1);
+    await api(`/api/projects/${encodeURIComponent(curId)}/rules`, { rules });
+    toast('已删除规则');
+    openConditionalRulesModal();
+  } catch (e) {
+    toast('删除失败：' + e.message);
+  }
+}
+
+/* ==================== AI 配置页增强：高阶翻译策略 + 本地 Ollama/Sakura 一键探测 ==================== */
+function injectAiStrategyCard() {
+  const host = $('settingsBody');
+  if (!host || $('aiStrategyCard')) return;
+  const profs = settings.llm_profiles || [];
+  const fbOpts = `<option value="">不启用备用模型（仅主模型 + Google 兜底）</option>` +
+    profs.map(p => `<option value="${esc(p.id)}" ${settings.fallback_profile_id === p.id ? 'selected' : ''}>${esc(p.name)}（${esc(p.model)}）</option>`).join('');
+  const card = document.createElement('div');
+  card.id = 'aiStrategyCard';
+  card.className = 'card';
+  card.style.marginTop = '12px';
+  card.innerHTML = `
+    <div class="row between" style="margin-bottom:10px">
+      <div>
+        <strong style="font-size:15px">🧠 高阶翻译策略 &amp; 本机免费模型探测</strong>
+        <div class="meta">配置多轮剧情上下文会话、防风控备用模型双通道，或一键探测本机 Ollama / LM Studio / Sakura</div>
+      </div>
+      <button class="sec sm" onclick="probeLocalLlms()">🔍 探测本机模型</button>
+    </div>
+    <div class="grid2" style="gap:10px">
+      <label class="entry" style="margin-bottom:0">
+        <span class="meta">剧情上下文会话模式（context_mode）</span>
+        <select id="stContextMode" style="width:100%;margin-top:6px" onchange="saveAiStrategyOpts()">
+          <option value="window" ${(settings.context_mode || 'window') === 'window' ? 'selected' : ''}>窗口模式 window（稳定、断点易恢复，默认）</option>
+          <option value="hybrid" ${settings.context_mode === 'hybrid' ? 'selected' : ''}>混合多轮 hybrid（多轮连续记忆 + 显式前后文）</option>
+          <option value="multi_turn" ${settings.context_mode === 'multi_turn' ? 'selected' : ''}>多轮会话 multi_turn（连续剧情连贯性最强）</option>
+        </select>
+      </label>
+      <label class="entry" style="margin-bottom:0">
+        <span class="meta">防风控备用模型（主模型拒答/失败时自动接管）</span>
+        <select id="stFallbackProfile" style="width:100%;margin-top:6px" onchange="saveAiStrategyOpts()">
+          ${fbOpts}
+        </select>
+      </label>
+    </div>
+    <div id="localLlmBox" style="margin-top:10px"></div>
+  `;
+  host.appendChild(card);
+}
+
+async function saveAiStrategyOpts() {
+  try {
+    settings = (await api('/api/settings', {
+      context_mode: $('stContextMode')?.value || 'window',
+      fallback_profile_id: $('stFallbackProfile')?.value || '',
+    })).settings;
+    toast('翻译策略已保存');
+  } catch (e) {
+    toast('保存失败：' + e.message);
+  }
+}
+
+async function probeLocalLlms() {
+  const box = $('localLlmBox');
+  if (box) box.innerHTML = '<div class="meta">正在探测本机 Ollama (11434) / LM Studio (1234) / Sakura (8080)...</div>';
+  try {
+    const res = await api('/api/llm/detect-local');
+    const svcs = res.services || [];
+    if (!svcs.length) {
+      if (box) box.innerHTML = '<div class="meta">未探测到运行中的本机模型服务（请确认 Ollama / LM Studio / Sakura 已启动）。</div>';
+      return;
+    }
+    if (box) {
+      box.innerHTML = `<div class="task-list">` + svcs.map((s, idx) => `
+        <div class="task-row">
+          <div>
+            <div class="row" style="gap:6px"><strong>${esc(s.name)}</strong><span class="badge on">${esc(s.protocol)}</span><span class="meta">${esc(s.api_base)}</span></div>
+            <div class="meta" style="font-size:11px;margin-top:2px">已发现模型：${esc((s.models || []).slice(0, 6).join(', ') || s.default_model)}</div>
+          </div>
+          <button class="ok sm" onclick='applyDetectedLocalLlm(${JSON.stringify(s).replace(/'/g, "&#39;")})'>一键启用</button>
+        </div>`).join('') + `</div>`;
+    }
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="meta" style="color:var(--err)">探测失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function applyDetectedLocalLlm(svc) {
+  try {
+    settings = (await api('/api/settings', {
+      engine: 'llm',
+      protocol: svc.protocol,
+      api_base: svc.api_base,
+      api_key: svc.protocol === 'ollama' ? '' : 'local',
+      model: svc.default_model,
+    })).settings;
+    toast(`已切换至 ${svc.name}（${svc.default_model}）`);
+    renderSettings();
+    setTimeout(injectAiStrategyCard, 50);
+  } catch (e) {
+    toast('启用失败：' + e.message);
+  }
+}
+
+// 监听切换到 AI 配置页时自动挂载高阶策略面板
+const _origSwitchView = window.switchView;
+if (typeof _origSwitchView === 'function') {
+  window.switchView = function (v) {
+    _origSwitchView(v);
+    if (v === 'settings') setTimeout(injectAiStrategyCard, 30);
+  };
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   // 默认激活游戏库视图，并启动状态栏 4 秒轮询
   setTimeout(() => {
