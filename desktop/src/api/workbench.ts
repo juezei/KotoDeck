@@ -1,0 +1,256 @@
+import { API_BASE, apiRequest, getApiToken, type ProjectSummary } from './client'
+import type { TaskItem } from './projects'
+
+export interface DictEntry {
+  src: string
+  dst: string
+  locked?: boolean
+  source?: string
+  speaker?: string
+  file?: string
+  qa_issues?: string[]
+  [key: string]: unknown
+}
+
+export interface EntriesPage {
+  items: DictEntry[]
+  total: number
+  page: number
+  size: number
+  [key: string]: unknown
+}
+
+export interface GlossaryItem {
+  var?: string
+  name: string
+  zh: string
+  style?: string
+  relations?: string
+  note?: string
+}
+
+export interface ImageOcrLine {
+  src: string
+  dst: string
+  bbox?: number[]
+  [key: string]: unknown
+}
+
+export interface ImageOcrItem {
+  id: string
+  rel_path: string
+  status?: string
+  applied?: boolean
+  lines?: ImageOcrLine[]
+  [key: string]: unknown
+}
+
+export function extractProject(projectId: string) {
+  return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/extract`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function startTranslate(projectId: string, body: Record<string, unknown> = {}) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/translate`,
+    { method: 'POST', body: JSON.stringify(body) }
+  )
+}
+
+export function startAutoPipeline(projectId: string, body: Record<string, unknown> = {}) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/auto-pipeline`,
+    { method: 'POST', body: JSON.stringify(body) }
+  )
+}
+
+export function runProjectQa(projectId: string) {
+  return apiRequest<{ counts: Record<string, number>; total_checked: number }>(
+    `/api/projects/${encodeURIComponent(projectId)}/qa`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function fetchEntries(
+  projectId: string,
+  params: { q?: string; filter?: string; page?: number; size?: number }
+) {
+  const qs = new URLSearchParams()
+  if (params.q) qs.set('q', params.q)
+  if (params.filter) qs.set('filter', params.filter)
+  qs.set('page', String(params.page || 1))
+  qs.set('size', String(params.size || 50))
+  return apiRequest<EntriesPage>(
+    `/api/projects/${encodeURIComponent(projectId)}/entries?${qs.toString()}`
+  )
+}
+
+export function saveOverrideEntry(projectId: string, src: string, dst: string) {
+  return apiRequest<{ ok: boolean; src: string; dst: string; locked: boolean }>(
+    `/api/projects/${encodeURIComponent(projectId)}/live-override`,
+    { method: 'POST', body: JSON.stringify({ src, dst }) }
+  )
+}
+
+export function retranslateSingleLine(projectId: string, src: string, oldDst = '') {
+  return apiRequest<{ ok: boolean; src: string; dst: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/live-retranslate`,
+    { method: 'POST', body: JSON.stringify({ src, old_dst: oldDst }) }
+  )
+}
+
+export function exportReviewCsv(projectId: string) {
+  return apiRequest<{ result: { csv: string; rows: number } }>(
+    `/api/projects/${encodeURIComponent(projectId)}/export-csv`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function importReviewCsv(projectId: string, path: string) {
+  return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/import-csv`,
+    { method: 'POST', body: JSON.stringify({ path }) }
+  )
+}
+
+export function fetchGlossary(projectId: string) {
+  return apiRequest<{ glossary: GlossaryItem[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/glossary`
+  )
+}
+
+export function saveGlossary(projectId: string, glossary: GlossaryItem[]) {
+  return apiRequest<{ result: { saved: number } }>(
+    `/api/projects/${encodeURIComponent(projectId)}/glossary`,
+    { method: 'POST', body: JSON.stringify({ glossary }) }
+  )
+}
+
+export function buildProjectProfiles(projectId: string, force = false) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/profiles`,
+    { method: 'POST', body: JSON.stringify({ force }) }
+  )
+}
+
+export function fetchTerms(projectId: string) {
+  return apiRequest<{ terms: Record<string, string> }>(
+    `/api/projects/${encodeURIComponent(projectId)}/terms`
+  )
+}
+
+export function saveTerms(projectId: string, terms: Record<string, string>) {
+  return apiRequest<{ result: { saved: number } }>(
+    `/api/projects/${encodeURIComponent(projectId)}/terms`,
+    { method: 'POST', body: JSON.stringify({ terms }) }
+  )
+}
+
+export function extractProjectTerms(projectId: string) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/extract-terms`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function fetchProjectImages(projectId: string) {
+  return apiRequest<{ items: ImageOcrItem[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/images`
+  )
+}
+
+export function scanProjectImages(projectId: string, scope = 'ui') {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/images-scan`,
+    { method: 'POST', body: JSON.stringify({ scope }) }
+  )
+}
+
+export function translateProjectImages(projectId: string, ids?: string[]) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/images-translate`,
+    { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }
+  )
+}
+
+export function updateSingleImage(projectId: string, id: string, lines: ImageOcrLine[]) {
+  return apiRequest<{ item: ImageOcrItem }>(
+    `/api/projects/${encodeURIComponent(projectId)}/image-update`,
+    { method: 'POST', body: JSON.stringify({ id, lines }) }
+  )
+}
+
+export function getImageFileUrl(projectId: string, imageId: string, kind: 'orig' | 'preview' = 'orig'): string {
+  const qs = new URLSearchParams({ id: imageId, kind, token: getApiToken() })
+  return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/image-file?${qs.toString()}`
+}
+
+export function exportStandalonePatch(projectId: string) {
+  return apiRequest<{ result: Record<string, unknown> }>(
+    `/api/projects/${encodeURIComponent(projectId)}/export-patch`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function exportRenpyTl(projectId: string, lang = 'schinese') {
+  return apiRequest<{ result: Record<string, unknown> }>(
+    `/api/projects/${encodeURIComponent(projectId)}/export-renpy-tl`,
+    { method: 'POST', body: JSON.stringify({ lang }) }
+  )
+}
+
+export function exportNtpack(projectId: string) {
+  return apiRequest<{ result: Record<string, unknown> }>(
+    `/api/projects/${encodeURIComponent(projectId)}/export-ntpack`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function importNtpack(projectId: string, path: string, overwrite = false) {
+  return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/import-ntpack`,
+    { method: 'POST', body: JSON.stringify({ path, overwrite }) }
+  )
+}
+
+export function exportMtool(projectId: string) {
+  return apiRequest<{ result: Record<string, unknown> }>(
+    `/api/projects/${encodeURIComponent(projectId)}/export-mtool`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function openProjectDir(projectId: string, which: 'game' | 'project' | 'save' = 'game') {
+  return apiRequest<{ result: { opened: string } }>(
+    `/api/projects/${encodeURIComponent(projectId)}/open-dir`,
+    { method: 'POST', body: JSON.stringify({ which }) }
+  )
+}
+
+/** 订阅后台任务 SSE 流，自动在任务结束时关闭 */
+export function subscribeTaskStream(
+  taskId: string,
+  onUpdate: (task: TaskItem) => void,
+  onDone?: (task: TaskItem) => void
+): () => void {
+  const url = `${API_BASE}/api/tasks/${encodeURIComponent(taskId)}/stream?token=${encodeURIComponent(getApiToken())}`
+  const es = new EventSource(url)
+  es.onmessage = (ev) => {
+    try {
+      const data = JSON.parse(ev.data) as TaskItem
+      onUpdate(data)
+      if (data.status === 'done' || data.status === 'error' || data.status === 'cancelled') {
+        es.close()
+        onDone?.(data)
+      }
+    } catch {
+      // ignore malformed frames
+    }
+  }
+  es.onerror = () => {
+    es.close()
+  }
+  return () => es.close()
+}

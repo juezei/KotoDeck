@@ -1,0 +1,300 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { ArrowRight, CheckCircle2, Loader2, Play, Sparkles, Square } from 'lucide-vue-next'
+import type { ProjectSummary } from '@/api/client'
+import { cancelTask, mountProject, unmountProject, type TaskItem } from '@/api/projects'
+import {
+  extractProject,
+  startAutoPipeline,
+  startTranslate,
+  subscribeTaskStream,
+} from '@/api/workbench'
+import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
+
+const props = defineProps<{ project: ProjectSummary }>()
+
+const app = useAppStore()
+const toast = useToastStore()
+
+const busyStep = ref<string | null>(null)
+const activeTask = ref<TaskItem | null>(null)
+const logs = ref<string[]>([])
+let unsub: (() => void) | null = null
+
+const totalLines = computed(() => Number(props.project.total_lines || 0))
+const translatedLines = computed(() => Number(props.project.translated_lines || 0))
+const progressPct = computed(() => {
+  if (!totalLines.value) return 0
+  return Math.min(100, Math.round((translatedLines.value / totalLines.value) * 100))
+})
+
+function appendLog(msg: string) {
+  const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  logs.value.push(`[${ts}] ${msg}`)
+  if (logs.value.length > 200) logs.value.shift()
+}
+
+function watchTask(taskId: string, label: string) {
+  unsub?.()
+  appendLog(`启动任务：${label} (${taskId.slice(0, 8)})`)
+  unsub = subscribeTaskStream(
+    taskId,
+    (task) => {
+      activeTask.value = task
+      if (task.message) {
+        const last = logs.value[logs.value.length - 1] || ''
+        if (!last.endsWith(task.message)) {
+          appendLog(task.message)
+        }
+      }
+    },
+    async (finalTask) => {
+      activeTask.value = finalTask
+      await app.refreshProjects()
+      await app.refreshStatus()
+      if (finalTask.status === 'done') {
+        appendLog(`${label} 完成`)
+        toast.success(`${label} 已完成`)
+      } else if (finalTask.status === 'cancelled') {
+        appendLog(`${label} 已取消`)
+        toast.info(`${label} 已取消`)
+      } else {
+        appendLog(`失败：${finalTask.error || '未知错误'}`)
+        toast.error(finalTask.error || `${label} 失败`)
+      }
+    }
+  )
+}
+
+async function handleExtract() {
+  busyStep.value = 'extract'
+  try {
+    const res = await extractProject(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    appendLog(`文本提取完成，共 ${res.project?.total_lines ?? 0} 句`)
+    toast.success('静态文本提取完成')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '提取失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleTranslate() {
+  busyStep.value = 'translate'
+  try {
+    const res = await startTranslate(props.project.id)
+    watchTask(res.task_id, '智能翻译')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动翻译失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleToggleMount() {
+  busyStep.value = 'mount'
+  try {
+    const res = props.project.hook_installed
+      ? await unmountProject(props.project.id)
+      : await mountProject(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    const msg = res.project?.hook_installed ? '已挂载汉化补丁' : '已卸载还原游戏目录'
+    appendLog(msg)
+    toast.success(msg)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '挂载操作失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleAutoPipeline() {
+  busyStep.value = 'auto'
+  try {
+    const res = await startAutoPipeline(props.project.id)
+    watchTask(res.task_id, '一键全自动流水线')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动全自动流水线失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleCancelActive() {
+  if (!activeTask.value?.id) return
+  try {
+    await cancelTask(activeTask.value.id)
+    toast.info('已发送取消请求')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '取消任务失败')
+  }
+}
+
+onBeforeUnmount(() => {
+  unsub?.()
+})
+</script>
+
+<template>
+  <div class="space-y-6">
+    <!-- 4 步横排流水线卡片 -->
+    <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
+      <!-- 1. 识别 -->
+      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+        <div>
+          <div class="flex items-center justify-between text-xs text-zinc-500">
+            <span class="font-mono">STEP 1</span>
+            <CheckCircle2 class="h-4 w-4 text-emerald-500" />
+          </div>
+          <h3 class="mt-1.5 text-sm font-semibold">识别引擎</h3>
+          <p class="mt-1 font-mono text-xs text-zinc-500 dark:text-zinc-400">
+            已识别：{{ project.engine || 'unknown' }}
+          </p>
+        </div>
+        <div class="mt-4 flex items-center justify-between text-xs text-zinc-400">
+          <span class="truncate">{{ project.id }}</span>
+          <ArrowRight class="hidden h-3.5 w-3.5 md:block" />
+        </div>
+      </div>
+
+      <!-- 2. 提取 -->
+      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+        <div>
+          <div class="flex items-center justify-between text-xs text-zinc-500">
+            <span class="font-mono">STEP 2</span>
+            <CheckCircle2 v-if="totalLines > 0" class="h-4 w-4 text-emerald-500" />
+          </div>
+          <h3 class="mt-1.5 text-sm font-semibold">提取文本</h3>
+          <p class="mt-1 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+            {{ totalLines > 0 ? `已提取 ${totalLines.toLocaleString()} 句` : '尚未提取文本' }}
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="busyStep !== null"
+          class="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          @click="handleExtract"
+        >
+          <Loader2 v-if="busyStep === 'extract'" class="h-3.5 w-3.5 animate-spin" />
+          <span>{{ totalLines > 0 ? '重新提取' : '提取文本' }}</span>
+        </button>
+      </div>
+
+      <!-- 3. 翻译 -->
+      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+        <div>
+          <div class="flex items-center justify-between text-xs text-zinc-500">
+            <span class="font-mono">STEP 3</span>
+            <CheckCircle2 v-if="progressPct >= 100 && totalLines > 0" class="h-4 w-4 text-emerald-500" />
+          </div>
+          <h3 class="mt-1.5 text-sm font-semibold">智能翻译</h3>
+          <p class="mt-1 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+            进度 {{ progressPct }}% ({{ translatedLines }}/{{ totalLines }})
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="busyStep !== null || activeTask?.status === 'running'"
+          class="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          @click="handleTranslate"
+        >
+          <Loader2 v-if="busyStep === 'translate'" class="h-3.5 w-3.5 animate-spin" />
+          <span>开始翻译</span>
+        </button>
+      </div>
+
+      <!-- 4. 挂载 -->
+      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+        <div>
+          <div class="flex items-center justify-between text-xs text-zinc-500">
+            <span class="font-mono">STEP 4</span>
+            <CheckCircle2 v-if="project.hook_installed" class="h-4 w-4 text-emerald-500" />
+          </div>
+          <h3 class="mt-1.5 text-sm font-semibold">挂载生效</h3>
+          <p
+            class="mt-1 text-xs"
+            :class="project.hook_installed ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'"
+          >
+            {{ project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
+          </p>
+        </div>
+        <button
+          type="button"
+          :disabled="busyStep !== null"
+          class="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+          :class="
+            project.hook_installed
+              ? 'border-rose-500/30 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400'
+              : 'border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400'
+          "
+          @click="handleToggleMount"
+        >
+          <Loader2 v-if="busyStep === 'mount'" class="h-3.5 w-3.5 animate-spin" />
+          <span>{{ project.hook_installed ? '卸载还原' : '一键挂载' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 一键全自动流水线 + 实时日志 -->
+    <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="text-sm font-semibold">全自动流水线</h3>
+          <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            v-if="activeTask?.status === 'running'"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 px-3.5 py-2 text-sm text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+            @click="handleCancelActive"
+          >
+            <Square class="h-3.5 w-3.5" />
+            <span>停止任务</span>
+          </button>
+          <button
+            type="button"
+            :disabled="busyStep !== null || activeTask?.status === 'running'"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            @click="handleAutoPipeline"
+          >
+            <Sparkles v-if="busyStep !== 'auto'" class="h-4 w-4" />
+            <Loader2 v-else class="h-4 w-4 animate-spin" />
+            <span>一键全自动流水线</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 实时进度条 -->
+      <div v-if="activeTask" class="mt-4 space-y-1.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-zinc-600 dark:text-zinc-300">{{ activeTask.message || activeTask.status }}</span>
+          <span class="font-mono tabular-nums text-zinc-500">
+            {{ Math.round((activeTask.progress || 0) * 100) }}%
+          </span>
+        </div>
+        <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+          <div
+            class="h-full rounded-full bg-indigo-500 transition-all"
+            :style="{ width: `${Math.min(100, Math.round((activeTask.progress || 0) * 100))}%` }"
+          />
+        </div>
+      </div>
+
+      <!-- 实时滚动日志框 -->
+      <div class="mt-4 h-44 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs leading-relaxed text-zinc-600 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-400">
+        <div v-if="logs.length === 0" class="flex h-full items-center justify-center text-zinc-400">
+          <Play class="mr-1.5 h-3.5 w-3.5" />
+          <span>点击上方步骤或一键全自动流水线，实时日志将显示在这里</span>
+        </div>
+        <div v-for="(line, i) in logs" :key="i" class="break-all">
+          {{ line }}
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

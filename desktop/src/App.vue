@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next'
 import ToastHost from '@/components/ToastHost.vue'
 import LibraryView from '@/views/LibraryView.vue'
+import WorkbenchView from '@/views/WorkbenchView.vue'
 import { useAppStore, type NavKey } from '@/stores/app'
 
 const app = useAppStore()
@@ -119,18 +120,7 @@ onBeforeUnmount(() => {
       <!-- 右侧主内容区 -->
       <main class="min-w-0 flex-1 overflow-y-auto p-6">
         <template v-if="app.activeNav === 'library'">
-          <div v-if="app.selectedProject" class="space-y-4">
-            <button
-              type="button"
-              class="text-sm text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-              @click="app.backToLibrary()"
-            >
-              ← 返回游戏库
-            </button>
-            <div class="rounded-xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-white/10">
-              「{{ app.selectedProject.name }}」游戏工作台（5 Tab）将在下一切片构建。
-            </div>
-          </div>
+          <WorkbenchView v-if="app.selectedProject" :project="app.selectedProject" />
           <LibraryView v-else />
         </template>
 
