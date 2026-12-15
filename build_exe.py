@@ -7,6 +7,13 @@ import subprocess
 import sys
 import zipfile
 
+
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 from core.common import APP_VERSION
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
