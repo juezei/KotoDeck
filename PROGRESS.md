@@ -62,7 +62,7 @@
 - [x] **页面 5：设置（`SettingsView.vue`，合并原双设置页）** — `max-w-3xl` 限宽 3 Tab（大模型配置与本地服务探测 / 界面与快捷键及字体预览 / 存档库、WebDAV 与版本更新检查）
 
 ### Phase 4：桌面原生体验增强与架构长远治理
-- [x] 在 Rust 侧补齐系统托盘（Tray：左键唤起、右键显示/隐藏/退出、关闭主窗口默认最小化到托盘）与全局快捷键（`Alt+B` 老板键一键隐藏/恢复）
+- [x] 在 Rust 侧补齐系统托盘（Tray：左键唤起、右键显示/隐藏/退出、关闭主窗口默认最小化到托盘）
 - [x] 改造 `build_exe.py` 与 `.github/workflows/{ci,release}.yml`：PyInstaller 产出 `kotodeck-server` Sidecar（实测 20.0 MB 单文件握手/心跳通过）+ Tauri 2 打包 Windows NSIS/MSI 安装包
 - [ ] 本机安装 Rust (`rustup`) + Visual Studio C++ Build Tools 后执行 `python build_exe.py` 产出本地桌面安装包（或推送 Tag 触发 GitHub Actions 云端自动构建）
 - [ ] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`）
@@ -77,6 +77,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-15] 清理冗余老板键并推送 `v0.10.0-alpha.1` 触发云端桌面端构建
+- **做了什么**：移除 `tauri-plugin-global-shortcut` 与 `Alt+B` 老板键；将开发测试版本号调整为 `0.10.0-alpha.1`，为 `release.yml` 补齐 `prerelease` 自动标记，并推送 `main`、`v0.9.5-legacy` 与 `v0.10.0-alpha.1` 标签触发 GitHub Actions 构建。
+- **核心改动文件**：`desktop/src-tauri/{Cargo.toml,tauri.conf.json,capabilities/default.json,src/lib.rs}`、`desktop/{package.json,package-lock.json}`、`.github/workflows/release.yml`。
+- **下一步**：查看 GitHub Actions 构建产物，下载测试 Windows 桌面端安装包。
 
 ### [2026-12-15] 完成 Phase 4 桌面端原生壳与 Sidecar/CI 打包链路
 - **做了什么**：在 Rust 侧补齐系统托盘（关闭最小化托盘）、全局老板键 `Alt+B` 与退出杀 Sidecar；改造 `build_exe.py` 与 `ci.yml`/`release.yml` 适配 Tauri 2 + PyInstaller Sidecar，实测产出 20.0 MB `kotodeck-server` Sidecar 且握手/心跳正常。

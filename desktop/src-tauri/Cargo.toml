@@ -1,6 +1,6 @@
 [package]
 name = "kotodeck-desktop"
-version = "2.0.0-alpha.1"
+version = "0.10.0-alpha.1"
 description = "KotoDeck Desktop Shell (Tauri v2)"
 authors = ["juezei"]
 edition = "2021"
@@ -15,7 +15,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
-tauri-plugin-global-shortcut = "2"
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

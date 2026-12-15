@@ -2,7 +2,6 @@ use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_shell::process::CommandChild;
 #[cfg(not(debug_assertions))]
 use tauri_plugin_shell::ShellExt;
@@ -17,24 +16,11 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn toggle_main_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
-        } else {
-            let _ = win.show();
-            let _ = win.unminimize();
-            let _ = win.set_focus();
-        }
-    }
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(ServerChild(Mutex::new(None)))
         .setup(|app| {
             // 1. Release 模式自动拉起打包好的 Python Sidecar；
@@ -89,16 +75,6 @@ pub fn run() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
             let _tray = tray_builder.build(app)?;
-
-            // 3. 全局老板键：Alt+B 一键隐藏/恢复主窗口（注册失败不阻塞启动）
-            let boss_key = Shortcut::new(Some(Modifiers::ALT), Code::KeyB);
-            let _ = app
-                .global_shortcut()
-                .on_shortcut(boss_key, |app_handle, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        toggle_main_window(app_handle);
-                    }
-                });
 
             Ok(())
         })

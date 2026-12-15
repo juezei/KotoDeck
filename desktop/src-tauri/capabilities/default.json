@@ -1,12 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "KotoDeck v2 default desktop capabilities",
+  "description": "KotoDeck desktop capabilities",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:default",
-    "global-shortcut:default",
     "shell:allow-open",
     {
       "identifier": "shell:allow-execute",
