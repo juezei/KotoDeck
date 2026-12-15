@@ -8,10 +8,11 @@
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
-│  桌面端 UI（Tauri / Electron / PySide6）                  │
-│  拖入游戏 · 进度/费用监控 · 角色人设编辑 · 可视化校对表    │
+│  桌面端 UI（Tauri v2 + Vue 3 + TypeScript + Tailwind）    │
+│  4 入口极简架构 · 封面游戏库 · 5-Tab 工作台 · 托盘/热键   │
+│  详细布局规范见 docs/UI_DESIGN.md                         │
 └─────────────────────────┬────────────────────────────────┘
-                          │ 本地 HTTP / WebSocket (127.0.0.1)
+                          │ 本地 HTTP / SSE (127.0.0.1:8765)
 ┌─────────────────────────▼────────────────────────────────┐
 │  Python 核心引擎（可直接复用 HSTutor_Extract 现有模块）    │
 │  ├─ Detector：自动识别游戏引擎与版本指纹                  │
@@ -114,7 +115,7 @@ my-game-translator/
 │  ├─ renpy/             # extract.py + 00_trans_loader.rpy（挂载器）
 │  ├─ rpgmaker/          # mv_mz_extract.py + TransLoader.js
 │  └─ unity/             # bepinex_bridge.py
-└─ desktop/              # Tauri / PySide6 桌面前端
+└─ desktop/              # Tauri v2 (Rust 薄壳) + Vue 3 + TS 桌面前端
 ```
 
 ### 分阶段落地路线
