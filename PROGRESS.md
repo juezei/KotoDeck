@@ -6,8 +6,8 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v2.0-dev`（Phase 1 ~ 3 全部完成，5 大页面全闭环）
-- **当前阶段**：Phase 4 — 桌面原生体验增强（托盘/热键）与架构长远治理
+- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-alpha.1`（Phase 1 ~ 4 主线全部完成）
+- **当前阶段**：实机体验反馈 & Backlog 按需迭代
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
 - **当前已知约束 / 坑点**：
@@ -61,13 +61,13 @@
 - [x] **页面 4：存档中心（`SavesView.vue`）** — 左右分栏游戏列表（快照计数）+ 存档目录探测/编辑、立即备份、安全还原/删除、打开备份库与 WebDAV 双向同步
 - [x] **页面 5：设置（`SettingsView.vue`，合并原双设置页）** — `max-w-3xl` 限宽 3 Tab（大模型配置与本地服务探测 / 界面与快捷键及字体预览 / 存档库、WebDAV 与版本更新检查）
 
-### Phase 4：桌面原生体验增强与架构长远治理
+### Phase 4：桌面原生体验增强与架构长远治理（已完成）
 - [x] 在 Rust 侧补齐系统托盘（Tray：左键唤起、右键显示/隐藏/退出、关闭主窗口默认最小化到托盘）
 - [x] 改造 `build_exe.py` 与 `.github/workflows/{ci,release}.yml`：PyInstaller 产出 `kotodeck-server` Sidecar（实测 20.0 MB 单文件握手/心跳通过）+ Tauri 2 打包 Windows NSIS/MSI 安装包
 - [x] 本机安装 Rust (`rustup`) + Visual Studio C++ Build Tools（已装至 `C:\software`）并通过 GitHub Actions 产出 `v0.10.0-alpha.1` Windows NSIS 安装包
 - [x] 工作台元数据/封面/游玩状态/跨版本升级与游戏库按状态筛选闭环（`playStatus.ts`、`ProjectInfoModal.vue`、`WorkbenchView.vue`、`LibraryView.vue`）
 - [x] 设置页多模型方案（LLM Profiles）管理与 `SettingsView` 拆薄（`TabLlm.vue` 支持多套方案新增/编辑/删除/一键设为主力/防风控备用通道与本地模型探测）
-- [ ] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`）
+- [x] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`），并在 `core/*.py` 保留 `sys.modules` 同对象兼容薄壳（48/48 全量测试与模块身份校验通过）
 - [x] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名（48/48 全量递归发现通过）
 
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
@@ -79,6 +79,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成 `core/` 业务域四子包拆分并保留同对象兼容薄壳
+- **做了什么**：将 `core/` 下 20 个业务模块归类至 `translation/`（8）、`ocr/`（2）、`library/`（5）、`runtime/`（5）四个子包（`common.py`/`models.py` 保留在根层共享）；原路径保留 `sys.modules` 同对象映射薄壳，确保外部导入、`mock.patch` 与 PyInstaller 追踪零破坏；`compileall` 与 48/48 单元测试全通过。
+- **核心改动文件**：`core/{translation,ocr,library,runtime}/*`、`core/*.py`（兼容薄壳）。
+- **下一步**：打一版 `v0.10.0-alpha.2` 测试包下到 `D:\KotoDeck` 实机体验，或从 Backlog 挑选新功能（元数据刮削 / 游玩时长看板 / 新引擎适配）。
 
 ### [2026-12-16] 归档 `tests/` 历史回归测试至 `tests/regression/`
 - **做了什么**：将 8 个按阶段/版本号命名的历史测试归档至 `tests/regression/`，规范 `test_tyrano.py` → `test_adapter_tyrano.py`，补齐包 `__init__.py`；实测 `python -m unittest discover -s tests -v` 递归发现 48/48 全部通过。
