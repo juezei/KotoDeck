@@ -77,8 +77,18 @@
         }
     }
 
+    var ntEnabled = true;
+    if (typeof window !== "undefined" && window.addEventListener) {
+        window.addEventListener("keydown", function (ev) {
+            if (ev && (ev.key === "F8" || ev.keyCode === 119)) {
+                ntEnabled = !ntEnabled;
+                try { console.info("[NextTrans] " + (ntEnabled ? "已恢复中文显示" : "已切换为原文显示")); } catch (e) {}
+            }
+        });
+    }
+
     function tr(text) {
-        if (!text || typeof text !== "string") return text;
+        if (!ntEnabled || !text || typeof text !== "string") return text;
         if (Object.prototype.hasOwnProperty.call(dict, text)) return dict[text];
         if (text.indexOf("\n") >= 0) {
             var parts = text.split("\n"), out = [], changed = false;

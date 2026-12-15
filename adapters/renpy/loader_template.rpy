@@ -256,8 +256,18 @@ init -999 python:
     if _NT_CAPTURE:
         atexit.register(_nt_save_missed)
 
+    _NT_ENABLED = True
     _NT_ORIG_SAY_FILTER = None
     _NT_ORIG_REPLACE_TEXT = None
+
+    def _nt_toggle_lang():
+        global _NT_ENABLED
+        _NT_ENABLED = not _NT_ENABLED
+        try:
+            renpy.notify("NextTrans: 已恢复中文显示（F8 切换原文）" if _NT_ENABLED else "NextTrans: 已切换为原文（再按 F8 恢复中文）")
+            renpy.restart_interaction()
+        except Exception:
+            pass
 
     def _nt_before_interp(text):
         """插值前整句匹配，串联原过滤器，保证 [mc]/{i} 整句命中且中文语序完全自然。"""
@@ -266,7 +276,7 @@ init -999 python:
                 text = _NT_ORIG_SAY_FILTER(text)
             except Exception:
                 pass
-        if not text or not isinstance(text, str):
+        if not _NT_ENABLED or not text or not isinstance(text, str):
             return text
         hit = _nt_lookup(text)
         if hit is not None:
@@ -285,7 +295,7 @@ init -999 python:
                 text = _NT_ORIG_REPLACE_TEXT(text)
             except Exception:
                 pass
-        if not text or not isinstance(text, str):
+        if not _NT_ENABLED or not text or not isinstance(text, str):
             return text
         hit = _nt_lookup(text, allow_tpl=True)
         if hit is not None:
@@ -300,7 +310,11 @@ init 999 python:
     if config.replace_text is not _nt_after_interp:
         _NT_ORIG_REPLACE_TEXT = config.replace_text
         config.replace_text = _nt_after_interp
-
+    try:
+        if hasattr(config, "underlay") and isinstance(config.underlay, list) and hasattr(renpy, "Keymap"):
+            config.underlay.append(renpy.Keymap(K_F8=_nt_toggle_lang))
+    except Exception:
+        pass
     if __AUTO_FONT__:
         try:
             _nt_font = None
