@@ -56,23 +56,23 @@ class TestV081ReviewFixes(unittest.TestCase):
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         try:
-            # 1) 回环客户端获取首页应包含 nt-token
+            # 1) 回环客户端握手接口应返回 token
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.request("GET", "/")
             r = conn.getresponse()
-            body = r.read().decode("utf-8", errors="replace")
+            body = json.loads(r.read().decode("utf-8", errors="replace"))
             self.assertEqual(r.status, 200)
-            self.assertIn('name="nt-token"', body)
+            self.assertEqual(body.get("token"), server_app.API_TOKEN)
             conn.close()
 
-            # 2) 非回环（LAN）客户端获取首页不得注入 nt-token
+            # 2) 非回环（LAN）客户端握手接口不得返回 token
             with mock.patch.object(server_app.Handler, "_is_loopback_client", return_value=False):
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                 conn.request("GET", "/")
                 r = conn.getresponse()
-                body = r.read().decode("utf-8", errors="replace")
+                body = json.loads(r.read().decode("utf-8", errors="replace"))
                 self.assertEqual(r.status, 200)
-                self.assertNotIn('name="nt-token"', body)
+                self.assertNotIn("token", body)
                 conn.close()
 
                 # 非回环客户端无 token 访问 /api/runtime/translate 应返回 401

@@ -1,0 +1,321 @@
+"""项目管理、扫盘识别、封面、启动器与目录操作路由模块（从 server/app.py 解耦）。"""
+import os
+import shutil
+
+from adapters import BY_NAME, detect_adapter, get_adapter
+from core.identity import match_existing_project, scan_games_root
+from core.process_manager import GAME_PROCESSES
+from core.project import (
+    Project,
+    find_project_by_dir,
+    list_project_objects,
+    list_projects,
+    merge_project_data,
+    open_or_create_project,
+    relocate_project,
+)
+from core.saves import create_backup, detect_save_dirs, sync_project_translation
+from server.project_helpers import (
+    auto_find_cover_image as _auto_find_cover_image,
+    ensure_auto_cover as _ensure_auto_cover,
+    find_game_exe as _find_game_exe,
+)
+
+
+def handle_projects_get(handler, path, qs) -> bool:
+    if path == "/api/projects":
+        handler._send_json(200, {"projects": list_projects()})
+        return True
+    return False
+
+
+def handle_project_meta_get(handler, proj: Project, sub: str, qs: str) -> bool:
+    if sub == "save-dirs":
+        handler._send_json(200, detect_save_dirs(proj))
+        return True
+    if sub == "cover":
+        cp = proj.cover_path()
+        if cp:
+            handler._send_file(cp)
+        else:
+            handler._send_json(404, {"error": "no cover"})
+        return True
+    return False
+
+
+def handle_projects_collection_post(handler, path, body, *, save_settings_fn) -> bool:
+    if path == "/api/projects/identify":
+        raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
+        gdir = os.path.dirname(os.path.abspath(raw)) if os.path.isfile(raw) else raw
+        if not gdir or not os.path.isdir(gdir):
+            handler._send_json(400, {"error": f"目录不存在：{gdir}"})
+            return True
+        forced_eng = (body.get("engine") or "").strip()
+        ad = get_adapter(forced_eng) if forced_eng in BY_NAME else detect_adapter(gdir)
+        if not ad:
+            handler._send_json(400, {"error": "未识别出支持的游戏引擎"})
+            return True
+        m = match_existing_project(gdir, ad.name, list_project_objects())
+        mp = m["project"]
+        handler._send_json(200, {
+            "engine": ad.name,
+            "engine_display": ad.display_name,
+            "matched": m["matched"],
+            "match_type": m["match_type"],
+            "confidence": m["confidence"],
+            "reason": m["reason"],
+            "fingerprint": m["fingerprint"],
+            "matched_project": mp.stats() if mp else None,
+        })
+        return True
+
+    if path == "/api/projects/scan":
+        root_dir = (body.get("root_dir") or body.get("path") or "").strip().strip('"')
+        if not root_dir or not os.path.isdir(root_dir):
+            handler._send_json(400, {"error": f"扫描目录不存在：{root_dir}"})
+            return True
+        depth = int(body.get("max_depth") or 3)
+        found = scan_games_root(root_dir, list_project_objects(), max_depth=depth)
+        handler._send_json(200, {"root_dir": os.path.abspath(root_dir), "count": len(found), "games": found})
+        return True
+
+    if path == "/api/projects/open":
+        raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
+        if not raw:
+            handler._send_json(400, {"error": "请选择游戏目录或主程序文件"})
+            return True
+        exe_path = ""
+        if os.path.isfile(raw):
+            exe_path = os.path.abspath(raw)
+            gdir = os.path.dirname(exe_path)
+        else:
+            gdir = raw
+        if not os.path.isdir(gdir):
+            handler._send_json(400, {"error": f"目录不存在：{gdir}"})
+            return True
+        forced_eng = (body.get("engine") or "").strip()
+        ad = get_adapter(forced_eng) if forced_eng in BY_NAME else detect_adapter(gdir)
+        if not ad:
+            if exe_path or (body.get("allow_generic", True) and _find_game_exe(gdir)):
+                ad = get_adapter("generic")
+            else:
+                handler._send_json(400, {"error": "未识别出支持的游戏引擎，且目录中未找到 .exe 主程序"})
+                return True
+        reloc_id = (body.get("relocate_project_id") or "").strip()
+        if reloc_id:
+            proj = relocate_project(Project(reloc_id), gdir, new_engine=ad.name, exe_path=exe_path)
+            _ensure_auto_cover(proj, gdir)
+            save_settings_fn({"last_project_id": proj.id})
+            handler._send_json(200, {"project": proj.stats(), "relocated": True})
+            return True
+        if not body.get("force_new") and not find_project_by_dir(gdir):
+            m = match_existing_project(gdir, ad.name, list_project_objects())
+            matched = m["project"] if (m["matched"] and m["match_type"] != "exact_dir") else None
+            if matched:
+                handler._send_json(200, {
+                    "need_confirm": True,
+                    "fingerprint": m["fingerprint"],
+                    "match_type": m["match_type"],
+                    "confidence": m["confidence"],
+                    "reason": m["reason"],
+                    "new_game_dir": os.path.abspath(gdir),
+                    "new_exe_path": exe_path,
+                    "engine": ad.name,
+                    "matched_project": matched.stats(),
+                })
+                return True
+        proj = open_or_create_project(gdir, ad.name, exe_path=exe_path)
+        _ensure_auto_cover(proj, gdir)
+        save_settings_fn({"last_project_id": proj.id})
+        handler._send_json(200, {"project": proj.stats()})
+        return True
+
+    return False
+
+
+def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str, body, *, load_settings_fn, save_settings_fn) -> bool:
+    if action == "relocate":
+        raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
+        if not raw:
+            handler._send_json(400, {"error": "请选择新版游戏目录或主程序 .exe"})
+            return True
+        exe_path = ""
+        if os.path.isfile(raw):
+            exe_path = os.path.abspath(raw)
+            new_dir = os.path.dirname(exe_path)
+        else:
+            new_dir = raw
+        if not os.path.isdir(new_dir):
+            handler._send_json(400, {"error": f"目录不存在：{new_dir}"})
+            return True
+        det = detect_adapter(new_dir)
+        new_eng = det.name if det else proj.meta.get("engine", "renpy")
+        relocate_project(proj, new_dir, new_engine=new_eng, exe_path=exe_path)
+        _ensure_auto_cover(proj, new_dir)
+        save_settings_fn({"last_project_id": proj.id})
+        handler._send_json(200, {"result": {"relocated_to": new_dir, "engine": new_eng}, "project": proj.stats()})
+        return True
+
+    if action == "merge-from":
+        src_id = (body.get("source_project_id") or "").strip()
+        if not src_id or src_id == proj.id:
+            handler._send_json(400, {"error": "请选择另一个来源游戏"})
+            return True
+        res = merge_project_data(proj, Project(src_id), overwrite=bool(body.get("overwrite", False)))
+        handler._send_json(200, {"result": res, "project": proj.stats()})
+        return True
+
+    if action == "update-meta":
+        upd = {}
+        if "name" in body and str(body["name"]).strip():
+            upd["name"] = str(body["name"]).strip()
+        if "note" in body:
+            upd["note"] = str(body["note"] or "")
+        if "tags" in body and isinstance(body["tags"], list):
+            seen, clean = set(), []
+            for t in body["tags"]:
+                ts = str(t).strip()
+                if ts and ts not in seen:
+                    seen.add(ts)
+                    clean.append(ts)
+            upd["tags"] = clean
+        if "engine" in body and body["engine"] in BY_NAME:
+            upd["engine"] = body["engine"]
+        if "favorite" in body:
+            upd["favorite"] = bool(body["favorite"])
+        if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh"):
+            upd["translation_mode"] = body["translation_mode"]
+        if "play_status" in body and body["play_status"] in ("unplayed", "playing", "completed", "dropped"):
+            upd["play_status"] = body["play_status"]
+        if upd:
+            proj.save_meta(**upd)
+        handler._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
+        return True
+
+    if action == "cover":
+        if body.get("action") == "delete":
+            old = proj.cover_path()
+            if old and os.path.isfile(old):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+            proj.save_meta(cover="")
+            handler._send_json(200, {"result": {"deleted": True}, "project": proj.stats()})
+            return True
+        src_img = (body.get("path") or "").strip().strip('"')
+        if not src_img or not os.path.isfile(src_img):
+            handler._send_json(400, {"error": f"图片文件不存在：{src_img}"})
+            return True
+        ext = os.path.splitext(src_img)[1].lower() or ".png"
+        if ext not in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
+            handler._send_json(400, {"error": "不支持的图片格式"})
+            return True
+        old = proj.cover_path()
+        if old and os.path.isfile(old):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+        fname = f"cover{ext}"
+        shutil.copy2(src_img, os.path.join(proj.dir, fname))
+        proj.save_meta(cover=fname)
+        handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
+        return True
+
+    if action == "auto-cover":
+        found = _auto_find_cover_image(gdir, proj.meta.get("engine", ""))
+        if not found:
+            handler._send_json(400, {"error": "未在游戏目录中自动找到合适的标题图或封面，请点击「选择封面图片」手动指定"})
+            return True
+        ext = os.path.splitext(found)[1].lower() or ".png"
+        old = proj.cover_path()
+        if old and os.path.isfile(old):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+        fname = f"cover{ext}"
+        shutil.copy2(found, os.path.join(proj.dir, fname))
+        proj.save_meta(cover=fname)
+        handler._send_json(200, {"result": {"cover": fname, "source": found}, "project": proj.stats()})
+        return True
+
+    if action == "cloud-sync":
+        st = load_settings_fn()
+        cfg = {**st, **{k: v for k, v in body.items() if v is not None}}
+        res = sync_project_translation(proj, cfg, direction=body.get("direction") or "both")
+        handler._send_json(200, {"result": res, "project": proj.stats()})
+        return True
+
+    if action == "launch":
+        st = load_settings_fn()
+        is_no_tr = (proj.meta.get("translation_mode") == "official_zh") or (ad.name == "generic")
+        auto_mount = False if is_no_tr else body.get("auto_mount", st.get("auto_mount_on_launch", True))
+        mounted_now = False
+        if auto_mount and not proj.meta.get("hook_installed") and proj.load_cache():
+            kw = {"capture_missed": bool(body.get("capture_missed", st.get("capture_missed", True)))}
+            if ad.name == "renpy":
+                kw["auto_font"] = bool(body.get("auto_font", st.get("auto_font", True)))
+            ad.install_hook(proj, gdir, **kw)
+            mounted_now = True
+        if (proj.meta.get("play_status") or "unplayed") == "unplayed":
+            proj.save_meta(play_status="playing")
+        saved_exe = proj.meta.get("exe_path", "")
+        exe = saved_exe if (saved_exe and os.path.isfile(saved_exe)) else _find_game_exe(gdir)
+        if not exe:
+            handler._send_json(400, {"error": "未在游戏目录找到可启动的 .exe"})
+            return True
+        auto_backed = ""
+        if bool(body.get("auto_backup", st.get("auto_backup_on_launch", False))):
+            try:
+                bk = create_backup(proj, st.get("save_backup_dir"), note="启动前自动备份", auto=True)
+                auto_backed = bk["id"]
+            except Exception:
+                pass
+
+        def _on_exit(p_obj, elapsed_sec, _st=st):
+            if elapsed_sec >= 10 and bool(_st.get("auto_backup_on_launch", False)):
+                try:
+                    create_backup(p_obj, _st.get("save_backup_dir"), note="退出游戏后自动备份", auto=True)
+                except Exception:
+                    pass
+
+        launch_info = GAME_PROCESSES.launch(proj, exe, on_exit=_on_exit)
+        save_settings_fn({"last_project_id": proj.id})
+        handler._send_json(200, {
+            "result": {
+                "launched": exe,
+                "pid": launch_info["pid"],
+                "auto_mounted": mounted_now,
+                "auto_backup": auto_backed,
+            },
+            "project": proj.stats(),
+        })
+        return True
+
+    if action == "save-dir":
+        sd = (body.get("save_dir") or "").strip()
+        proj.save_meta(save_dir=os.path.abspath(sd) if sd else "")
+        handler._send_json(200, {"result": detect_save_dirs(proj), "project": proj.stats()})
+        return True
+
+    if action == "delete":
+        shutil.rmtree(proj.dir, ignore_errors=True)
+        handler._send_json(200, {"result": {"deleted": proj.id}})
+        return True
+
+    if action == "open-dir":
+        which = body.get("which")
+        if which == "project":
+            target = proj.dir
+        elif which == "save":
+            target = (body.get("path") or "").strip() or detect_save_dirs(proj).get("primary", "")
+        else:
+            target = gdir
+        if target and os.path.isdir(target):
+            os.startfile(target)
+        handler._send_json(200, {"result": {"opened": target}})
+        return True
+
+    return False

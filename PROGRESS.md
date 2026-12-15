@@ -6,13 +6,13 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5`（准备打 `v0.9.5-legacy` 标签后直接推倒旧前端）
-- **当前阶段**：Phase 0 — 工程文档与 v2.0 演进规划落盘
+- **当前基线版本**：`v0.9.5-legacy` → `v2.0-dev`（Phase 1 已完成，纯 API 后端瘦身完毕）
+- **当前阶段**：Phase 2 — 搭建 `desktop/`（Vue 3 + TS + Tailwind + Tauri 2）与最小联调闭环
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
 - **当前已知约束 / 坑点**：
-  - 删除 `web/` 前务必先打 Git Tag `v0.9.5-legacy`，方便后续查阅旧版接口入参/交互细节。
-  - `server/app.py` 已达 50KB，严禁继续直接堆砌大段代码；已自带 `GET /api/ping`、CORS 跨域头与 `X-NT-Token` 校验，端口默认 `127.0.0.1:8765`。
+  - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
+  - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0` 已就绪；**尚未安装 Rust / Cargo**，需在启动 Tauri 2 桌面壳前安装 `rustup`（可先跑通 Vue 3 前端 + Vite 开发联调）。
   - Tauri 2 严禁混用 v1 的 `allowlist`；Sidecar 退出时必须主动 `kill` 子进程防僵尸端口占用。
 
 ---
@@ -29,17 +29,17 @@
 - [x] 更新 `BLUEPRINT.md` 中桌面端章节，与 Tauri 2 + Vue 3 架构对齐
 - [ ] 准备独立测试沙盒目录（不入 Git），放入最小 RPG Maker 与 Unity 测试样本
 
-### Phase 1：清理旧前端 & Python 后端纯 API 化瘦身
-- [ ] 移除旧版前端与启动壳：`web/`（仅保留 `icon.ico` / `favicon.svg` 供新端复用）、`start_desktop.py`、`启动NextTrans.bat`
-- [ ] 清理 `server/app.py` 中的静态网页文件托管逻辑，使其成为纯本地 HTTP API 服务
-- [ ] 新增根目录 `run_server.py` 纯无界面后端入口（支持 `--host` / `--port` 参数，供开发联调与 Sidecar 打包）
-- [ ] 拆分 `server/app.py`（50KB → 目标 <15KB），参照已有的 `routes_ocr.py` / `routes_saves.py` / `routes_runtime.py`，抽离：
-  - [ ] `server/routes_projects.py`（项目管理、扫盘、指纹识别、版本升级）
-  - [ ] `server/routes_translate.py`（提取、翻译、重翻、质检、导出/挂载）
-  - [ ] `server/routes_llm.py`（LLM 预设、本地模型探测、连通性测试、设置）
-  - [ ] `server/routes_system.py`（健康检查、文件/目录选择、更新检查、运行中游戏）
-- [ ] 为统一异步任务进度接入 SSE（Server-Sent Events）推送
-- [ ] 清理或适配 `tests/` 中依赖旧版静态路由的用例，跑通全量 `python -m unittest discover -s tests -v`
+### Phase 1：清理旧前端 & Python 后端纯 API 化瘦身（已完成）
+- [x] 移除旧版前端与启动壳：`web/`（仅保留 `icon.ico` / `favicon.svg` 至 `assets/` 供新端复用）、`start_desktop.py`、`启动NextTrans.bat`
+- [x] 清理 `server/app.py` 中的静态网页文件托管逻辑，使其成为纯本地 HTTP API 服务（新增回环 JSON 握手与受信任本地/Tauri 来源 CORS）
+- [x] 新增根目录 `run_server.py` 纯无界面后端入口（支持 `--host` / `--port` 参数，供开发联调与 Sidecar 打包）
+- [x] 拆分 `server/app.py`（50KB → 11.8KB），抽离：
+  - [x] `server/routes_projects.py`（项目管理、扫盘、指纹识别、封面、启动器）
+  - [x] `server/routes_translate.py`（提取、翻译、重翻、质检、词典、导出/挂载）
+  - [x] `server/routes_llm.py`（LLM 预设、本地模型探测、连通性测试、设置）
+  - [x] `server/routes_system.py`（健康检查、文件/目录选择、更新检查、运行中游戏、任务 SSE）
+- [x] 为统一异步任务进度接入 SSE（Server-Sent Events）推送（`GET /api/tasks/<id>/stream`）
+- [x] 适配 `tests/` 中依赖旧版静态路由的用例，跑通全量 `python -m unittest discover -s tests -v`（48/48 通过）
 
 ### Phase 2：`desktop/`（Tauri 2 + Vue 3）脚手架与最小联调闭环
 - [ ] 在根目录初始化 `desktop/`（Tauri v2 + Vue 3 + TypeScript + Vite + Tailwind CSS + Pinia）
@@ -76,6 +76,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-15] 完成 Phase 1：移除旧前端与 Python 后端纯 API 化拆分
+- **做了什么**：备份图标至 `assets/` 并移除 `web/`、`start_desktop.py`、`启动NextTrans.bat`；新增 `run_server.py`；将 `server/app.py` 从 50KB 拆薄至 11.8KB，补齐任务 SSE 推送与本地/Tauri 安全 CORS；全量 48 项单元测试全部通过。
+- **核心改动文件**：`run_server.py`、`server/app.py`、`server/routes_{system,llm,projects,translate}.py`、`tests/test_p0_fixes.py`、`tests/test_v081_review_fixes.py`。
+- **下一步**：进入 Phase 2，在根目录初始化 `desktop/`（Vue 3 + TS + Tailwind + Pinia + Tauri 2 配置），打通与本地 Python 后端的首次联调。
 
 ### [2026-12-15] 落盘 v2.0 四件套工程文档与 UI 蓝图
 - **做了什么**：在本地仓库写入 `CLAUDE.md`、`PROGRESS.md`、`docs/DECISIONS.md` 与 `docs/UI_DESIGN.md`，确立 Python 纯后端 + Vue 3 + Tauri 2 演进路线与简洁四入口 UI 布局。

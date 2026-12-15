@@ -1,0 +1,126 @@
+"""系统、任务、更新与文件对话框路由模块（从 server/app.py 解耦）。"""
+import json
+import sys
+import time
+import urllib.parse
+
+from core.common import APP_VERSION
+from core.process_manager import GAME_PROCESSES
+from core.updater import check_update, download_update, schedule_frozen_replace
+from server.project_helpers import pick_dialog as _pick_dialog
+from server.tasks import cancel_task, get_task, list_tasks, start_bg_task
+
+
+def _stream_task_sse(handler, tid: str):
+    """通过 Server-Sent Events 持续推送指定后台任务进度，直到结束或客户端断开。"""
+    view = get_task(tid)
+    if not view:
+        handler._send_json(404, {"error": "task not found"})
+        return
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+    handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("Connection", "keep-alive")
+    handler._send_cors_headers()
+    handler.end_headers()
+
+    last_payload = None
+    try:
+        while True:
+            cur = get_task(tid)
+            if not cur:
+                break
+            payload = json.dumps(cur, ensure_ascii=False)
+            if payload != last_payload:
+                handler.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                handler.wfile.flush()
+                last_payload = payload
+            if cur.get("status") in ("done", "error", "cancelled"):
+                break
+            time.sleep(0.35)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
+
+
+def handle_system_get(handler, path, qs, *, on_ping_fn) -> bool:
+    if path == "/api/ping":
+        on_ping_fn()
+        handler._send_json(200, {"ok": True, "version": APP_VERSION})
+        return True
+
+    if path == "/api/update/info":
+        handler._send_json(200, {"version": APP_VERSION, "is_frozen": bool(getattr(sys, "frozen", False))})
+        return True
+
+    if path == "/api/games/running":
+        handler._send_json(200, {"running": GAME_PROCESSES.list_running()})
+        return True
+
+    if path == "/api/tasks":
+        params = urllib.parse.parse_qs(qs)
+        pid = (params.get("project_id") or [""])[0].strip()
+        lim = min(200, max(1, int((params.get("limit") or ["50"])[0])))
+        handler._send_json(200, {"tasks": list_tasks(project_id=pid, limit=lim)})
+        return True
+
+    if path.startswith("/api/tasks/"):
+        parts = [p for p in path.split("/") if p]
+        if len(parts) == 4 and parts[3] == "stream":
+            _stream_task_sse(handler, parts[2])
+            return True
+        if len(parts) == 3:
+            view = get_task(parts[2])
+            if view:
+                handler._send_json(200, view)
+            else:
+                handler._send_json(404, {"error": "task not found"})
+            return True
+
+    return False
+
+
+def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
+    if path == "/api/update/check":
+        st = load_settings_fn()
+        cfg = {**st, **{k: v for k, v in body.items() if v is not None}}
+        handler._send_json(200, check_update(cfg))
+        return True
+
+    if path == "/api/update/apply":
+        dl = (body.get("download_url") or "").strip()
+        if not dl:
+            handler._send_json(400, {"error": "缺少更新包下载地址"})
+            return True
+
+        def _run_upd(cb, stop_ev):
+            pkg = download_update(
+                dl,
+                progress_cb=cb,
+                stop_event=stop_ev,
+                expected_sha256=(body.get("sha256") or "").strip(),
+            )
+            if getattr(sys, "frozen", False):
+                res = schedule_frozen_replace(pkg["src_dir"], pkg["tmp_root"])
+                return {**res, "mode": "frozen_auto_restart"}
+            return {"applying": False, "mode": "source_downloaded", "src_dir": pkg["src_dir"]}
+
+        handler._send_json(200, {"task_id": start_bg_task(_run_upd)})
+        return True
+
+    browse_map = {
+        "/api/browse-folder": "folder",
+        "/api/browse-exe": "exe",
+        "/api/browse-image": "image",
+        "/api/browse-file": "file",
+    }
+    if path in browse_map:
+        handler._send_json(200, {"path": _pick_dialog(browse_map[path])})
+        return True
+
+    parts = [p for p in path.split("/") if p]
+    if len(parts) == 4 and parts[0] == "api" and parts[1] == "tasks" and parts[3] in ("stop", "cancel"):
+        ok = cancel_task(parts[2])
+        handler._send_json(200, {"ok": ok})
+        return True
+
+    return False

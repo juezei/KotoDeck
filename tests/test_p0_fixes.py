@@ -153,10 +153,10 @@ console.log(JSON.stringify($gameMessage.lines));
         t.start()
         try:
             base = f"http://127.0.0.1:{port}"
-            # 1. 首页注入 nt-token
+            # 1. 纯 API 握手接口仅向本机回环返回 token
             with urllib.request.urlopen(f"{base}/") as r:
-                html = r.read().decode("utf-8")
-                self.assertIn(f'<meta name="nt-token" content="{server_mod.API_TOKEN}">', html)
+                hs = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(hs.get("token"), server_mod.API_TOKEN)
 
             # 2. 未带 Token 访问 /api/settings 被 401 拒绝，且无 CORS *
             with self.assertRaises(urllib.error.HTTPError) as ctx:
