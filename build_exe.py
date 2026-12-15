@@ -1,12 +1,10 @@
-"""KotoDeck Windows .exe 一键打包与发布 ZIP 生成脚本（基于 PyInstaller）。"""
+"""KotoDeck v2.0 桌面端一键打包脚本：PyInstaller 后端 Sidecar + Tauri 2 桌面壳。"""
 import argparse
-import hashlib
 import os
+import platform
 import shutil
 import subprocess
 import sys
-import zipfile
-
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -14,36 +12,26 @@ for _stream in (sys.stdout, sys.stderr):
             _stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
-from core.common import APP_VERSION
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+DESKTOP_DIR = os.path.join(ROOT, "desktop")
+BINARIES_DIR = os.path.join(DESKTOP_DIR, "src-tauri", "binaries")
 
 
-def make_release_zip(folder_dir, zip_path):
-    skip_dirs = {"projects", "_app_profile", "__pycache__"}
-    skip_files = {".env"}
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for root, dirs, files in os.walk(folder_dir):
-            dirs[:] = [d for d in dirs if d not in skip_dirs]
-            for fn in files:
-                if fn in skip_files:
-                    continue
-                full = os.path.join(root, fn)
-                rel = os.path.relpath(full, os.path.dirname(folder_dir)).replace("\\", "/")
-                zf.write(full, rel)
+def detect_target_triple() -> str:
+    sys_name = platform.system().lower()
+    machine = platform.machine().lower()
+    if sys_name == "windows":
+        return "aarch64-pc-windows-msvc" if "arm" in machine else "x86_64-pc-windows-msvc"
+    if sys_name == "darwin":
+        return "aarch64-apple-darwin" if "arm" in machine else "x86_64-apple-darwin"
+    return "aarch64-unknown-linux-gnu" if "arm" in machine else "x86_64-unknown-linux-gnu"
 
 
-def main():
-    ap = argparse.ArgumentParser(description="打包 KotoDeck.exe 与发布压缩包")
-    ap.add_argument("--onefile", action="store_true", help="打包为单文件 exe（默认推荐绿色目录版 --onedir）")
-    ap.add_argument("--console", action="store_true", help="保留控制台窗口（默认无黑框）")
-    ap.add_argument("--no-zip", action="store_true", help="跳过生成发布 ZIP 包")
-    args = ap.parse_args()
-
+def build_sidecar(console: bool = False) -> str:
     sep = ";" if os.name == "nt" else ":"
-    icon_path = os.path.join(ROOT, "web", "icon.ico")
+    icon_path = os.path.join(ROOT, "assets", "icon.ico")
     datas = [
-        (os.path.join(ROOT, "web"), "web"),
         (os.path.join(ROOT, "adapters", "renpy", "loader_template.rpy"), os.path.join("adapters", "renpy")),
         (os.path.join(ROOT, "adapters", "rpgmaker", "loader_template.js"), os.path.join("adapters", "rpgmaker")),
         (os.path.join(ROOT, "adapters", "tyrano", "loader_template.js"), os.path.join("adapters", "tyrano")),
@@ -53,46 +41,57 @@ def main():
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--name", "KotoDeck",
-        "--onefile" if args.onefile else "--onedir",
-        "--console" if args.console else "--windowed",
+        "--onefile",
+        "--name", "kotodeck-server",
+        "--console" if console else "--windowed",
     ]
     if os.path.isfile(icon_path):
         cmd.extend(["--icon", icon_path])
     for src, dst in datas:
-        cmd.extend(["--add-data", f"{src}{sep}{dst}"])
-    for hi in ("tkinter", "tkinter.filedialog", "webview", "webview.platforms.edgechromium", "clr"):
+        if os.path.exists(src):
+            cmd.extend(["--add-data", f"{src}{sep}{dst}"])
+    for hi in ("tkinter", "tkinter.filedialog"):
         cmd.extend(["--hidden-import", hi])
-    for pkg in ("webview", "pythonnet", "clr_loader"):
-        try:
-            __import__(pkg)
-            cmd.extend(["--collect-all", pkg])
-        except Exception:
-            pass
-    cmd.append(os.path.join(ROOT, "start_desktop.py"))
+    cmd.append(os.path.join(ROOT, "run_server.py"))
+
+    print("==> [1/2] 正在使用 PyInstaller 打包 Python 后端 Sidecar...")
     subprocess.run(cmd, cwd=ROOT, check=True)
 
-    out_dir = os.path.join(ROOT, "dist") if args.onefile else os.path.join(ROOT, "dist", "KotoDeck")
-    env_example = os.path.join(ROOT, ".env.example")
-    if os.path.isfile(env_example) and os.path.isdir(out_dir):
-        shutil.copy2(env_example, os.path.join(out_dir, ".env.example"))
+    ext = ".exe" if os.name == "nt" else ""
+    built_bin = os.path.join(ROOT, "dist", f"kotodeck-server{ext}")
+    if not os.path.isfile(built_bin):
+        raise FileNotFoundError(f"未找到打包产物：{built_bin}")
 
-    exe_path = os.path.join(out_dir, "KotoDeck.exe")
-    print(f"\n打包完成！可执行文件：{exe_path}")
+    os.makedirs(BINARIES_DIR, exist_ok=True)
+    triple = detect_target_triple()
+    target_bin = os.path.join(BINARIES_DIR, f"kotodeck-server-{triple}{ext}")
+    shutil.copy2(built_bin, target_bin)
+    mb = os.path.getsize(target_bin) / (1024 * 1024)
+    print(f"Sidecar 已就位：{target_bin} ({mb:.1f} MB)")
+    return target_bin
 
-    if not args.onefile and not args.no_zip and os.path.isdir(out_dir):
-        zip_path = os.path.join(ROOT, "dist", f"KotoDeck-v{APP_VERSION}-win64.zip")
-        make_release_zip(out_dir, zip_path)
-        mb = os.path.getsize(zip_path) / (1024 * 1024)
-        h = hashlib.sha256()
-        with open(zip_path, "rb") as f:
-            for chunk in iter(lambda: f.read(65536), b""):
-                h.update(chunk)
-        sha = h.hexdigest()
-        with open(os.path.join(ROOT, "dist", "SHA256SUMS.txt"), "w", encoding="utf-8") as sf:
-            sf.write(f"{sha}  {os.path.basename(zip_path)}\n")
-        print(f"已生成干净分发包：{zip_path} ({mb:.1f} MB，已自动排除 projects 与 .env)")
-        print(f"SHA256: {sha}")
+
+def build_tauri():
+    if not shutil.which("cargo"):
+        raise RuntimeError(
+            "未检测到 Rust/Cargo，无法编译 Tauri 2 桌面端。\n"
+            "请先安装 Rust (winget install Rustlang.Rustup) 与 Visual Studio C++ 生成工具后重试。"
+        )
+    npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+    print("==> [2/2] 正在编译 Tauri 2 桌面端安装包...")
+    subprocess.run([npm_cmd, "run", "tauri", "build"], cwd=DESKTOP_DIR, check=True)
+    print(f"\n桌面端打包完成！产物位于：{os.path.join(DESKTOP_DIR, 'src-tauri', 'target', 'release', 'bundle')}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="KotoDeck v2.0 桌面端打包脚本（Python Sidecar + Tauri 2）")
+    ap.add_argument("--sidecar-only", action="store_true", help="仅打包 Python 后端 Sidecar，不编译 Tauri 2")
+    ap.add_argument("--console", action="store_true", help="Sidecar 保留控制台输出（排查日志用）")
+    args = ap.parse_args()
+
+    build_sidecar(console=args.console)
+    if not args.sidecar_only:
+        build_tauri()
 
 
 if __name__ == "__main__":

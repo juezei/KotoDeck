@@ -62,10 +62,11 @@
 - [x] **页面 5：设置（`SettingsView.vue`，合并原双设置页）** — `max-w-3xl` 限宽 3 Tab（大模型配置与本地服务探测 / 界面与快捷键及字体预览 / 存档库、WebDAV 与版本更新检查）
 
 ### Phase 4：桌面原生体验增强与架构长远治理
-- [ ] 在 Rust 侧补齐系统托盘（Tray）与全局快捷键（截屏 OCR 热键、老板键一键隐藏）
+- [x] 在 Rust 侧补齐系统托盘（Tray：左键唤起、右键显示/隐藏/退出、关闭主窗口默认最小化到托盘）与全局快捷键（`Alt+B` 老板键一键隐藏/恢复）
+- [x] 改造 `build_exe.py` 与 `.github/workflows/{ci,release}.yml`：PyInstaller 产出 `kotodeck-server` Sidecar（实测 20.0 MB 单文件握手/心跳通过）+ Tauri 2 打包 Windows NSIS/MSI 安装包
+- [ ] 本机安装 Rust (`rustup`) + Visual Studio C++ Build Tools 后执行 `python build_exe.py` 产出本地桌面安装包（或推送 Tag 触发 GitHub Actions 云端自动构建）
 - [ ] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`）
 - [ ] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名
-- [ ] 改造打包脚本与 `.github/workflows/release.yml`：PyInstaller 产出后端 Sidecar + Tauri 2 打包安装包/绿色版
 
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
 - [ ] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi / SteamGridDB 封面补全）
@@ -76,6 +77,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-15] 完成 Phase 4 桌面端原生壳与 Sidecar/CI 打包链路
+- **做了什么**：在 Rust 侧补齐系统托盘（关闭最小化托盘）、全局老板键 `Alt+B` 与退出杀 Sidecar；改造 `build_exe.py` 与 `ci.yml`/`release.yml` 适配 Tauri 2 + PyInstaller Sidecar，实测产出 20.0 MB `kotodeck-server` Sidecar 且握手/心跳正常。
+- **核心改动文件**：`desktop/src-tauri/{Cargo.toml,capabilities/default.json,src/lib.rs}`、`build_exe.py`、`.github/workflows/{ci,release}.yml`、`.gitignore`。
+- **下一步**：本机安装 Rust + VS C++ 生成工具后运行 `python build_exe.py`（或推送 `v2.0.0-alpha.1` Tag 由 GitHub Actions 自动产出桌面安装包）。
 
 ### [2026-12-15] 完成 Phase 3 全部前端页面：任务中心、存档中心与设置页
 - **做了什么**：封装 `src/api/system.ts` 并落地 `TasksView.vue`、`SavesView.vue` 与 `SettingsView.vue`（3 Tab），全部接入 `App.vue` 导航；`vue-tsc --noEmit && vite build` 零报错通过，5 大核心页面全部闭环。
