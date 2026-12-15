@@ -1,0 +1,95 @@
+const DEFAULT_API_HOST = '127.0.0.1'
+const DEFAULT_API_PORT = 8765
+
+export const API_BASE: string =
+  import.meta.env.VITE_API_BASE || `http://${DEFAULT_API_HOST}:${DEFAULT_API_PORT}`
+
+let cachedToken = ''
+
+export interface HandshakeResponse {
+  service: string
+  version: string
+  ok: boolean
+  token?: string
+}
+
+export interface ProjectSummary {
+  id: string
+  name: string
+  engine: string
+  game_dir: string
+  total_lines?: number
+  translated_lines?: number
+  play_seconds?: number
+  hook_installed?: boolean
+  play_status?: string
+  cover?: string
+  favorite?: boolean
+  tags?: string[]
+  [key: string]: unknown
+}
+
+export function getApiToken(): string {
+  return cachedToken
+}
+
+/** 轮询等待本地 Python 后端就绪并完成回环 Token 握手 */
+export async function waitForBackendReady(timeoutMs = 10000): Promise<HandshakeResponse> {
+  const deadline = Date.now() + timeoutMs
+  let lastError: unknown = null
+
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/handshake`)
+      if (res.ok) {
+        const data = (await res.json()) as HandshakeResponse
+        if (data.token) {
+          cachedToken = data.token
+        }
+        return data
+      }
+    } catch (err) {
+      lastError = err
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250))
+  }
+
+  throw new Error(
+    lastError instanceof Error
+      ? `无法连接本地后端服务（${lastError.message}）`
+      : '连接本地后端服务超时，请确认已运行 python run_server.py'
+  )
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  if (!cachedToken) {
+    await waitForBackendReady(4000)
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string>),
+  }
+  if (cachedToken) {
+    headers['X-NT-Token'] = cachedToken
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error || `HTTP ${res.status}`)
+  }
+  return (await res.json()) as T
+}
+
+export function getCoverUrl(projectId: string): string {
+  return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/cover`
+}
+
+export function fetchProjects() {
+  return apiRequest<{ projects: ProjectSummary[] }>('/api/projects')
+}
+
+export function pingBackend() {
+  return apiRequest<{ ok: boolean; version?: string }>('/api/ping')
+}

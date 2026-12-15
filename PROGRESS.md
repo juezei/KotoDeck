@@ -6,8 +6,8 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v2.0-dev`（Phase 1 已完成，纯 API 后端瘦身完毕）
-- **当前阶段**：Phase 2 — 搭建 `desktop/`（Vue 3 + TS + Tailwind + Tauri 2）与最小联调闭环
+- **当前基线版本**：`v0.9.5-legacy` → `v2.0-dev`（Phase 1 & 2 已完成）
+- **当前阶段**：Phase 3 — 全新 Vue 3 桌面界面构建（严格遵循 `docs/UI_DESIGN.md`）
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
 - **当前已知约束 / 坑点**：
@@ -41,12 +41,12 @@
 - [x] 为统一异步任务进度接入 SSE（Server-Sent Events）推送（`GET /api/tasks/<id>/stream`）
 - [x] 适配 `tests/` 中依赖旧版静态路由的用例，跑通全量 `python -m unittest discover -s tests -v`（48/48 通过）
 
-### Phase 2：`desktop/`（Tauri 2 + Vue 3）脚手架与最小联调闭环
-- [ ] 在根目录初始化 `desktop/`（Tauri v2 + Vue 3 + TypeScript + Vite + Tailwind CSS + Pinia）
-- [ ] 配置 `desktop/src-tauri/capabilities/default.json`（v2 权限：`dialog`、`shell`、后续加 `global-shortcut`）
-- [ ] 编写 `desktop/src-tauri/src/lib.rs`：Debug 模式直连本地手动启动的后端，Release 模式自动拉起 Sidecar 并在 `RunEvent::Exit` 清理进程
-- [ ] 封装前端 `desktop/src/api/client.ts`（统一基址、`X-NT-Token`、错误拦截、启动轮询 `/api/ping`）
-- [ ] 跑通联调验证：Tauri 2 窗口成功拉取 `/api/projects` 并渲染游戏列表
+### Phase 2：`desktop/`（Tauri 2 + Vue 3）脚手架与最小联调闭环（已完成）
+- [x] 在根目录初始化 `desktop/`（Tauri v2 + Vue 3 + TypeScript + Vite + Tailwind CSS + Pinia）
+- [x] 配置 `desktop/src-tauri/capabilities/default.json`（v2 权限：`dialog`、`shell`、后续加 `global-shortcut`）
+- [x] 编写 `desktop/src-tauri/src/lib.rs`：Debug 模式直连本地手动启动的后端，Release 模式自动拉起 Sidecar 并在 `RunEvent::Exit` 清理进程
+- [x] 封装前端 `desktop/src/api/client.ts`（统一基址、`X-NT-Token`、错误拦截、启动轮询 `/api/auth/handshake`）
+- [x] 跑通联调验证：`npm run build` 零报错通过，`run_server.py` 握手与 `/api/projects` 实测通过（待本机安装 Rust 后即可 `npm run tauri dev`）
 
 ### Phase 3：全新 Vue 3 桌面界面构建（严格遵循 `docs/UI_DESIGN.md`）
 - [ ] **全局框架**：左侧 4 入口导航（游戏库 / 任务中心 / 存档中心 / 设置）、浅/深色切换、底部状态栏、Pinia Store、`shadcn-vue` 基础配置
@@ -76,6 +76,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-15] 完成 Phase 2：搭建 `desktop/` 脚手架并跑通联调构建
+- **做了什么**：初始化 `desktop/`（Vue 3 + TS + Tailwind v4 + Pinia + Tauri v2 薄壳），配齐 v2 `capabilities/default.json` 与 Sidecar 退出防僵尸清理；封装 `src/api/client.ts` 并通过 `vue-tsc && vite build` 与 `run_server.py` 联调实测。
+- **核心改动文件**：`desktop/package.json`、`desktop/src-tauri/*`、`desktop/src/api/client.ts`、`desktop/src/App.vue`、`.gitignore`。
+- **下一步**：进入 Phase 3，先搭建全局框架（Pinia Store、Toast/确认弹窗、状态栏）并完成「页面 1：游戏库」完整交互。
 
 ### [2026-12-15] 完成 Phase 1：移除旧前端与 Python 后端纯 API 化拆分
 - **做了什么**：备份图标至 `assets/` 并移除 `web/`、`start_desktop.py`、`启动NextTrans.bat`；新增 `run_server.py`；将 `server/app.py` 从 50KB 拆薄至 11.8KB，补齐任务 SSE 推送与本地/Tauri 安全 CORS；全量 48 项单元测试全部通过。

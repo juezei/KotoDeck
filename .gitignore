@@ -19,3 +19,7 @@ review.csv
 build/
 dist/
 *.spec
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
