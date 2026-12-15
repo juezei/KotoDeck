@@ -66,6 +66,7 @@
 - [x] 改造 `build_exe.py` 与 `.github/workflows/{ci,release}.yml`：PyInstaller 产出 `kotodeck-server` Sidecar（实测 20.0 MB 单文件握手/心跳通过）+ Tauri 2 打包 Windows NSIS/MSI 安装包
 - [x] 本机安装 Rust (`rustup`) + Visual Studio C++ Build Tools（已装至 `C:\software`）并通过 GitHub Actions 产出 `v0.10.0-alpha.1` Windows NSIS 安装包
 - [x] 工作台元数据/封面/游玩状态/跨版本升级与游戏库按状态筛选闭环（`playStatus.ts`、`ProjectInfoModal.vue`、`WorkbenchView.vue`、`LibraryView.vue`）
+- [x] 设置页多模型方案（LLM Profiles）管理与 `SettingsView` 拆薄（`TabLlm.vue` 支持多套方案新增/编辑/删除/一键设为主力/防风控备用通道与本地模型探测）
 - [ ] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`）
 - [ ] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名
 
@@ -78,6 +79,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 设置页落地多模型方案（LLM Profiles）管理并拆分 `TabLlm.vue`
+- **做了什么**：对接 `/api/llm/profiles` 补齐多套大模型方案的新增、编辑、删除与一键切换主力模型能力，将 `SettingsView.vue` 从 585 行拆薄至 371 行，独立出 `TabLlm.vue`（497 行）；`vue-tsc && vite build` 零报错通过。
+- **核心改动文件**：`desktop/src/api/system.ts`、`desktop/src/views/settings/TabLlm.vue`、`desktop/src/views/SettingsView.vue`。
+- **下一步**：归档 `tests/` 历史回归测试并评估 `core/` 业务域子包拆分，或打一版 `v0.10.0-alpha.2` 测试包下到 D 盘实测。
 
 ### [2026-12-16] 补齐游玩状态筛选、元数据/封面管理与跨版本升级入口
 - **做了什么**：新增游玩状态（未玩/在玩/通关/弃坑）与收藏筛选条（带实时计数）及卡片状态徽章；工作台总控栏支持一键切换游玩状态，并新增 `ProjectInfoModal` 集中管理标题/备注/官中模式/封面更换与自动搜寻/跨版本升级/运行期漏翻导入；`vue-tsc && vite build` 零报错通过。

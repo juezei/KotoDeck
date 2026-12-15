@@ -183,6 +183,27 @@ export function testLlmConnection(cfg: {
   )
 }
 
+export function saveLlmProfile(profile: Partial<LlmProfile>, activate = false) {
+  return apiRequest<{ profile: LlmProfile; settings: AppSettings }>('/api/llm/profiles', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'save', profile, activate }),
+  })
+}
+
+export function activateLlmProfile(id: string) {
+  return apiRequest<{ settings: AppSettings }>('/api/llm/profiles', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'activate', id }),
+  })
+}
+
+export function deleteLlmProfile(id: string) {
+  return apiRequest<{ settings: AppSettings }>('/api/llm/profiles', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'delete', id }),
+  })
+}
+
 export function fetchUpdateInfo() {
   return apiRequest<{ version: string; is_frozen: boolean }>('/api/update/info')
 }
