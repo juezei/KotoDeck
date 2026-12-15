@@ -49,8 +49,8 @@
 - [x] 跑通联调验证：`npm run build` 零报错通过，`run_server.py` 握手与 `/api/projects` 实测通过（待本机安装 Rust 后即可 `npm run tauri dev`）
 
 ### Phase 3：全新 Vue 3 桌面界面构建（严格遵循 `docs/UI_DESIGN.md`）
-- [ ] **全局框架**：左侧 4 入口导航（游戏库 / 任务中心 / 存档中心 / 设置）、浅/深色切换、底部状态栏、Pinia Store、`shadcn-vue` 基础配置
-- [ ] **页面 1：游戏库** — 封面网格墙、搜索与引擎筛选、添加/扫盘入库、悬停启动与游玩时长显示
+- [x] **全局框架**：左侧 4 入口可折叠导航（游戏库 / 任务中心 / 存档中心 / 设置）、浅/深色持久化切换、底部 32px 状态栏（后端连通/运行中游戏/任务进度）、Pinia Store、Toast 堆栈与自定义确认弹窗
+- [x] **页面 1：游戏库** — 封面网格墙（4:3 / 3:4 切换）、搜索与引擎筛选胶囊、添加单个游戏（含跨版本指纹确认弹窗）与批量扫盘入库弹窗、悬停启动与游玩时长显示
 - [ ] **页面 2：游戏工作台** — 顶部总控栏 + 5 个平铺 Tab 子组件：
   - [ ] 翻译流水线：4 步横排卡片（识别 → 提取 → 翻译 → 挂载）+ 一键全自动与实时日志
   - [ ] 词典校对：虚拟滚动三列表格、双击编辑、控制符高亮、人工锁定与定向重翻
@@ -76,6 +76,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-15] 完成 Phase 3 切片 1：全局应用壳与「页面 1：游戏库」
+- **做了什么**：落地 Pinia 全局状态与轮询、Toast/确认弹窗、左侧可折叠 4 入口导航与底部状态栏；完成游戏库海报墙（搜索、引擎筛选、4:3/3:4 切换、单游戏添加与批量扫盘入库、悬停启动），`vue-tsc && vite build` 零报错通过。
+- **核心改动文件**：`desktop/src/api/projects.ts`、`desktop/src/stores/{app,toast}.ts`、`desktop/src/components/{ToastHost,ScanModal}.vue`、`desktop/src/views/LibraryView.vue`、`desktop/src/App.vue`。
+- **下一步**：构建 Phase 3 切片 2 — 「页面 2：游戏工作台」（顶部总控栏 + 翻译流水线 / 词典校对 / 人设术语 / 图片 OCR / 导出工具 5 个平铺 Tab）。
 
 ### [2026-12-15] 完成 Phase 2：搭建 `desktop/` 脚手架并跑通联调构建
 - **做了什么**：初始化 `desktop/`（Vue 3 + TS + Tailwind v4 + Pinia + Tauri v2 薄壳），配齐 v2 `capabilities/default.json` 与 Sidecar 退出防僵尸清理；封装 `src/api/client.ts` 并通过 `vue-tsc && vite build` 与 `run_server.py` 联调实测。

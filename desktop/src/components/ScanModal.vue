@@ -1,0 +1,193 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { FolderSearch, Loader2, X } from 'lucide-vue-next'
+import { browsePath, openProject, scanGamesRoot, type ScannedGameItem } from '@/api/projects'
+import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
+
+const emit = defineEmits<{ close: [] }>()
+
+const app = useAppStore()
+const toast = useToastStore()
+
+const rootDir = ref('')
+const scanning = ref(false)
+const importing = ref(false)
+const foundGames = ref<ScannedGameItem[]>([])
+const selectedDirs = ref<Set<string>>(new Set())
+
+const selectableCount = computed(() => selectedDirs.value.size)
+
+async function pickFolder() {
+  try {
+    const res = await browsePath('folder')
+    if (res.path) {
+      rootDir.value = res.path
+    }
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '打开目录选择框失败')
+  }
+}
+
+async function runScan() {
+  if (!rootDir.value.trim()) {
+    toast.info('请先选择或输入游戏存放根目录')
+    return
+  }
+  scanning.value = true
+  try {
+    const res = await scanGamesRoot(rootDir.value.trim(), 3)
+    foundGames.value = res.games || []
+    const next = new Set<string>()
+    for (const g of foundGames.value) {
+      if (!g.matched) next.add(g.game_dir)
+    }
+    selectedDirs.value = next
+    if (foundGames.value.length === 0) {
+      toast.info('未在该目录下扫描到受支持的游戏')
+    }
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '扫盘失败')
+  } finally {
+    scanning.value = false
+  }
+}
+
+function toggleSelect(dir: string) {
+  const next = new Set(selectedDirs.value)
+  if (next.has(dir)) next.delete(dir)
+  else next.add(dir)
+  selectedDirs.value = next
+}
+
+async function importSelected() {
+  if (selectedDirs.value.size === 0) return
+  importing.value = true
+  let okCount = 0
+  try {
+    for (const dir of selectedDirs.value) {
+      const item = foundGames.value.find((g) => g.game_dir === dir)
+      const res = await openProject({
+        game_dir: dir,
+        engine: item?.engine,
+        force_new: true,
+      })
+      if (res.project) {
+        app.upsertProject(res.project)
+        okCount += 1
+      }
+    }
+    toast.success(`已成功入库 ${okCount} 款游戏`)
+    await app.refreshProjects()
+    emit('close')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '批量入库失败')
+  } finally {
+    importing.value = false
+  }
+}
+</script>
+
+<template>
+  <div
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+    @click.self="emit('close')"
+  >
+    <div class="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-white/10 dark:bg-zinc-900">
+      <div class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+        <div class="flex items-center gap-2">
+          <FolderSearch class="h-4 w-4 text-indigo-500" />
+          <h3 class="text-sm font-semibold">批量扫盘入库</h3>
+        </div>
+        <button
+          type="button"
+          class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+          @click="emit('close')"
+        >
+          <X class="h-4 w-4" />
+        </button>
+      </div>
+
+      <div class="space-y-4 overflow-y-auto p-5">
+        <div class="flex gap-2">
+          <input
+            v-model="rootDir"
+            type="text"
+            placeholder="输入或选择存放游戏的根目录，例如 D:\Games"
+            class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+          />
+          <button
+            type="button"
+            class="rounded-lg border border-zinc-200 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            @click="pickFolder"
+          >
+            浏览目录
+          </button>
+          <button
+            type="button"
+            :disabled="scanning"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            @click="runScan"
+          >
+            <Loader2 v-if="scanning" class="h-4 w-4 animate-spin" />
+            <span>{{ scanning ? '扫描中' : '开始扫描' }}</span>
+          </button>
+        </div>
+
+        <div v-if="foundGames.length > 0" class="space-y-2">
+          <p class="text-xs text-zinc-500 dark:text-zinc-400">
+            共发现 {{ foundGames.length }} 款游戏，已勾选 {{ selectableCount }} 款待入库：
+          </p>
+          <div class="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+            <label
+              v-for="g in foundGames"
+              :key="g.game_dir"
+              class="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm hover:bg-zinc-50 dark:hover:bg-white/5"
+            >
+              <input
+                type="checkbox"
+                :checked="selectedDirs.has(g.game_dir)"
+                class="h-4 w-4 rounded border-zinc-300 accent-indigo-600"
+                @change="toggleSelect(g.game_dir)"
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="truncate font-medium">{{ g.name }}</span>
+                  <span class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
+                    {{ g.engine }}
+                  </span>
+                  <span
+                    v-if="g.matched"
+                    class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] text-emerald-600 dark:text-emerald-400"
+                  >
+                    已入库
+                  </span>
+                </div>
+                <p class="truncate font-mono text-xs text-zinc-500">{{ g.game_dir }}</p>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-zinc-200 px-5 py-3 dark:border-white/10">
+        <button
+          type="button"
+          class="rounded-lg border border-zinc-200 px-3.5 py-1.5 text-sm hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+          @click="emit('close')"
+        >
+          关闭
+        </button>
+        <button
+          type="button"
+          :disabled="importing || selectableCount === 0"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          @click="importSelected"
+        >
+          <Loader2 v-if="importing" class="h-4 w-4 animate-spin" />
+          <span>入库选中 ({{ selectableCount }})</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
