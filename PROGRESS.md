@@ -68,7 +68,7 @@
 - [x] 工作台元数据/封面/游玩状态/跨版本升级与游戏库按状态筛选闭环（`playStatus.ts`、`ProjectInfoModal.vue`、`WorkbenchView.vue`、`LibraryView.vue`）
 - [x] 设置页多模型方案（LLM Profiles）管理与 `SettingsView` 拆薄（`TabLlm.vue` 支持多套方案新增/编辑/删除/一键设为主力/防风控备用通道与本地模型探测）
 - [ ] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`）
-- [ ] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名
+- [x] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名（48/48 全量递归发现通过）
 
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
 - [ ] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi / SteamGridDB 封面补全）
@@ -79,6 +79,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 归档 `tests/` 历史回归测试至 `tests/regression/`
+- **做了什么**：将 8 个按阶段/版本号命名的历史测试归档至 `tests/regression/`，规范 `test_tyrano.py` → `test_adapter_tyrano.py`，补齐包 `__init__.py`；实测 `python -m unittest discover -s tests -v` 递归发现 48/48 全部通过。
+- **核心改动文件**：`tests/__init__.py`、`tests/regression/*`、`tests/test_adapter_tyrano.py`。
+- **下一步**：评估并推进 `core/` 业务域梳理，或打包发布 `v0.10.0-alpha.2` 测试版至 D 盘。
 
 ### [2026-12-16] 设置页落地多模型方案（LLM Profiles）管理并拆分 `TabLlm.vue`
 - **做了什么**：对接 `/api/llm/profiles` 补齐多套大模型方案的新增、编辑、删除与一键切换主力模型能力，将 `SettingsView.vue` 从 585 行拆薄至 371 行，独立出 `TabLlm.vue`（497 行）；`vue-tsc && vite build` 零报错通过。
