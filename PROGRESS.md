@@ -6,7 +6,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-alpha.1`（Phase 1 ~ 4 主线全部完成）
+- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-alpha.2`（Phase 1 ~ 4 主线全部完成）
 - **当前阶段**：实机体验反馈 & Backlog 按需迭代
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
