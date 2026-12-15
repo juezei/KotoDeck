@@ -6,8 +6,8 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v2.0-dev`（Phase 1 & 2 已完成）
-- **当前阶段**：Phase 3 — 全新 Vue 3 桌面界面构建（严格遵循 `docs/UI_DESIGN.md`）
+- **当前基线版本**：`v0.9.5-legacy` → `v2.0-dev`（Phase 1 ~ 3 全部完成，5 大页面全闭环）
+- **当前阶段**：Phase 4 — 桌面原生体验增强（托盘/热键）与架构长远治理
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
 - **当前已知约束 / 坑点**：
@@ -48,7 +48,7 @@
 - [x] 封装前端 `desktop/src/api/client.ts`（统一基址、`X-NT-Token`、错误拦截、启动轮询 `/api/auth/handshake`）
 - [x] 跑通联调验证：`npm run build` 零报错通过，`run_server.py` 握手与 `/api/projects` 实测通过（待本机安装 Rust 后即可 `npm run tauri dev`）
 
-### Phase 3：全新 Vue 3 桌面界面构建（严格遵循 `docs/UI_DESIGN.md`）
+### Phase 3：全新 Vue 3 桌面界面构建（已完成，严格遵循 `docs/UI_DESIGN.md`）
 - [x] **全局框架**：左侧 4 入口可折叠导航（游戏库 / 任务中心 / 存档中心 / 设置）、浅/深色持久化切换、底部 32px 状态栏（后端连通/运行中游戏/任务进度）、Pinia Store、Toast 堆栈与自定义确认弹窗
 - [x] **页面 1：游戏库** — 封面网格墙（4:3 / 3:4 切换）、搜索与引擎筛选胶囊、添加单个游戏（含跨版本指纹确认弹窗）与批量扫盘入库弹窗、悬停启动与游玩时长显示
 - [x] **页面 2：游戏工作台** — 顶部总控栏（封面/时长/进度/开始游戏/一键挂载/移出库）+ 5 个平铺 Tab 子组件：
@@ -57,9 +57,9 @@
   - [x] 人设与术语（`TabMeta.vue`）：左右双栏（角色人设卡 / 固定术语表）+ AI 生成/提取
   - [x] 图片 OCR（`TabOcr.vue`）：左侧缩略图列表 + 右侧原图/预览切换与识别结果回填
   - [x] 导出工具（`TabExport.vue`）：2×2 功能卡片（独立补丁 ZIP、Ren'Py `tl/schinese`、`.ntpack` 导入导出、MTool JSON）与目录直达
-- [ ] **页面 3：任务中心** — 运行中任务进度/取消 + 历史失败原因展开
-- [ ] **页面 4：存档中心** — 左右分栏游戏列表 + 存档探测、本地快照还原/删除、WebDAV 云同步
-- [ ] **页面 5：设置（合并原双设置页）** — 3 个横排 Tab（大模型配置 / 界面与快捷键 / 通用与更新）
+- [x] **页面 3：任务中心（`TasksView.vue`）** — 运行中任务实时进度与取消 + 历史任务状态与可展开报错详情
+- [x] **页面 4：存档中心（`SavesView.vue`）** — 左右分栏游戏列表（快照计数）+ 存档目录探测/编辑、立即备份、安全还原/删除、打开备份库与 WebDAV 双向同步
+- [x] **页面 5：设置（`SettingsView.vue`，合并原双设置页）** — `max-w-3xl` 限宽 3 Tab（大模型配置与本地服务探测 / 界面与快捷键及字体预览 / 存档库、WebDAV 与版本更新检查）
 
 ### Phase 4：桌面原生体验增强与架构长远治理
 - [ ] 在 Rust 侧补齐系统托盘（Tray）与全局快捷键（截屏 OCR 热键、老板键一键隐藏）
@@ -76,6 +76,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-15] 完成 Phase 3 全部前端页面：任务中心、存档中心与设置页
+- **做了什么**：封装 `src/api/system.ts` 并落地 `TasksView.vue`、`SavesView.vue` 与 `SettingsView.vue`（3 Tab），全部接入 `App.vue` 导航；`vue-tsc --noEmit && vite build` 零报错通过，5 大核心页面全部闭环。
+- **核心改动文件**：`desktop/src/api/system.ts`、`desktop/src/views/{Tasks,Saves,Settings}View.vue`、`desktop/src/App.vue`。
+- **下一步**：进入 Phase 4（Tauri 2 托盘与全局热键、打包脚本/CI 适配、或本机启动 `run_server.py` + `vite dev` 联调体验）。
 
 ### [2026-12-15] 完成 Phase 3 切片 2：「页面 2：游戏工作台」（5 个平铺 Tab）
 - **做了什么**：封装 `src/api/workbench.ts`（含 SSE 任务流订阅）并落地 `WorkbenchView.vue` 及 5 个独立子组件（流水线、词典校对、人设术语、图片 OCR、导出工具），接入 `App.vue` 且通过 `vue-tsc && vite build`。

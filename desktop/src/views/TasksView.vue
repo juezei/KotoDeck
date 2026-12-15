@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ListTodo,
+  Loader2,
+  RefreshCw,
+  Square,
+  XCircle,
+} from 'lucide-vue-next'
+import { cancelTask, type TaskItem } from '@/api/projects'
+import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
+
+const app = useAppStore()
+const toast = useToastStore()
+
+const refreshing = ref(false)
+const cancellingId = ref<string | null>(null)
+const expandedErrors = ref<Set<string>>(new Set())
+
+const runningTasks = computed(() =>
+  app.tasks.filter((t) => t.status === 'running')
+)
+
+const historyTasks = computed(() =>
+  app.tasks.filter((t) => t.status !== 'running')
+)
+
+function toggleError(id: string) {
+  const next = new Set(expandedErrors.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedErrors.value = next
+}
+
+function formatPct(t: TaskItem): number {
+  const raw = Number(t.progress || 0)
+  return Math.min(100, Math.max(0, Math.round(raw > 1 ? raw : raw * 100)))
+}
+
+function formatTime(ts?: number): string {
+  if (!ts) return '--'
+  return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
+}
+
+async function handleRefresh() {
+  refreshing.value = true
+  try {
+    await app.refreshStatus()
+  } finally {
+    refreshing.value = false
+  }
+}
+
+async function handleCancel(tid: string) {
+  cancellingId.value = tid
+  try {
+    await cancelTask(tid)
+    toast.info('已发送取消任务请求')
+    await app.refreshStatus()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '取消失败')
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+onMounted(() => {
+  app.refreshStatus()
+})
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div class="flex items-center justify-between gap-4">
+      <h1 class="text-lg font-semibold">任务中心</h1>
+      <button
+        type="button"
+        :disabled="refreshing"
+        class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+        @click="handleRefresh"
+      >
+        <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
+        <span>刷新</span>
+      </button>
+    </div>
+
+    <!-- 上半区：正在运行 -->
+    <section class="space-y-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+        正在运行 ({{ runningTasks.length }})
+      </h2>
+
+      <div
+        v-if="runningTasks.length === 0"
+        class="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 py-10 text-center text-sm text-zinc-500 dark:border-white/10"
+      >
+        <ListTodo class="h-8 w-8 text-zinc-400 dark:text-zinc-600" :stroke-width="1.5" />
+        <p class="mt-2">当前没有正在运行的后台任务</p>
+      </div>
+
+      <div v-else class="space-y-3">
+        <div
+          v-for="t in runningTasks"
+          :key="t.id"
+          class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-2">
+              <Loader2 class="h-4 w-4 shrink-0 animate-spin text-indigo-500" />
+              <span class="truncate text-sm font-medium">
+                {{ t.message || '后台任务执行中' }}
+              </span>
+              <span class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
+                {{ t.id.slice(0, 8) }}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              :disabled="cancellingId === t.id"
+              class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/30 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+              @click="handleCancel(t.id)"
+            >
+              <Square class="h-3 w-3" />
+              <span>取消</span>
+            </button>
+          </div>
+
+          <div class="mt-3 flex items-center gap-3">
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+              <div
+                class="h-full rounded-full bg-indigo-500 transition-all"
+                :style="{ width: `${formatPct(t)}%` }"
+              />
+            </div>
+            <span class="font-mono text-xs tabular-nums text-zinc-500">
+              {{ formatPct(t) }}%
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 下半区：历史记录 -->
+    <section class="space-y-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+        历史记录 ({{ historyTasks.length }})
+      </h2>
+
+      <div
+        v-if="historyTasks.length === 0"
+        class="rounded-xl border border-zinc-200 bg-white py-10 text-center text-xs text-zinc-400 dark:border-white/10 dark:bg-zinc-900"
+      >
+        暂无历史任务记录
+      </div>
+
+      <div
+        v-else
+        class="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-zinc-900"
+      >
+        <div v-for="t in historyTasks" :key="t.id" class="p-3.5 text-sm">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-2">
+              <CheckCircle2 v-if="t.status === 'done'" class="h-4 w-4 shrink-0 text-emerald-500" />
+              <XCircle v-else-if="t.status === 'error'" class="h-4 w-4 shrink-0 text-rose-500" />
+              <AlertCircle v-else class="h-4 w-4 shrink-0 text-amber-500" />
+              <span class="truncate text-sm">
+                {{ t.message || (t.status === 'done' ? '任务完成' : t.status) }}
+              </span>
+              <span class="font-mono text-[11px] text-zinc-400">
+                {{ t.id.slice(0, 8) }}
+              </span>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-3">
+              <span class="font-mono text-xs tabular-nums text-zinc-400">
+                {{ formatTime(t.created_at) }}
+              </span>
+              <button
+                v-if="t.error"
+                type="button"
+                class="inline-flex items-center gap-1 text-xs text-rose-600 hover:underline dark:text-rose-400"
+                @click="toggleError(t.id)"
+              >
+                <ChevronDown v-if="expandedErrors.has(t.id)" class="h-3.5 w-3.5" />
+                <ChevronRight v-else class="h-3.5 w-3.5" />
+                <span>报错详情</span>
+              </button>
+            </div>
+          </div>
+
+          <pre
+            v-if="t.error && expandedErrors.has(t.id)"
+            class="mt-2.5 overflow-x-auto rounded-lg border border-rose-500/20 bg-rose-500/5 p-3 font-mono text-xs whitespace-pre-wrap text-rose-600 dark:text-rose-300"
+          >{{ t.error }}</pre>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>

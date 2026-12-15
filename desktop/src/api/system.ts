@@ -1,0 +1,198 @@
+import { apiRequest } from './client'
+
+export interface SaveBackupItem {
+  id: string
+  project_id: string
+  project_name?: string
+  created_at?: string
+  note?: string
+  file_count?: number
+  size_bytes?: number
+  auto?: boolean
+  [key: string]: unknown
+}
+
+export interface SaveDirsInfo {
+  primary?: string
+  candidates?: string[]
+  custom?: string
+  [key: string]: unknown
+}
+
+export interface LlmProfile {
+  id: string
+  name: string
+  protocol: string
+  api_base: string
+  api_key: string
+  model: string
+  temperature?: number
+  batch_size?: number
+  workers?: number
+  timeout?: number
+  custom_prompt?: string
+}
+
+export interface AppSettings {
+  engine: string
+  protocol: string
+  api_base: string
+  api_key: string
+  model: string
+  temperature: number
+  batch_size: number
+  workers: number
+  timeout: number
+  custom_prompt: string
+  llm_profiles: LlmProfile[]
+  active_profile_id: string
+  fallback_profile_id: string
+  auto_font: boolean
+  auto_mount_on_launch: boolean
+  capture_missed: boolean
+  font_family: string
+  font_size: number
+  save_backup_dir: string
+  auto_backup_on_launch: boolean
+  cloud_provider: string
+  webdav_url: string
+  webdav_user: string
+  webdav_pass: string
+  webdav_dir: string
+  minimize_to_tray: boolean
+  hotkey_ocr: string
+  update_repo: string
+  auto_check_update: boolean
+  [key: string]: unknown
+}
+
+export interface ProviderPreset {
+  id?: string
+  name: string
+  protocol?: string
+  api_base: string
+  default_model?: string
+  [key: string]: unknown
+}
+
+export interface LocalLlmService {
+  name: string
+  protocol: string
+  api_base: string
+  models?: string[]
+  [key: string]: unknown
+}
+
+// --- 存档相关 ---
+
+export function fetchSaves(projectId = '') {
+  const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
+  return apiRequest<{ vault_dir: string; backups: SaveBackupItem[] }>(`/api/saves${qs}`)
+}
+
+export function fetchProjectSaveDirs(projectId: string) {
+  return apiRequest<SaveDirsInfo>(`/api/projects/${encodeURIComponent(projectId)}/save-dirs`)
+}
+
+export function updateProjectSaveDir(projectId: string, saveDir: string) {
+  return apiRequest<{ result: SaveDirsInfo }>(
+    `/api/projects/${encodeURIComponent(projectId)}/save-dir`,
+    { method: 'POST', body: JSON.stringify({ save_dir: saveDir }) }
+  )
+}
+
+export function createSaveBackup(projectId: string, note = '', saveDir = '') {
+  return apiRequest<{ backup: SaveBackupItem }>('/api/saves/backup', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId, note, save_dir: saveDir }),
+  })
+}
+
+export function restoreSaveBackup(snapId: string, targetProjectId: string) {
+  return apiRequest<{ result: Record<string, unknown> }>('/api/saves/restore', {
+    method: 'POST',
+    body: JSON.stringify({ snap_id: snapId, target_project_id: targetProjectId, safety_backup: true }),
+  })
+}
+
+export function deleteSaveBackup(snapId: string) {
+  return apiRequest<{ result: unknown }>('/api/saves/delete', {
+    method: 'POST',
+    body: JSON.stringify({ snap_id: snapId }),
+  })
+}
+
+export function openSavesVault() {
+  return apiRequest<{ result: { opened: string } }>('/api/saves/open-vault', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export function syncSavesCloud(projectId = '', direction: 'both' | 'upload' | 'download' = 'both') {
+  return apiRequest<{ result: Record<string, unknown> }>('/api/saves/cloud/sync', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId, direction }),
+  })
+}
+
+export function testCloudConnection(cfg: Partial<AppSettings> = {}) {
+  return apiRequest<{ ok?: boolean; message?: string; error?: string }>('/api/saves/cloud/test', {
+    method: 'POST',
+    body: JSON.stringify(cfg),
+  })
+}
+
+// --- 设置、大模型与更新 ---
+
+export function fetchSettings() {
+  return apiRequest<{ settings: AppSettings }>('/api/settings')
+}
+
+export function saveSettings(patch: Partial<AppSettings>) {
+  return apiRequest<{ settings: AppSettings }>('/api/settings', {
+    method: 'POST',
+    body: JSON.stringify(patch),
+  })
+}
+
+export function fetchLlmPresets() {
+  return apiRequest<{ presets: Record<string, ProviderPreset> | ProviderPreset[] }>('/api/llm/presets')
+}
+
+export function detectLocalLlm() {
+  return apiRequest<{ services: LocalLlmService[] }>('/api/llm/detect-local')
+}
+
+export function fetchLlmModels(cfg: { protocol?: string; api_base?: string; api_key?: string }) {
+  return apiRequest<{ models: string[] }>('/api/llm/models', {
+    method: 'POST',
+    body: JSON.stringify(cfg),
+  })
+}
+
+export function testLlmConnection(cfg: {
+  protocol?: string
+  api_base?: string
+  api_key?: string
+  model?: string
+}) {
+  return apiRequest<{ ok?: boolean; latency_ms?: number; reply?: string; error?: string }>(
+    '/api/test-llm',
+    { method: 'POST', body: JSON.stringify(cfg) }
+  )
+}
+
+export function fetchUpdateInfo() {
+  return apiRequest<{ version: string; is_frozen: boolean }>('/api/update/info')
+}
+
+export function checkUpdate() {
+  return apiRequest<{
+    has_update?: boolean
+    latest_version?: string
+    release_notes?: string
+    download_url?: string
+    error?: string
+  }>('/api/update/check', { method: 'POST', body: JSON.stringify({}) })
+}

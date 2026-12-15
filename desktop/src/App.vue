@@ -12,6 +12,9 @@ import {
 } from 'lucide-vue-next'
 import ToastHost from '@/components/ToastHost.vue'
 import LibraryView from '@/views/LibraryView.vue'
+import SavesView from '@/views/SavesView.vue'
+import SettingsView from '@/views/SettingsView.vue'
+import TasksView from '@/views/TasksView.vue'
 import WorkbenchView from '@/views/WorkbenchView.vue'
 import { useAppStore, type NavKey } from '@/stores/app'
 
@@ -123,13 +126,9 @@ onBeforeUnmount(() => {
           <WorkbenchView v-if="app.selectedProject" :project="app.selectedProject" />
           <LibraryView v-else />
         </template>
-
-        <div
-          v-else
-          class="rounded-xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-white/10"
-        >
-          该页面将在 Phase 3 后续切片按 <code class="font-mono">docs/UI_DESIGN.md</code> 补全。
-        </div>
+        <TasksView v-else-if="app.activeNav === 'tasks'" />
+        <SavesView v-else-if="app.activeNav === 'saves'" />
+        <SettingsView v-else-if="app.activeNav === 'settings'" />
       </main>
     </div>
 
