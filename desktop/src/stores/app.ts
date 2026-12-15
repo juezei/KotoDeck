@@ -25,6 +25,11 @@ export const useAppStore = defineStore('app', () => {
   const projects = ref<ProjectSummary[]>([])
   const runningGames = ref<RunningGameItem[]>([])
   const tasks = ref<TaskItem[]>([])
+  const coverRev = ref(0)
+
+  function bumpCoverRev() {
+    coverRev.value += 1
+  }
 
   let pollTimer: number | null = null
 
@@ -148,6 +153,8 @@ export const useAppStore = defineStore('app', () => {
     runningGames,
     tasks,
     runningTask,
+    coverRev,
+    bumpCoverRev,
     initTheme,
     toggleTheme,
     navigate,

@@ -1,8 +1,30 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeft, Gamepad2, Loader2, Play, Plug, Trash2, Unplug } from 'lucide-vue-next'
+import {
+  ArrowLeft,
+  Gamepad2,
+  Loader2,
+  Play,
+  Plug,
+  Settings2,
+  Star,
+  Trash2,
+  Unplug,
+} from 'lucide-vue-next'
 import { getCoverUrl, type ProjectSummary } from '@/api/client'
-import { deleteProject, launchProject, mountProject, unmountProject } from '@/api/projects'
+import {
+  deleteProject,
+  launchProject,
+  mountProject,
+  unmountProject,
+  updateProjectMeta,
+} from '@/api/projects'
+import ProjectInfoModal from '@/components/ProjectInfoModal.vue'
+import {
+  PLAY_STATUS_LIST,
+  normalizePlayStatus,
+  type PlayStatusKey,
+} from '@/constants/playStatus'
 import TabDict from '@/views/workbench/TabDict.vue'
 import TabExport from '@/views/workbench/TabExport.vue'
 import TabMeta from '@/views/workbench/TabMeta.vue'
@@ -20,6 +42,8 @@ type TabKey = 'pipeline' | 'dict' | 'meta' | 'ocr' | 'export'
 const activeTab = ref<TabKey>('pipeline')
 const launching = ref(false)
 const togglingMount = ref(false)
+const updatingStatus = ref(false)
+const showInfoModal = ref(false)
 
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'pipeline', label: '翻译流水线' },
@@ -28,6 +52,10 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: 'ocr', label: '图片 OCR' },
   { key: 'export', label: '导出工具' },
 ]
+
+const currentStatus = computed<PlayStatusKey>(() =>
+  normalizePlayStatus(props.project.play_status)
+)
 
 const progressPct = computed(() => {
   const total = Number(props.project.total_lines || 0)
@@ -39,6 +67,21 @@ const progressPct = computed(() => {
 function formatHours(sec?: number): string {
   if (!sec || sec <= 0) return '0.0 小时'
   return `${(sec / 3600).toFixed(1)} 小时`
+}
+
+async function handleStatusChange(ev: Event) {
+  const val = (ev.target as HTMLSelectElement).value as PlayStatusKey
+  updatingStatus.value = true
+  try {
+    const res = await updateProjectMeta(props.project.id, { play_status: val })
+    if (res.project) app.upsertProject(res.project)
+    const label = PLAY_STATUS_LIST.find((x) => x.key === val)?.label || val
+    toast.success(`游玩状态已设为「${label}」`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '更新状态失败')
+  } finally {
+    updatingStatus.value = false
+  }
 }
 
 async function handleLaunch() {
@@ -103,26 +146,52 @@ async function handleDeleteProject() {
       </button>
 
       <div class="flex flex-wrap items-center gap-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
-        <!-- 小封面 -->
-        <div class="h-16 w-22 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
+        <!-- 小封面（点击可打开封面与信息弹窗） -->
+        <button
+          type="button"
+          title="点击修改封面与游戏信息"
+          class="h-16 w-22 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 transition-opacity hover:opacity-85 dark:border-white/10 dark:bg-zinc-800"
+          @click="showInfoModal = true"
+        >
           <img
             v-if="project.cover"
-            :src="getCoverUrl(project.id)"
+            :src="getCoverUrl(project.id, app.coverRev)"
             :alt="project.name"
             class="h-full w-full object-cover"
           />
           <div v-else class="flex h-full w-full items-center justify-center text-zinc-400">
             <Gamepad2 class="h-6 w-6" :stroke-width="1.5" />
           </div>
-        </div>
+        </button>
 
-        <!-- 标题与摘要 -->
-        <div class="min-w-0 flex-1 space-y-1">
+        <!-- 标题、状态与摘要 -->
+        <div class="min-w-0 flex-1 space-y-1.5">
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="truncate text-base font-semibold">{{ project.name }}</h1>
+            <Star
+              v-if="project.favorite"
+              class="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400"
+            />
             <span class="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
               {{ project.engine }}
             </span>
+            <span
+              v-if="project.translation_mode === 'official_zh'"
+              class="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-600 dark:text-emerald-400"
+            >
+              自带官中
+            </span>
+            <select
+              :value="currentStatus"
+              :disabled="updatingStatus"
+              aria-label="游玩状态"
+              class="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-xs text-zinc-700 outline-none focus:border-indigo-500 disabled:opacity-50 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-200"
+              @change="handleStatusChange"
+            >
+              <option v-for="st in PLAY_STATUS_LIST" :key="st.key" :value="st.key">
+                {{ st.label }}
+              </option>
+            </select>
           </div>
           <p class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
             <span>游玩时长：{{ formatHours(project.play_seconds) }}</span>
@@ -130,7 +199,7 @@ async function handleDeleteProject() {
             <span>翻译进度：{{ progressPct }}%</span>
             <span>·</span>
             <span :class="project.hook_installed ? 'text-emerald-600 dark:text-emerald-400' : ''">
-              状态：{{ project.hook_installed ? '已挂载' : '未挂载' }}
+              挂载：{{ project.hook_installed ? '已挂载' : '未挂载' }}
             </span>
           </p>
         </div>
@@ -163,6 +232,16 @@ async function handleDeleteProject() {
             <Unplug v-else-if="project.hook_installed" class="h-4 w-4" />
             <Plug v-else class="h-4 w-4" />
             <span>{{ project.hook_installed ? '卸载还原' : '一键挂载' }}</span>
+          </button>
+
+          <button
+            type="button"
+            title="游戏信息、封面与跨版本升级"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+            @click="showInfoModal = true"
+          >
+            <Settings2 class="h-4 w-4" />
+            <span>信息 / 升级</span>
           </button>
 
           <button
@@ -201,5 +280,11 @@ async function handleDeleteProject() {
     <TabMeta v-else-if="activeTab === 'meta'" :project="project" />
     <TabOcr v-else-if="activeTab === 'ocr'" :project="project" />
     <TabExport v-else-if="activeTab === 'export'" :project="project" />
+
+    <ProjectInfoModal
+      v-if="showInfoModal"
+      :project="project"
+      @close="showInfoModal = false"
+    />
   </div>
 </template>

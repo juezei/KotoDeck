@@ -9,25 +9,35 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Star,
 } from 'lucide-vue-next'
 import { getCoverUrl, type ProjectSummary } from '@/api/client'
 import { browsePath, launchProject, openProject } from '@/api/projects'
 import ScanModal from '@/components/ScanModal.vue'
+import {
+  PLAY_STATUS_LIST,
+  getPlayStatusMeta,
+  normalizePlayStatus,
+  type PlayStatusKey,
+} from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+
+type StatusFilterKey = 'all' | PlayStatusKey | 'favorite'
 
 const app = useAppStore()
 const toast = useToastStore()
 
 const searchQuery = ref('')
 const selectedEngine = ref('all')
+const selectedStatus = ref<StatusFilterKey>('all')
 const portraitMode = ref(false)
 const showScanModal = ref(false)
 const addingGame = ref(false)
 const launchingId = ref<string | null>(null)
 
 const engineFilters = [
-  { key: 'all', label: '全部' },
+  { key: 'all', label: '全部引擎' },
   { key: 'renpy', label: "Ren'Py" },
   { key: 'rpgmaker', label: 'RPGM' },
   { key: 'unity', label: 'Unity' },
@@ -35,9 +45,38 @@ const engineFilters = [
   { key: 'generic', label: '通用' },
 ]
 
+const statusCounts = computed(() => {
+  const counts: Record<StatusFilterKey, number> = {
+    all: app.projects.length,
+    unplayed: 0,
+    playing: 0,
+    completed: 0,
+    dropped: 0,
+    favorite: 0,
+  }
+  for (const p of app.projects) {
+    const st = normalizePlayStatus(p.play_status)
+    counts[st] += 1
+    if (p.favorite) counts.favorite += 1
+  }
+  return counts
+})
+
+const statusFilters: { key: StatusFilterKey; label: string }[] = [
+  { key: 'all', label: '全部状态' },
+  ...PLAY_STATUS_LIST.map((x) => ({ key: x.key as StatusFilterKey, label: x.label })),
+  { key: 'favorite', label: '收藏' },
+]
+
 const filteredProjects = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   return app.projects.filter((p) => {
+    if (selectedStatus.value === 'favorite') {
+      if (!p.favorite) return false
+    } else if (selectedStatus.value !== 'all') {
+      if (normalizePlayStatus(p.play_status) !== selectedStatus.value) return false
+    }
+
     const eng = (p.engine || '').toLowerCase()
     if (selectedEngine.value !== 'all') {
       if (selectedEngine.value === 'rpgmaker') {
@@ -47,7 +86,7 @@ const filteredProjects = computed(() => {
       }
     }
     if (!q) return true
-    const hay = `${p.name || ''} ${p.id || ''} ${p.game_dir || ''}`.toLowerCase()
+    const hay = `${p.name || ''} ${p.id || ''} ${p.game_dir || ''} ${p.note || ''}`.toLowerCase()
     return hay.includes(q)
   })
 })
@@ -58,6 +97,7 @@ function formatHours(sec?: number): string {
 }
 
 function getMountStatus(p: ProjectSummary): string {
+  if (p.translation_mode === 'official_zh') return '官中'
   if (p.hook_installed) return '已挂载'
   if ((p.translated_lines || 0) > 0) return '已翻译'
   return '未翻译'
@@ -112,35 +152,17 @@ async function handleLaunch(p: ProjectSummary) {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <!-- 顶部工具栏 -->
+  <div class="space-y-4">
+    <!-- 顶部主工具栏 -->
     <div class="flex flex-wrap items-center gap-3">
       <div class="relative min-w-[220px] flex-1 max-w-sm">
         <Search class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
         <input
           v-model="searchQuery"
           type="text"
-          placeholder="搜索游戏名 / RJ号 / 路径..."
+          placeholder="搜索游戏名 / RJ号 / 路径 / 备注..."
           class="w-full rounded-lg border border-zinc-200 bg-transparent py-1.5 pr-3 pl-9 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
         />
-      </div>
-
-      <!-- 引擎筛选胶囊 -->
-      <div class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
-        <button
-          v-for="f in engineFilters"
-          :key="f.key"
-          type="button"
-          class="rounded-md px-2.5 py-1 text-xs transition-colors"
-          :class="
-            selectedEngine === f.key
-              ? 'bg-indigo-600 font-medium text-white'
-              : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/5'
-          "
-          @click="selectedEngine = f.key"
-        >
-          {{ f.label }}
-        </button>
       </div>
 
       <!-- 右侧主操作 -->
@@ -187,6 +209,50 @@ async function handleLaunch(p: ProjectSummary) {
       </div>
     </div>
 
+    <!-- 游玩状态 + 引擎双筛选条 -->
+    <div class="flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
+        <button
+          v-for="s in statusFilters"
+          :key="s.key"
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs transition-colors"
+          :class="
+            selectedStatus === s.key
+              ? 'bg-indigo-600 font-medium text-white'
+              : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/5'
+          "
+          @click="selectedStatus = s.key"
+        >
+          <Star v-if="s.key === 'favorite'" class="h-3 w-3" />
+          <span>{{ s.label }}</span>
+          <span
+            class="font-mono text-[10px] tabular-nums"
+            :class="selectedStatus === s.key ? 'text-indigo-100' : 'text-zinc-400'"
+          >
+            {{ statusCounts[s.key] }}
+          </span>
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
+        <button
+          v-for="f in engineFilters"
+          :key="f.key"
+          type="button"
+          class="rounded-md px-2.5 py-1 text-xs transition-colors"
+          :class="
+            selectedEngine === f.key
+              ? 'bg-zinc-800 font-medium text-white dark:bg-zinc-200 dark:text-zinc-900'
+              : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/5'
+          "
+          @click="selectedEngine = f.key"
+        >
+          {{ f.label }}
+        </button>
+      </div>
+    </div>
+
     <!-- 后端未连接提示 -->
     <div
       v-if="app.backendError"
@@ -209,7 +275,7 @@ async function handleLaunch(p: ProjectSummary) {
     >
       <Gamepad2 class="h-10 w-10 text-zinc-400 dark:text-zinc-600" :stroke-width="1.5" />
       <p class="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
-        {{ app.projects.length === 0 ? '游戏库还是空的，去扫描本地游戏目录吧' : '没有符合当前筛选条件的游戏' }}
+        {{ app.projects.length === 0 ? '游戏库还是空的，去扫描本地游戏目录吧' : '没有符合当前状态/筛选条件的游戏' }}
       </p>
       <button
         v-if="app.projects.length === 0"
@@ -219,6 +285,14 @@ async function handleLaunch(p: ProjectSummary) {
       >
         <FolderSearch class="h-4 w-4" />
         <span>去扫盘入库</span>
+      </button>
+      <button
+        v-else
+        type="button"
+        class="mt-4 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+        @click="selectedStatus = 'all'; selectedEngine = 'all'; searchQuery = ''"
+      >
+        重置筛选
       </button>
     </div>
 
@@ -236,7 +310,7 @@ async function handleLaunch(p: ProjectSummary) {
         >
           <img
             v-if="proj.cover"
-            :src="getCoverUrl(proj.id)"
+            :src="getCoverUrl(proj.id, app.coverRev)"
             :alt="proj.name"
             class="h-full w-full object-cover"
           />
@@ -247,6 +321,23 @@ async function handleLaunch(p: ProjectSummary) {
             <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
           </div>
 
+          <!-- 左上角：游玩状态 + 收藏角标 -->
+          <div class="absolute top-2 left-2 flex items-center gap-1">
+            <span
+              class="rounded-md px-2 py-0.5 text-[11px] font-medium backdrop-blur-sm"
+              :class="getPlayStatusMeta(proj.play_status).badgeClass"
+            >
+              {{ getPlayStatusMeta(proj.play_status).label }}
+            </span>
+            <span
+              v-if="proj.favorite"
+              class="flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-sm"
+            >
+              <Star class="h-3 w-3 fill-current" />
+            </span>
+          </div>
+
+          <!-- 右上角：引擎徽章 -->
           <span
             class="absolute top-2 right-2 rounded-md bg-black/60 px-2 py-0.5 font-mono text-[11px] text-zinc-100 backdrop-blur-sm"
           >
@@ -284,7 +375,13 @@ async function handleLaunch(p: ProjectSummary) {
           <p class="flex items-center gap-1.5 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
             <span>{{ formatHours(proj.play_seconds) }}</span>
             <span>·</span>
-            <span :class="proj.hook_installed ? 'text-emerald-600 dark:text-emerald-400' : ''">
+            <span
+              :class="
+                proj.hook_installed || proj.translation_mode === 'official_zh'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : ''
+              "
+            >
               {{ getMountStatus(proj) }}
             </span>
           </p>

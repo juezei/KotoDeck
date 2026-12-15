@@ -120,3 +120,82 @@ export function browsePath(kind: 'folder' | 'exe' | 'image' | 'file') {
     body: JSON.stringify({}),
   })
 }
+
+export function updateProjectMeta(
+  projectId: string,
+  patch: {
+    name?: string
+    note?: string
+    tags?: string[]
+    engine?: string
+    favorite?: boolean
+    translation_mode?: 'auto' | 'official_zh'
+    play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped'
+  }
+) {
+  return apiRequest<{ result: { ok: boolean }; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/update-meta`,
+    {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    }
+  )
+}
+
+export function setProjectCover(projectId: string, path: string) {
+  return apiRequest<{ result: { cover: string }; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/cover`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    }
+  )
+}
+
+export function deleteProjectCover(projectId: string) {
+  return apiRequest<{ result: { deleted: boolean }; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/cover`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ action: 'delete' }),
+    }
+  )
+}
+
+export function autoFindProjectCover(projectId: string) {
+  return apiRequest<{ result: { cover: string; source: string }; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/auto-cover`,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  )
+}
+
+export function upgradeProjectVersion(
+  projectId: string,
+  payload: {
+    new_game_dir: string
+    migrate_saves?: boolean
+    auto_translate?: boolean
+    auto_mount?: boolean
+  }
+) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/upgrade-version`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  )
+}
+
+export function importMissedTexts(projectId: string) {
+  return apiRequest<{ result: { imported: number; note?: string }; project?: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/import-missed`,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  )
+}

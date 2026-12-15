@@ -22,7 +22,9 @@ export interface ProjectSummary {
   translated_lines?: number
   play_seconds?: number
   hook_installed?: boolean
-  play_status?: string
+  play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
+  translation_mode?: 'auto' | 'official_zh' | string
+  note?: string
   cover?: string
   favorite?: boolean
   tags?: string[]
@@ -82,8 +84,9 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   return (await res.json()) as T
 }
 
-export function getCoverUrl(projectId: string): string {
-  return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/cover`
+export function getCoverUrl(projectId: string, rev?: string | number): string {
+  const base = `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/cover`
+  return rev ? `${base}?v=${encodeURIComponent(String(rev))}` : base
 }
 
 export function fetchProjects() {

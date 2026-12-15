@@ -12,7 +12,7 @@
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
-  - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0` 已就绪；**尚未安装 Rust / Cargo**，需在启动 Tauri 2 桌面壳前安装 `rustup`（可先跑通 Vue 3 前端 + Vite 开发联调）。
+  - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
   - Tauri 2 严禁混用 v1 的 `allowlist`；Sidecar 退出时必须主动 `kill` 子进程防僵尸端口占用。
 
 ---
@@ -64,7 +64,8 @@
 ### Phase 4：桌面原生体验增强与架构长远治理
 - [x] 在 Rust 侧补齐系统托盘（Tray：左键唤起、右键显示/隐藏/退出、关闭主窗口默认最小化到托盘）
 - [x] 改造 `build_exe.py` 与 `.github/workflows/{ci,release}.yml`：PyInstaller 产出 `kotodeck-server` Sidecar（实测 20.0 MB 单文件握手/心跳通过）+ Tauri 2 打包 Windows NSIS/MSI 安装包
-- [ ] 本机安装 Rust (`rustup`) + Visual Studio C++ Build Tools 后执行 `python build_exe.py` 产出本地桌面安装包（或推送 Tag 触发 GitHub Actions 云端自动构建）
+- [x] 本机安装 Rust (`rustup`) + Visual Studio C++ Build Tools（已装至 `C:\software`）并通过 GitHub Actions 产出 `v0.10.0-alpha.1` Windows NSIS 安装包
+- [x] 工作台元数据/封面/游玩状态/跨版本升级与游戏库按状态筛选闭环（`playStatus.ts`、`ProjectInfoModal.vue`、`WorkbenchView.vue`、`LibraryView.vue`）
 - [ ] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`）
 - [ ] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名
 
@@ -77,6 +78,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 补齐游玩状态筛选、元数据/封面管理与跨版本升级入口
+- **做了什么**：新增游玩状态（未玩/在玩/通关/弃坑）与收藏筛选条（带实时计数）及卡片状态徽章；工作台总控栏支持一键切换游玩状态，并新增 `ProjectInfoModal` 集中管理标题/备注/官中模式/封面更换与自动搜寻/跨版本升级/运行期漏翻导入；`vue-tsc && vite build` 零报错通过。
+- **核心改动文件**：`desktop/src/constants/playStatus.ts`、`desktop/src/components/ProjectInfoModal.vue`、`desktop/src/views/{LibraryView,WorkbenchView}.vue`、`desktop/src/api/{client,projects}.ts`、`desktop/src/stores/app.ts`。
+- **下一步**：继续推进 Phase 4（如设置页多套 LLM Profile 切换、或按业务域拆分 `core/` 子包与归档 `tests/regression/`）。
 
 ### [2026-12-15] 清理冗余老板键并推送 `v0.10.0-alpha.1` 触发云端桌面端构建
 - **做了什么**：移除 `tauri-plugin-global-shortcut` 与 `Alt+B` 老板键；将开发测试版本号调整为 `0.10.0-alpha.1`，为 `release.yml` 补齐 `prerelease` 自动标记，并推送 `main`、`v0.9.5-legacy` 与 `v0.10.0-alpha.1` 标签触发 GitHub Actions 构建。

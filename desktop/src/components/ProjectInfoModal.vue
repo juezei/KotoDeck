@@ -1,0 +1,383 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import {
+  ArrowUpCircle,
+  FilePlus2,
+  FolderOpen,
+  Image as ImageIcon,
+  Loader2,
+  Save,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
+import { getCoverUrl, type ProjectSummary } from '@/api/client'
+import {
+  autoFindProjectCover,
+  browsePath,
+  deleteProjectCover,
+  importMissedTexts,
+  setProjectCover,
+  updateProjectMeta,
+  upgradeProjectVersion,
+} from '@/api/projects'
+import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
+import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
+
+const props = defineProps<{ project: ProjectSummary }>()
+const emit = defineEmits<{ close: [] }>()
+
+const app = useAppStore()
+const toast = useToastStore()
+
+const nameInput = ref(props.project.name || '')
+const noteInput = ref(props.project.note || '')
+const playStatus = ref<PlayStatusKey>(normalizePlayStatus(props.project.play_status))
+const translationMode = ref<'auto' | 'official_zh'>(
+  props.project.translation_mode === 'official_zh' ? 'official_zh' : 'auto'
+)
+const favorite = ref(Boolean(props.project.favorite))
+
+const newGameDir = ref('')
+const migrateSaves = ref(true)
+const autoTranslate = ref(true)
+const autoMount = ref(true)
+
+const savingMeta = ref(false)
+const coverBusy = ref(false)
+const upgrading = ref(false)
+const importingMissed = ref(false)
+
+async function handleSaveMeta() {
+  if (!nameInput.value.trim()) {
+    toast.info('游戏标题不能为空')
+    return
+  }
+  savingMeta.value = true
+  try {
+    const res = await updateProjectMeta(props.project.id, {
+      name: nameInput.value.trim(),
+      note: noteInput.value,
+      play_status: playStatus.value,
+      translation_mode: translationMode.value,
+      favorite: favorite.value,
+    })
+    if (res.project) app.upsertProject(res.project)
+    toast.success('游戏信息已保存')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '保存失败')
+  } finally {
+    savingMeta.value = false
+  }
+}
+
+async function handlePickCover() {
+  coverBusy.value = true
+  try {
+    const picked = await browsePath('image')
+    if (!picked.path) return
+    const res = await setProjectCover(props.project.id, picked.path)
+    if (res.project) app.upsertProject(res.project)
+    app.bumpCoverRev()
+    toast.success('封面已更新')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '设置封面失败')
+  } finally {
+    coverBusy.value = false
+  }
+}
+
+async function handleAutoCover() {
+  coverBusy.value = true
+  try {
+    const res = await autoFindProjectCover(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    app.bumpCoverRev()
+    toast.success('已自动匹配并更新封面')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '自动找封面失败')
+  } finally {
+    coverBusy.value = false
+  }
+}
+
+async function handleDeleteCover() {
+  coverBusy.value = true
+  try {
+    const res = await deleteProjectCover(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    app.bumpCoverRev()
+    toast.success('已清除封面')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '清除封面失败')
+  } finally {
+    coverBusy.value = false
+  }
+}
+
+async function handlePickNewVersionDir() {
+  try {
+    const picked = await browsePath('folder')
+    if (picked.path) newGameDir.value = picked.path
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '选择目录失败')
+  }
+}
+
+async function handleUpgradeVersion() {
+  if (!newGameDir.value.trim()) {
+    toast.info('请先选择新版游戏目录')
+    return
+  }
+  upgrading.value = true
+  try {
+    await upgradeProjectVersion(props.project.id, {
+      new_game_dir: newGameDir.value.trim(),
+      migrate_saves: migrateSaves.value,
+      auto_translate: autoTranslate.value,
+      auto_mount: autoMount.value,
+    })
+    toast.success('已启动跨版本升级任务（保留旧词库并迁移存档），请到「任务中心」查看进度')
+    await app.refreshStatus()
+    emit('close')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动版本升级失败')
+  } finally {
+    upgrading.value = false
+  }
+}
+
+async function handleImportMissed() {
+  importingMissed.value = true
+  try {
+    const res = await importMissedTexts(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    const count = res.result.imported || 0
+    if (count > 0) {
+      toast.success(`已导入 ${count} 条运行期漏翻文本，可前往「翻译流水线」补充翻译`)
+    } else {
+      toast.info(res.result.note || '没有发现新的运行期漏翻文本')
+    }
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '导入漏翻失败')
+  } finally {
+    importingMissed.value = false
+  }
+}
+</script>
+
+<template>
+  <div
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+    @click.self="emit('close')"
+  >
+    <div class="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-white/10 dark:bg-zinc-900">
+      <div class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+        <h3 class="text-sm font-semibold">游戏信息、封面与版本升级</h3>
+        <button
+          type="button"
+          class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+          @click="emit('close')"
+        >
+          <X class="h-4 w-4" />
+        </button>
+      </div>
+
+      <div class="space-y-6 overflow-y-auto p-5">
+        <!-- 1. 元数据与游玩状态 -->
+        <section class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">基本信息</h4>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-colors"
+              :class="
+                favorite
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5'
+              "
+              @click="favorite = !favorite"
+            >
+              <Star class="h-3.5 w-3.5" :class="{ 'fill-current': favorite }" />
+              <span>{{ favorite ? '已收藏' : '加入收藏' }}</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label class="space-y-1 text-xs sm:col-span-2">
+              <span class="text-zinc-500">游戏标题</span>
+              <input
+                v-model="nameInput"
+                type="text"
+                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              />
+            </label>
+
+            <label class="space-y-1 text-xs">
+              <span class="text-zinc-500">游玩状态</span>
+              <select
+                v-model="playStatus"
+                class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+              >
+                <option v-for="st in PLAY_STATUS_LIST" :key="st.key" :value="st.key">
+                  {{ st.label }}
+                </option>
+              </select>
+            </label>
+
+            <label class="space-y-1 text-xs">
+              <span class="text-zinc-500">汉化模式</span>
+              <select
+                v-model="translationMode"
+                class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+              >
+                <option value="auto">需要汉化（默认）</option>
+                <option value="official_zh">自带官中（免翻译/免挂载）</option>
+              </select>
+            </label>
+
+            <label class="space-y-1 text-xs sm:col-span-2">
+              <span class="text-zinc-500">游玩备注 / 攻略提示</span>
+              <textarea
+                v-model="noteInput"
+                rows="2"
+                placeholder="例如：攻略顺序、真结局触发条件、密码记录..."
+                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              />
+            </label>
+          </div>
+
+          <div class="flex justify-end">
+            <button
+              type="button"
+              :disabled="savingMeta"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              @click="handleSaveMeta"
+            >
+              <Loader2 v-if="savingMeta" class="h-3.5 w-3.5 animate-spin" />
+              <Save v-else class="h-3.5 w-3.5" />
+              <span>保存信息</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 2. 封面管理 -->
+        <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">
+          <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">封面管理</h4>
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
+              <img
+                v-if="project.cover"
+                :src="getCoverUrl(project.id, app.coverRev)"
+                :alt="project.name"
+                class="h-full w-full object-cover"
+              />
+              <div v-else class="flex h-full w-full items-center justify-center text-zinc-400">
+                <ImageIcon class="h-6 w-6" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                :disabled="coverBusy"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+                @click="handlePickCover"
+              >
+                <FolderOpen class="h-3.5 w-3.5" />
+                <span>选择本地图片</span>
+              </button>
+              <button
+                type="button"
+                :disabled="coverBusy"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+                @click="handleAutoCover"
+              >
+                <Sparkles class="h-3.5 w-3.5 text-indigo-500" />
+                <span>自动搜寻封面</span>
+              </button>
+              <button
+                v-if="project.cover"
+                type="button"
+                :disabled="coverBusy"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 px-3 py-1.5 text-xs text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+                @click="handleDeleteCover"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+                <span>清除封面</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 跨版本升级 & 运行期漏翻 -->
+        <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">跨版本升级与补漏</h4>
+              <p class="mt-0.5 text-xs text-zinc-400">
+                游戏更新新版本时，指向新版目录即可无损继承旧词库并自动迁移存档
+              </p>
+            </div>
+            <button
+              type="button"
+              :disabled="importingMissed"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+              @click="handleImportMissed"
+            >
+              <Loader2 v-if="importingMissed" class="h-3.5 w-3.5 animate-spin" />
+              <FilePlus2 v-else class="h-3.5 w-3.5 text-indigo-500" />
+              <span>导入运行期漏翻</span>
+            </button>
+          </div>
+
+          <div class="flex gap-2">
+            <input
+              v-model="newGameDir"
+              type="text"
+              placeholder="选择或粘贴新版游戏目录路径"
+              class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+            />
+            <button
+              type="button"
+              class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+              @click="handlePickNewVersionDir"
+            >
+              浏览目录
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-600 dark:text-zinc-300">
+              <label class="flex cursor-pointer items-center gap-1.5">
+                <input v-model="migrateSaves" type="checkbox" class="accent-indigo-600" />
+                <span>迁移存档</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-1.5">
+                <input v-model="autoTranslate" type="checkbox" class="accent-indigo-600" />
+                <span>增量翻译新增文本</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-1.5">
+                <input v-model="autoMount" type="checkbox" class="accent-indigo-600" />
+                <span>升级后自动挂载</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              :disabled="upgrading || !newGameDir.trim()"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              @click="handleUpgradeVersion"
+            >
+              <Loader2 v-if="upgrading" class="h-3.5 w-3.5 animate-spin" />
+              <ArrowUpCircle v-else class="h-3.5 w-3.5" />
+              <span>开始版本升级</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
