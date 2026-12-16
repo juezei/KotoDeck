@@ -215,7 +215,9 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                     {"role": "system", "content": build_system_prompt(fb_cfg, self.source_lang)},
                     {"role": "user", "content": json.dumps(build_payload({it["key"] for it in pending}, fb), ensure_ascii=False, indent=1)},
                 ]
-                raw_fb, u_fb = call_llm_with_usage(fb_cfg, msgs_fb)
+                from core.translation.prompt_registry import tracked_call, resolve_prompt_kind
+                raw_fb, u_fb = tracked_call(self.proj, fb_cfg, msgs_fb, call_llm_with_usage,
+                                             resolve_prompt_kind(fb_cfg), self.source_lang)
                 if isinstance(u_fb, dict):
                     with self.lock:
                         for uk in ("prompt_tokens", "completion_tokens", "cached_tokens"):

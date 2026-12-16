@@ -117,6 +117,27 @@ class TestPromptVersioningAndEval(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         self.assertEqual(runs[0]["metrics"]["usage"]["prompt_tokens"], 1200)
 
+    def test_model_entry_points_record_actual_prompts(self):
+        from core.translation import profiler, term_extractor
+        from core.runtime import runtime_translator as live
+        proj = self._seed_fixed_project()
+        cfg = {'model': 'offline', 'protocol': 'ollama', 'google_fallback': False}
+        with mock.patch.object(profiler, 'sample_lines', return_value=['a', 'b', 'c']), \
+             mock.patch.object(profiler, 'call_llm', return_value='{}'), \
+             mock.patch.object(term_extractor, 'call_llm', return_value='{}'):
+            profiler.build_profiles(proj, cfg)
+            term_extractor.extract_terms(proj, cfg)
+        llm = mock.Mock(return_value='[{"id":"0","dst":"\u4f60\u597d"}]')
+        live.translate_runtime_texts(proj, ['Hello there!'], cfg, _call_llm=llm)
+        for kind in ('retranslate', 'proofread'):
+            live.retranslate_single_line(proj, 'Hello there!', dict(cfg, prompt_kind=kind), _call_llm=llm)
+        records = json.loads((Path(proj.dir) / 'prompt_runs.json').read_text(encoding='utf-8'))
+        self.assertEqual([r['prompt']['kind'] for r in records],
+                         ['profiles', 'extract_terms', 'runtime', 'retranslate', 'proofread'])
+        for record, call in zip(records[2:], llm.call_args_list, strict=True):
+            self.assertEqual(record['prompt'], get_prompt_spec(record['prompt']['kind'], call.args[1][0]['content']))
+        self.assertNotIn('Hello there!', json.dumps(records))
+
     def test_fixed_sample_comparison_names_tokens_rework_and_cost(self):
         proj = self._seed_fixed_project("eval_compare")
 
@@ -140,7 +161,7 @@ class TestPromptVersioningAndEval(unittest.TestCase):
         self.assertEqual(base_eval["name_consistency_issues"], 2)
         self.assertEqual(base_eval["token_issues"], 0)
 
-        # Candidate run: fixes both character name and term, 2 of 3 lines changed (66.67% rework)
+        # Candidate run: fixes both character name and term, 2 of 3 lines changed (66.67% changed)
         proj.update_cache(
             {
                 "美咲が待ってるよ。": "美崎在等你呢。",
@@ -159,8 +180,14 @@ class TestPromptVersioningAndEval(unittest.TestCase):
         )
         self.assertEqual(cand_eval["name_consistency_issues"], 0)
         self.assertEqual(cand_eval["token_preservation_pct"], 100.0)
-        self.assertEqual(cand_eval["rework_count"], 2)
-        self.assertAlmostEqual(cand_eval["rework_rate_pct"], 66.67, places=2)
+        self.assertEqual(cand_eval["change_count"], 2)
+        self.assertIsNone(cand_eval['rework_rate_pct'])
+        reviewed = dict(proj.load_cache())
+        reviewed[next(iter(reviewed))] = 'manual edit'
+        manual = evaluate_project_quality(proj, reviewed_cache=reviewed)
+        self.assertEqual(manual['rework_count'], 1)
+        self.assertAlmostEqual(manual['rework_rate_pct'], 33.33)
+        self.assertAlmostEqual(cand_eval["change_rate_pct"], 66.67, places=2)
 
         delta = compare_eval_runs(base_eval, cand_eval)
         self.assertGreater(delta["score_delta"], 0)

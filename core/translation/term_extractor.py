@@ -56,7 +56,8 @@ def extract_terms(proj, cfg, max_samples=160, batch_size=60, progress_cb=None):
             {"role": "system", "content": TERM_EXTRACT_PROMPT},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
-        raw = call_llm(cfg, msgs)
+        from core.translation.prompt_registry import tracked_call
+        raw = tracked_call(proj, cfg, msgs, call_llm, "extract_terms", cfg.get("source_lang") or "auto")
         got = _parse_json_obj(raw)
         for k, v in got.items():
             ks, vs = str(k or "").strip(), str(v or "").strip()

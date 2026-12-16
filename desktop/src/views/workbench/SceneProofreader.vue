@@ -165,7 +165,7 @@ async function revertContext(row: SceneEntry) {
 async function handleRetranslate(row: SceneEntry) {
   busyKey.value = `ai:${row.index}`
   try {
-    const res = await retranslateSingleLine(props.project.id, row.src, row.dst || '')
+    const res = await retranslateSingleLine(props.project.id, row.src, row.dst || '', 'proofread')
     row.global_dst = res.dst
     if (!row.has_context_override) row.dst = res.dst
     toast.success('AI 重翻完成')

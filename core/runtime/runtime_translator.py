@@ -193,7 +193,8 @@ def translate_runtime_texts(
                         ]
                         rt_cfg = dict(cfg)
                         rt_cfg["timeout"] = min(int(cfg.get("timeout") or 30), 25)
-                        raw = llm_fn(rt_cfg, msgs)
+                        from core.translation.prompt_registry import tracked_call
+                        raw = tracked_call(proj, rt_cfg, msgs, llm_fn, 'runtime', src_lang)
                         by_id = parse_json_array(raw)
                         for i, src in enumerate(own_missing):
                             dst = (by_id.get(str(i)) or "").strip()
@@ -293,7 +294,9 @@ def retranslate_single_line(proj, src, cfg, old_dst="", note="", *, _call_llm=No
     ]
     rt_cfg = dict(cfg)
     rt_cfg["timeout"] = min(int(cfg.get("timeout") or 30), 25)
-    raw = llm_fn(rt_cfg, msgs)
+    from core.translation.prompt_registry import tracked_call
+    kind = 'proofread' if cfg.get('prompt_kind') == 'proofread' else 'retranslate'
+    raw = tracked_call(proj, rt_cfg, msgs, llm_fn, kind, src_lang)
     by_id = parse_json_array(raw)
     dst = (by_id.get("0") or "").strip()
     dst = apply_post_rules(dst, rules, saved_dnt)

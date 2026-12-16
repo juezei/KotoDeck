@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import threading
 import json
 import os
 import time
@@ -36,6 +38,7 @@ PROMPT_VERSIONS: dict[str, dict[str, str]] = {
         "version": "1.1.0",
         "description": "Targeted QA-guided line retranslation and polish prompt.",
     },
+    "runtime": {"version": "1.0.0", "description": "Runtime dialogue translation"},
     "proofread": {
         "version": "1.0.0",
         "description": "Scene context proofreader single-line/overlay refinement prompt.",
@@ -134,6 +137,28 @@ def build_run_provenance(
     }
 
 
+_history_lock = threading.Lock()
+
+
+def tracked_call(proj, cfg, messages, fn, kind, source_lang='auto'):
+    """Trace only model metadata, never the dialogue or credentials."""
+    try:
+        record = build_run_provenance(proj, cfg, prompt_kind=kind,
+                                        system_prompt_text=messages[0]['content'], source_lang=source_lang)
+    except (TypeError, ValueError, OSError):
+        logging.getLogger('kotodeck.prompts').warning('Unable to build prompt metadata')
+        return fn(cfg, messages)
+    metrics = {'call_status': 'error'}
+    try:
+        answer = fn(cfg, messages)
+        metrics['call_status'] = 'returned'
+        if isinstance(answer, tuple) and isinstance(answer[1], dict):
+            metrics['usage'] = answer[1]
+        return answer
+    finally:
+        append_prompt_run_record(proj, record, metrics)
+
+
 def append_prompt_run_record(
     proj,
     provenance: dict[str, Any],
@@ -149,13 +174,17 @@ def append_prompt_run_record(
     if proj is None or not getattr(proj, "dir", None):
         return record
     path = os.path.join(proj.dir, "prompt_runs.json")
-    history = load_json(path, [])
-    if not isinstance(history, list):
-        history = []
-    history.append(record)
-    if len(history) > max_records:
-        history = history[-max_records:]
-    save_json(path, history)
+    try:
+        with _history_lock:
+            history = load_json(path, [])
+            if not isinstance(history, list):
+                history = []
+            history.append(record)
+            if len(history) > max_records:
+                history = history[-max_records:]
+            save_json(path, history)
+    except (OSError, TypeError, ValueError):
+        logging.getLogger('kotodeck.prompts').warning('Unable to persist prompt metadata')
     return record
 
 
@@ -182,6 +211,7 @@ def evaluate_project_quality(
     proj,
     *,
     baseline_cache: dict[str, str] | None = None,
+    reviewed_cache: dict[str, str] | None = None,
     usage: dict[str, Any] | None = None,
     provenance: dict[str, Any] | None = None,
     pricing: dict[str, float] | None = None,
@@ -199,14 +229,16 @@ def evaluate_project_quality(
     name_issues = int(counts.get("name_mismatch", 0)) + int(counts.get("term_mismatch", 0))
     token_issues = int(counts.get("validate_error", 0)) + int(counts.get("newline_mismatch", 0))
 
-    rework_count = 0
-    compared_count = 0
-    if isinstance(baseline_cache, dict):
-        for s in srcs:
-            if s in baseline_cache and s in cache:
-                compared_count += 1
-                if cache[s].strip() != str(baseline_cache[s]).strip():
-                    rework_count += 1
+    # Compare generated text with the previous version and with explicit human review separately.
+    def changes(reference):
+        if reference is None:
+            return None, None, 0
+        keys = [key for key in srcs if key in cache and key in reference]
+        changed = sum(cache[key].strip() != str(reference[key]).strip() for key in keys)
+        return changed, round(100 * changed / len(keys), 2) if keys else None, len(keys)
+
+    change_count, change_rate, compared_count = changes(baseline_cache)
+    rework_count, rework_rate, reviewed_count = changes(reviewed_cache)
 
     price_cfg = pricing or {}
     est_cost = estimate_run_cost_usd(
@@ -227,7 +259,11 @@ def evaluate_project_quality(
         "token_issues": token_issues,
         "token_preservation_pct": round((1.0 - token_issues / max(1, total)) * 100.0, 2) if total else 100.0,
         "rework_count": rework_count,
-        "rework_rate_pct": round(rework_count / max(1, compared_count) * 100.0, 2) if compared_count else 0.0,
+        "rework_rate_pct": rework_rate,
+        "reviewed_count": reviewed_count,
+        "change_count": change_count,
+        "change_rate_pct": change_rate,
+        "compared_count": compared_count,
         "usage": dict(usage or {}),
         "estimated_cost_usd": est_cost,
         "counts": dict(counts),
@@ -236,6 +272,11 @@ def evaluate_project_quality(
 
 def compare_eval_runs(baseline_eval: dict[str, Any], candidate_eval: dict[str, Any]) -> dict[str, Any]:
     """Produce a structured delta comparison between two prompt/model evaluation snapshots."""
+    def delta(metric, denominator):
+        if not all(run.get(denominator) and run.get(metric) is not None for run in (baseline_eval, candidate_eval)):
+            return None
+        return round(candidate_eval[metric] - baseline_eval[metric], 2)
+
     return {
         "baseline_prompt": (baseline_eval.get("provenance") or {}).get("prompt", {}),
         "candidate_prompt": (candidate_eval.get("provenance") or {}).get("prompt", {}),
@@ -246,10 +287,8 @@ def compare_eval_runs(baseline_eval: dict[str, Any], candidate_eval: dict[str, A
         - int(baseline_eval.get("name_consistency_issues", 0)),
         "token_issues_delta": int(candidate_eval.get("token_issues", 0))
         - int(baseline_eval.get("token_issues", 0)),
-        "rework_rate_delta_pct": round(
-            float(candidate_eval.get("rework_rate_pct", 0.0)) - float(baseline_eval.get("rework_rate_pct", 0.0)),
-            2,
-        ),
+        "rework_rate_delta_pct": delta('rework_rate_pct', 'reviewed_count'),
+        "change_rate_delta_pct": delta('change_rate_pct', 'compared_count'),
         "cost_delta_usd": round(
             float(candidate_eval.get("estimated_cost_usd", 0.0)) - float(baseline_eval.get("estimated_cost_usd", 0.0)),
             6,

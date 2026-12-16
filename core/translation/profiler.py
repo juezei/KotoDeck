@@ -33,7 +33,8 @@ def build_profiles(proj, cfg, force=False, limit=0, samples=25, progress_cb=None
             continue
         payload = {"name": ch.get("name", ""), "existing_zh": ch.get("zh", ""), "note": ch.get("note", ""), "sample_lines": lines}
         msgs = [{"role": "system", "content": PROFILE_PROMPT}, {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
-        raw = call_llm(cfg, msgs).strip()
+        from core.translation.prompt_registry import tracked_call
+        raw = tracked_call(proj, cfg, msgs, call_llm, "profiles", cfg.get("source_lang") or "auto").strip()
         m = re.search(r"```(?:json)?\s*([\s\S]*?)```", raw)
         if m:
             raw = m.group(1).strip()

@@ -224,10 +224,10 @@ export function saveOverrideEntry(projectId: string, src: string, dst: string) {
   )
 }
 
-export function retranslateSingleLine(projectId: string, src: string, oldDst = '') {
+export function retranslateSingleLine(projectId: string, src: string, oldDst = '', kind?: 'proofread') {
   return apiRequest<{ ok: boolean; src: string; dst: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/live-retranslate`,
-    { method: 'POST', body: JSON.stringify({ src, old_dst: oldDst }) }
+    { method: 'POST', body: JSON.stringify({ src, old_dst: oldDst, prompt_kind: kind }) }
   )
 }
 

@@ -303,6 +303,8 @@ def handle_project_translate_post(
             "source_lang": body.get("source_lang") or proj.meta.get("source_lang") or "auto",
             "prompt_preset": body.get("prompt_preset") or st.get("prompt_preset", ""),
         }
+        if body.get('prompt_kind') == 'proofread':
+            cfg['prompt_kind'] = 'proofread'
         res = retranslate_single_line(proj, src, cfg, old_dst=body.get("old_dst") or "", note=body.get("note") or "")
         _record_live_override(proj.id, res["src"], res["dst"], live_lock, live_recent, live_overrides)
         handler._send_json(200, {"ok": True, **res})

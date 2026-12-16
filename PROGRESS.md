@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F（F1～F15）全部完成本地检查，可随时恢复产品迭代。
+- **当前阶段**：专项 F 验收修复已通过本地回归。F12 真实安装升级与 F13 授权游戏实测仍待验证。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，106 项 Python、1 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，113 项 Python、1 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -42,7 +42,7 @@
 - [x] **F10 · 提示词与质量**：新增 `core/translation/prompt_registry.py`（提示词版本注册表、每次执行记录模型/参数/提示词/词库版本至 `prompt_runs.json`、固定样本人名/控制符/返工率/费用对比评估）并接入 `translator.py` 与 `tests/test_prompt_versioning_and_eval.py`。
 - [x] **F12 · 发布验收**：新增 `scripts/verify_release.py` 与 `tests/test_release_verification.py` 并接入 `.github/workflows/release.yml`（真实 Sidecar 启动/心跳/鉴权/退出端口释放校验、NSIS 安装/升级/卸载用户数据保留、失败保留诊断报告并阻止发布），加固 Tauri 退出进程树清理。
 - [x] **F13 · 兼容性矩阵**：建立 `docs/COMPATIBILITY_MATRIX.md`、`scripts/compat_matrix.py` 与 `tests/test_compatibility_matrix.py`（仓库外授权游戏副本沙盒烟测与零残留哈希还原、未实测统一标注 `待验证`）。
-- [x] **F14 · 性能基准**：新增 `scripts/benchmark_performance.py`、`scripts/perf_baseline.json`、`docs/PERFORMANCE_BASELINE.md` 与 `tests/test_performance_benchmark.py`（测量 1 万/10 万条词库导入、按需查询、增量任务与冷启动耗时及峰值内存并设定回归阈值）。
+- [x] **F14 · 性能基准**：新增 `scripts/benchmark_performance.py`、`scripts/perf_baseline.json`、`docs/PERFORMANCE_BASELINE.md` 与 `tests/test_performance_benchmark.py`（测量 1 万/10 万条词库导入、按需查询、增量任务与项目列表加载耗时及峰值内存并设定回归阈值）。
 - [x] **F15 · 诊断恢复**：新增 `core/runtime/diagnostics.py`、`tests/test_diagnostics_and_recovery.py` 与 `/api/diagnostics/*` 路由（幂等按大小轮转日志、自动脱敏诊断 ZIP 导出排除密钥/用户名路径/游戏正文、空间统计、只读备份清理影响预览与隔离沙盒恢复演练）。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
@@ -53,6 +53,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · F10、F12～F15 验收修复
+- F15 演练独立目录、诊断白名单和自定义备份库。F12 要求旧版与新版安装、文件版本、正常退出和卸载检查，CI 缺旧版安装包时阻止发布。
+- F13 核实实际原文数、Generic 与卸载差异。F14 拒绝缺失或异常指标。F10 补齐调用记录，变化率与人工返工率分开，后者需提供 reviewed_cache。
+- `check.ps1 -Full -SkipNpmCi` 通过 113 项 Python 和 3 项前端测试、Vue 构建、Cargo 检查。1 万和 10 万合成基准通过。未运行真实 NSIS、授权游戏或付费模型。
 
 ### 2026-12-16 · F15 诊断日志、脱敏导出、空间统计与备份恢复演练
 - 新增 `core/runtime/diagnostics.py` 并在 `server/app.py` 与 `server/routes_system.py` 接入日志轮转、空间统计、只读备份清理影响预览、自动脱敏诊断包导出（排除 API Key、个人用户名路径与游戏正文）及隔离沙盒恢复演练；首轮检查触发 `ARCH-001` 拦截 `core -> server` 导入后已改由 `core` 独立脱敏实现。
