@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contract_id": "kotodeck.tasks",
+  "contract_version": 1,
+  "description": "Shared Python backend and Vue/TypeScript frontend contract for background tasks, SSE terminal states, and auto-pipeline results.",
+  "sse": {
+    "endpoint": "/api/tasks/{task_id}/stream",
+    "content_type": "text/event-stream; charset=utf-8",
+    "terminal_statuses": ["done", "error", "cancelled", "stopped"],
+    "canonical_cancel_status": "cancelled",
+    "closes_connection_on_terminal": true
+  },
+  "http_errors": {
+    "400": "Invalid request payload or missing required parameter",
+    "403": "Forbidden origin or invalid token",
+    "404": "Task or project not found",
+    "409": "Exclusive task conflict for the same project and task type"
+  },
+  "definitions": {
+    "TaskItem": {
+      "type": "object",
+      "fields": {
+        "id": { "type": "string", "required": true },
+        "type": { "type": "string", "required": true },
+        "project_id": { "type": "string", "required": true },
+        "title": { "type": "string", "required": true },
+        "status": {
+          "type": "string",
+          "required": true,
+          "enum": ["queued", "running", "done", "error", "cancelled", "stopped"]
+        },
+        "progress": { "type": "object", "required": true, "ref": "TaskProgress" },
+        "result": { "type": "object", "required": false, "nullable": true },
+        "error": { "type": "string", "required": false, "nullable": true },
+        "created_at": { "type": "integer", "required": true },
+        "finished_at": { "type": "integer", "required": true }
+      }
+    },
+    "TaskProgress": {
+      "type": "object",
+      "fields": {
+        "phase": { "type": "string", "required": false },
+        "percent": { "type": "integer", "required": true, "minimum": 0, "maximum": 100 },
+        "total_items": { "type": "integer", "required": false },
+        "translated": { "type": "integer", "required": false },
+        "failed": { "type": "integer", "required": false },
+        "total_jobs": { "type": "integer", "required": false },
+        "done_jobs": { "type": "integer", "required": false },
+        "worker_errors": { "type": "integer", "required": false }
+      }
+    },
+    "AutoPipelineResult": {
+      "type": "object",
+      "fields": {
+        "partial_failure": { "type": "boolean", "required": false, "default": false },
+        "stages": { "type": "object", "required": true, "ref": "AutoPipelineStages" }
+      }
+    },
+    "AutoPipelineStages": {
+      "type": "object",
+      "fields": {
+        "extract": { "type": "object", "required": false },
+        "profiles": { "type": "object", "required": false },
+        "profiles_error": { "type": "string", "required": false },
+        "terms": { "type": "object", "required": false },
+        "terms_error": { "type": "string", "required": false },
+        "translate": { "type": "object", "required": false, "ref": "TranslateStageResult" },
+        "mount": { "type": "object", "required": false },
+        "mount_error": { "type": "string", "required": false }
+      }
+    },
+    "TranslateStageResult": {
+      "type": "object",
+      "fields": {
+        "translated": { "type": "integer", "required": true },
+        "failed": { "type": "integer", "required": true },
+        "google_fallback": { "type": "integer", "required": false },
+        "cache_size": { "type": "integer", "required": false },
+        "worker_errors": { "type": "array", "required": false },
+        "partial_failure": { "type": "boolean", "required": false, "default": false }
+      }
+    }
+  }
+}

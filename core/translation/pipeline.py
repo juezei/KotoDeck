@@ -5,7 +5,7 @@ from adapters import detect_adapter, get_adapter
 from core.common import load_json
 from core.profiler import build_profiles
 from core.project import relocate_project
-from core.saves import create_backup, detect_save_dirs, get_vault_dir, restore_backup
+from core.saves import _dir_stats, create_backup, detect_save_dirs, get_vault_dir, restore_backup
 from core.term_extractor import extract_terms
 from core.translator import translate_project
 
@@ -146,12 +146,12 @@ def upgrade_project_version(
         try:
             old_det = detect_save_dirs(proj)
             old_save_dir = old_det.get("primary", "")
-            if old_save_dir and os.path.isdir(old_save_dir):
+            if old_save_dir and os.path.isdir(old_save_dir) and _dir_stats(old_save_dir)[0]:
                 backup_snap = create_backup(
                     proj, vdir, save_dir=old_save_dir, note="新版本升级前自动备份", auto=True
                 )
-        except Exception:
-            backup_snap = None
+        except Exception as exc:
+            raise RuntimeError(f"升级前存档备份失败：{exc}") from exc
 
     relocate_project(proj, ndir, new_engine=ad.name)
 
@@ -160,7 +160,9 @@ def upgrade_project_version(
         try:
             new_det = detect_save_dirs(proj)
             new_save_dir = new_det.get("primary", "")
-            if new_save_dir and os.path.abspath(new_save_dir).lower() != os.path.abspath(old_save_dir).lower():
+            if not new_save_dir:
+                raise ValueError('新版存档目录未识别，已保留旧版快照')
+            if os.path.abspath(new_save_dir).lower() != os.path.abspath(old_save_dir).lower():
                 migrated_saves = restore_backup(
                     vdir, backup_snap["id"], proj, target_dir=new_save_dir, safety_backup=True
                 )
@@ -185,12 +187,17 @@ def upgrade_project_version(
         )
     else:
         pipe_res["stages"] = {"extract": ad.extract(proj, ndir)}
-        if auto_mount:
-            pipe_res["stages"]["mount"] = _mount_adapter(
-                ad, proj, ndir, capture_missed=capture_missed, auto_font=auto_font
-            )
+        if auto_mount and not (stop_event and stop_event.is_set()):
+            try:
+                pipe_res["stages"]["mount"] = _mount_adapter(
+                    ad, proj, ndir, capture_missed=capture_missed, auto_font=auto_font
+                )
+            except Exception as exc:
+                pipe_res['stages']['mount_error'] = str(exc)[:240] or type(exc).__name__
+                pipe_res['partial_failure'] = True
 
     return {
+        'partial_failure': bool(pipe_res.get('partial_failure') or (migrated_saves or {}).get('error')),
         "new_game_dir": ndir,
         "engine": ad.name,
         "backup_snap": backup_snap["id"] if backup_snap else "",

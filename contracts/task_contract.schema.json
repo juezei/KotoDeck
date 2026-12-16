@@ -49,6 +49,14 @@
         "worker_errors": { "type": "integer", "required": false }
       }
     },
+    "UpgradeResult": {
+      "type": "object",
+      "fields": {
+        "partial_failure": { "type": "boolean", "required": false, "default": false },
+        "pipeline": { "type": "object", "required": true, "ref": "AutoPipelineResult" },
+        "migrated_saves": { "type": "object", "required": false, "nullable": true }
+      }
+    },
     "AutoPipelineResult": {
       "type": "object",
       "fields": {

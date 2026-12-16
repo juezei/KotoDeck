@@ -187,6 +187,127 @@
         "status_label": "已取消",
         "failure_summary": ""
       }
+    },
+    {
+      "name": "upgrade_legacy_mount",
+      "task": {
+        "id": "upgrade_legacy_mount",
+        "type": "upgrade",
+        "project_id": "demo",
+        "title": "跨版本升级",
+        "status": "done",
+        "progress": {
+          "percent": 100
+        },
+        "result": {
+          "pipeline": {
+            "partial_failure": true,
+            "stages": {
+              "mount_error": "read only"
+            }
+          }
+        },
+        "created_at": 1,
+        "finished_at": 2
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": true,
+        "status_label": "部分完成",
+        "failure_summary": "自动挂载失败：read only"
+      }
+    },
+    {
+      "name": "upgrade_partial",
+      "task": {
+        "id": "upgrade_partial",
+        "type": "upgrade",
+        "project_id": "demo",
+        "title": "跨版本升级",
+        "status": "done",
+        "progress": {
+          "percent": 100
+        },
+        "result": {
+          "partial_failure": true,
+          "pipeline": {
+            "stages": {
+              "translate": {
+                "failed": 1,
+                "translated": 4
+              }
+            }
+          }
+        },
+        "created_at": 1,
+        "finished_at": 2
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": true,
+        "status_label": "部分完成",
+        "failure_summary": "部分文本未完成翻译（失败 1 句）"
+      }
+    },
+    {
+      "name": "upgrade_saves",
+      "task": {
+        "id": "upgrade_saves",
+        "type": "upgrade",
+        "project_id": "demo",
+        "title": "跨版本升级",
+        "status": "done",
+        "progress": {
+          "percent": 100
+        },
+        "result": {
+          "pipeline": {
+            "stages": {}
+          },
+          "migrated_saves": {
+            "error": "busy"
+          }
+        },
+        "created_at": 1,
+        "finished_at": 2
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": true,
+        "status_label": "部分完成",
+        "failure_summary": "存档迁移失败：busy"
+      }
+    },
+    {
+      "name": "upgrade_ok",
+      "task": {
+        "id": "upgrade_ok",
+        "type": "upgrade",
+        "project_id": "demo",
+        "title": "跨版本升级",
+        "status": "done",
+        "progress": {
+          "percent": 100
+        },
+        "result": {
+          "pipeline": {
+            "stages": {}
+          },
+          "partial_failure": false
+        },
+        "created_at": 1,
+        "finished_at": 2
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": false,
+        "status_label": "已完成",
+        "failure_summary": ""
+      }
     }
   ]
 }

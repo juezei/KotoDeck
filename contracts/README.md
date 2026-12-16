@@ -24,3 +24,9 @@
    - 修改已有字段的数据类型（如 `progress.percent` 从 `number` 改为 `string`）。
    - 收窄枚举允许值集合（如从 `status` 中移除 `cancelled` 或从 `http_errors` 中移除 `409`）。
    - 将既有可选字段改为必填而未提供向后兼容默认值。
+
+## 3. 基线与跨版本升级
+
+`v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。
+
+升级结果 `UpgradeResult` 嵌套 `pipeline`，顶层 `partial_failure` 兼容缺省。界面同时读取嵌套翻译结果、挂载错误及 `migrated_saves.error`。共享样例覆盖旧版缺省状态、部分翻译失败、挂载失败、存档失败及成功。

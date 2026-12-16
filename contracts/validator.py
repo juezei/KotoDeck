@@ -114,6 +114,9 @@ def detect_breaking_contract_changes(old_schema: dict[str, Any], new_schema: dic
         new_def = new_defs[dname] or {}
         old_fields = (old_def or {}).get("fields") or {}
         new_fields = new_def.get("fields") or {}
+        for fname in new_fields.keys() - old_fields.keys():
+            if new_fields[fname].get('required'):
+                issues.append(f'definitions.{dname}.{fname}: added required field')
         for fname, old_spec in old_fields.items():
             if fname not in new_fields:
                 issues.append(f"definitions.{dname}.{fname}: removed or renamed field")
@@ -127,8 +130,15 @@ def detect_breaking_contract_changes(old_schema: dict[str, Any], new_schema: dic
                 issues.append(f"definitions.{dname}.{fname}: optional field became required")
             if old_spec.get("nullable") and not new_spec.get("nullable"):
                 issues.append(f"definitions.{dname}.{fname}: nullable field became non-nullable")
+            if old_spec.get('ref') != new_spec.get('ref'):
+                issues.append(f'definitions.{dname}.{fname}: reference changed')
+            if (new_spec.get('minimum', float('-inf')) > old_spec.get('minimum', float('-inf'))
+                    or new_spec.get('maximum', float('inf')) < old_spec.get('maximum', float('inf'))):
+                issues.append(f'definitions.{dname}.{fname}: narrowed numeric range')
             old_enum = old_spec.get("enum")
             new_enum = new_spec.get("enum")
+            if old_enum is None and isinstance(new_enum, list):
+                issues.append(f'definitions.{dname}.{fname}: added enum constraint')
             if isinstance(old_enum, list):
                 if not isinstance(new_enum, list):
                     issues.append(f"definitions.{dname}.{fname}: enum constraint changed incompatibly")

@@ -79,6 +79,27 @@ class TestApiAndTaskContracts(unittest.TestCase):
                 r_errs = validate_contract_instance(task["result"], "AutoPipelineResult", schema=schema)
                 self.assertEqual(r_errs, [], f"Fixture {name} violated AutoPipelineResult: {r_errs}")
 
+            if task['type'] == 'upgrade':
+                self.assertEqual(validate_contract_instance(task['result'], 'UpgradeResult', schema=schema), [])
+
+    def test_upgrade_mount_failure_propagates_with_and_without_translation(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(_pipeline, 'relocate_project'), \
+             mock.patch.object(_pipeline, 'detect_adapter', return_value=_DummyAdapter(OSError('read only'))), \
+             mock.patch.object(_pipeline, 'translate_project', return_value={'translated': 5, 'failed': 0}):
+            for auto in (True, False):
+                result = _pipeline.upgrade_project_version(_DummyProj(tmp), tmp, {}, vault_dir=tmp,
+                                                           migrate_saves=False, auto_translate=auto)
+                self.assertTrue(result['partial_failure'])
+                self.assertEqual(result['pipeline']['stages']['mount_error'], 'read only')
+                self.assertEqual(validate_contract_instance(result, 'UpgradeResult'), [])
+
+    def test_contract_matches_versioned_baseline(self):
+        baseline = load_task_contract(CONTRACTS_DIR / 'baselines/tasks-v1.json')
+        self.assertEqual(detect_breaking_contract_changes(baseline, load_task_contract()), [])
+        candidate = copy.deepcopy(baseline)
+        candidate['definitions']['TaskItem']['fields']['new_key'] = {'type': 'string', 'required': True}
+        self.assertIn('new_key', ' '.join(detect_breaking_contract_changes(baseline, candidate)))
+
     def test_auto_pipeline_partial_total_fail_mount_fail_and_cancel(self):
         schema = load_task_contract()
         with tempfile.TemporaryDirectory() as tmp:
