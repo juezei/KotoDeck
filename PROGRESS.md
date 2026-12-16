@@ -7,7 +7,7 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.2`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期 + 自动更新全部完成）
-- **当前阶段**：专项 C 全部完成，下一步推进专项 D（全局热键 OCR + 局内悬浮窗）→ 专项 E
+- **当前阶段**：专项 D 完成，下一步推进专项 E（批量刮削 + 游玩时长看板）
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 65/65 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
@@ -85,8 +85,8 @@
 - [x] **一期**：翻译质量评分系统（`qa.py` 新增术语一致性检查与 0~100 质量评分/S~D 评级、`QaScoreCard.vue` 体检卡）+ 三层翻译规则可视化管理面板（`RulesPanel.vue` 直连 `/rules` 支持 DNT/译前/译后正则替换）+ CI 补齐 `ruff` 与 `cargo check`。
 - [x] **二期**：上下文场景校对器（`project_helpers.py` 新增 `list_project_scenes`/`get_scene_entries` 并补齐 `locked` 筛选，`routes_translate.py` 新增 `/scenes` 与 `/scene-entries`，前端新增 `SceneProofreader.vue` 支持按场景/说话人/前后文双模式保存「全局译文」或「仅此上下文覆盖层」与撤销）。
 
-### 专项 D：局内体验与通用兜底（待启动）
-- [ ] Tauri 全局热键（`Alt+Q`）+ 独立半透明悬浮窗（截屏 OCR 即译 + 局内最近 20 句实时修译/锁定）。
+### 专项 D：局内体验与通用兜底（已完成）
+- [x] Tauri 全局热键（`Alt+Q`，支持设置页热更新）+ 独立半透明置顶悬浮窗 `overlay`（`tauri-plugin-global-shortcut` + `OverlayApp.vue`，支持框选截屏 OCR 即译/写入词库、局内最近 20 句实时修译/锁定/AI 重翻、透明度调节及托盘/底栏一键唤起）。
 
 ### 专项 E：批量库治理与数据看板（待启动）
 - [ ] 游戏库一键批量刮削中文译名与封面 + 游玩时长排行榜与年度游玩热力图。
@@ -99,6 +99,14 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 D（全局热键 `Alt+Q` 截屏 OCR + Tauri 独立半透明局内悬浮窗）
+- **做了什么**：
+  - Rust 侧 `desktop/src-tauri/` 接入 `tauri-plugin-global-shortcut`，在 `tauri.conf.json` 新增独立无边框透明置顶窗口 `overlay`（`index.html?mode=overlay`），在 `lib.rs` 暴露 `toggle_overlay` / `show_overlay` / `hide_overlay` / `register_ocr_hotkey` 命令，默认绑定 `Alt+Q` 并在系统托盘菜单加入入口；本机 `cargo check` 零报错通过。
+  - 前端 `main.ts` 按 `?mode=overlay` 分流挂载 `OverlayApp.vue`（455 行，严守 500 行红线），提供「截屏 OCR 即译」（截屏前自动隐藏防遮挡、支持复制与写入词库锁定）和「局内实时修译」（自动轮询最近 20 句、原地修改锁定与 AI 单句重翻），支持透明度切换与自动关联运行中游戏。
+  - 主窗口底栏新增「悬浮窗」快捷入口，`stores/app.ts` 与 `SettingsView.vue` 自动同步/热更新全局热键配置；`vue-tsc && vite build` 零警告通过。
+- **核心改动文件**：`desktop/src-tauri/{Cargo.toml,tauri.conf.json,capabilities/default.json,src/lib.rs}`、`desktop/src/{main.ts,api/overlay.ts,OverlayApp.vue,App.vue,stores/app.ts,views/SettingsView.vue}`、`docs/DECISIONS.md`。
+- **下一步**：推进 **专项 E（游戏库一键批量刮削 + 游玩时长排行榜与年度游玩热力图）**。
 
 ### [2026-12-16] 完成专项 C 二期（上下文场景校对器与上下文覆盖层编辑）
 - **做了什么**：

@@ -8,6 +8,7 @@ import {
   Sun,
 } from 'lucide-vue-next'
 import { browsePath } from '@/api/projects'
+import { registerGlobalOcrHotkey } from '@/api/overlay'
 import {
   fetchLlmPresets,
   fetchSettings,
@@ -103,6 +104,13 @@ async function handleSave() {
       auto_check_update: form.value.auto_check_update,
     })
     form.value = { ...form.value, ...res.settings }
+    if (res.settings?.hotkey_ocr !== undefined) {
+      try {
+        await registerGlobalOcrHotkey(res.settings.hotkey_ocr || '')
+      } catch (hkErr) {
+        toast.info(hkErr instanceof Error ? hkErr.message : '全局热键注册失败')
+      }
+    }
     toast.success('全局设置已保存')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '保存设置失败')

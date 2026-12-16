@@ -13,6 +13,7 @@ import {
   fetchSettings,
   type UpdateCheckResult,
 } from '@/api/system'
+import { registerGlobalOcrHotkey } from '@/api/overlay'
 
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
 export type SettingsTabKey = 'llm' | 'ui' | 'general'
@@ -59,6 +60,9 @@ export const useAppStore = defineStore('app', () => {
     didAutoCheckUpdate = true
     try {
       const { settings } = await fetchSettings()
+      if (settings.hotkey_ocr) {
+        registerGlobalOcrHotkey(settings.hotkey_ocr).catch(() => {})
+      }
       if (settings.auto_check_update === false) return
       const res = await checkUpdate({
         current_version: appVersion,

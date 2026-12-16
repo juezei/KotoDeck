@@ -8,9 +8,11 @@ import {
   Gamepad2,
   ListTodo,
   Moon,
+  ScanText,
   Settings,
   Sun,
 } from 'lucide-vue-next'
+import { toggleOverlayWindow } from '@/api/overlay'
 import ToastHost from '@/components/ToastHost.vue'
 import LibraryView from '@/views/LibraryView.vue'
 import SavesView from '@/views/SavesView.vue'
@@ -164,16 +166,28 @@ onBeforeUnmount(() => {
         ({{ formatElapsed(app.runningGames[0].elapsed_sec || 0) }})
       </div>
 
-      <button
-        v-if="app.runningTask"
-        type="button"
-        class="flex items-center gap-2 font-mono tabular-nums text-indigo-600 hover:underline dark:text-indigo-400"
-        @click="app.navigate('tasks')"
-      >
-        <span>{{ getTaskDisplayTitle(app.runningTask) }} {{ getTaskPercent(app.runningTask) }}%</span>
-      </button>
-      <div v-else class="font-mono tabular-nums">
-        已入库 {{ app.projects.length }} 款游戏
+      <div class="flex items-center gap-3">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-500 hover:bg-zinc-200/70 hover:text-indigo-600 dark:text-zinc-400 dark:hover:bg-white/10 dark:hover:text-indigo-400"
+          title="唤起/隐藏局内半透明悬浮窗（支持截屏 OCR 与局内修译）"
+          @click="toggleOverlayWindow()"
+        >
+          <ScanText class="h-3.5 w-3.5" />
+          <span>悬浮窗</span>
+        </button>
+
+        <button
+          v-if="app.runningTask"
+          type="button"
+          class="flex items-center gap-2 font-mono tabular-nums text-indigo-600 hover:underline dark:text-indigo-400"
+          @click="app.navigate('tasks')"
+        >
+          <span>{{ getTaskDisplayTitle(app.runningTask) }} {{ getTaskPercent(app.runningTask) }}%</span>
+        </button>
+        <div v-else class="font-mono tabular-nums">
+          已入库 {{ app.projects.length }} 款游戏
+        </div>
       </div>
     </footer>
 

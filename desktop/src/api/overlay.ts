@@ -1,0 +1,82 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { apiRequest } from './client'
+
+export interface ScreenOcrLine {
+  src: string
+  dst: string
+  bbox?: number[]
+  [key: string]: unknown
+}
+
+export interface ScreenOcrResult {
+  ok?: boolean
+  cancelled?: boolean
+  engine?: string
+  lines?: ScreenOcrLine[]
+  full_src?: string
+  full_dst?: string
+  redrawn_b64?: string
+  error?: string
+  [key: string]: unknown
+}
+
+export interface LiveRecentItem {
+  src: string
+  dst: string
+  locked: boolean
+  ts: number
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+export function runScreenOcr(
+  projectId = '',
+  engine = 'auto',
+  redrawMode = 'erase'
+) {
+  return apiRequest<ScreenOcrResult>('/api/ocr/screen', {
+    method: 'POST',
+    body: JSON.stringify({
+      project_id: projectId,
+      engine,
+      redraw_mode: redrawMode,
+    }),
+  })
+}
+
+export function fetchLiveRecent(projectId: string) {
+  return apiRequest<{ items: LiveRecentItem[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/live-recent`
+  )
+}
+
+export async function toggleOverlayWindow(): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  return invoke<boolean>('toggle_overlay')
+}
+
+export async function showOverlayWindow(triggerOcr = false): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('show_overlay', { triggerOcr })
+}
+
+export async function hideOverlayWindow(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('hide_overlay')
+}
+
+export async function registerGlobalOcrHotkey(shortcut: string): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('register_ocr_hotkey', { shortcut })
+}
+
+export async function listenOcrTrigger(handler: () => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {}
+  const unlisten = await listen('kotodeck://trigger-ocr', () => {
+    handler()
+  })
+  return unlisten
+}

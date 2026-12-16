@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_shell::process::CommandChild;
 #[cfg(not(debug_assertions))]
 use tauri_plugin_shell::ShellExt;
@@ -16,12 +17,77 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) {
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+    }
+    if trigger_ocr {
+        let _ = app.emit("kotodeck://trigger-ocr", ());
+    }
+}
+
+fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+    let trimmed = shortcut.trim();
+    let _ = app.global_shortcut().unregister_all();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    app.global_shortcut()
+        .on_shortcut(trimmed, |app_handle, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                open_overlay_window(app_handle, true);
+            }
+        })
+        .map_err(|e| format!("注册全局快捷键「{}」失败：{}", trimmed, e))
+}
+
+#[tauri::command]
+fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window("overlay") {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let _ = win.hide();
+            return Ok(false);
+        }
+        open_overlay_window(&app, false);
+        return Ok(true);
+    }
+    Err("未找到悬浮窗实例".into())
+}
+
+#[tauri::command]
+fn show_overlay(app: AppHandle, trigger_ocr: bool) {
+    open_overlay_window(&app, trigger_ocr);
+}
+
+#[tauri::command]
+fn hide_overlay(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn register_ocr_hotkey(app: AppHandle, shortcut: String) -> Result<(), String> {
+    bind_ocr_shortcut(&app, &shortcut)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(ServerChild(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![
+            toggle_overlay,
+            show_overlay,
+            hide_overlay,
+            register_ocr_hotkey,
+        ])
         .setup(|app| {
             // 1. Release 模式自动拉起打包好的 Python Sidecar；
             //    Debug 开发期直连手动运行的 `python run_server.py`，便于热重载调试。
@@ -38,11 +104,16 @@ pub fn run() {
                 *app.state::<ServerChild>().0.lock().unwrap() = Some(child);
             }
 
-            // 2. 系统托盘（左键唤起，右键菜单控制显示/隐藏/退出）
+            // 2. 启动时默认绑定 Alt+Q 全局截屏 OCR 热键（失败静默降级，不阻断启动）
+            let _ = bind_ocr_shortcut(app.handle(), "Alt+Q");
+
+            // 3. 系统托盘（左键唤起，右键菜单控制显示/隐藏/局内悬浮窗/退出）
             let show_i = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let overlay_i =
+                MenuItem::with_id(app, "overlay", "局内悬浮窗 / 截屏 OCR", true, None::<&str>)?;
             let hide_i = MenuItem::with_id(app, "hide", "隐藏到托盘", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "退出 KotoDeck", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_i, &hide_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&show_i, &overlay_i, &hide_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
@@ -50,6 +121,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
                     "show" => show_main_window(app_handle),
+                    "overlay" => open_overlay_window(app_handle, false),
                     "hide" => {
                         if let Some(win) = app_handle.get_webview_window("main") {
                             let _ = win.hide();
@@ -79,7 +151,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 点击关闭按钮默认隐藏至托盘，保持后台翻译与计时不断线
+            // 点击关闭按钮默认隐藏至托盘，保持后台翻译、悬浮窗与计时不断线
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();
                 api.prevent_close();
