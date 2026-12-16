@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue'
 import {
   Cloud,
-  Download,
   Loader2,
   Moon,
   Save,
@@ -10,7 +9,6 @@ import {
 } from 'lucide-vue-next'
 import { browsePath } from '@/api/projects'
 import {
-  checkUpdate,
   fetchLlmPresets,
   fetchSettings,
   fetchUpdateInfo,
@@ -20,6 +18,7 @@ import {
   type ProviderPreset,
 } from '@/api/system'
 import TabLlm from '@/views/settings/TabLlm.vue'
+import UpdateCard from '@/views/settings/UpdateCard.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -28,11 +27,10 @@ type SettingsTab = 'llm' | 'ui' | 'general'
 const app = useAppStore()
 const toast = useToastStore()
 
-const activeTab = ref<SettingsTab>('llm')
+const activeTab = ref<SettingsTab>(app.settingsInitialTab || 'llm')
 const loading = ref(false)
 const saving = ref(false)
 const testingCloud = ref(false)
-const checkingUpdate = ref(false)
 
 const form = ref<Partial<AppSettings>>({
   fallback_profile_id: '',
@@ -47,13 +45,15 @@ const form = ref<Partial<AppSettings>>({
   webdav_user: '',
   webdav_pass: '',
   webdav_dir: 'NextTrans_Saves',
+  update_channel: 'beta',
+  update_proxy_prefix: '',
+  auto_check_update: true,
   llm_profiles: [],
   active_profile_id: '',
 })
 
 const presets = ref<ProviderPreset[]>([])
 const versionInfo = ref({ version: '', is_frozen: false })
-const updateResult = ref<{ has_update?: boolean; latest_version?: string; release_notes?: string } | null>(null)
 
 const fontChoices = ['Microsoft YaHei', 'SimHei', 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC']
 
@@ -98,6 +98,9 @@ async function handleSave() {
       webdav_user: form.value.webdav_user,
       webdav_pass: form.value.webdav_pass,
       webdav_dir: form.value.webdav_dir,
+      update_channel: form.value.update_channel,
+      update_proxy_prefix: form.value.update_proxy_prefix,
+      auto_check_update: form.value.auto_check_update,
     })
     form.value = { ...form.value, ...res.settings }
     toast.success('全局设置已保存')
@@ -135,25 +138,6 @@ async function handleTestCloud() {
     toast.error(err instanceof Error ? err.message : 'WebDAV 连接失败')
   } finally {
     testingCloud.value = false
-  }
-}
-
-async function handleCheckUpdate() {
-  checkingUpdate.value = true
-  try {
-    const res = await checkUpdate()
-    updateResult.value = res
-    if (res.error) {
-      toast.error(res.error)
-    } else if (res.has_update) {
-      toast.success(`发现新版本：v${res.latest_version}`)
-    } else {
-      toast.info('当前已是最新版本')
-    }
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '检查更新失败')
-  } finally {
-    checkingUpdate.value = false
   }
 }
 
@@ -343,29 +327,7 @@ onMounted(loadAll)
         </button>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
-        <div>
-          <p class="text-sm font-semibold">
-            KotoDeck <span class="font-mono text-indigo-500">v{{ versionInfo.version || app.backendVersion }}</span>
-          </p>
-          <p v-if="updateResult?.has_update" class="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
-            发现新版本 v{{ updateResult.latest_version }}
-          </p>
-          <p v-else class="mt-1 text-xs text-zinc-500">
-            当前后端运行模式：{{ versionInfo.is_frozen ? '打包独立版' : '源码开发版' }}
-          </p>
-        </div>
-        <button
-          type="button"
-          :disabled="checkingUpdate"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
-          @click="handleCheckUpdate"
-        >
-          <Loader2 v-if="checkingUpdate" class="h-3.5 w-3.5 animate-spin" />
-          <Download v-else class="h-3.5 w-3.5" />
-          <span>检查更新</span>
-        </button>
-      </div>
+      <UpdateCard :form="form" :version-info="versionInfo" />
     </div>
   </div>
 </template>

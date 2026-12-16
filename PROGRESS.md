@@ -9,7 +9,7 @@
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期全部完成）
 - **当前阶段**：发版实测 `v0.10.0-beta.1` / Backlog 按需演进
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 58/58 全部通过，0 ResourceWarning）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 61/61 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -90,6 +90,15 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 补全软件内自动检查更新、Beta 通道与 NSIS 静默原地升级
+- **做了什么**：
+  - 改造 `core/runtime/updater.py` 支持语义化预发布版本比较（`alpha < beta < rc < stable`）、自动优先挑选 GitHub Releases 中的 `*-setup.exe` NSIS 安装包，并新增 `schedule_nsis_upgrade()` 生成脱离父进程的静默原地覆盖重启脚本（`/S /D=<目录>` 保留 `projects/` 数据）；同步 `core/common.py` 基线版本至 `0.10.0`。
+  - 后端 `server/routes_system.py` 将 `/api/update/apply` 接入统一任务中心（`task_type="update"`、`exclusive=True`），打包态自动触发 NSIS 静默升级。
+  - 前端 `vite.config.ts` 注入 `package.json` 精确版本号 `__APP_VERSION__`；`stores/app.ts` 启动连接后延迟 2.5 秒自动静默检查更新并在底栏显示「发现新版本」徽章；独立出 `desktop/src/views/settings/UpdateCard.vue`（207 行）支持更新通道切换、代理加速前缀、更新日志预览与 SSE 进度条一键静默升级。
+  - 新增 `tests/test_updater_nsis.py`，全量测试 **61/61 通过**，前端 `vue-tsc && vite build` 零报错。
+- **核心改动文件**：`core/common.py`、`core/runtime/updater.py`、`server/routes_system.py`、`desktop/vite.config.ts`、`desktop/src/{vite-env.d.ts,api/system.ts,stores/app.ts,App.vue,views/SettingsView.vue,views/settings/UpdateCard.vue}`、`tests/test_updater_nsis.py`。
+- **下一步**：打一版包含自动更新能力的 `v0.10.0-beta.2` 安装包覆装到 `C:\software\KotoDeck`，此后新版本即可直接在软件内一键自动升级。
 
 ### [2026-12-16] 完成专项 B 第二期（本地 `game_catalog.db` 与 DLsite/Bangumi/VNDB 多源刮削）
 - **做了什么**：

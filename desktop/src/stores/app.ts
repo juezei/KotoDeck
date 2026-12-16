@@ -8,19 +8,28 @@ import {
   type RunningGameItem,
   type TaskItem,
 } from '@/api/projects'
+import {
+  checkUpdate,
+  fetchSettings,
+  type UpdateCheckResult,
+} from '@/api/system'
 
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
+export type SettingsTabKey = 'llm' | 'ui' | 'general'
 
 export const useAppStore = defineStore('app', () => {
   const activeNav = ref<NavKey>('library')
+  const settingsInitialTab = ref<SettingsTabKey>('llm')
   const selectedProjectId = ref<string | null>(null)
   const isDark = ref(true)
   const sidebarCollapsed = ref(false)
 
+  const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.10.0'
   const backendReady = ref(false)
   const backendVersion = ref('')
   const backendError = ref('')
   const loadingProjects = ref(false)
+  const updateInfo = ref<UpdateCheckResult | null>(null)
 
   const projects = ref<ProjectSummary[]>([])
   const runningGames = ref<RunningGameItem[]>([])
@@ -33,6 +42,36 @@ export const useAppStore = defineStore('app', () => {
 
   let pollTimer: number | null = null
   let statusFailCount = 0
+  let didAutoCheckUpdate = false
+
+  function setUpdateInfo(info: UpdateCheckResult | null) {
+    updateInfo.value = info
+  }
+
+  function openSettingsTab(tab: SettingsTabKey) {
+    settingsInitialTab.value = tab
+    activeNav.value = 'settings'
+    selectedProjectId.value = null
+  }
+
+  async function checkUpdateSilent() {
+    if (didAutoCheckUpdate) return
+    didAutoCheckUpdate = true
+    try {
+      const { settings } = await fetchSettings()
+      if (settings.auto_check_update === false) return
+      const res = await checkUpdate({
+        current_version: appVersion,
+        update_channel: settings.update_channel || 'beta',
+        update_proxy_prefix: settings.update_proxy_prefix || '',
+      })
+      if (res && !res.error) {
+        updateInfo.value = res
+      }
+    } catch {
+      // ignore silent startup update errors
+    }
+  }
 
   const selectedProject = computed(() =>
     projects.value.find((p) => p.id === selectedProjectId.value) || null
@@ -118,6 +157,9 @@ export const useAppStore = defineStore('app', () => {
       backendVersion.value = hs.version
       await Promise.all([refreshProjects(), refreshStatus()])
       startPolling()
+      window.setTimeout(() => {
+        checkUpdateSilent()
+      }, 2500)
     } catch (err) {
       backendReady.value = false
       backendError.value = err instanceof Error ? err.message : '连接后端失败'
@@ -151,20 +193,26 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     activeNav,
+    settingsInitialTab,
     selectedProjectId,
     selectedProject,
     isDark,
     sidebarCollapsed,
+    appVersion,
     backendReady,
     backendVersion,
     backendError,
     loadingProjects,
+    updateInfo,
     projects,
     runningGames,
     tasks,
     runningTask,
     coverRev,
     bumpCoverRev,
+    setUpdateInfo,
+    openSettingsTab,
+    checkUpdateSilent,
     initTheme,
     toggleTheme,
     navigate,

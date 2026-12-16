@@ -6,9 +6,9 @@ import urllib.parse
 
 from core.common import APP_VERSION
 from core.process_manager import GAME_PROCESSES
-from core.updater import check_update, download_update, schedule_frozen_replace
+from core.updater import check_update, download_update, schedule_frozen_replace, schedule_nsis_upgrade
 from server.project_helpers import pick_dialog as _pick_dialog
-from server.tasks import TERMINAL_STATUSES, cancel_task, get_task, list_tasks, start_bg_task
+from server.tasks import TERMINAL_STATUSES, TaskConflictError, cancel_task, get_task, list_tasks, start_bg_task
 
 
 def _stream_task_sse(handler, tid: str):
@@ -100,12 +100,31 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
                 stop_event=stop_ev,
                 expected_sha256=(body.get("sha256") or "").strip(),
             )
+            if pkg.get("kind") == "nsis_installer":
+                if getattr(sys, "frozen", False):
+                    return schedule_nsis_upgrade(pkg["installer_path"], pkg["tmp_root"])
+                return {
+                    "applying": False,
+                    "mode": "installer_downloaded",
+                    "installer_path": pkg["installer_path"],
+                }
             if getattr(sys, "frozen", False):
                 res = schedule_frozen_replace(pkg["src_dir"], pkg["tmp_root"])
                 return {**res, "mode": "frozen_auto_restart"}
             return {"applying": False, "mode": "source_downloaded", "src_dir": pkg["src_dir"]}
 
-        handler._send_json(200, {"task_id": start_bg_task(_run_upd)})
+        try:
+            tid = start_bg_task(
+                _run_upd,
+                task_type="update",
+                project_id="_system",
+                title="下载并安装应用更新",
+                exclusive=True,
+            )
+        except TaskConflictError as e:
+            handler._send_json(409, {"error": str(e)})
+            return True
+        handler._send_json(200, {"task_id": tid})
         return True
 
     browse_map = {

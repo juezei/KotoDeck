@@ -140,7 +140,7 @@ onBeforeUnmount(() => {
           class="inline-block h-2 w-2 rounded-full"
           :class="app.backendReady ? 'bg-emerald-500' : 'bg-rose-500'"
         />
-        <span>{{ app.backendReady ? `后端已连接 (v${app.backendVersion})` : '后端已离线' }}</span>
+        <span>{{ app.backendReady ? `后端已连接 (v${app.appVersion})` : '后端已离线' }}</span>
         <button
           v-if="!app.backendReady"
           type="button"
@@ -148,6 +148,14 @@ onBeforeUnmount(() => {
           @click="app.connect()"
         >
           重连
+        </button>
+        <button
+          v-if="app.updateInfo?.has_update"
+          type="button"
+          class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-600 hover:bg-emerald-500/25 dark:text-emerald-400"
+          @click="app.openSettingsTab('general')"
+        >
+          发现新版本 v{{ app.updateInfo.latest_version }}
         </button>
       </div>
 

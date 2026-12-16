@@ -62,6 +62,8 @@ export interface AppSettings {
   minimize_to_tray: boolean
   hotkey_ocr: string
   update_repo: string
+  update_channel: 'stable' | 'beta' | string
+  update_proxy_prefix: string
   auto_check_update: boolean
   [key: string]: unknown
 }
@@ -204,16 +206,42 @@ export function deleteLlmProfile(id: string) {
   })
 }
 
+export interface UpdateCheckResult {
+  has_update?: boolean
+  current_version?: string
+  latest_version?: string
+  channel?: string
+  notes?: string
+  release_notes?: string
+  download_url?: string
+  asset_name?: string
+  asset_kind?: string
+  sha256?: string
+  release_url?: string
+  published_at?: string
+  is_frozen?: boolean
+  error?: string
+}
+
 export function fetchUpdateInfo() {
   return apiRequest<{ version: string; is_frozen: boolean }>('/api/update/info')
 }
 
-export function checkUpdate() {
-  return apiRequest<{
-    has_update?: boolean
-    latest_version?: string
-    release_notes?: string
-    download_url?: string
-    error?: string
-  }>('/api/update/check', { method: 'POST', body: JSON.stringify({}) })
+export function checkUpdate(payload: {
+  current_version?: string
+  update_channel?: string
+  update_proxy_prefix?: string
+  update_repo?: string
+} = {}) {
+  return apiRequest<UpdateCheckResult>('/api/update/check', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function applyUpdate(payload: { download_url: string; sha256?: string }) {
+  return apiRequest<{ task_id: string }>('/api/update/apply', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }
