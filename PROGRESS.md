@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 第一批与 F5、F6 已完成，下一步 F7。
+- **当前阶段**：专项 F 第一、二批（F1～F7）已完成本地检查。F8～F15 属后续批次，真实游戏兼容性留待 F13。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，当前 83/83 通过）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，当前 89/89 通过）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -35,7 +35,7 @@
 - [x] **F4 · 多 Agent 协作与验收**：新增 `docs/COLLABORATION.md`、`docs/TASK_CARD_TEMPLATE.md`，支持 `KOTODECK_PROJECTS_DIR` / `run_server.py --data-dir` 多实例数据目录隔离并新增隔离单测，完成双任务并行 Git worktree 合并与回归演练。
 - [x] **F5 · 数据归属与可恢复迁移**：建立 `docs/DATA_MODEL.md` 与 `core/library/storage_migration.py`（SQLite `PRAGMA user_version` + `schema_migrations` 审计、升级前一致性备份、失败自动回滚、跨介质日志 `CrossMediaJournal` 中断恢复与高版本停写保护），新增 `tests/fixtures/legacy/` 历史样本与 `tests/test_storage_migration_and_ownership.py`。
 - [x] **F6 · API 与任务契约**：`contracts/` 契约、破坏性变更检测与跨语言样例，统一部分失败和取消状态。
-- [ ] **F7 · 引擎与翻译固定测试集**：多引擎最小目录与模拟模型翻译固定集。
+- [x] **F7 · 引擎与翻译固定测试集**：`tests/test_engine_matrix.py` 与 `tests/test_translation_matrix.py` 覆盖六种游戏目录场景和离线模拟模型。
 - [ ] **F8 ~ F15（P1 / P2 后续批次）**：详见 [docs/KotoDeck工程治理与长期维护.md](docs/KotoDeck工程治理与长期维护.md)（其中历史大文件重构留待 **F11** 专项处理）。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
@@ -46,6 +46,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · F7 引擎与翻译固定测试集
+- 检验提取、JSON 导入、重复挂载、卸载文件哈希及通用模式。修复 RPG Maker、TyranoScript、Unity 测试样本卸载后入口或配置文件出现差异的问题。
+- 修复日文人名和术语遇助词时提示缺失，覆盖换模型补译、旧译名质检、控制符、异常响应与场景锁定。完整 B0 产品功能仍待开发。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过 89 项测试、Vue 构建与 Cargo 检查。未运行真实游戏、付费模型或安装包。
 
 ### 2026-12-16 · F6 任务契约
 - 自动流水线与桌面端对齐部分失败、挂载失败和历史响应。修复 Node 加载 Vite 环境变量及 CI 安装依赖顺序。

@@ -118,6 +118,14 @@ def classify_translation_failure(exc=None, raw_out="", got=None, has_refusal=Fal
     return "missing_id"
 
 
+def _hint_pattern(text, flags=0):
+    # Japanese particles and honorifics attach directly to the preceding name.
+    literal = re.escape(text)
+    if re.search(r"[ぁ-ヿ㐀-鿿]", text):
+        return re.compile(literal, flags)
+    return re.compile(r"\b" + literal + r"\b", flags)
+
+
 class Hints:
     """角色人设卡与术语表匹配索引，用于按当前批次上下文精准注入提示词。"""
 
@@ -125,11 +133,11 @@ class Hints:
         self.chars = []
         for ch in glossary:
             name = ch.get("name", "")
-            nre = re.compile(r"\b" + re.escape(name) + r"\b") if re.fullmatch(r"[A-Za-z][\w' .-]*", name) else None
+            nre = _hint_pattern(name) if name else None
             vns = [v for v in [ch.get("var", "")] + ch.get("aliases", []) if v]
             vre = re.compile(r"\[(?:" + "|".join(map(re.escape, vns)) + r")[!\]]") if vns else None
             self.chars.append((ch, nre, set(vns), vre))
-        self.terms = [(en, zh, re.compile(r"\b" + re.escape(en) + r"\b", re.I)) for en, zh in terms.items()]
+        self.terms = [(en, zh, _hint_pattern(en, re.I)) for en, zh in terms.items() if en]
 
     def build(self, entries):
         spks = {e.get("speaker") for e in entries}

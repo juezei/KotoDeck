@@ -244,7 +244,7 @@ class TyranoAdapter(EngineAdapter):
         if os.path.isfile(idx_path):
             if not os.path.exists(bak_path):
                 shutil.copy2(idx_path, bak_path)
-            with open(idx_path, "r", encoding="utf-8-sig", errors="replace") as f:
+            with open(idx_path, "r", encoding="utf-8", errors="surrogateescape", newline="") as f:
                 html = f.read()
             if "nexttrans_loader.js" not in html:
                 if "</body>" in html:
@@ -253,7 +253,7 @@ class TyranoAdapter(EngineAdapter):
                     html = html.replace("</head>", f"  {SCRIPT_TAG}\n</head>", 1)
                 else:
                     html += f"\n{SCRIPT_TAG}\n"
-                with open(idx_path, "w", encoding="utf-8") as f:
+                with open(idx_path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
                     f.write(html)
 
         proj.save_meta(hook_installed=True)
@@ -270,12 +270,14 @@ class TyranoAdapter(EngineAdapter):
         idx_path = os.path.join(root, "index.html")
         bak_path = idx_path + ".ntbak"
         if os.path.isfile(idx_path):
-            with open(idx_path, "r", encoding="utf-8-sig", errors="replace") as f:
+            with open(idx_path, "r", encoding="utf-8", errors="surrogateescape", newline="") as f:
                 html = f.read()
-            new_html = RE_NT_BLOCK.sub("\n", html)
+            # Remove precisely the inserted whitespace before trying legacy markers.
+            new_html = html.replace(f"  {SCRIPT_TAG}\n", "").replace(f"\n{SCRIPT_TAG}\n", "")
+            new_html = RE_NT_BLOCK.sub("\n", new_html)
             new_html = RE_NT_LEGACY_TAG.sub("\n", new_html)
             if new_html != html:
-                with open(idx_path, "w", encoding="utf-8") as f:
+                with open(idx_path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
                     f.write(new_html)
                 removed.append("removed NextTrans tag from index.html")
         if os.path.exists(bak_path):

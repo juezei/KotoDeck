@@ -9,6 +9,9 @@
   - uninstall_hook：删除 NextTrans.txt，零残留还原。
 """
 import configparser
+import hashlib
+import io
+from pathlib import Path
 import os
 import shutil
 
@@ -149,12 +152,12 @@ class UnityAdapter(EngineAdapter):
             cp = configparser.RawConfigParser()
             cp.optionxform = str
             cp.read(ini_path, encoding="utf-8-sig")
-            if not os.path.exists(patch_meta_path):
+            first_install = not os.path.exists(patch_meta_path)
+            if first_install:
                 prev_meta = {
                     "prev_endpoint": cp.get("Service", "Endpoint", fallback=None),
                     "prev_custom_url": cp.get("Custom", "Url", fallback=None),
                 }
-                save_json(patch_meta_path, prev_meta)
             if not cp.has_section("Service"):
                 cp.add_section("Service")
             cp.set("Service", "Endpoint", "CustomTranslate")
@@ -162,8 +165,17 @@ class UnityAdapter(EngineAdapter):
                 cp.add_section("Custom")
             live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765").rstrip("/")
             cp.set("Custom", "Url", f"{live_url}/api/xunity/translate?project_id={proj.id}")
-            with open(ini_path, "w", encoding="utf-8", newline="\n") as f:
-                cp.write(f, space_around_delimiters=False)
+            buf = io.StringIO()
+            cp.write(buf, space_around_delimiters=False)
+            mounted = buf.getvalue().encode('utf-8')
+            if first_install:
+                backup = Path(ini_path + '.ntbak')
+                if not backup.exists():
+                    shutil.copy2(ini_path, backup)
+                    prev_meta['mounted_sha256'] = hashlib.sha256(mounted).hexdigest()
+                    prev_meta['original_sha256'] = hashlib.sha256(backup.read_bytes()).hexdigest()
+                save_json(patch_meta_path, prev_meta)
+            Path(ini_path).write_bytes(mounted)
             ini_configured = True
 
         proj.save_meta(hook_installed=True)
@@ -189,25 +201,32 @@ class UnityAdapter(EngineAdapter):
             cp = configparser.RawConfigParser()
             cp.optionxform = str
             cp.read(ini_path, encoding="utf-8-sig")
-            if cp.has_section("Service"):
+            if cp.get('Service', 'Endpoint', fallback=None) == 'CustomTranslate':
                 if meta.get("prev_endpoint") is not None:
                     cp.set("Service", "Endpoint", meta["prev_endpoint"])
                 else:
                     cp.remove_option("Service", "Endpoint")
                 if not cp.options("Service"):
                     cp.remove_section("Service")
-            if cp.has_section("Custom"):
+            if '/api/xunity/translate?project_id=' in cp.get('Custom', 'Url', fallback=''):
                 if meta.get("prev_custom_url") is not None:
                     cp.set("Custom", "Url", meta["prev_custom_url"])
                 else:
                     cp.remove_option("Custom", "Url")
                 if not cp.options("Custom"):
                     cp.remove_section("Custom")
-            import io as _io
-            buf = _io.StringIO()
-            cp.write(buf, space_around_delimiters=False)
-            with open(ini_path, "w", encoding="utf-8", newline="\n") as f:
-                f.write(buf.getvalue().rstrip("\n") + "\n")
+            # Restore original formatting only if neither file changed after installation.
+            backup = Path(bak_path)
+            own_backup = (backup.is_file() and meta.get('original_sha256') ==
+                          hashlib.sha256(backup.read_bytes()).hexdigest())
+            if own_backup and meta.get('mounted_sha256') == hashlib.sha256(Path(ini_path).read_bytes()).hexdigest():
+                os.replace(backup, ini_path)
+            else:
+                buf = io.StringIO()
+                cp.write(buf, space_around_delimiters=False)
+                Path(ini_path).write_bytes((buf.getvalue().rstrip('\n') + '\n').encode('utf-8'))
+                if own_backup:
+                    backup.unlink()
             os.remove(patch_meta_path)
             removed.append("reverted NextTrans keys in AutoTranslatorConfig.ini")
         elif os.path.exists(bak_path):

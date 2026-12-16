@@ -271,16 +271,17 @@ class RPGMakerAdapter(EngineAdapter):
         if os.path.exists(pjs):
             if not os.path.exists(bak):
                 shutil.copy2(pjs, bak)
-            with open(pjs, "r", encoding="utf-8-sig") as f:
+            with open(pjs, "r", encoding="utf-8", newline="") as f:
                 raw = f.read()
             if f'"{PLUGIN_NAME}"' not in raw:
                 entry = '{"name":"NextTransLoader","status":true,"description":"NextTrans","parameters":{}}'
                 idx = raw.rfind("]")
                 if idx != -1:
-                    prefix = raw[:idx].rstrip()
-                    sep = "," if not prefix.endswith("[") else ""
-                    new_raw = prefix + sep + "\n" + entry + "\n" + raw[idx:]
-                    with open(pjs, "w", encoding="utf-8") as f:
+                    prefix = raw[:idx]
+                    sep = "" if prefix.rstrip().endswith(("[", ",")) else ","
+                    trailing = "," if prefix.endswith(",") else ""
+                    new_raw = prefix + sep + "\n" + entry + trailing + "\n" + raw[idx:]
+                    with open(pjs, "w", encoding="utf-8", newline="") as f:
                         f.write(new_raw)
 
         proj.save_meta(hook_installed=True)
@@ -296,15 +297,18 @@ class RPGMakerAdapter(EngineAdapter):
         pjs = os.path.join(jdir, "plugins.js")
         bak = pjs + ".ntbak"
         if os.path.isfile(pjs):
-            with open(pjs, "r", encoding="utf-8-sig") as f:
+            with open(pjs, "r", encoding="utf-8", newline="") as f:
                 raw = f.read()
             if f'"{PLUGIN_NAME}"' in raw:
+                # Undo only the inserted entry, including its nested parameters object.
+                # If another plugin was appended, keep the separator between neighbours.
                 new_raw = re.sub(
-                    r',?\s*\{\s*"name"\s*:\s*"NextTransLoader"[^}]*\}\s*,?',
-                    lambda m: "," if (m.group(0).lstrip().startswith(",") and m.group(0).rstrip().endswith(",")) else "\n",
+                    r'(?P<left>,)?(?:\r?\n)?[ \t]*\{\s*"name"\s*:\s*"NextTransLoader"'
+                    r'(?:[^{}]|\{[^{}]*\})*\}(?P<right>[ \t]*,)?(?:\r?\n)?',
+                    lambda m: "," if m['left'] and m['right'] else "",
                     raw,
                 )
-                with open(pjs, "w", encoding="utf-8") as f:
+                with open(pjs, "w", encoding="utf-8", newline="") as f:
                     f.write(new_raw)
                 removed.append("removed NextTransLoader from plugins.js")
         if os.path.exists(bak):
