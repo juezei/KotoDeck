@@ -7,9 +7,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.3`（Phase 1 ~ 4 + 专项 A ~ E + 自动更新全部完成）
-- **当前阶段**：发版实测 `v0.10.0-beta.3`（专项 A ~ E 全套能力实机验收）
+- **当前阶段**：专项 F 工程治理（第一、二阶段按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进；已完成 F2，下一步 F3）
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 68/68 全部通过，0 ResourceWarning）
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`；当前 68/68 单测通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -91,6 +91,15 @@
 ### 专项 E：批量库治理与数据看板（已完成）
 - [x] 游戏库一键批量刮削中文译名与封面（`core/library/analytics.py` + `server/routes_library.py` + `BatchScrapeModal.vue`，接入统一后台任务与 SSE 进度/取消，仅补全缺失字段不覆盖人工数据）+ 游玩时长排行榜、状态/引擎分布与年度游玩热力图（`process_manager.py` 按日记录 `play_daily` + `LibraryStatsModal.vue`，68/68 测试全通过）。
 
+### 专项 F：工程治理与长期维护（当前优先，按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进）
+- [x] **F2 · 统一检查入口**：新增 `scripts/check.ps1`（默认 Ruff/JS/编译/单测，`-Full` 追加前端与 Cargo 检查及安全占位 Sidecar 管理），CI 复用 `./scripts/check.ps1 -Full`，`release.yml` 拒绝空占位 Sidecar。
+- [ ] **F3 · 文件规模和依赖边界检查**：新增 `scripts/check_file_sizes.py` 与 `scripts/check_architecture.py` 并接入 `scripts/check.ps1`。
+- [ ] **F1 · 规范入口与模块职责**：建立 `AGENTS.md` 与 `docs/ARCHITECTURE.md`。
+- [ ] **F4 · 多 Agent 协作与验收**：分支/worktree、隔离规范、任务卡与合并演练。
+- [ ] **F5 · 数据归属与可恢复迁移**：`docs/DATA_MODEL.md`、版本迁移与 `tests/fixtures/legacy/` 兼容校验。
+- [ ] **F6 · API 与任务契约**：`contracts/` 契约定义与前后端共用样例回归。
+- [ ] **F7 · 引擎与翻译固定测试集**：多引擎最小目录与模拟模型翻译固定集。
+
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
 - [x] CI 流程增加静态检查（Python `ruff` + 前端 `vue-tsc` + Rust `cargo check`，已在专项 C 一期落地）
@@ -99,6 +108,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 F2（统一本地与 CI 检查入口 `scripts/check.ps1`）
+- **做了什么**：新增 `scripts/check.ps1`（支持任意工作目录定位仓库、PowerShell 5.1+/7+、缺失工具提示与非零退出、`-Full` 前端与 Cargo 检查、安全占位 Sidecar 仅清理自建文件）；`.github/workflows/ci.yml` 统一调用 `./scripts/check.ps1 -Full`；`.github/workflows/release.yml` 增加非空真实 Sidecar 门禁。完成缺工具、正常默认、`-Full -SkipNpmCi` 保留真实 Sidecar、模拟失败用例、缺失 Sidecar 占位与清理 5 项实测。
+- **核心改动文件**：`scripts/check.ps1`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`、`PROGRESS.md`。
+- **下一步**：实施 **F3（文件规模和依赖边界检查）**。
 
 ### [2026-12-16] 完成专项 E（一键批量刮削元数据与封面 + 游玩时长数据看板与年度热力图）
 - **做了什么**：

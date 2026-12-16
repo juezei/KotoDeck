@@ -49,6 +49,21 @@ jobs:
         shell: pwsh
         run: python build_exe.py --sidecar-only
 
+      - name: Verify real non-empty Sidecar binary
+        shell: pwsh
+        run: |
+          $sidecar = "desktop/src-tauri/binaries/kotodeck-server-x86_64-pc-windows-msvc.exe"
+          if (-not (Test-Path -LiteralPath $sidecar)) {
+            Write-Error "Missing Sidecar binary: $sidecar"
+            exit 1
+          }
+          $size = (Get-Item -LiteralPath $sidecar).Length
+          if ($size -le 0) {
+            Write-Error "Refusing to package empty placeholder Sidecar: $sidecar (0 bytes)"
+            exit 1
+          }
+          Write-Host "Verified Sidecar binary: $sidecar ($size bytes)"
+
       - name: Install desktop frontend dependencies
         shell: pwsh
         working-directory: desktop

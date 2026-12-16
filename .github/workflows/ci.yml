@@ -26,38 +26,9 @@ jobs:
       - name: Install optional runtime deps & linter
         run: python -m pip install --upgrade pip pillow ruff
 
-      - name: Lint Python critical errors (ruff)
-        shell: pwsh
-        run: ruff check --select E9,F63,F7,F82 core server adapters tests cli.py run_server.py build_exe.py
-
-      - name: Check JS adapter syntax
-        shell: pwsh
-        run: |
-          node --check adapters/tyrano/loader_template.js
-          node --check adapters/rpgmaker/loader_template.js
-
-      - name: Compile Python modules
-        shell: pwsh
-        run: python -m compileall -q core server adapters cli.py run_server.py build_exe.py
-
-      - name: Run Python unit tests
-        shell: pwsh
-        run: python -m unittest discover -s tests -v
-
-      - name: Build Vue 3 desktop frontend (vue-tsc + vite)
-        shell: pwsh
-        working-directory: desktop
-        run: |
-          npm ci
-          npm run build
-
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Check Tauri Rust shell (cargo check)
+      - name: Run unified verification suite
         shell: pwsh
-        working-directory: desktop/src-tauri
-        run: |
-          New-Item -ItemType Directory -Force -Path binaries | Out-Null
-          New-Item -ItemType File -Force -Path binaries/kotodeck-server-x86_64-pc-windows-msvc.exe | Out-Null
-          cargo check
+        run: ./scripts/check.ps1 -Full
