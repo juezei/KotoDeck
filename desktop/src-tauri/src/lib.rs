@@ -148,6 +148,21 @@ pub fn run() {
             }
             let _tray = tray_builder.build(app)?;
 
+            // The disposable release runner requests the same graceful exit as the tray.
+            if let Some(path) = std::env::var_os("KOTODECK_RELEASE_PROBE") {
+                let signal = std::path::PathBuf::from(path);
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    for _ in 0..600 {
+                        if signal.is_file() {
+                            handle.exit(0);
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                });
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {

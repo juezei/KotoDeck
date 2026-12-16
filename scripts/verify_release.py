@@ -5,7 +5,7 @@ Verifies:
    and clean process + TCP port release upon exit.
 2. NSIS installer installation, in-place upgrade, and uninstallation preserving user
    `projects/` data (either against a real NSIS setup.exe in an isolated sandbox dir
-   or via upgrade/uninstall simulation when no setup.exe is supplied).
+   or via simulation only with --use-python-server and no setup.exe).
 3. On any failure, persists a structured diagnostic report JSON and exits non-zero
    to block release publication.
 """
@@ -174,7 +174,7 @@ def verify_sidecar_lifecycle(
 def _seed_user_data(install_dir: Path) -> dict[str, str]:
     projects_dir = install_dir / "projects"
     demo_dir = projects_dir / "demo_work_123456"
-    vault_dir = projects_dir / "_saves_vault" / "demo_work_123456"
+    vault_dir = projects_dir / "_saves_vault"
     demo_dir.mkdir(parents=True, exist_ok=True)
     vault_dir.mkdir(parents=True, exist_ok=True)
 
@@ -200,7 +200,7 @@ def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> 
     projects_dir = install_dir / "projects"
     settings_file = projects_dir / "_settings.json"
     meta_file = projects_dir / "demo_work_123456" / "meta.json"
-    save_file = projects_dir / "_saves_vault" / "demo_work_123456" / "snap_01.zip"
+    save_file = projects_dir / "_saves_vault" / "snap_01.zip"
 
     if not settings_file.is_file() or settings_file.read_text(encoding="utf-8") != expected["settings"]:
         raise RuntimeError("User _settings.json was lost or corrupted")
@@ -210,45 +210,40 @@ def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> 
         raise RuntimeError("User save vault snapshot was lost or corrupted")
 
 
-def verify_installer_or_upgrade_flow(installer_path: Path | None = None) -> dict[str, Any]:
-    """Verify install -> upgrade -> uninstall preserving `projects/` in an isolated sandbox directory."""
+def verify_installer_or_upgrade_flow(installer_path=None, previous_path=None, previous_version='', *, simulate=False):
+    from core.common import APP_VERSION
+    from core.runtime.updater import is_newer
+    from scripts.installed_app import APP, SERVER, UNINSTALL, check_layout, verify_desktop, wait_until
+
     with tempfile.TemporaryDirectory(prefix="kotodeck_rel_install_") as tmp:
         sandbox = Path(tmp) / "KotoDeckApp"
-        sandbox.mkdir(parents=True, exist_ok=True)
+        sandbox.mkdir()
+        if not simulate:
+            if os.name != 'nt':
+                raise RuntimeError('NSIS verification requires Windows')
+            for exe in (installer_path, previous_path):
+                if not exe or not exe.is_file() or not exe.stat().st_size:
+                    raise RuntimeError(f'Missing or empty installer: {exe}')
+            old = previous_version.lstrip('vV')
+            if not old or not is_newer(APP_VERSION, old) or previous_path.samefile(installer_path):
+                raise RuntimeError('Provide a distinct older NSIS installer and its version')
 
-        if installer_path is not None:
-            if os.name != "nt":
-                return {"status": "skipped", "reason": "NSIS installer execution requires Windows"}
-            if not installer_path.is_file() or installer_path.stat().st_size <= 0:
-                raise RuntimeError(f"Installer not found or empty: {installer_path}")
+            def install(exe, version):
+                subprocess.run([str(exe.resolve()), '/S', f'/D={sandbox}'], check=True, timeout=120)
+                check_layout(sandbox, version)
 
-            # 1. Fresh silent install into isolated sandbox
-            r1 = subprocess.run([str(installer_path), "/S", f"/D={sandbox}"], timeout=120)
-            if r1.returncode != 0:
-                raise RuntimeError(f"NSIS initial install failed with exit code {r1.returncode}")
-
-            # 2. Seed user data and perform in-place upgrade
+            install(previous_path, old)
             expected = _seed_user_data(sandbox)
-            r2 = subprocess.run([str(installer_path), "/S", f"/D={sandbox}"], timeout=120)
-            if r2.returncode != 0:
-                raise RuntimeError(f"NSIS in-place upgrade failed with exit code {r2.returncode}")
+            install(installer_path, APP_VERSION)
             _assert_user_data_preserved(sandbox, expected)
-
-            # 3. Silent uninstall (_?= makes NSIS uninstaller synchronous) and verify user data preserved
-            uninstaller = sandbox / "uninstall.exe"
-            if uninstaller.is_file():
-                r3 = subprocess.run([str(uninstaller), "/S", f"_?={sandbox}"], timeout=120)
-                if r3.returncode != 0:
-                    raise RuntimeError(f"NSIS uninstall failed with exit code {r3.returncode}")
+            verify_desktop(sandbox, APP_VERSION, is_port_open, terminate_process_tree)
+            subprocess.run([str(sandbox / UNINSTALL), '/S', f'_?={sandbox}'], check=True, timeout=120)
+            wait_until(lambda: not any((sandbox / name).exists() for name in (APP, SERVER)),
+                       'Uninstall left desktop or Sidecar binaries', 10)
             _assert_user_data_preserved(sandbox, expected)
-            return {
-                "status": "passed",
-                "mode": "real_nsis_installer",
-                "installer": str(installer_path),
-                "user_data_preserved": True,
-            }
+            return {'status': 'passed', 'mode': 'real_nsis_installer', 'from': old,
+                    'to': APP_VERSION, 'user_data_preserved': True, 'desktop_exit': True}
 
-        # Simulated install -> upgrade -> uninstall lifecycle + NSIS script verification
         from core.runtime.updater import schedule_nsis_upgrade
 
         exe_file = sandbox / "kotodeck-desktop.exe"
@@ -291,16 +286,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--installer", type=Path, default=None, help="Path to NSIS setup.exe for sandbox install test")
     parser.add_argument("--installer-glob", type=str, default="", help="Glob pattern to locate NSIS setup.exe")
     parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR, help="Directory for diagnostic reports")
+    parser.add_argument('--previous-installer', type=Path)
+    parser.add_argument('--previous-version', default='')
     args = parser.parse_args(argv)
 
     installer_path: Path | None = args.installer
     if installer_path is None and args.installer_glob:
         matches = sorted(glob.glob(args.installer_glob))
-        if not matches:
+        if len(matches) != 1:
             report = {
                 "status": "failed",
                 "failed_step": "locate_installer",
-                "error": f"No installer matched glob: {args.installer_glob}",
+                "error": f"Expected exactly one installer matching glob: {args.installer_glob}",
             }
             rpath = write_diagnostic_report(args.report_dir, report)
             print(f"[FAIL] Release verification blocked. Diagnostic saved: {rpath}", file=sys.stderr)
@@ -324,7 +321,14 @@ def main(argv: list[str] | None = None) -> int:
             cmd = [str(sc)]
 
         results["checks"]["sidecar"] = verify_sidecar_lifecycle(cmd)
-        results["checks"]["install_upgrade_uninstall"] = verify_installer_or_upgrade_flow(installer_path)
+        if not args.use_python_server:
+            from core.common import APP_VERSION
+            if results['checks']['sidecar']['version'] != APP_VERSION:
+                raise RuntimeError('Sidecar version differs from release')
+        results['checks']['install_upgrade_uninstall'] = verify_installer_or_upgrade_flow(
+            installer_path, args.previous_installer, args.previous_version,
+            simulate=args.use_python_server and not installer_path,
+        )
         results["status"] = "passed"
         print(f"[OK] Release acceptance verification passed: {json.dumps(results['checks'], ensure_ascii=False)}")
         return 0

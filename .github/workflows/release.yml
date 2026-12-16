@@ -76,8 +76,30 @@ jobs:
 
       - name: Release acceptance gate (Sidecar, NSIS install/upgrade/uninstall, port cleanup)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          $current = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$current") { throw 'Tag/version mismatch' }
+          $releases = gh release list --exclude-drafts --limit 100 --json tagName | ConvertFrom-Json
+          $previous = $null
+          foreach ($release in $releases) {
+            $tag = $release.tagName
+            if ($tag -notmatch '^v\d+\.\d+\.\d+(-[a-zA-Z]+\.\d+)?$') { continue }
+            if ([semver]$tag.Substring(1) -ge [semver]$current) { continue }
+            $assets = (gh release view $tag --json assets | ConvertFrom-Json).assets
+            if (@($assets | Where-Object { $_.name -like '*x64*setup.exe' }).Count -eq 1) {
+              $previous = $tag
+              break
+            }
+          }
+          if (!$previous) { throw 'No older published x64 NSIS release for upgrade verification' }
+          gh release download $previous -p '*x64*setup.exe' -D "$env:RUNNER_TEMP/previous"
+          if ($LASTEXITCODE) { throw 'Previous installer download failed' }
+          $old = Get-Item "$env:RUNNER_TEMP/previous/*setup.exe"
+          Remove-Item Env:GH_TOKEN
           python scripts/verify_release.py `
+            --previous-installer "$($old.FullName)" --previous-version "$previous" `
             --sidecar "desktop/src-tauri/binaries/kotodeck-server-x86_64-pc-windows-msvc.exe" `
             --installer-glob "desktop/src-tauri/target/release/bundle/nsis/*-setup.exe" `
             --report-dir "dist/release-diagnostics"
