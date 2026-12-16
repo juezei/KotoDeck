@@ -307,3 +307,43 @@ export function importMissedTexts(projectId: string) {
     }
   )
 }
+
+export interface MetadataCandidate {
+  source: 'local' | 'dlsite' | 'bangumi' | 'vndb' | string
+  external_id: string
+  rj_code?: string
+  title_zh?: string
+  original_title?: string
+  canonical_title?: string
+  developer?: string
+  aliases?: string[]
+  cover_url?: string
+}
+
+export function searchProjectMetadata(
+  projectId: string,
+  payload: { query?: string; rj_code?: string; sources?: string[] }
+) {
+  return apiRequest<{
+    results: MetadataCandidate[]
+    errors: Record<string, string>
+    query: string
+    rj_code: string
+  }>(`/api/projects/${encodeURIComponent(projectId)}/metadata-search`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function applyProjectMetadata(
+  projectId: string,
+  payload: MetadataCandidate & { apply_cover?: boolean }
+) {
+  return apiRequest<{
+    result: { ok: boolean; cover?: string; cover_error?: string }
+    project: ProjectSummary
+  }>(`/api/projects/${encodeURIComponent(projectId)}/metadata-apply`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}

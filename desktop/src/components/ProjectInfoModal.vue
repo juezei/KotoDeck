@@ -22,6 +22,7 @@ import {
   updateProjectMeta,
   upgradeProjectVersion,
 } from '@/api/projects'
+import ProjectMetadataLookup from '@/components/ProjectMetadataLookup.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
@@ -53,6 +54,13 @@ const savingMeta = ref(false)
 const coverBusy = ref(false)
 const upgrading = ref(false)
 const importingMissed = ref(false)
+
+function syncFromProject(p: ProjectSummary) {
+  nameInput.value = p.name || ''
+  titleZhInput.value = p.title_zh || ''
+  originalTitleInput.value = p.original_title || ''
+  aliasesInput.value = (p.aliases || []).join(', ')
+}
 
 async function handleSaveMeta() {
   if (!nameInput.value.trim() && !titleZhInput.value.trim()) {
@@ -304,7 +312,10 @@ async function handleImportMissed() {
           </div>
         </section>
 
-        <!-- 2. 多版本安装管理 -->
+        <!-- 2. 多源元数据刮削（本地库 / DLsite / Bangumi / VNDB） -->
+        <ProjectMetadataLookup :project="project" @applied="syncFromProject" />
+
+        <!-- 3. 多版本安装管理 -->
         <ProjectVersionsSection :project="project" />
 
         <!-- 3. 封面管理 -->

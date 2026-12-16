@@ -447,6 +447,34 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "parsed": parsed,
                 }
 
+        # L3.5: 查询本地游戏名称库（game_catalog.db）通过中译名/原名/别名桥接匹配
+        try:
+            from core.library.catalog import get_default_catalog
+            cat_hits = get_default_catalog().lookup_by_alias(parsed.get("canonical_name") or os.path.basename(abs_dir))
+            if cat_hits:
+                cat_keys = set()
+                for item in cat_hits:
+                    for al in [item.get("canonical_title"), item.get("title_zh"), *(item.get("aliases") or [])]:
+                        if isinstance(al, str) and al.strip():
+                            k = normalize_title_key(al)
+                            if k:
+                                cat_keys.add(k)
+                for p in projects:
+                    if cat_keys & _project_title_keys(p):
+                        disp = cat_hits[0].get("title_zh") or cat_hits[0].get("canonical_title") or parsed["canonical_name"]
+                        return {
+                            "matched": True,
+                            "match_type": "catalog_alias",
+                            "confidence": 0.90,
+                            "project": p,
+                            "reason": f"命中本地游戏名称库别名关联（{disp}）",
+                            "fingerprint": hard_fp,
+                            "content_sig": dir_sig,
+                            "parsed": parsed,
+                        }
+        except Exception:
+            pass
+
     # 弱兜底：目录名去版本号后指纹一致
     if hard_fp and ":dir:" in hard_fp:
         for p in projects:

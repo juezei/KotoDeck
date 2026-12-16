@@ -6,10 +6,10 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1-dev`（Phase 1 ~ 4 + 专项 A + 专项 B 一期完成）
-- **当前阶段**：专项 B 二期（本地游戏名称库与外部元数据补全） / 发版实测 `v0.10.0-beta.1`
+- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1-dev`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期全部完成）
+- **当前阶段**：发版实测 `v0.10.0-beta.1` / Backlog 按需演进
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 55/55 全部通过，0 ResourceWarning）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 58/58 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -77,12 +77,12 @@
 - [x] **Runtime 安全边界加固**：拦截外部 `http(s)://` 网页 Origin（403 且不输出 CORS `*`）；新增单游戏独立 `runtime_token` 隔离（阻止跨游戏越权）并写入挂载模板。
 - [x] **离线感知与警告清零**：前端 `app.ts` 连续 3 次心跳失败自动标离线并提供底栏重连；清理 `adapters/` 与测试中所有 `ResourceWarning`；新增 `tests/test_stability_v010.py`（52/52 全通过）。
 
-### 专项 B：游戏作品化与多版本自动归类
+### 专项 B：游戏作品化与多版本自动归类（已完成）
 - [x] **一期**：新增 `core/library/name_parser.py` 多段名称清洗与版本号/渠道/平台/RJ 号解析（防续作号误合并）；升级 `identity.py` 四层识别；`meta.json` 平滑扩展 `title_zh` / `original_title` / `aliases` / `installations[]` 多版本共存与切换；前端游戏库/工作台/信息弹窗全面支持（拆分 `ProjectVersionsSection.vue`）；新增 `tests/test_work_versions.py`（55/55 全通过）。
-- [ ] **二期**：内置轻量本地 `game_catalog.db` 并接入 DLsite / VNDB / Bangumi 元数据补全。
+- [x] **二期**：内置轻量本地 SQLite 名称库 `core/library/catalog.py`（`game_catalog.db`）并联动 `identity.py` 跨中英文别名桥接识别；新增零第三方依赖的多源元数据刮削器 `core/library/metadata_scraper.py`（DLsite / Bangumi / VNDB）与安全封面下载；后端新增 `/metadata-search` 与 `/metadata-apply` 路由，前端落地 `ProjectMetadataLookup.vue`；新增 `tests/test_catalog_metadata.py`（58/58 全通过）。
 
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
-- [ ] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi / SteamGridDB 封面补全）
+- [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
 - [ ] 游玩时长数据看板（总时长排行、年度游玩热力图）
 - [ ] 更多引擎适配器扩展（如 Wolf RPG、吉里吉里）
 - [ ] CI 流程增加静态检查（Python `ruff` + 前端 `vue-tsc`）
@@ -90,6 +90,15 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 B 第二期（本地 `game_catalog.db` 与 DLsite/Bangumi/VNDB 多源刮削）
+- **做了什么**：
+  - 新增 `core/library/catalog.py`（SQLite WAL 作品/别名/外部 ID 三表），自动沉淀用户编辑与刮削确认的作品信息，并接入 `identity.py` 实现跨中英文名/别名桥接匹配（L3.5）。
+  - 新增 `core/library/metadata_scraper.py` 并发聚合本地库 + DLsite（RJ 号）+ Bangumi（中文译名）+ VNDB（视觉小说原名/译名/社团），并提供安全封面下载器（仅 http/https、10MB 上限、魔数校验）。
+  - 后端 `routes_projects.py` 新增 `/api/projects/<id>/metadata-search` 与 `/metadata-apply`；前端新增 `ProjectMetadataLookup.vue`（237 行）嵌入信息弹窗，支持候选预览与一键应用（含封面/仅名称）。
+  - 新增 `tests/test_catalog_metadata.py`，全量测试 **58/58 通过**，前端 `vue-tsc && vite build` 零报错，同步更新 `ADR-006`。
+- **核心改动文件**：`core/library/{catalog,metadata_scraper,identity,project}.py`、`server/routes_projects.py`、`desktop/src/{api/client,api/projects,components/ProjectMetadataLookup,components/ProjectInfoModal}.*`、`tests/test_catalog_metadata.py`、`docs/DECISIONS.md`。
+- **下一步**：升级版本至 `v0.10.0-beta.1`，推送标签触发云端构建并下载安装包至 `D:\KotoDeck` 实机验收专项 A + 专项 B 全部能力。
 
 ### [2026-12-16] 完成专项 B 第一期（游戏作品化、中文译名/原名与多版本共存归类）
 - **做了什么**：

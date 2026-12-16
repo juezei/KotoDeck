@@ -343,6 +343,7 @@ class Project:
             "name": m.get("name", self.id),
             "title_zh": m.get("title_zh", ""),
             "original_title": m.get("original_title", ""),
+            "developer": m.get("developer", ""),
             "aliases": m.get("aliases") if isinstance(m.get("aliases"), list) else [],
             "rj_code": m.get("rj_code", ""),
             "installations": insts,

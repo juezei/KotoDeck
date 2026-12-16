@@ -63,11 +63,10 @@
 
 ---
 
-## ADR-006：游戏库向“作品 + 多版本安装”平滑演进（专项 B 一期）
+## ADR-006：游戏库向“作品 + 多版本安装 + 本地名称库”平滑演进（专项 B 一期 & 二期）
 - **日期**：2026-12-16
-- **状态**：已采纳（一期已落地）
-- **背景**：同款游戏不同版本目录（如 `ScarletLaw-standard-0.4.2-pc`、`ScarletLaw-0.4.1-pc`、`【PC】Scarlet Law`）在原模型下只能覆盖迁址，无法在同一作品下共存，且缺少中文译名/原名/别名体系。
+- **状态**：已采纳（一期与二期全部落地）
+- **背景**：同款游戏不同版本目录（如 `ScarletLaw-standard-0.4.2-pc`、`ScarletLaw-0.4.1-pc`、`【PC】Scarlet Law`）在原模型下只能覆盖迁址，无法在同一作品下共存，且缺少中文译名/原名/别名体系与多源元数据自动补全。
 - **决策**：
-  - 在现有 `meta.json` 上平滑扩展 `title_zh`、`original_title`、`aliases`、`rj_code` 与 `installations[]` 多版本列表，当前激活版本同步映射至顶层 `game_dir`/`exe_path`，100% 兼容现有词库与存档目录。
-  - 新增 `core/library/name_parser.py` 负责多段目录名清洗、版本号/渠道/平台/RJ 号提取（保留独立续作编号防误合并），升级 `identity.py` 四层识别（精确目录 → RJ 号 → 硬指纹 → 内容相似度 → 标准化标题/别名）。
-  - 后续二期再逐步沉淀本地 `game_catalog.db` 与外部元数据补全（DLsite / VNDB / Bangumi）。
+  - **一期**：在现有 `meta.json` 上平滑扩展 `title_zh`、`original_title`、`developer`、`aliases`、`rj_code` 与 `installations[]` 多版本列表，当前激活版本同步映射至顶层 `game_dir`/`exe_path`，100% 兼容现有词库与存档目录；新增 `core/library/name_parser.py` 负责多段目录名清洗与版本/渠道/平台/RJ 号提取。
+  - **二期**：新增轻量本地 SQLite 名称库 `core/library/catalog.py`（`<PROJECTS_DIR>/_catalog/game_catalog.db`）沉淀作品/别名/外部 ID 映射，并接入 `identity.py` 实现跨中英文名/别名桥接识别；新增零重依赖多源刮削器 `core/library/metadata_scraper.py`（DLsite / Bangumi / VNDB）与安全封面下载器，用户在工作台一键应用元数据后自动反哺本地库，越用越准。

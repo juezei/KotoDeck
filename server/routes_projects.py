@@ -4,6 +4,8 @@ import shutil
 
 from adapters import BY_NAME, detect_adapter, get_adapter
 from core.identity import match_existing_project, scan_games_root
+from core.library.catalog import get_default_catalog
+from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.process_manager import GAME_PROCESSES
 from core.project import (
     Project,
@@ -234,6 +236,84 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         handler._send_json(400, {"error": f"不支持的版本操作：{sub_act}"})
         return True
 
+    if action == "metadata-search":
+        m = proj.meta
+        q = str(body.get("query") or "").strip()
+        if not q:
+            q = (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
+        rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()
+        sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+        res = search_metadata(query=q, rj_code=rj, sources=sources, catalog=get_default_catalog())
+        handler._send_json(200, res)
+        return True
+
+    if action == "metadata-apply":
+        m = proj.meta
+        upd = {}
+        tzh = str(body.get("title_zh") or "").strip()
+        orig = str(body.get("original_title") or body.get("canonical_title") or "").strip()
+        dev = str(body.get("developer") or "").strip()
+        rj = str(body.get("rj_code") or "").strip().upper()
+        if tzh:
+            upd["title_zh"] = tzh
+        if orig:
+            upd["original_title"] = orig
+        if dev:
+            upd["developer"] = dev
+        if rj:
+            upd["rj_code"] = rj
+
+        aliases = list(m.get("aliases") or [])
+        for al in body.get("aliases") or []:
+            s = str(al).strip()
+            if s and s not in aliases:
+                aliases.append(s)
+        for cand in (orig, tzh):
+            if cand and cand not in aliases:
+                aliases.append(cand)
+        if aliases:
+            upd["aliases"] = aliases
+
+        ext_ids = dict(m.get("external_ids") or {}) if isinstance(m.get("external_ids"), dict) else {}
+        src_name = str(body.get("source") or "").strip().lower()
+        ext_id = str(body.get("external_id") or "").strip()
+        if src_name and ext_id and src_name != "local":
+            ext_ids[src_name] = ext_id
+        if rj:
+            ext_ids.setdefault("dlsite", rj)
+        if ext_ids:
+            upd["external_ids"] = ext_ids
+
+        if upd:
+            proj.save_meta(**upd)
+
+        cover_downloaded = ""
+        cover_error = ""
+        cover_url = str(body.get("cover_url") or "").strip()
+        if bool(body.get("apply_cover", True)) and cover_url:
+            try:
+                cover_downloaded = download_cover_to_project(proj, cover_url)
+            except Exception as e:
+                cover_error = str(e)
+
+        try:
+            get_default_catalog().record_from_project(proj)
+        except Exception:
+            pass
+
+        handler._send_json(
+            200,
+            {
+                "result": {
+                    "ok": True,
+                    "cover": cover_downloaded,
+                    "cover_error": cover_error,
+                },
+                "project": proj.stats(),
+            },
+        )
+        return True
+
     if action == "update-meta":
         upd = {}
         if "name" in body and str(body["name"]).strip():
@@ -242,6 +322,8 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             upd["title_zh"] = str(body["title_zh"] or "").strip()
         if "original_title" in body:
             upd["original_title"] = str(body["original_title"] or "").strip()
+        if "developer" in body:
+            upd["developer"] = str(body["developer"] or "").strip()
         if "rj_code" in body:
             upd["rj_code"] = str(body["rj_code"] or "").strip().upper()
         if "aliases" in body and isinstance(body["aliases"], list):
@@ -272,6 +354,11 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             upd["play_status"] = body["play_status"]
         if upd:
             proj.save_meta(**upd)
+            if any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "developer")):
+                try:
+                    get_default_catalog().record_from_project(proj)
+                except Exception:
+                    pass
         handler._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
         return True
 

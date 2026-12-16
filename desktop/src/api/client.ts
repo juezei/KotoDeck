@@ -30,6 +30,7 @@ export interface ProjectSummary {
   name: string
   title_zh?: string
   original_title?: string
+  developer?: string
   aliases?: string[]
   rj_code?: string
   installations?: InstallationItem[]

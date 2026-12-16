@@ -1,0 +1,306 @@
+"""多源游戏元数据刮削器（DLsite / VNDB / Bangumi）与安全封面下载器。
+
+零第三方网络依赖，全部使用 Python 标准库 urllib 实现，默认带超时与容错降级。
+"""
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from core.common import APP_VERSION
+
+USER_AGENT = f"KotoDeck/{APP_VERSION} (https://github.com/juezei/KotoDeck)"
+MAX_COVER_BYTES = 10 * 1024 * 1024
+_RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
+
+
+def _http_get_json(url: str, timeout: float = 8.0, headers: dict | None = None):
+    hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+    return json.loads(raw)
+
+
+def _http_post_json(url: str, payload: dict, timeout: float = 8.0, headers: dict | None = None):
+    hdrs = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    if headers:
+        hdrs.update(headers)
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+    return json.loads(raw)
+
+
+def _normalize_url(u: str) -> str:
+    s = str(u or "").strip()
+    if s.startswith("//"):
+        return "https:" + s
+    return s
+
+
+def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
+    """按 DLsite 作品号（RJ/VJ/BJ）抓取官方公开 JSON 元数据。"""
+    m = _RJ_RE.search(str(rj_code or ""))
+    if not m:
+        return []
+    code = m.group(1).upper()
+    last_err = None
+    data = None
+    for area in ("maniax", "home", "pro"):
+        url = f"https://www.dlsite.com/{area}/api/=/product.json?workno={urllib.parse.quote(code)}"
+        try:
+            res = _http_get_json(url, timeout=timeout)
+            if isinstance(res, list) and res and isinstance(res[0], dict):
+                data = res[0]
+                break
+        except Exception as e:
+            last_err = e
+            continue
+    if not data:
+        if last_err:
+            raise last_err
+        return []
+
+    work_name = str(data.get("work_name") or "").strip()
+    maker = str(data.get("maker_name") or "").strip()
+    img_main = data.get("image_main") if isinstance(data.get("image_main"), dict) else {}
+    cover = _normalize_url(img_main.get("url") or "")
+    if not cover:
+        img_thumb = str(data.get("image_thumb") or "")
+        cover = _normalize_url(img_thumb)
+
+    return [
+        {
+            "source": "dlsite",
+            "external_id": code,
+            "rj_code": code,
+            "title_zh": "",
+            "original_title": work_name,
+            "canonical_title": work_name,
+            "developer": maker,
+            "aliases": [code, work_name] if work_name else [code],
+            "cover_url": cover,
+        }
+    ]
+
+
+def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
+    """调用 VNDB Kana 公开 API 按标题搜索视觉小说元数据（免 Key）。"""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    payload = {
+        "filters": ["search", "=", q],
+        "fields": "id,title,alttitle,titles.lang,titles.title,image.url,developers.name",
+        "results": max(1, min(12, int(limit))),
+    }
+    res = _http_post_json("https://api.vndb.org/kana/vn", payload, timeout=timeout)
+    items = res.get("results") if isinstance(res, dict) else []
+    out = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        vid = str(it.get("id") or "").strip()
+        title_en = str(it.get("title") or "").strip()
+        alt = str(it.get("alttitle") or "").strip()
+        title_zh = ""
+        aliases = []
+        for t in it.get("titles") or []:
+            if not isinstance(t, dict):
+                continue
+            tt = str(t.get("title") or "").strip()
+            lang = str(t.get("lang") or "").strip().lower()
+            if not tt:
+                continue
+            if tt not in aliases:
+                aliases.append(tt)
+            if not title_zh and lang in ("zh-hans", "zh", "zh-hant"):
+                title_zh = tt
+        if title_en and title_en not in aliases:
+            aliases.append(title_en)
+        if alt and alt not in aliases:
+            aliases.append(alt)
+        devs = [
+            str(d.get("name") or "").strip()
+            for d in (it.get("developers") or [])
+            if isinstance(d, dict) and d.get("name")
+        ]
+        img = it.get("image") if isinstance(it.get("image"), dict) else {}
+        out.append(
+            {
+                "source": "vndb",
+                "external_id": vid,
+                "rj_code": "",
+                "title_zh": title_zh,
+                "original_title": alt or title_en,
+                "canonical_title": title_en or alt,
+                "developer": " / ".join(devs[:2]),
+                "aliases": aliases[:12],
+                "cover_url": _normalize_url(img.get("url") or ""),
+            }
+        )
+    return out
+
+
+def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
+    """调用 Bangumi 番组计划 v0 搜索接口（type=4 游戏，免 Key，重点补全中文译名）。"""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    payload = {
+        "keyword": q,
+        "filter": {"type": [4]},
+    }
+    url = f"https://api.bgm.tv/v0/search/subjects?limit={max(1, min(12, int(limit)))}"
+    res = _http_post_json(url, payload, timeout=timeout)
+    items = res.get("data") if isinstance(res, dict) else []
+    out = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        bid = str(it.get("id") or "").strip()
+        name = str(it.get("name") or "").strip()
+        name_cn = str(it.get("name_cn") or "").strip()
+        imgs = it.get("images") if isinstance(it.get("images"), dict) else {}
+        cover = _normalize_url(imgs.get("large") or imgs.get("common") or imgs.get("medium") or "")
+        aliases = [x for x in (name, name_cn) if x]
+        out.append(
+            {
+                "source": "bangumi",
+                "external_id": bid,
+                "rj_code": "",
+                "title_zh": name_cn,
+                "original_title": name,
+                "canonical_title": name or name_cn,
+                "developer": "",
+                "aliases": aliases,
+                "cover_url": cover,
+            }
+        )
+    return out
+
+
+def search_metadata(
+    query: str = "",
+    rj_code: str = "",
+    sources: list[str] | None = None,
+    catalog=None,
+    timeout: float = 8.0,
+) -> dict:
+    """聚合本地名称库与外部多源（DLsite / VNDB / Bangumi）候选元数据。"""
+    q = str(query or "").strip()
+    rj = str(rj_code or "").strip().upper()
+    if not rj and q:
+        m = _RJ_RE.search(q)
+        if m:
+            rj = m.group(1).upper()
+
+    wanted = [s.strip().lower() for s in (sources or ["local", "dlsite", "bangumi", "vndb"]) if s]
+    results = []
+    errors = {}
+
+    # 1. 本地名称库（毫秒级响应）
+    if "local" in wanted and catalog is not None:
+        try:
+            for item in catalog.search(query=q, rj_code=rj, limit=8):
+                results.append(
+                    {
+                        "source": "local",
+                        "external_id": item["id"],
+                        "rj_code": item.get("rj_code", ""),
+                        "title_zh": item.get("title_zh", ""),
+                        "original_title": item.get("original_title", ""),
+                        "canonical_title": item.get("canonical_title", ""),
+                        "developer": item.get("developer", ""),
+                        "aliases": item.get("aliases", []),
+                        "cover_url": item.get("cover_url", ""),
+                    }
+                )
+        except Exception as e:
+            errors["local"] = str(e)
+
+    # 2. 并发拉取外部数据源
+    tasks = {}
+    if "dlsite" in wanted and rj:
+        tasks["dlsite"] = lambda: scrape_dlsite(rj, timeout=timeout)
+    if "bangumi" in wanted and q:
+        tasks["bangumi"] = lambda: scrape_bangumi(q, timeout=timeout)
+    if "vndb" in wanted and q:
+        tasks["vndb"] = lambda: scrape_vndb(q, timeout=timeout)
+
+    if tasks:
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            futs = {pool.submit(fn): name for name, fn in tasks.items()}
+            for fut in as_completed(futs):
+                name = futs[fut]
+                try:
+                    items = fut.result() or []
+                    results.extend(items)
+                except Exception as e:
+                    errors[name] = str(e)
+
+    return {"results": results, "errors": errors, "query": q, "rj_code": rj}
+
+
+def _detect_image_ext(data: bytes, content_type: str = "", url: str = "") -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return ".webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    ct = (content_type or "").lower()
+    if "png" in ct:
+        return ".png"
+    if "jpeg" in ct or "jpg" in ct:
+        return ".jpg"
+    if "webp" in ct:
+        return ".webp"
+    ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
+    if ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+        return ".jpg" if ext == ".jpeg" else ext
+    return ""
+
+
+def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0) -> str:
+    """安全下载远程封面图到项目目录（仅允许 http/https，限制 10MB，校验图片格式）。"""
+    url = _normalize_url(cover_url)
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("封面 URL 必须为合法的 http/https 地址")
+
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        ctype = resp.headers.get("Content-Type", "")
+        raw = resp.read(MAX_COVER_BYTES + 1)
+    if len(raw) > MAX_COVER_BYTES:
+        raise ValueError("远程封面体积超过 10MB 上限")
+    ext = _detect_image_ext(raw, ctype, url)
+    if not ext:
+        raise ValueError("远程资源不是有效的图片格式")
+
+    old = proj.cover_path()
+    if old and os.path.isfile(old):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    fname = f"cover{ext}"
+    dst = os.path.join(proj.dir, fname)
+    with open(dst, "wb") as f:
+        f.write(raw)
+    proj.save_meta(cover=fname, cover_url_remote=url)
+    return fname
