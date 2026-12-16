@@ -5,12 +5,13 @@ Measures wall-clock latency (ms) and peak Python heap memory (MiB) across
 1. Bulk dictionary import (`CacheStore.update_many`)
 2. Indexed lookup & stats (`CacheStore.get`, `get_many`, `Project.stats`)
 3. Incremental translation job planning (`build_jobs` with 95% cache hit rate)
-4. Cold project listing (`list_projects` startup metadata & coverage scan)
+4. Project listing (`list_projects` startup metadata & coverage scan)
 """
 from __future__ import annotations
 
 import argparse
 import gc
+import math
 import json
 import os
 import platform
@@ -128,7 +129,7 @@ def run_scale_benchmark(size: int) -> dict[str, Any]:
             jobs, incr_ms, incr_mem = _measure_step(_do_incremental)
             queued_items = sum(int(j.get("size") or 0) for j in jobs)
 
-            # 4. Cold startup project listing
+            # 4. Project listing in the benchmark process, excluding desktop startup
             listed, startup_ms, startup_mem = _measure_step(list_projects)
 
             return {
@@ -169,12 +170,18 @@ def check_against_thresholds(report: dict[str, Any], baseline_cfg: dict[str, Any
     failures: list[str] = []
     thresholds = baseline_cfg.get("thresholds") or {}
     measured = report.get("benchmarks") or {}
-    for size_key, limits in thresholds.items():
-        if size_key not in measured:
+    if not measured or not thresholds:
+        return ['Empty benchmark report or thresholds']
+    for size_key, actual in measured.items():
+        limits = thresholds.get(size_key)
+        if not limits or not isinstance(actual, dict):
+            failures.append(f'scale={size_key} missing thresholds or results')
             continue
-        actual = measured[size_key]
         for metric_name, max_allowed in limits.items():
-            val = float(actual.get(metric_name, 0.0))
+            val = actual.get(metric_name)
+            if any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in (val, max_allowed)):
+                failures.append(f'scale={size_key} missing or invalid metric/limit: {metric_name}')
+                continue
             if val > float(max_allowed):
                 failures.append(
                     f"scale={size_key} {metric_name}: {val} exceeds threshold {max_allowed}"
@@ -195,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     sizes = [int(x.strip()) for x in args.sizes.split(",") if x.strip()]
+    if not sizes or any(n <= 0 for n in sizes):
+        parser.error('Expected positive benchmark sizes')
     report = run_benchmark_suite(sizes)
 
     if args.output_json is not None:
@@ -206,6 +215,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.baseline_json is not None:
         cfg = json.loads(args.baseline_json.read_text(encoding="utf-8"))
         failures = check_against_thresholds(report, cfg)
+        for size in sizes:
+            if str(size) not in report.get('benchmarks', {}):
+                failures.append(f'Missing requested scale {size}')
         if failures:
             print("[FAIL] Performance regression detected:", file=sys.stderr)
             for f in failures:

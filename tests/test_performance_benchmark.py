@@ -28,6 +28,12 @@ class TestPerformanceBenchmark(unittest.TestCase):
         failures = benchmark_performance.check_against_thresholds(report, cfg)
         self.assertEqual(failures, [], f"10k benchmark exceeded thresholds: {failures}")
 
+    def test_missing_or_invalid_metrics_are_not_zero(self):
+        cfg = {'thresholds': {'10000': {'import_ms': 1200}}}
+        for sample in ({}, {'import_ms': float('nan')}, {'import_ms': -1}, {'import_ms': None}):
+            self.assertTrue(benchmark_performance.check_against_thresholds({'benchmarks': {'10000': sample}}, cfg))
+        self.assertTrue(benchmark_performance.check_against_thresholds({'benchmarks': {}}, cfg))
+
     def test_threshold_checker_flags_regression(self):
         fake_report = {
             "benchmarks": {

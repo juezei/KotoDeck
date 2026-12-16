@@ -4,6 +4,8 @@
 
 ---
 
+`startup_list_ms` 保留历史字段名，仅测量当前进程的 `list_projects()`。它不包含桌面初始化、Sidecar 启动和窗口渲染。指定 `--baseline-json` 时，所选规模必须有阈值，缺失、非数值、负数或非有限指标均导致检查失败。
+
 ## 1. 基准硬件与运行环境
 
 - **测量日期**：`2026-12-16`
@@ -26,8 +28,8 @@
 | **按需查询峰值堆内存** (`lookup_peak_mib`) | `tracemalloc` Python 堆峰值 | `5.21 MiB` | `25.0 MiB` |
 | **增量任务准备耗时** (`incremental_ms`) | 加载缓存并切分 500 条新增句 `build_jobs()` | `209.22 ms` | `1,200.0 ms` |
 | **增量任务峰值堆内存** (`incremental_peak_mib`) | `tracemalloc` Python 堆峰值 | `3.18 MiB` | `20.0 MiB` |
-| **冷启动列表耗时** (`startup_list_ms`) | `list_projects()` 统计词库覆盖率 | `221.72 ms` | `1,500.0 ms` |
-| **冷启动列表峰值堆内存** (`startup_list_peak_mib`) | `tracemalloc` Python 堆峰值 | `4.98 MiB` | `25.0 MiB` |
+| **项目列表耗时** (`startup_list_ms`) | `list_projects()` 统计词库覆盖率 | `221.72 ms` | `1,500.0 ms` |
+| **项目列表峰值堆内存** (`startup_list_peak_mib`) | `tracemalloc` Python 堆峰值 | `4.98 MiB` | `25.0 MiB` |
 
 ### 2.2 100,000 条词库规模（10 万条）
 
@@ -39,8 +41,8 @@
 | **按需查询峰值堆内存** (`lookup_peak_mib`) | `tracemalloc` Python 堆峰值 | `50.05 MiB` | `150.0 MiB` |
 | **增量任务准备耗时** (`incremental_ms`) | 加载缓存并切分 5,000 条新增句 `build_jobs()` | `1,699.01 ms` | `8,000.0 ms` |
 | **增量任务峰值堆内存** (`incremental_peak_mib`) | `tracemalloc` Python 堆峰值 | `34.67 MiB` | `120.0 MiB` |
-| **冷启动列表耗时** (`startup_list_ms`) | `list_projects()` 统计词库覆盖率 | `1,518.28 ms` | `8,000.0 ms` |
-| **冷启动列表峰值堆内存** (`startup_list_peak_mib`) | `tracemalloc` Python 堆峰值 | `49.98 MiB` | `150.0 MiB` |
+| **项目列表耗时** (`startup_list_ms`) | `list_projects()` 统计词库覆盖率 | `1,518.28 ms` | `8,000.0 ms` |
+| **项目列表峰值堆内存** (`startup_list_peak_mib`) | `tracemalloc` Python 堆峰值 | `49.98 MiB` | `150.0 MiB` |
 
 ---
 
