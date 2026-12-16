@@ -6,8 +6,8 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期全部完成）
-- **当前阶段**：发版实测 `v0.10.0-beta.1` / Backlog 按需演进
+- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.2`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期 + 自动更新全部完成）
+- **当前阶段**：发版实测 `v0.10.0-beta.2` / Backlog 按需演进
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
 - **回归测试命令**：`python -m unittest discover -s tests -v`（当前 61/61 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
