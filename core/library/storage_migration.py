@@ -6,6 +6,7 @@ import os
 import shutil
 import sqlite3
 import time
+import uuid
 from typing import Callable
 
 from core.common import load_json, save_json
@@ -35,7 +36,7 @@ class MigrationVerificationError(RuntimeError):
 
 
 def _ts_tag() -> str:
-    return f"{int(time.time())}_{os.getpid()}"
+    return f"{time.time_ns()}_{uuid.uuid4().hex}"
 
 
 def backup_sqlite_consistent(db_path: str, from_version: int) -> str:
@@ -65,20 +66,25 @@ def backup_file_consistent(file_path: str, tag: str = "pre") -> str:
     return bak_path
 
 
-def restore_file_from_backup(target_path: str, backup_path: str) -> None:
-    """将目标文件（含可能残留的 SQLite -wal/-shm）恢复到备份快照。"""
-    for suffix in ("-wal", "-shm"):
-        side = target_path + suffix
-        if os.path.exists(side):
-            try:
-                os.remove(side)
-            except OSError:
-                pass
-    if backup_path and os.path.isfile(backup_path):
-        os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-        shutil.copy2(backup_path, target_path)
-    elif os.path.exists(target_path):
-        os.remove(target_path)
+def restore_file_from_backup(target_path: str, backup_path: str, *, existed=True) -> None:
+    if existed and (not backup_path or not os.path.isfile(backup_path)):
+        raise MigrationVerificationError(f"缺少恢复备份，保留当前文件：{target_path}")
+    staged = target_path + '.restore.' + uuid.uuid4().hex
+    try:
+        if existed:
+            os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
+            shutil.copy2(backup_path, staged)
+        if target_path.endswith('.db'):
+            for suffix in ('-wal', '-shm'):
+                if os.path.exists(target_path + suffix):
+                    os.remove(target_path + suffix)
+        if existed:
+            os.replace(staged, target_path)
+        elif os.path.isfile(target_path):
+            os.remove(target_path)
+    finally:
+        if os.path.isfile(staged):
+            os.remove(staged)
 
 
 def check_json_schema_version(data: dict, target: str, max_version: int) -> int:
@@ -158,7 +164,7 @@ def _run_sqlite_migration(
         finally:
             conn.close()
     except Exception:
-        restore_file_from_backup(db_path, backup_path)
+        restore_file_from_backup(db_path, backup_path, existed=existed_before)
         raise
 
     return {
@@ -308,6 +314,57 @@ def ensure_catalog_db_migrated(db_path: str, step_hook: Callable[[str], None] | 
     )
 
 
+def normalize_project_meta(raw):
+    """Populate the same v2 fields on first write and when upgrading old metadata."""
+    from core.library.name_parser import parse_release_name
+
+    m = dict(raw)
+    gdir = (m.get("game_dir") or "").strip()
+    raw_base = os.path.basename(gdir.rstrip("\\/")) if gdir else (m.get("name") or "")
+    parsed = parse_release_name(raw_base)
+    canon = (m.get("original_title") or parsed.get("canonical_name") or m.get("name") or raw_base).strip()
+
+    m.setdefault("title_zh", "")
+    m.setdefault("original_title", canon)
+    m.setdefault("developer", "")
+    aliases = list(m.get("aliases") or [])
+    for cand in (raw_base, canon):
+        c = str(cand or "").strip()
+        if c and c not in aliases and c not in (m.get("name"), m.get("title_zh"), m.get("original_title")):
+            aliases.append(c)
+    m["aliases"] = aliases
+    if parsed.get("rj_code") and not m.get("rj_code"):
+        m["rj_code"] = parsed["rj_code"]
+
+    insts = m.get("installations")
+    if not isinstance(insts, list) or not insts:
+        if gdir:
+            norm_dir = os.path.abspath(gdir)
+            inst_id = "inst_" + hashlib.sha1(os.path.normcase(norm_dir).encode("utf-8")).hexdigest()[:8]
+            m["installations"] = [
+                {
+                    "id": inst_id,
+                    "game_dir": norm_dir,
+                    "exe_path": m.get("exe_path", ""),
+                    "engine": m.get("engine", "unknown"),
+                    "version": parsed.get("version") or "",
+                    "edition": parsed.get("edition") or "",
+                    "platform": parsed.get("platform") or "",
+                    "label": os.path.basename(norm_dir),
+                    "added_at": int(m.get("created_at") or m.get("updated_at") or 0),
+                }
+            ]
+            m.setdefault("active_installation_id", inst_id)
+        else:
+            m["installations"] = []
+
+    if m['installations'] and not m.get('active_installation_id'):
+        active = next((i for i in m['installations'] if i.get('game_dir') == gdir), m['installations'][0])
+        m['active_installation_id'] = active['id']
+    m['schema_version'] = PROJECT_META_SCHEMA_VERSION
+    return m
+
+
 def migrate_project_meta_file(meta_path: str, step_hook: Callable[[str], None] | None = None) -> dict:
     """将旧版 meta.json 平滑升级到 schema_version=2（补全 installations[] 与作品字段），失败回滚。"""
     if not os.path.isfile(meta_path):
@@ -315,54 +372,15 @@ def migrate_project_meta_file(meta_path: str, step_hook: Callable[[str], None] |
 
     raw = load_json(meta_path, {})
     cur_ver = check_json_schema_version(raw, os.path.basename(meta_path), PROJECT_META_SCHEMA_VERSION)
-    if cur_ver == PROJECT_META_SCHEMA_VERSION and step_hook is None:
+    complete = (isinstance(raw.get('installations'), list)
+                and all(k in raw for k in ('aliases', 'developer', 'title_zh', 'original_title'))
+                and (not raw.get('game_dir') or (raw['installations'] and raw.get('active_installation_id'))))
+    if cur_ver == PROJECT_META_SCHEMA_VERSION and complete and step_hook is None:
         return {"migrated": False, "version": cur_ver, "backup_path": ""}
 
     backup_path = backup_file_consistent(meta_path, f"v{cur_ver}")
     try:
-        from core.library.name_parser import parse_release_name
-
-        m = dict(raw)
-        gdir = (m.get("game_dir") or "").strip()
-        raw_base = os.path.basename(gdir.rstrip("\\/")) if gdir else (m.get("name") or "")
-        parsed = parse_release_name(raw_base)
-        canon = (m.get("original_title") or parsed.get("canonical_name") or m.get("name") or raw_base).strip()
-
-        m.setdefault("title_zh", "")
-        if canon:
-            m.setdefault("original_title", canon)
-        m.setdefault("developer", "")
-        aliases = list(m.get("aliases") or [])
-        for cand in (raw_base, canon):
-            c = str(cand or "").strip()
-            if c and c not in aliases and c not in (m.get("name"), m.get("title_zh"), m.get("original_title")):
-                aliases.append(c)
-        m["aliases"] = aliases
-        if parsed.get("rj_code") and not m.get("rj_code"):
-            m["rj_code"] = parsed["rj_code"]
-
-        insts = m.get("installations")
-        if not isinstance(insts, list) or not insts:
-            if gdir:
-                norm_dir = os.path.abspath(gdir)
-                inst_id = "inst_" + hashlib.sha1(os.path.normcase(norm_dir).encode("utf-8")).hexdigest()[:8]
-                m["installations"] = [
-                    {
-                        "id": inst_id,
-                        "game_dir": norm_dir,
-                        "exe_path": m.get("exe_path", ""),
-                        "engine": m.get("engine", "unknown"),
-                        "version": parsed.get("version") or "",
-                        "edition": parsed.get("edition") or "",
-                        "platform": parsed.get("platform") or "",
-                        "label": os.path.basename(norm_dir),
-                        "added_at": int(m.get("created_at") or m.get("updated_at") or 0),
-                    }
-                ]
-                m.setdefault("active_installation_id", inst_id)
-            else:
-                m["installations"] = []
-
+        m = normalize_project_meta(raw)
         if step_hook:
             step_hook("meta_json:v2")
 
@@ -389,6 +407,9 @@ class CrossMediaJournal:
 
     def begin(self, target_paths: list[str]) -> "CrossMediaJournal":
         os.makedirs(self.project_dir, exist_ok=True)
+        from .recovery import digest
+        if os.path.exists(self.journal_path):
+            raise MigrationVerificationError('存在尚未恢复的操作日志，已暂停导入')
         for p in target_paths:
             ap = os.path.abspath(p)
             exists = os.path.isfile(ap)
@@ -397,9 +418,10 @@ class CrossMediaJournal:
                 self.backups[ap] = backup_sqlite_consistent(ap, 0) if ap.endswith(".db") else backup_file_consistent(ap, "journal")
             else:
                 self.backups[ap] = ""
+        self.hashes = {k: digest(v) for k, v in self.backups.items() if v}
         save_json(
             self.journal_path,
-            {"status": "in_progress", "operation": self.operation, "started_at": int(time.time()), "backups": self.backups, "existed": self.existed},
+            {"status": "in_progress", "operation": self.operation, "started_at": int(time.time()), "backups": self.backups, "existed": self.existed, "hashes": self.hashes},
         )
         return self
 
@@ -409,30 +431,12 @@ class CrossMediaJournal:
             os.remove(self.journal_path)
 
     def rollback(self) -> None:
-        for ap, bak in self.backups.items():
-            restore_file_from_backup(ap, bak if self.existed.get(ap) else "")
+        from .recovery import restore_all
+        restore_all(self.project_dir, self.backups, self.existed, self.hashes)
         if os.path.isfile(self.journal_path):
             os.remove(self.journal_path)
 
 
 def recover_interrupted_journal(project_dir: str) -> dict:
-    """检查项目目录是否存在未完成的跨介质更新日志；若有则自动回滚至一致状态。"""
-    jpath = os.path.join(os.path.abspath(project_dir), ".migration_journal.json")
-    if not os.path.isfile(jpath):
-        return {"recovered": False}
-    data = load_json(jpath, {})
-    if not isinstance(data, dict) or data.get("status") != "in_progress":
-        try:
-            os.remove(jpath)
-        except OSError:
-            pass
-        return {"recovered": False}
-
-    backups = data.get("backups") or {}
-    existed = data.get("existed") or {}
-    restored = []
-    for ap, bak in backups.items():
-        restore_file_from_backup(ap, bak if existed.get(ap) else "")
-        restored.append(ap)
-    os.remove(jpath)
-    return {"recovered": True, "operation": data.get("operation", "unknown"), "restored_files": restored}
+    from .recovery import recover_interrupted_journal as recover
+    return recover(project_dir)

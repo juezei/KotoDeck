@@ -174,6 +174,18 @@ class CacheStore:
                 )
         return self.load_dict() if return_dict else None
 
+    def restore_translation_entries(self, entries):
+        """Replace the non-OCR dictionary and reset the context layer under the import journal."""
+        self._ensure_init()
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute("DELETE FROM entries WHERE source != 'ocr'")
+            conn.execute("DELETE FROM context_entries")
+            conn.executemany(
+                'INSERT INTO entries(src,dst,source,status,updated_at) VALUES(?,?,?,?,?)',
+                [(row['src'], row['dst'], row['source'], row['status'], now) for row in entries],
+            )
+
     def replace_all(self, mapping, default_source="imported"):
         """全量同步映射（兼容旧 save_cache），保留未变化条目的 source/status 元数据。"""
         self._ensure_init()

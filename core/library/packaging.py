@@ -4,6 +4,9 @@ import os
 import time
 import zipfile
 import zlib
+import uuid
+from .project_cache import get_cache_lock
+from .recovery import importing
 
 from adapters import RENPY_BUILTIN_ZH
 from core.common import APP_VERSION, RESOURCE_DIR, load_json, save_json, validate
@@ -142,6 +145,11 @@ def export_standalone_patch(proj, out_zip=None):
 
 def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="ntpack"):
     """导出 .ntpack 译文包（词库+来源/锁定状态+上下文覆盖+人设+术语+三层规则+指纹），便于跨版本与社区共享。"""
+    with get_cache_lock(proj.id):
+        return _export_ntpack(proj, out_path, pack_label, pack_id, source_tag)
+
+
+def _export_ntpack(proj, out_path, pack_label, pack_id, source_tag):
     dst_path = out_path or os.path.join(proj.dir, f"{proj.id}.ntpack")
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
     cache = proj.load_cache(exclude_sources=("ocr",))
@@ -155,7 +163,7 @@ def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="nt
         }
         for s, d in cache.items()
     ]
-    ctx_entries = proj.list_context_entries(limit=10000)
+    ctx_entries = proj.list_context_entries(limit=-1)
     glossary = load_json(proj.glossary_path, [])
     terms = load_json(proj.terms_path, {})
     rules = load_rules(proj)
@@ -163,6 +171,7 @@ def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="nt
     now = int(time.time())
     manifest = {
         "format": "ntpack",
+        "complete_translation_snapshot": True,
         "format_version": NTPACK_FORMAT_VERSION,
         "app_version": APP_VERSION,
         "exported_at": now,
@@ -198,8 +207,46 @@ def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="nt
     }
 
 
-def import_ntpack(proj, pack_path, overwrite=False, step_hook=None):
-    """导入 .ntpack 译文包并无损合并词库、上下文覆盖、人设卡、术语表与三层规则（带跨介质回滚保护）。"""
+def _check_snapshot(manifest, entries, contexts, glossary, terms, rules, names):
+    required = {'entries.json', 'context_entries.json', 'glossary.json', 'terms.json', 'rules.json'}
+    if (not required.issubset(names) or manifest.get('format') != 'ntpack'
+            or manifest.get('format_version') != NTPACK_FORMAT_VERSION
+            or manifest.get('complete_translation_snapshot') is not True):
+        raise ValueError('此包不含完整快照标记或文件，旧包请使用合并导入')
+    if not isinstance(rules, dict) or not isinstance(terms, dict) or not isinstance(glossary, list):
+        raise ValueError('快照结构异常')
+    if not all(isinstance(row, dict) for row in glossary) or not all(isinstance(v, str) for v in terms.values()):
+        raise ValueError('快照角色或术语异常')
+    for rows, key in ((entries, 'src'), (contexts, 'context_hash')):
+        if not isinstance(rows, list):
+            raise ValueError('快照词条格式异常')
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k]
+                                                    for k in (key, 'src', 'dst', 'source', 'status')):
+                raise ValueError('快照词条缺少必要字段')
+            if row[key] in seen:
+                raise ValueError('快照包含重复词条')
+            seen.add(row[key])
+    for name, section in [('entries', entries), ('context_entries', contexts), ('terms', terms), ('glossary', glossary)]:
+        if (manifest.get('summary') or {}).get(name) != len(section):
+            raise ValueError('快照数量校验失败：' + name)
+
+
+def import_ntpack(proj, pack_path, overwrite=False, step_hook=None, *, mode=None, confirm_restore=False):
+    """Legacy overwrite means merge with replacement. Snapshot restore requires explicit consent."""
+    if mode is None:
+        mode = 'overwrite' if overwrite else 'merge'
+    if mode not in ('merge', 'overwrite', 'restore'):
+        raise ValueError('未知译文包导入模式')
+    if mode == 'restore' and confirm_restore is not True:
+        raise ValueError('完整恢复需要确认')
+    with importing(proj):
+        return _import_ntpack(proj, pack_path, mode, step_hook)
+
+
+def _import_ntpack(proj, pack_path, mode, step_hook):
+    overwrite = mode == 'overwrite'
     if not pack_path or not os.path.isfile(pack_path):
         raise ValueError("未找到指定的 .ntpack 译文包文件")
     with zipfile.ZipFile(pack_path, "r") as zf:
@@ -216,10 +263,30 @@ def import_ntpack(proj, pack_path, overwrite=False, step_hook=None):
         if isinstance(rules_in, dict):
             check_json_schema_version(rules_in, "ntpack/rules.json", 2)
 
+    backup_path = None
+    if mode == 'restore':
+        _check_snapshot(manifest, entries, ctx_in, glossary_in, terms_in, rules_in, names)
+        backup_path = os.path.join(proj.dir, 'before_restore_' + uuid.uuid4().hex + '.ntpack')
+        export_ntpack(proj, out_path=backup_path, pack_label='完整恢复前备份')
+
     journal = CrossMediaJournal(proj.dir, "import_ntpack").begin(
         [proj.cache_db_path, proj.terms_path, proj.glossary_path, proj.rules_path]
     )
     try:
+        if mode == 'restore':
+            proj.cache_store.restore_translation_entries(entries)
+            proj.cache_store.upsert_context_many(ctx_in, respect_locked=False)
+            if step_hook:
+                step_hook('ntpack:cache_written')
+            save_json(proj.terms_path, terms_in)
+            save_json(proj.glossary_path, glossary_in)
+            save_rules(proj, rules_in)
+            if step_hook:
+                step_hook('ntpack:json_written')
+            journal.commit()
+            return {'mode': mode, 'backup_path': backup_path, 'imported_entries': len(entries),
+                    'imported_terms': len(terms_in), 'imported_glossary': len(glossary_in),
+                    'format_version': manifest['format_version']}
         cur_cache = proj.load_cache()
         locked_in, normal_in = {}, {}
         for it in entries or []:
@@ -291,6 +358,7 @@ def import_ntpack(proj, pack_path, overwrite=False, step_hook=None):
         raise
 
     return {
+        "mode": mode,
         "imported_entries": len(normal_in) + len(locked_in),
         "imported_terms": added_terms,
         "imported_glossary": added_gloss,

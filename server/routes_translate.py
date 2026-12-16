@@ -171,7 +171,8 @@ def handle_project_translate_post(
         return True
 
     if action == "import-ntpack":
-        res = import_ntpack(proj, (body.get("path") or "").strip(), overwrite=bool(body.get("overwrite", False)))
+        res = import_ntpack(proj, (body.get("path") or "").strip(), overwrite=body.get("overwrite") is True,
+                            mode=body.get("mode"), confirm_restore=body.get("confirm_restore") is True)
         handler._send_json(200, {"result": res, "project": proj.stats()})
         return True
 

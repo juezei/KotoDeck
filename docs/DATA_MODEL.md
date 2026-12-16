@@ -47,9 +47,9 @@
 |---|---|---|---|---|
 | **作品、安装路径、版本 (`meta.json`)** | 作品级（1 作品 → N 安装版本） | 读：`Project.meta`、`stats()`、`identity.py`；写：`Project.save_meta()`、`add_or_update_installation()`、`activate_installation()` | 移除单个 `installation` 仅解绑该目录（至少保留 1 个）；删除整个 `project_id` 目录才清除作品与词库 | 切换激活版本仅更新顶层 `game_dir`/`exe_path` 与当前提取原文，绝不丢弃旧安装记录与已有词库 |
 | **玩家确认的人名、昵称、称呼 (`glossary.json` / `terms.json`)** | **默认归属作品**；外部 `.ntpack` 覆盖已存在项需显式 `overwrite=True` 确认 | 读：`translator.py`、`qa.py`、`packaging.py`；写：`routes_translate.py`、`profiler.py`、`term_extractor.py`、`import_ntpack()` | 删除单条仅影响后续提示词与 QA 校验，不自动清空已锁定正文 | 更换大模型、重译正文或跨版本升级后持续沿用人名与术语；非覆盖导入 `.ntpack` 时保留本地已确认名称 |
-| **旧 JSON、精修包、自主翻译 (`cache.db` + `.ntpack`)** | 译文方案级（`entries.source` 区分 `manual` / `llm` / `imported` / `google` / `ocr`；`.ntpack` 记录 `pack_id`、`pack_label`、`summary`） | 读：`CacheStore`、`export_ntpack()`；写：`update_cache()`、`import_ntpack()`、`import_any_dict()` | 导出 `.ntpack` 为只读快照；导入 `.ntpack` 前自动建立跨介质备份 | 非覆盖导入不覆盖已有译文与人工锁定；切换/恢复旧 `.ntpack` 可通过 `overwrite=True` 完整还原且带有中断回滚保护 |
+| **旧 JSON、精修包、自主翻译 (`cache.db` + `.ntpack`)** | 译文方案级（`entries.source` 区分 `manual` / `llm` / `imported` / `google` / `ocr`；`.ntpack` 记录 `pack_id`、`pack_label`、`summary`） | 读：`CacheStore`、`export_ntpack()`；写：`update_cache()`、`import_ntpack()`、`import_any_dict()` | 导出 `.ntpack` 为只读快照；导入 `.ntpack` 前自动建立跨介质备份 | 非覆盖导入不覆盖已有译文与人工锁定；`overwrite=True` 覆盖合并并保留包外键。完整恢复另需显式确认，见 4.4 |
 | **人工锁定、场景覆盖、校对历史 (`entries.status='locked'` & `context_entries`)** | 粒度隔离：**全局整句锁定** vs **场景上下文覆盖 (`context_hash`)** vs **人名/术语表** | 读：`resolve_translation()`、`SceneProofreader`；写：`update_cache()`、`update_context_cache()`、`delete_context_entry()` | 撤销单条 `context_entries`（`delete_context_entry`）仅回退该上下文译文，保留全局词库与其余场景修改 | 锁定人名（`glossary`/`terms`）不会锁定整句译文（正文仍可按新人名重译）；全局翻译绝不覆盖 `status='locked'` 或 `source='manual'` 条目 |
-| **原文、漏翻、存档快照 (`dialogue_contexts.json`、`ui_texts.json`、`nexttrans_missed.json`、`_saves_vault`)** | 关联当前激活安装版本与场景；存档快照归属 `project_id` 并记录 `game_version` | 读：`Project.stats()`、`saves.py`；写：`adapters/*.extract()`、`routes_translate.py`、`saves.py` | 重提原文仅刷新 `dialogue_contexts.json`/`ui_texts.json`，不删除 `cache.db` 历史译文 | 重新提取或版本升级后通过原文集合对比精确区分「真正新增句」「旧版漏翻（`runtime_missed`）」「文本变更句」与「已删除旧句」 |
+| **原文、漏翻、存档快照 (`dialogue_contexts.json`、`ui_texts.json`、`nexttrans_missed.json`、`_saves_vault`)** | 关联当前激活安装版本与场景；存档快照归属 `project_id` 并记录 `game_version` | 读：`Project.stats()`、`saves.py`；写：`adapters/*.extract()`、`routes_translate.py`、`saves.py` | 重提原文仅刷新 `dialogue_contexts.json`/`ui_texts.json`，不删除 `cache.db` 历史译文 | 目前按词库命中跳过已有原文。版本差异分类属于 A4 规划 |
 
 ---
 
@@ -69,15 +69,23 @@
 
 1. **只读版本预检**：打开任意 SQLite 库或 JSON/交换包前，先以只读方式探测版本；若高于当前软件支持版本，直接抛出 `HigherVersionDataError` 并提示升级 KotoDeck。
 2. **升级前一致性备份**：
-   - SQLite 数据库使用 `sqlite3.Connection.backup()` 在线备份 API 生成 `<db_path>.bak.v<from>_<ts>_<pid>`（确保 WAL 脏页完整落盘）。
-   - JSON 文件复制生成 `<json_path>.bak.v<from>_<ts>_<pid>`。
+   - SQLite 数据库使用 `sqlite3.Connection.backup()` 在线备份 API 生成 `<db_path>.bak.v<from>_<time_ns>_<uuid>`（确保 WAL 脏页完整落盘）。
+   - JSON 文件复制生成 `<json_path>.bak.v<from>_<time_ns>_<uuid>`。
 3. **分步迁移与审计**：每步 DDL/数据规范化在独立事务中执行，写入 `schema_migrations(from_version, to_version, note, applied_at)` 并递增 `PRAGMA user_version`。
 4. **迁移后校验与自动恢复**：执行 `PRAGMA integrity_check`、关键表存在性检查及版本号校验；任何一步抛出异常或校验失败时，自动关闭连接并从备份快照恢复原文件（同时清理残留 `-wal`/`-shm`）。
 
 ### 4.3 跨介质更新与中断恢复（`CrossMediaJournal`）
 
 - 当单次操作同时修改 SQLite（`cache.db`）与外部 JSON（`glossary.json`、`terms.json`、`rules.json`）时（如 `import_ntpack`），先通过 `CrossMediaJournal.begin()` 为所有目标文件建立一致性备份并写入 `<project_dir>/.migration_journal.json`（`status: "in_progress"`）。
-- 若操作正常完成，`commit()` 删除日志；若进程异常中断或中途报错，`rollback()` 或下次初始化 `Project(project_id)` 时的 `recover_interrupted_journal()` 会自动将全部关联文件回滚至操作前的一致性快照。
+- 同一进程同一项目的导入、词库读写和打开恢复共享可重入锁。导入中的重入读取不会触发恢复；独立进程仍须隔离数据根目录。
+- 成功提交删除日志。异常时先核对整组备份与目标，再恢复。新日志包含 SHA-256，旧日志兼容检查 SQLite 完整性或 JSON 可读性。缺失或损坏时停止，保留日志和当前文件，先复制整个项目目录再排查备份。
+- 项目打开和保存前检查 `meta.json`，补迁老文件及曾被标为 v2 的不完整记录。迁移前保留备份。
+
+### 4.4 译文包恢复边界
+
+`POST /api/projects/<id>/import-ntpack` 接受 `path`、`mode` 与 `confirm_restore`。默认 `merge` 保留原词条。`overwrite` 允许覆盖冲突（含锁定），保留包外数据。历史 `overwrite=true` 对应后者。
+
+`restore` 要求 `confirm_restore=true` 和 `complete_translation_snapshot=true` 的完整包，先另存 `before_restore_<uuid>.ntpack`，响应 `backup_path` 指向该备份。覆盖全局译文、来源、锁定、全部场景、角色、术语和规则。保留图片 OCR 全局词条，游戏文件和存档不在恢复范围。需要撤销时对备份执行同一恢复流程。旧版包可能截断场景条目，仍支持两种合并，不可用于完整恢复。
 
 ---
 

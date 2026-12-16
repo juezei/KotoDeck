@@ -338,10 +338,10 @@ export function exportNtpack(projectId: string) {
   )
 }
 
-export function importNtpack(projectId: string, path: string, overwrite = false) {
+export function importNtpack(projectId: string, path: string, mode: 'merge' | 'overwrite' | 'restore' = 'merge', confirmRestore = false) {
   return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/import-ntpack`,
-    { method: 'POST', body: JSON.stringify({ path, overwrite }) }
+    { method: 'POST', body: JSON.stringify({ path, mode, confirm_restore: confirmRestore }) }
   )
 }
 

@@ -52,13 +52,25 @@ function handleExportNtpack() {
   })
 }
 
+const importMode = ref<'merge' | 'overwrite' | 'restore'>('merge')
+
 function handleImportNtpack() {
+  const mode = importMode.value
+  const { id, name } = props.project
   return runAction('ntpack_in', async () => {
     const picked = await browsePath('file')
     if (!picked.path) return
-    const res = await importNtpack(props.project.id, picked.path, false)
+    if (mode !== 'merge' && !await toast.confirm({
+      title: mode === 'restore' ? '完整恢复译文快照' : '覆盖合并译文',
+      message: `目标游戏：${name}\n文件：${picked.path}\n` + (mode === 'restore'
+        ? '将先备份，再替换词库、场景、角色、术语和规则。包外译文及人工锁定也会移除。'
+        : '同名词条（包括人工锁定）可能被替换，包外词条保留。'),
+      confirmText: mode === 'restore' ? '备份并恢复' : '确认覆盖',
+    })) return
+    importMode.value = 'merge'
+    const res = await importNtpack(id, picked.path, mode, mode === 'restore')
     if (res.project) app.upsertProject(res.project)
-    toast.success('已成功导入 .ntpack 译文包')
+    toast.success(res.result.backup_path ? `恢复完成，原方案备份在 ${res.result.backup_path}` : '已成功导入 .ntpack 译文包')
   })
 }
 
@@ -136,8 +148,16 @@ function handleOpenDir(which: 'game' | 'project') {
             <span>导入 / 导出 .ntpack 译文包</span>
           </div>
           <p class="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-            完整打包词库、人工锁定、角色人设、术语与规则，支持跨设备或跨版本无损迁移。
+            默认合并。完整恢复仅适用于带完整快照标记的新包，不含图片 OCR 全局词条。
           </p>
+          <label class="mt-3 flex items-center gap-2 text-xs">
+            导入方式
+            <select v-model="importMode" :disabled="busyKey !== null" class="rounded border p-1 dark:bg-zinc-900">
+              <option value="merge">合并导入</option>
+              <option value="overwrite">覆盖合并</option>
+              <option value="restore">完整恢复</option>
+            </select>
+          </label>
         </div>
         <div class="mt-4 flex items-center gap-2">
           <button

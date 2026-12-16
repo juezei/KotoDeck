@@ -47,8 +47,10 @@ class Project(ProjectInstallations, ProjectCache):
         self.id = validate_project_id(project_id, projects_dir=root)
         self.dir = os.path.realpath(os.path.join(root, self.id))
         os.makedirs(self.dir, exist_ok=True)
-        _sm.recover_interrupted_journal(self.dir)
         self.meta_path = os.path.join(self.dir, "meta.json")
+        with get_cache_lock(self.id):
+            _sm.recover_interrupted_journal(self.dir)
+            _sm.migrate_project_meta_file(self.meta_path)
         self.contexts_path = os.path.join(self.dir, "dialogue_contexts.json")
         self.ui_path = os.path.join(self.dir, "ui_texts.json")
         self.glossary_path = os.path.join(self.dir, "glossary.json")
@@ -68,14 +70,17 @@ class Project(ProjectInstallations, ProjectCache):
         return load_json(self.meta_path, {})
 
     def save_meta(self, **updates):
-        m = self.meta
-        _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
-        m.update(updates)
-        m.setdefault("id", self.id)
-        m["schema_version"] = _sm.PROJECT_META_SCHEMA_VERSION
-        m["updated_at"] = int(time.time())
-        save_json(self.meta_path, m)
-        return m
+        with get_cache_lock(self.id):
+            _sm.migrate_project_meta_file(self.meta_path)
+            m = self.meta
+            _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
+            m.update(updates)
+            m.setdefault("id", self.id)
+            if not os.path.isfile(self.meta_path):
+                m = _sm.normalize_project_meta(m)
+            m["updated_at"] = int(time.time())
+            save_json(self.meta_path, m)
+            return m
 
     def ensure_runtime_token(self) -> str:
         """获取或生成当前游戏的独立 Runtime Token（与全局管理 API_TOKEN 隔离）。"""
