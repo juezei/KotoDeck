@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：F1～F9、F11 已完成本地检查，产品增强可继续推进。
+- **当前阶段**：F1～F11 已完成本地检查，下一步推进 F12～F15。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，93 项 Python、1 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，95 项 Python、1 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -39,7 +39,8 @@
 - [x] **F8 · 前端交互**：完整检查运行 Vitest 和 Playwright。默认使用 Windows Edge，可用 `KOTODECK_BROWSER` 切换已安装的浏览器通道。测试使用本地 15420 端口及模拟 API。
 - [x] **F9 · 依赖与构建版本**：Windows Python 3.13 环境执行 `python -m pip install -r requirements-dev.txt`。CI 使用 Node 22、Rust stable，完整检查执行 `npm ci` 和 `cargo check --locked`。依赖升级单独提交，需重跑干净安装与完整检查。
 - [x] **F11 · 历史模块拆分**：保留兼容入口，补充 `tests/test_module_compatibility.py`。
-- [ ] **F10、F12～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
+- [x] **F10 · 提示词与质量**：新增 `core/translation/prompt_registry.py`（提示词版本注册表、每次执行记录模型/参数/提示词/词库版本至 `prompt_runs.json`、固定样本人名/控制符/返工率/费用对比评估）并接入 `translator.py` 与 `tests/test_prompt_versioning_and_eval.py`。
+- [ ] **F12～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -49,6 +50,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · F10 提示词版本化与离线质量评估
+- 新增 `core/translation/prompt_registry.py`，为翻译/人设/术语/精翻/校对提示词建立版本号与摘要，每次翻译记录模型、参数、提示词与术语表版本到 `prompt_runs.json`，并提供固定样本人名、控制符、返工率与估算费用对比评估。
+- `scripts/check.ps1` 通过 95 项 Python 单测、文件规模（128 文件）与架构边界（92 文件）检查。未连接真实付费模型执行在线基准。
 
 ### 2026-12-16 · F11 历史模块拆分
 - 分离作品指纹、安装版本、词库、存档、OCR 和翻译调度等职责，保留原函数体与旧导入路径。127 个文件检查通过，架构历史豁免为零。

@@ -306,6 +306,9 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         src_lang = detect_source_lang(samples)
     rules = load_rules(proj)
 
+    from core.translation.prompt_registry import append_prompt_run_record, build_run_provenance
+    provenance = build_run_provenance(proj, cfg, source_lang=src_lang)
+
     tr = Translator(proj, cfg, cache, hints, stop_event=stop_event, polished_set=polished_set, source_lang=src_lang, rules=rules)
     pool = ThreadPoolExecutor(max_workers=cfg.get("workers", 4))
     done = 0
@@ -347,7 +350,7 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             save_json(proj.failed_path, tr.failed)
         elif os.path.exists(proj.failed_path):
             os.remove(proj.failed_path)
-    return {
+    result_payload = {
         "translated": tr.translated,
         "failed": len(tr.failed),
         "google_fallback": len(tr.google_used),
@@ -356,7 +359,19 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         "usage": dict(tr.usage),
         "worker_errors": worker_errors,
         "partial_failure": bool(worker_errors or tr.failed),
+        "provenance": provenance,
     }
+    append_prompt_run_record(
+        proj,
+        provenance,
+        metrics={
+            "translated": tr.translated,
+            "failed": len(tr.failed),
+            "google_fallback": len(tr.google_used),
+            "usage": dict(tr.usage),
+        },
+    )
+    return result_payload
 
 
 def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto"):
