@@ -22,6 +22,7 @@ import {
   updateProjectMeta,
   upgradeProjectVersion,
 } from '@/api/projects'
+import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -33,6 +34,9 @@ const app = useAppStore()
 const toast = useToastStore()
 
 const nameInput = ref(props.project.name || '')
+const titleZhInput = ref(props.project.title_zh || '')
+const originalTitleInput = ref(props.project.original_title || '')
+const aliasesInput = ref((props.project.aliases || []).join(', '))
 const noteInput = ref(props.project.note || '')
 const playStatus = ref<PlayStatusKey>(normalizePlayStatus(props.project.play_status))
 const translationMode = ref<'auto' | 'official_zh'>(
@@ -51,14 +55,21 @@ const upgrading = ref(false)
 const importingMissed = ref(false)
 
 async function handleSaveMeta() {
-  if (!nameInput.value.trim()) {
+  if (!nameInput.value.trim() && !titleZhInput.value.trim()) {
     toast.info('游戏标题不能为空')
     return
   }
   savingMeta.value = true
   try {
+    const aliases = aliasesInput.value
+      .split(/[,，\n]+/)
+      .map((x) => x.trim())
+      .filter(Boolean)
     const res = await updateProjectMeta(props.project.id, {
-      name: nameInput.value.trim(),
+      name: (nameInput.value.trim() || titleZhInput.value.trim()),
+      title_zh: titleZhInput.value.trim(),
+      original_title: originalTitleInput.value.trim(),
+      aliases,
       note: noteInput.value,
       play_status: playStatus.value,
       translation_mode: translationMode.value,
@@ -206,12 +217,42 @@ async function handleImportMissed() {
           </div>
 
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label class="space-y-1 text-xs sm:col-span-2">
-              <span class="text-zinc-500">游戏标题</span>
+            <label class="space-y-1 text-xs">
+              <span class="text-zinc-500">中文译名（优先显示）</span>
+              <input
+                v-model="titleZhInput"
+                type="text"
+                placeholder="例如：猩红法则"
+                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              />
+            </label>
+
+            <label class="space-y-1 text-xs">
+              <span class="text-zinc-500">作品原名</span>
+              <input
+                v-model="originalTitleInput"
+                type="text"
+                placeholder="例如：Scarlet Law"
+                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              />
+            </label>
+
+            <label class="space-y-1 text-xs">
+              <span class="text-zinc-500">默认标题</span>
               <input
                 v-model="nameInput"
                 type="text"
                 class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              />
+            </label>
+
+            <label class="space-y-1 text-xs">
+              <span class="text-zinc-500">别名（用于多版本识别，逗号分隔）</span>
+              <input
+                v-model="aliasesInput"
+                type="text"
+                placeholder="ScarletLaw, 【PC】Scarlet Law"
+                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
               />
             </label>
 
@@ -263,7 +304,10 @@ async function handleImportMissed() {
           </div>
         </section>
 
-        <!-- 2. 封面管理 -->
+        <!-- 2. 多版本安装管理 -->
+        <ProjectVersionsSection :project="project" />
+
+        <!-- 3. 封面管理 -->
         <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">
           <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">封面管理</h4>
           <div class="flex flex-wrap items-center gap-4">

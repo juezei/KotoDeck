@@ -19,6 +19,7 @@ def get_cache_lock(project_id):
         return lk
 from core.cache_store import CacheStore
 from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
+from core.library.name_parser import parse_release_name
 
 
 def make_project_id(game_dir):
@@ -110,6 +111,158 @@ class Project:
             self.save_meta(runtime_token=tok)
         return tok
 
+    def get_installations(self) -> list[dict]:
+        """获取该作品下的所有本地版本安装记录（兼容未迁移的旧版 meta.json）。"""
+        m = self.meta
+        raw = m.get("installations")
+        if isinstance(raw, list) and raw:
+            return [dict(x) for x in raw if isinstance(x, dict) and x.get("game_dir")]
+        gdir = (m.get("game_dir") or "").strip()
+        if not gdir:
+            return []
+        parsed = parse_release_name(os.path.basename(os.path.abspath(gdir)))
+        return [
+            {
+                "id": _make_install_id(gdir),
+                "game_dir": os.path.abspath(gdir),
+                "exe_path": m.get("exe_path", ""),
+                "engine": m.get("engine", "unknown"),
+                "version": parsed.get("version") or "",
+                "edition": parsed.get("edition") or "",
+                "platform": parsed.get("platform") or "",
+                "label": os.path.basename(os.path.abspath(gdir)),
+                "added_at": int(m.get("created_at") or m.get("updated_at") or 0),
+            }
+        ]
+
+    def add_or_update_installation(
+        self,
+        game_dir: str,
+        exe_path: str = "",
+        engine: str = "",
+        version: str = "",
+        edition: str = "",
+        platform: str = "",
+        label: str = "",
+        activate: bool = True,
+    ) -> dict:
+        """在同一作品下新增或更新一个本地版本安装目录（不覆盖旧版本记录）。"""
+        from core.identity import compute_content_signature_from_dir
+
+        norm_dir = os.path.abspath(game_dir)
+        norm_key = os.path.normcase(norm_dir)
+        raw_base = os.path.basename(norm_dir.rstrip("\\/"))
+        parsed = parse_release_name(raw_base)
+        eng = engine or self.meta.get("engine", "unknown")
+        ver = version if version is not None and version != "" else (parsed.get("version") or "")
+        ed = edition if edition is not None and edition != "" else (parsed.get("edition") or "")
+        plat = platform if platform is not None and platform != "" else (parsed.get("platform") or "")
+        lbl = (label or raw_base).strip()
+        now = int(time.time())
+
+        insts = self.get_installations()
+        target = None
+        for item in insts:
+            if os.path.normcase(os.path.abspath(item["game_dir"])) == norm_key:
+                item["game_dir"] = norm_dir
+                if exe_path:
+                    item["exe_path"] = os.path.abspath(exe_path)
+                if eng:
+                    item["engine"] = eng
+                if ver:
+                    item["version"] = ver
+                if ed:
+                    item["edition"] = ed
+                if plat:
+                    item["platform"] = plat
+                if lbl:
+                    item["label"] = lbl
+                target = item
+                break
+
+        if target is None:
+            target = {
+                "id": _make_install_id(norm_dir),
+                "game_dir": norm_dir,
+                "exe_path": os.path.abspath(exe_path) if exe_path else "",
+                "engine": eng,
+                "version": ver,
+                "edition": ed,
+                "platform": plat,
+                "label": lbl,
+                "added_at": now,
+            }
+            insts.append(target)
+
+        m = self.meta
+        aliases = list(m.get("aliases") or [])
+        for cand in (raw_base, parsed.get("canonical_name") or ""):
+            c = cand.strip()
+            if c and c not in aliases and c not in (m.get("name"), m.get("title_zh"), m.get("original_title")):
+                aliases.append(c)
+
+        upd = {
+            "installations": insts,
+            "aliases": aliases,
+        }
+        if parsed.get("rj_code") and not m.get("rj_code"):
+            upd["rj_code"] = parsed["rj_code"]
+
+        if activate or len(insts) == 1:
+            fp = compute_game_fingerprint(norm_dir, eng) or m.get("fingerprint", "")
+            csig = compute_content_signature_from_dir(norm_dir, eng)
+            upd.update({
+                "active_installation_id": target["id"],
+                "game_dir": target["game_dir"],
+                "exe_path": target.get("exe_path", ""),
+                "engine": target.get("engine") or eng,
+                "fingerprint": fp,
+            })
+            if csig:
+                upd["content_sig"] = csig
+        elif not m.get("active_installation_id") and insts:
+            upd["active_installation_id"] = insts[0]["id"]
+
+        self.save_meta(**upd)
+        return target
+
+    def activate_installation(self, install_id: str) -> dict:
+        """切换当前作品激活的本地版本目录（同步顶层 game_dir/exe_path/engine）。"""
+        insts = self.get_installations()
+        target = next((x for x in insts if x.get("id") == install_id), None)
+        if not target:
+            raise ValueError(f"未找到指定版本安装记录：{install_id}")
+        self.save_meta(
+            installations=insts,
+            active_installation_id=target["id"],
+            game_dir=target["game_dir"],
+            exe_path=target.get("exe_path", ""),
+            engine=target.get("engine") or self.meta.get("engine", "unknown"),
+        )
+        return target
+
+    def remove_installation(self, install_id: str) -> dict:
+        """移除指定版本安装记录（至少保留 1 个版本；若移除当前激活版本则自动切换至剩余首个）。"""
+        insts = self.get_installations()
+        if len(insts) <= 1:
+            raise ValueError("至少需要保留一个本地版本记录（如需彻底移除请使用删除游戏）")
+        remaining = [x for x in insts if x.get("id") != install_id]
+        if len(remaining) == len(insts):
+            raise ValueError(f"未找到指定版本安装记录：{install_id}")
+        upd = {"installations": remaining}
+        if self.meta.get("active_installation_id") == install_id or not any(
+            x.get("id") == self.meta.get("active_installation_id") for x in remaining
+        ):
+            nxt = remaining[0]
+            upd.update({
+                "active_installation_id": nxt["id"],
+                "game_dir": nxt["game_dir"],
+                "exe_path": nxt.get("exe_path", ""),
+                "engine": nxt.get("engine") or self.meta.get("engine", "unknown"),
+            })
+        self.save_meta(**upd)
+        return {"removed": install_id, "remaining": len(remaining)}
+
     def save_cache(self, cache):
         with get_cache_lock(self.id):
             self.cache_store.replace_all(cache)
@@ -183,9 +336,18 @@ class Project:
         created = int(m.get("created_at") or upd or 0)
         first_l = int(m.get("first_launched_at") or 0)
         last_l = int(m.get("last_launched_at") or 0)
+        insts = self.get_installations()
+        active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
         return {
             "id": self.id,
             "name": m.get("name", self.id),
+            "title_zh": m.get("title_zh", ""),
+            "original_title": m.get("original_title", ""),
+            "aliases": m.get("aliases") if isinstance(m.get("aliases"), list) else [],
+            "rj_code": m.get("rj_code", ""),
+            "installations": insts,
+            "active_installation_id": active_inst_id,
+            "version_count": len(insts),
             "game_dir": m.get("game_dir", ""),
             "exe_path": m.get("exe_path", ""),
             "engine": m.get("engine", "unknown"),
@@ -225,6 +387,11 @@ class Project:
             return False
 
 
+def _make_install_id(game_dir: str) -> str:
+    norm = os.path.normcase(os.path.abspath(game_dir))
+    return "inst_" + hashlib.sha1(norm.encode("utf-8")).hexdigest()[:8]
+
+
 def _norm_fp_token(s):
     return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", str(s or "").lower())
 
@@ -247,12 +414,17 @@ def _iter_project_ids():
 
 
 def find_project_by_dir(game_dir):
-    norm = os.path.abspath(game_dir).lower()
+    norm = os.path.normcase(os.path.abspath(game_dir))
     for name in _iter_project_ids():
         p = Project(name)
-        g = (p.meta.get("game_dir") or "").strip()
-        if g and os.path.abspath(g).lower() == norm:
+        m = p.meta
+        g = (m.get("game_dir") or "").strip()
+        if g and os.path.normcase(os.path.abspath(g)) == norm:
             return p
+        for inst in (m.get("installations") or []):
+            ig = (inst.get("game_dir") or "").strip() if isinstance(inst, dict) else ""
+            if ig and os.path.normcase(os.path.abspath(ig)) == norm:
+                return p
     return None
 
 
@@ -353,8 +525,29 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
     fp = compute_game_fingerprint(norm_dir, engine_name)
     csig = compute_content_signature_from_dir(norm_dir, engine_name)
     if not os.path.exists(proj.meta_path):
+        raw_base = os.path.basename(norm_dir.rstrip("\\/"))
+        parsed = parse_release_name(raw_base)
+        canon = parsed.get("canonical_name") or raw_base
+        aliases = [raw_base] if raw_base and raw_base != canon else []
+        inst = {
+            "id": _make_install_id(norm_dir),
+            "game_dir": norm_dir,
+            "exe_path": os.path.abspath(exe_path) if exe_path else "",
+            "engine": engine_name,
+            "version": parsed.get("version") or "",
+            "edition": parsed.get("edition") or "",
+            "platform": parsed.get("platform") or "",
+            "label": raw_base,
+            "added_at": now,
+        }
         proj.save_meta(
-            name=os.path.basename(norm_dir.rstrip("\\/")),
+            name=canon,
+            title_zh="",
+            original_title=canon,
+            aliases=aliases,
+            rj_code=parsed.get("rj_code") or "",
+            installations=[inst],
+            active_installation_id=inst["id"],
             game_dir=norm_dir,
             exe_path=os.path.abspath(exe_path) if exe_path else "",
             engine=engine_name,

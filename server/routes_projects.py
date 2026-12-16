@@ -101,6 +101,22 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             else:
                 handler._send_json(400, {"error": "未识别出支持的游戏引擎，且目录中未找到 .exe 主程序"})
                 return True
+        attach_id = (body.get("attach_to_project_id") or "").strip()
+        if attach_id:
+            proj = Project(attach_id)
+            inst = proj.add_or_update_installation(
+                gdir,
+                exe_path=exe_path,
+                engine=ad.name,
+                version=str(body.get("version") or "").strip(),
+                edition=str(body.get("edition") or "").strip(),
+                platform=str(body.get("platform") or "").strip(),
+                activate=bool(body.get("activate", True)),
+            )
+            _ensure_auto_cover(proj, gdir)
+            save_settings_fn({"last_project_id": proj.id})
+            handler._send_json(200, {"project": proj.stats(), "attached": True, "installation": inst})
+            return True
         reloc_id = (body.get("relocate_project_id") or "").strip()
         if reloc_id:
             proj = relocate_project(Project(reloc_id), gdir, new_engine=ad.name, exe_path=exe_path)
@@ -118,6 +134,7 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
                     "match_type": m["match_type"],
                     "confidence": m["confidence"],
                     "reason": m["reason"],
+                    "parsed": m.get("parsed") or {},
                     "new_game_dir": os.path.abspath(gdir),
                     "new_exe_path": exe_path,
                     "engine": ad.name,
@@ -165,10 +182,76 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         handler._send_json(200, {"result": res, "project": proj.stats()})
         return True
 
+    if action == "installations":
+        sub_act = (body.get("action") or "").strip().lower()
+        if sub_act == "add":
+            raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
+            if not raw:
+                handler._send_json(400, {"error": "请选择新版本游戏目录或主程序"})
+                return True
+            exe_path = ""
+            if os.path.isfile(raw):
+                exe_path = os.path.abspath(raw)
+                new_dir = os.path.dirname(exe_path)
+            else:
+                new_dir = raw
+            if not os.path.isdir(new_dir):
+                handler._send_json(400, {"error": f"目录不存在：{new_dir}"})
+                return True
+            det = detect_adapter(new_dir)
+            new_eng = det.name if det else proj.meta.get("engine", "generic")
+            inst = proj.add_or_update_installation(
+                new_dir,
+                exe_path=exe_path,
+                engine=new_eng,
+                version=str(body.get("version") or "").strip(),
+                edition=str(body.get("edition") or "").strip(),
+                platform=str(body.get("platform") or "").strip(),
+                label=str(body.get("label") or "").strip(),
+                activate=bool(body.get("activate", True)),
+            )
+            _ensure_auto_cover(proj, new_dir)
+            handler._send_json(200, {"result": {"added": inst}, "project": proj.stats()})
+            return True
+        if sub_act == "activate":
+            iid = (body.get("install_id") or "").strip()
+            try:
+                inst = proj.activate_installation(iid)
+            except ValueError as e:
+                handler._send_json(400, {"error": str(e)})
+                return True
+            handler._send_json(200, {"result": {"activated": inst}, "project": proj.stats()})
+            return True
+        if sub_act == "remove":
+            iid = (body.get("install_id") or "").strip()
+            try:
+                res = proj.remove_installation(iid)
+            except ValueError as e:
+                handler._send_json(400, {"error": str(e)})
+                return True
+            handler._send_json(200, {"result": res, "project": proj.stats()})
+            return True
+        handler._send_json(400, {"error": f"不支持的版本操作：{sub_act}"})
+        return True
+
     if action == "update-meta":
         upd = {}
         if "name" in body and str(body["name"]).strip():
             upd["name"] = str(body["name"]).strip()
+        if "title_zh" in body:
+            upd["title_zh"] = str(body["title_zh"] or "").strip()
+        if "original_title" in body:
+            upd["original_title"] = str(body["original_title"] or "").strip()
+        if "rj_code" in body:
+            upd["rj_code"] = str(body["rj_code"] or "").strip().upper()
+        if "aliases" in body and isinstance(body["aliases"], list):
+            seen_a, clean_a = set(), []
+            for a in body["aliases"]:
+                as_ = str(a).strip()
+                if as_ and as_ not in seen_a:
+                    seen_a.add(as_)
+                    clean_a.append(as_)
+            upd["aliases"] = clean_a
         if "note" in body:
             upd["note"] = str(body["note"] or "")
         if "tags" in body and isinstance(body["tags"], list):

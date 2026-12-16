@@ -13,9 +13,28 @@ export interface HandshakeResponse {
   token?: string
 }
 
+export interface InstallationItem {
+  id: string
+  game_dir: string
+  exe_path?: string
+  engine?: string
+  version?: string
+  edition?: string
+  platform?: string
+  label?: string
+  added_at?: number
+}
+
 export interface ProjectSummary {
   id: string
   name: string
+  title_zh?: string
+  original_title?: string
+  aliases?: string[]
+  rj_code?: string
+  installations?: InstallationItem[]
+  active_installation_id?: string
+  version_count?: number
   engine: string
   game_dir: string
   total_lines?: number

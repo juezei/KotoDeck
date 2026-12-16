@@ -14,7 +14,11 @@ import {
 import { getCoverUrl, type ProjectSummary } from '@/api/client'
 import {
   deleteProject,
+  formatInstallLabel,
+  getProjectDisplayTitle,
+  getProjectSubtitle,
   launchProject,
+  manageProjectInstallations,
   mountProject,
   unmountProject,
   updateProjectMeta,
@@ -43,6 +47,7 @@ const activeTab = ref<TabKey>('pipeline')
 const launching = ref(false)
 const togglingMount = ref(false)
 const updatingStatus = ref(false)
+const switchingVersion = ref(false)
 const showInfoModal = ref(false)
 
 const tabs: { key: TabKey; label: string }[] = [
@@ -67,6 +72,24 @@ const progressPct = computed(() => {
 function formatHours(sec?: number): string {
   if (!sec || sec <= 0) return '0.0 小时'
   return `${(sec / 3600).toFixed(1)} 小时`
+}
+
+async function handleSwitchVersion(ev: Event) {
+  const installId = (ev.target as HTMLSelectElement).value
+  if (!installId) return
+  switchingVersion.value = true
+  try {
+    const res = await manageProjectInstallations(props.project.id, {
+      action: 'activate',
+      install_id: installId,
+    })
+    if (res.project) app.upsertProject(res.project)
+    toast.success('已切换当前运行版本目录')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '切换版本失败')
+  } finally {
+    switchingVersion.value = false
+  }
 }
 
 async function handleStatusChange(ev: Event) {
@@ -164,16 +187,38 @@ async function handleDeleteProject() {
           </div>
         </button>
 
-        <!-- 标题、状态与摘要 -->
+        <!-- 标题、原名、版本切换与摘要 -->
         <div class="min-w-0 flex-1 space-y-1.5">
           <div class="flex flex-wrap items-center gap-2">
-            <h1 class="truncate text-base font-semibold">{{ project.name }}</h1>
+            <h1 class="truncate text-base font-semibold">{{ getProjectDisplayTitle(project) }}</h1>
             <Star
               v-if="project.favorite"
               class="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400"
             />
             <span class="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
               {{ project.engine }}
+            </span>
+            <select
+              v-if="(project.installations?.length || 0) > 1"
+              :value="project.active_installation_id"
+              :disabled="switchingVersion"
+              aria-label="切换版本"
+              class="max-w-[200px] rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-700 outline-none focus:border-indigo-500 disabled:opacity-50 dark:text-indigo-300"
+              @change="handleSwitchVersion"
+            >
+              <option
+                v-for="inst in project.installations"
+                :key="inst.id"
+                :value="inst.id"
+              >
+                {{ formatInstallLabel(inst) }}
+              </option>
+            </select>
+            <span
+              v-else-if="project.installations?.[0]?.version"
+              class="rounded-md bg-indigo-500/10 px-2 py-0.5 font-mono text-[11px] text-indigo-600 dark:text-indigo-300"
+            >
+              v{{ project.installations[0].version }}
             </span>
             <span
               v-if="project.translation_mode === 'official_zh'"
@@ -193,6 +238,9 @@ async function handleDeleteProject() {
               </option>
             </select>
           </div>
+          <p v-if="getProjectSubtitle(project)" class="truncate text-xs text-zinc-400 dark:text-zinc-500">
+            {{ getProjectSubtitle(project) }}
+          </p>
           <p class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
             <span>游玩时长：{{ formatHours(project.play_seconds) }}</span>
             <span>·</span>

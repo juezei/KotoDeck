@@ -12,7 +12,13 @@ import {
   Star,
 } from 'lucide-vue-next'
 import { getCoverUrl, type ProjectSummary } from '@/api/client'
-import { browsePath, launchProject, openProject } from '@/api/projects'
+import {
+  browsePath,
+  getProjectDisplayTitle,
+  getProjectSubtitle,
+  launchProject,
+  openProject,
+} from '@/api/projects'
 import ScanModal from '@/components/ScanModal.vue'
 import {
   PLAY_STATUS_LIST,
@@ -86,7 +92,8 @@ const filteredProjects = computed(() => {
       }
     }
     if (!q) return true
-    const hay = `${p.name || ''} ${p.id || ''} ${p.game_dir || ''} ${p.note || ''}`.toLowerCase()
+    const aliasStr = Array.isArray(p.aliases) ? p.aliases.join(' ') : ''
+    const hay = `${p.title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.id || ''} ${p.game_dir || ''} ${p.note || ''}`.toLowerCase()
     return hay.includes(q)
   })
 })
@@ -110,18 +117,24 @@ async function handleAddSingleGame() {
     if (!picked.path) return
     const res = await openProject({ game_dir: picked.path })
     if (res.need_confirm && res.matched_project) {
+      const matchedName = getProjectDisplayTitle(res.matched_project)
+      const verHint = res.parsed?.version ? `（检测到版本 v${res.parsed.version}）` : ''
       const ok = await toast.confirm({
-        title: '检测到疑似同款游戏旧版本',
-        message: `${res.reason || '识别到已有项目'}。\n是否将其关联更新到已有项目「${res.matched_project.name}」？\n（点击取消将作为全新游戏单独入库）`,
-        confirmText: '关联升级',
+        title: '检测到疑似同一作品的不同版本',
+        message: `${res.reason || '识别到已有作品'}${verHint}。\n是否作为新版本归入作品「${matchedName}」（保留旧版本并共享词库）？\n（点击取消将作为全新作品单独入库）`,
+        confirmText: '归入同作品',
         cancelText: '单独入库',
       })
       const finalRes = ok
-        ? await openProject({ game_dir: picked.path, relocate_project_id: res.matched_project.id })
+        ? await openProject({ game_dir: picked.path, attach_to_project_id: res.matched_project.id })
         : await openProject({ game_dir: picked.path, force_new: true })
       if (finalRes.project) {
         app.upsertProject(finalRes.project)
-        toast.success(`已入库：${finalRes.project.name}`)
+        toast.success(
+          ok
+            ? `已作为新版本归入：${getProjectDisplayTitle(finalRes.project)}`
+            : `已入库：${getProjectDisplayTitle(finalRes.project)}`
+        )
       }
       return
     }
@@ -337,12 +350,20 @@ async function handleLaunch(p: ProjectSummary) {
             </span>
           </div>
 
-          <!-- 右上角：引擎徽章 -->
-          <span
-            class="absolute top-2 right-2 rounded-md bg-black/60 px-2 py-0.5 font-mono text-[11px] text-zinc-100 backdrop-blur-sm"
-          >
-            {{ proj.engine || 'unknown' }}
-          </span>
+          <!-- 右上角：引擎 + 多版本徽章 -->
+          <div class="absolute top-2 right-2 flex items-center gap-1">
+            <span
+              v-if="(proj.installations?.length || proj.version_count || 0) > 1"
+              class="rounded-md bg-indigo-600/85 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-sm"
+            >
+              {{ proj.installations?.length || proj.version_count }}版本
+            </span>
+            <span
+              class="rounded-md bg-black/60 px-2 py-0.5 font-mono text-[11px] text-zinc-100 backdrop-blur-sm"
+            >
+              {{ proj.engine || 'unknown' }}
+            </span>
+          </div>
 
           <!-- 悬停操作层 -->
           <div
@@ -370,8 +391,14 @@ async function handleLaunch(p: ProjectSummary) {
 
         <div class="space-y-1 p-3">
           <h2 class="line-clamp-2 text-sm font-medium leading-snug">
-            {{ proj.name }}
+            {{ getProjectDisplayTitle(proj) }}
           </h2>
+          <p
+            v-if="getProjectSubtitle(proj)"
+            class="truncate text-[11px] text-zinc-400 dark:text-zinc-500"
+          >
+            {{ getProjectSubtitle(proj) }}
+          </p>
           <p class="flex items-center gap-1.5 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
             <span>{{ formatHours(proj.play_seconds) }}</span>
             <span>·</span>

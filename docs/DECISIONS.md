@@ -63,10 +63,11 @@
 
 ---
 
-## ADR-006：游戏库向“作品 + 多版本安装”平滑演进（专项 B 规划）
+## ADR-006：游戏库向“作品 + 多版本安装”平滑演进（专项 B 一期）
 - **日期**：2026-12-16
-- **状态**：规划中
+- **状态**：已采纳（一期已落地）
 - **背景**：同款游戏不同版本目录（如 `ScarletLaw-standard-0.4.2-pc`、`ScarletLaw-0.4.1-pc`、`【PC】Scarlet Law`）在原模型下只能覆盖迁址，无法在同一作品下共存，且缺少中文译名/原名/别名体系。
 - **决策**：
-  - 在现有 `meta.json` 上平滑扩展 `title_zh`、`original_title`、`aliases` 与 `installations[]` 多版本列表，当前激活版本同步映射至顶层 `game_dir`/`exe_path`，100% 兼容现有词库与存档目录。
-  - 升级 `identity.py` 多段名称清洗、版本号提取与别名匹配评分，再逐步沉淀本地游戏名称库与外部元数据补全（DLsite / VNDB / Bangumi）。
+  - 在现有 `meta.json` 上平滑扩展 `title_zh`、`original_title`、`aliases`、`rj_code` 与 `installations[]` 多版本列表，当前激活版本同步映射至顶层 `game_dir`/`exe_path`，100% 兼容现有词库与存档目录。
+  - 新增 `core/library/name_parser.py` 负责多段目录名清洗、版本号/渠道/平台/RJ 号提取（保留独立续作编号防误合并），升级 `identity.py` 四层识别（精确目录 → RJ 号 → 硬指纹 → 内容相似度 → 标准化标题/别名）。
+  - 后续二期再逐步沉淀本地 `game_catalog.db` 与外部元数据补全（DLsite / VNDB / Bangumi）。

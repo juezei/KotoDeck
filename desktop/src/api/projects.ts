@@ -1,4 +1,24 @@
-import { apiRequest, type ProjectSummary } from './client'
+import { apiRequest, type InstallationItem, type ProjectSummary } from './client'
+
+export function getProjectDisplayTitle(p: ProjectSummary): string {
+  return (p.title_zh || '').trim() || p.name || p.id
+}
+
+export function getProjectSubtitle(p: ProjectSummary): string {
+  const main = getProjectDisplayTitle(p)
+  const orig = (p.original_title || '').trim()
+  if (orig && orig.toLowerCase() !== main.toLowerCase()) return orig
+  if (p.title_zh && p.name && p.name.toLowerCase() !== main.toLowerCase()) return p.name
+  return ''
+}
+
+export function formatInstallLabel(inst: InstallationItem): string {
+  const parts: string[] = []
+  if (inst.version) parts.push(`v${inst.version}`)
+  if (inst.edition) parts.push(inst.edition)
+  if (inst.platform) parts.push(inst.platform)
+  return parts.length > 0 ? parts.join(' · ') : inst.label || '未知版本'
+}
 
 export interface ScannedGameItem {
   game_dir: string
@@ -105,12 +125,16 @@ export function openProject(payload: {
   engine?: string
   force_new?: boolean
   relocate_project_id?: string
+  attach_to_project_id?: string
 }) {
   return apiRequest<{
     project?: ProjectSummary
+    attached?: boolean
+    relocated?: boolean
     need_confirm?: boolean
     matched_project?: ProjectSummary
     reason?: string
+    parsed?: { canonical_name?: string; version?: string; edition?: string; platform?: string }
     new_game_dir?: string
     new_exe_path?: string
     engine?: string
@@ -189,6 +213,10 @@ export function updateProjectMeta(
   projectId: string,
   patch: {
     name?: string
+    title_zh?: string
+    original_title?: string
+    aliases?: string[]
+    rj_code?: string
     note?: string
     tags?: string[]
     engine?: string
@@ -202,6 +230,22 @@ export function updateProjectMeta(
     {
       method: 'POST',
       body: JSON.stringify(patch),
+    }
+  )
+}
+
+export function manageProjectInstallations(
+  projectId: string,
+  payload:
+    | { action: 'add'; game_dir: string; version?: string; edition?: string; platform?: string; activate?: boolean }
+    | { action: 'activate'; install_id: string }
+    | { action: 'remove'; install_id: string }
+) {
+  return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/installations`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }
   )
 }

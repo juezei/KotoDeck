@@ -6,10 +6,10 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1-dev`（Phase 1 ~ 4 + 专项 A 稳定性加固完成）
-- **当前阶段**：专项 B — 游戏作品化、中文译名/原名与多版本自动归类
+- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1-dev`（Phase 1 ~ 4 + 专项 A + 专项 B 一期完成）
+- **当前阶段**：专项 B 二期（本地游戏名称库与外部元数据补全） / 发版实测 `v0.10.0-beta.1`
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 52/52 全部通过，0 ResourceWarning）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 55/55 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -77,8 +77,8 @@
 - [x] **Runtime 安全边界加固**：拦截外部 `http(s)://` 网页 Origin（403 且不输出 CORS `*`）；新增单游戏独立 `runtime_token` 隔离（阻止跨游戏越权）并写入挂载模板。
 - [x] **离线感知与警告清零**：前端 `app.ts` 连续 3 次心跳失败自动标离线并提供底栏重连；清理 `adapters/` 与测试中所有 `ResourceWarning`；新增 `tests/test_stability_v010.py`（52/52 全通过）。
 
-### 专项 B：游戏作品化与多版本自动归类（下一步）
-- [ ] **一期**：升级 `identity.py` 多段名称清洗、版本号/渠道解析、别名匹配评分；在 `meta.json` 平滑扩展 `title_zh` / `original_title` / `aliases` / `installations[]` 多版本列表，支持同一作品下多版本目录共存与切换（前端库卡片与工作台展示中文译名 + 原名 + 版本切换）。
+### 专项 B：游戏作品化与多版本自动归类
+- [x] **一期**：新增 `core/library/name_parser.py` 多段名称清洗与版本号/渠道/平台/RJ 号解析（防续作号误合并）；升级 `identity.py` 四层识别；`meta.json` 平滑扩展 `title_zh` / `original_title` / `aliases` / `installations[]` 多版本共存与切换；前端游戏库/工作台/信息弹窗全面支持（拆分 `ProjectVersionsSection.vue`）；新增 `tests/test_work_versions.py`（55/55 全通过）。
 - [ ] **二期**：内置轻量本地 `game_catalog.db` 并接入 DLsite / VNDB / Bangumi 元数据补全。
 
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
@@ -90,6 +90,15 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 B 第一期（游戏作品化、中文译名/原名与多版本共存归类）
+- **做了什么**：
+  - 新增 `core/library/name_parser.py` 多段目录名清洗与版本/渠道/平台/RJ 号解析（保留续作号防误合并），升级 `core/library/identity.py` 四层综合识别。
+  - 在 `core/library/project.py` 与 `server/routes_projects.py` 平滑扩展 `title_zh`、`original_title`、`aliases`、`rj_code` 与 `installations[]` 多版本管理（`/api/projects/open` 支持 `attach_to_project_id`，新增 `/api/projects/<id>/installations` 增/切/删接口）。
+  - 升级前端游戏库卡片（优先中文译名 + 次级原名 + `N版本` 徽章 + 归入同作品引导）、工作台版本下拉切换与信息弹窗（拆分 `ProjectVersionsSection.vue` 严守 500 行红线）。
+  - 新增 `tests/test_work_versions.py`（55/55 全通过），更新 `docs/DECISIONS.md`（ADR-006 已采纳）。
+- **核心改动文件**：`core/library/{name_parser,identity,project}.py`、`server/routes_projects.py`、`desktop/src/{api/client,api/projects,views/LibraryView,views/WorkbenchView,components/ProjectInfoModal,components/ProjectVersionsSection}.*`、`tests/test_work_versions.py`、`docs/DECISIONS.md`。
+- **下一步**：打包发布 `v0.10.0-beta.1` 安装包下到 `D:\KotoDeck` 实机体验，或继续推进专项 B 二期（`game_catalog.db` + DLsite/VNDB/Bangumi 元数据刮削）。
 
 ### [2026-12-16] 完成专项 A（v0.10.0-beta 稳定性与安全加固）
 - **做了什么**：
