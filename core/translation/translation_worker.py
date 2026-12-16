@@ -1,0 +1,111 @@
+"""Per-job prompt construction and contextual translation dispatch."""
+from .translation_jobs import _speaker_label
+
+
+class TranslationWorker:
+    def run(self, job):
+        kind = job["kind"]
+        if kind == "scene":
+            hist_n, look_n = self.cfg.get("history", 5), self.cfg.get("lookahead", 3)
+            for b in job["batches"]:
+                if not self._slot():
+                    return
+                seg, s, e = b["seg"], b["start"], b["end"]
+                win, hist = seg[s:e], seg[max(0, s - hist_n):s]
+                nxt = seg[e:e + look_n] if look_n > 0 else []
+                items, i2k = [], {}
+                for idx_in_win, row in enumerate(win):
+                    abs_idx = s + idx_in_win
+                    prev_s = seg[abs_idx - 1]["text"] if abs_idx > 0 else ""
+                    next_s = seg[abs_idx + 1]["text"] if abs_idx + 1 < len(seg) else ""
+                    spk = _speaker_label(row)
+                    ctx_meta = {
+                        "speaker": spk,
+                        "scene_id": job["label"],
+                        "prev_src": prev_s,
+                        "next_src": next_s,
+                        "scope": "dialogue" if spk else "narration",
+                    }
+                    if row["id"] in b["pending"] and not self.is_done(row["text"]):
+                        if not self.polish_all:
+                            ctx_hit = self.proj.resolve_cached(
+                                row["text"], speaker=spk, scene_id=job["label"],
+                                prev_src=prev_s, next_src=next_s,
+                                engine=self.engine or "", source_lang=self.source_lang,
+                            )
+                            if ctx_hit and ctx_hit.get("tier") in ("context_locked", "context_auto"):
+                                self.commit({row["text"]: ctx_hit["dst"]}, source=ctx_hit.get("source", "llm"))
+                                continue
+                        k = str(len(items) + 1)
+                        it = {"key": k, "src": row["text"], "_ctx": ctx_meta}
+                        if self.polish_all and self.get(row["text"]):
+                            it["old_dst"] = self.get(row["text"])
+                        items.append(it)
+                        i2k[row["id"]] = k
+                if not items:
+                    continue
+                chars, terms = self.hints.build(hist + win + nxt)
+                def _bp(ak, fb, hist=hist, win=win, nxt=nxt, b=b, i2k=i2k, chars=chars, terms=terms, items=items):
+                    p = {"scene": job["label"]}
+                    if b["branch"]: p["branch"] = b["branch"]
+                    if chars: p["characters"] = chars
+                    if terms: p["terms"] = terms
+                    if hist: p["previous_lines"] = [{"speaker": _speaker_label(h), "src": h["text"], "dst": self.get(h["text"]) or ""} for h in hist]
+                    old_map = {x["key"]: x.get("old_dst", "") for x in items}
+                    pre_map = {x["key"]: x.get("_pre_src", x["src"]) for x in items}
+                    lines = []
+                    for r in win:
+                        k, d = i2k.get(r["id"]), {"speaker": _speaker_label(r), "src": r["text"]}
+                        if k in ak:
+                            d["id"] = k
+                            d["src"] = pre_map.get(k, r["text"])
+                            if old_map.get(k): d["old_dst"] = old_map[k]
+                            if k in fb: d["last_error"] = fb[k]
+                        elif self.get(r["text"]):
+                            d["dst"] = self.get(r["text"])
+                        lines.append(d)
+                    p["lines"] = lines
+                    if nxt: p["next_lines"] = [{"speaker": _speaker_label(x), "src": x["text"]} for x in nxt]
+                    return p
+                sess_key = (job["label"], "polish" if self.polish_all else "translate")
+                self._translate_items(items, _bp, session_key=sess_key, batch_span=(s, e))
+        else:
+            if not self._slot():
+                return
+            if kind == "short_common":
+                items = []
+                for i, s in enumerate(job["items"]):
+                    if not self.is_done(s):
+                        it = {"key": str(len(items) + 1), "src": s}
+                        if self.polish_all and self.get(s): it["old_dst"] = self.get(s)
+                        items.append(it)
+                cat = "高频通用短句：请给出多场景通用的中性译法"
+            elif kind == "retranslate":
+                items = [{"key": str(i + 1), **x} for i, x in enumerate(job["items"])]
+                cat = "定向修正/润色：请按 last_error 修正或润色 old_dst，保留占位符与固定人名"
+            else:
+                items = []
+                for x in job["items"]:
+                    if not self.is_done(x["text"]):
+                        it = {"key": str(len(items) + 1), "src": x["text"], "type": x.get("type", "ui"), "_ctx": {"scope": "ui", "scene_id": job["label"]}}
+                        if self.polish_all and self.get(x["text"]): it["old_dst"] = self.get(x["text"])
+                        items.append(it)
+                cat = f"游戏界面 / 按钮 / 提示 ({job['label']})"
+            if not items:
+                return
+            chars, terms = self.hints.build([{"text": it["src"]} for it in items])
+            def _bp2(ak, fb, items=items, chars=chars, terms=terms, cat=cat):
+                lines = []
+                for it in items:
+                    if it["key"] not in ak: continue
+                    row = {"id": it["key"], "src": it.get("_pre_src", it["src"])}
+                    if it.get("type"): row["type"] = it["type"]
+                    if it.get("old_dst"): row["old_dst"] = it["old_dst"]
+                    err = fb.get(it["key"]) or it.get("issue")
+                    if err: row["last_error"] = err
+                    lines.append(row)
+                p = {"category": cat, "lines": lines}
+                if chars: p["characters"] = chars
+                if terms: p["terms"] = terms
+                return p
+            self._translate_items(items, _bp2)

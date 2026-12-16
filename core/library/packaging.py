@@ -5,7 +5,7 @@ import time
 import zipfile
 import zlib
 
-from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
+from adapters import RENPY_BUILTIN_ZH
 from core.common import APP_VERSION, RESOURCE_DIR, load_json, save_json, validate
 from core.library.storage_migration import (
     NTPACK_FORMAT_VERSION,

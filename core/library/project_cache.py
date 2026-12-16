@@ -1,0 +1,90 @@
+"""Serialized access to a project's global and context-specific cache."""
+import threading
+
+_CACHE_LOCKS = {}
+_CACHE_LOCKS_GUARD = threading.Lock()
+
+
+def get_cache_lock(project_id):
+    with _CACHE_LOCKS_GUARD:
+        lk = _CACHE_LOCKS.get(project_id)
+        if lk is None:
+            lk = threading.RLock()
+            _CACHE_LOCKS[project_id] = lk
+        return lk
+
+
+class ProjectCache:
+    def load_cache(self, exclude_sources=None):
+        with get_cache_lock(self.id):
+            return self.cache_store.load_dict(exclude_sources=exclude_sources)
+
+    def get_cached(self, src):
+        with get_cache_lock(self.id):
+            return self.cache_store.get(src)
+
+    def get_cached_many(self, sources):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_many(sources)
+
+    def count_cache(self):
+        with get_cache_lock(self.id):
+            return self.cache_store.count_entries()
+
+    def count_cached_sources(self, sources):
+        with get_cache_lock(self.id):
+            return self.cache_store.count_existing(sources)
+
+    def save_cache(self, cache):
+        with get_cache_lock(self.id):
+            self.cache_store.replace_all(cache)
+
+    def update_cache(self, mapping, source="llm", status="auto", respect_locked=False, return_dict=True):
+        if not mapping:
+            return self.load_cache() if return_dict else {}
+        with get_cache_lock(self.id):
+            return self.cache_store.update_many(
+                mapping,
+                source=source,
+                status=status,
+                respect_locked=respect_locked,
+                return_dict=return_dict,
+            )
+
+    def get_locked_keys(self):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_locked_keys()
+
+    def get_cache_meta(self):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_meta_map()
+    def resolve_cached(self, src, speaker="", scene_id="", prev_src="", next_src="", engine="", source_lang="", target_lang="zh-CN", exclude_sources=None):
+        with get_cache_lock(self.id):
+            return self.cache_store.resolve_translation(
+                src, speaker=speaker, scene_id=scene_id,
+                prev_src=prev_src, next_src=next_src,
+                engine=engine or self.meta.get("engine", ""),
+                source_lang=source_lang, target_lang=target_lang,
+                exclude_sources=exclude_sources,
+            )
+
+    def update_context_cache(self, items, source="llm", status="auto", respect_locked=True):
+        if not items:
+            return 0
+        eng = self.meta.get("engine", "")
+        norm_items = []
+        for it in items:
+            if isinstance(it, dict):
+                row = dict(it)
+                if not row.get("engine") and eng:
+                    row["engine"] = eng
+                norm_items.append(row)
+        with get_cache_lock(self.id):
+            return self.cache_store.upsert_context_many(norm_items, source=source, status=status, respect_locked=respect_locked)
+    def list_context_entries(self, src=None, limit=500):
+        with get_cache_lock(self.id):
+            return self.cache_store.list_context_entries(src=src, limit=limit)
+
+    def delete_context_entry(self, context_hash):
+        with get_cache_lock(self.id):
+            return self.cache_store.delete_context_entry(context_hash)

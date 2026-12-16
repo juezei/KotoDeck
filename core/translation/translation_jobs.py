@@ -1,0 +1,141 @@
+"""Batch scheduling, scene segmentation and multi-turn session state."""
+import re
+from collections import Counter
+
+from core.common import TOKEN_RE, load_json
+
+
+def _speaker_label(e):
+    if e.get("speaker"):
+        return e["speaker"]
+    return {"narration": "旁白", "centered": "旁白", "choice": "选项", "extend": "（接上句）"}.get(e.get("type"), e.get("type"))
+
+
+def _split_branches(entries):
+    segs, cur, cur_br = [], [], None
+    for e in entries:
+        br = e.get("branch", "")
+        if cur and br != cur_br:
+            segs.append((cur_br, cur))
+            cur = []
+        cur_br = br
+        cur.append(e)
+    if cur:
+        segs.append((cur_br, cur))
+    return segs
+
+
+def _is_short(text):
+    words = re.sub(r"[^\w\s'-]", " ", TOKEN_RE.sub("", text)).strip().split()
+    return 1 <= len(words) <= 3
+
+
+def build_jobs(dc, ui, cache, cfg, done_set=None):
+    batch_size = cfg.get("batch_size", 30)
+    max_batch_chars = int(cfg.get("max_batch_chars") or 2200)
+    window = max(cfg.get("window", 50), batch_size)
+    ui_bs = cfg.get("ui_batch_size", 40)
+    short_freq = cfg.get("short_freq", 5)
+    skip_set = cache if done_set is None else done_set
+
+    freq, owner = Counter(), {}
+    for sc in dc.get("scenes", []):
+        for e in sc.get("entries", []):
+            freq[e["text"]] += 1
+            owner.setdefault(e["text"], e["id"])
+    for x in ui.get("items", []):
+        owner.setdefault(x["text"], x["id"])
+
+    short_pool = [t for t, c in freq.items() if short_freq > 0 and c >= short_freq and t not in skip_set and _is_short(t)]
+    short_set = set(short_pool)
+    need = lambda e: e["text"] not in skip_set and e["text"] not in short_set and owner[e["text"]] == e["id"]
+    jobs = [{"kind": "short_common", "label": f"short_{k}", "items": short_pool[k:k + ui_bs]}
+            for k in range(0, len(short_pool), ui_bs)]
+    for sc in dc.get("scenes", []):
+        batches = []
+        for br, seg in _split_branches(sc.get("entries", [])):
+            i = 0
+            while i < len(seg):
+                j, pend, chars = i, set(), 0
+                while j < len(seg) and len(pend) < batch_size and j - i < window:
+                    if need(seg[j]):
+                        tlen = len(seg[j].get("text") or "")
+                        if pend and max_batch_chars > 0 and chars + tlen > max_batch_chars:
+                            break
+                        pend.add(seg[j]["id"])
+                        chars += tlen
+                    j += 1
+                if pend:
+                    batches.append({"branch": br, "seg": seg, "start": i, "end": j, "pending": pend})
+                i = j
+        if batches:
+            jobs.append({"kind": "scene", "label": sc["scene_id"], "batches": batches})
+    if not cfg.get("skip_ui"):
+        by_file = {}
+        for x in ui.get("items", []):
+            if need(x):
+                by_file.setdefault(x.get("file", "ui"), []).append(x)
+        for fn, items in by_file.items():
+            for k in range(0, len(items), ui_bs):
+                jobs.append({"kind": "ui", "label": f"UI:{fn}", "items": items[k:k + ui_bs]})
+    for j in jobs:
+        j["size"] = sum(len(b["pending"]) for b in j["batches"]) if j["kind"] == "scene" else len(j["items"])
+    jobs.sort(key=lambda j: -j["size"])
+    return jobs
+
+
+def build_retranslate_jobs(path, cache, cfg):
+    data = load_json(path, {})
+    cat = cfg.get("category", "")
+    seen, items = set(), []
+    if isinstance(data, dict) and isinstance(data.get("issues"), list):
+        for it in data["issues"]:
+            if (cat and it.get("category") != cat) or it["src"] in seen:
+                continue
+            seen.add(it["src"])
+            items.append({"src": it["src"], "old_dst": it.get("dst") or cache.get(it["src"], ""), "issue": it.get("detail", "")})
+    elif isinstance(data, dict):
+        for src, v in data.items():
+            if src in seen:
+                continue
+            seen.add(src)
+            old = cache.get(src, "")
+            items.append({"src": src, "old_dst": old, "issue": "请润色为自然中文口语，保留人名与占位符" if old else str(v)})
+    bs = cfg.get("batch_size", 20)
+    return [{"kind": "retranslate", "label": f"re_{k}", "items": items[k:k + bs], "size": len(items[k:k + bs])}
+            for k in range(0, len(items), bs)]
+
+
+class _TranslationSession:
+    """单文件/单模式隔离的多轮翻译会话（借鉴 GalTransl MultiTurnTranslate 设计）。"""
+
+    def __init__(self, max_turns: int = 6, max_chars: int = 12000):
+        self.max_turns = max(1, int(max_turns))
+        self.max_chars = max(1000, int(max_chars))
+        self.messages = []
+        self.turns = 0
+        self.chars = 0
+        self.last_end_idx = None
+
+    def reset(self):
+        self.messages.clear()
+        self.turns = 0
+        self.chars = 0
+        self.last_end_idx = None
+
+    def prepare_history(self, batch_span=None):
+        """检查连续性与预算；不连续或超限时自动重置，返回可拼接的历史消息副本。"""
+        if self.turns >= self.max_turns or self.chars >= self.max_chars:
+            self.reset()
+        elif batch_span is not None and self.last_end_idx is not None:
+            if batch_span[0] != self.last_end_idx:
+                self.reset()
+        return list(self.messages)
+
+    def record_turn(self, user_content: str, assistant_content: str, batch_span=None):
+        self.messages.append({"role": "user", "content": user_content})
+        self.messages.append({"role": "assistant", "content": assistant_content})
+        self.turns += 1
+        self.chars += len(user_content) + len(assistant_content)
+        if batch_span is not None:
+            self.last_end_idx = batch_span[1]

@@ -76,13 +76,25 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 | `core/` → `server` | **零违规（禁止）** | `ARCH-001` | 保持核心业务与传输层彻底隔离 |
 | `adapters/` → `server` | **零违规（禁止）** | `ARCH-002` | 引擎适配器不感知 HTTP 服务 |
 | `adapters/<A>/` → `adapters/<B>/` | **零违规（禁止）** | `ARCH-003` | 共享逻辑统一沉淀至 `adapters/base.py` 或 `core/common.py` |
-| `core/` → `adapters.<engine>.*` | **4 处历史例外，禁止新增** | `ARCH-004` | 仅允许 `packaging.py`（1 处）与 `image_ocr.py`（3 处）既有调用，留待 F11 收敛 |
+| `core/` → `adapters.<engine>.*` | 禁止直接导入 | `ARCH-004` | OCR 资源读取及 Ren’Py 内置译文表通过 `adapters` 包公开入口取得 |
 
 ### 2.2 目标演进原则（增量提取，不一次性重写）
 
-1. **应用服务层按需提取**：当前 `server/project_helpers.py`（404 行）与 `core/translation/pipeline.py` 已承担部分用例编排；后续仅在新增复杂用例或 F11 拆分大文件时逐步提取独立服务函数，不做推倒重来。
+1. **应用服务层按需提取**。`server/project_helpers.py` 与 `core/translation/pipeline.py` 已承担部分用例编排，新增复杂用例时逐步提取独立服务函数。
 2. **兼容薄壳长期保留**：`core/*.py`（如 `core/project.py`、`core/cache_store.py`）通过 `sys.modules` 映射到 `core/{library,translation,ocr,runtime}/*.py`，保证外部脚本、`mock.patch` 与 PyInstaller 打包兼容。
-3. **文件体积红线**：所有新增源码文件严格控制在 500 行以内（超 400 行预警）；5 个历史超限文件（`saves.py`、`translator.py`、`image_ocr.py`、`project.py`、`identity.py`）已在 `scripts/file_size_baseline.json` 锁定基线，留待 **F11** 逐个拆分。
+3. **文件体积红线**。超过 400 行预警，超过 500 行阻断。F11 后文件规模和架构检查均无历史豁免。
+
+### 2.3 F11 拆分后的模块位置
+
+| 兼容入口 | 同目录子模块与职责 |
+|---|---|
+| `core/library/identity.py` | `fingerprints.py` 计算指纹、内容签名与相似度，原入口负责作品匹配和扫盘 |
+| `core/library/project.py` | `installations.py` 管理安装版本，`project_cache.py` 负责词库读写和共享锁 |
+| `core/library/saves.py` | `save_detection.py` 探测目录，`cloud_storage.py` 负责 WebDAV，`translation_bundle.py` 处理译文包 |
+| `core/ocr/image_ocr.py` | `recognition.py` 封装 Windows OCR 与视觉模型，`image_render.py` 负责文字排版和绘制 |
+| `core/translation/translator.py` | `translation_jobs.py` 划分批次与会话，`translation_worker.py` 构建场景请求，`translation_cache.py` 管理写入与进度 |
+
+回归入口为 `tests/test_module_compatibility.py`、`tests/test_engine_matrix.py` 和 `tests/test_translation_matrix.py`。
 
 ---
 

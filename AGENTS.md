@@ -49,9 +49,9 @@ python run_server.py --port 8765
 
 - **`core/`（业务核心：`translation/`、`ocr/`、`library/`、`runtime/`）**：
   - 严禁导入 `server` 或 `server.*`（由 `scripts/check_architecture.py` `ARCH-001` 强制拦截）。
-  - 禁止新增对 `adapters.<engine>.*` 内部实现的直接导入（`ARCH-004`），统一通过 `adapters` 注册表或 `adapters.base.GameAdapter` 调用。
+  - 禁止新增对 `adapters.<engine>.*` 内部实现的直接导入（`ARCH-004`），统一通过 `adapters` 注册表或 `adapters.base.EngineAdapter` 调用。
   - 根目录 `core/*.py` 为向后兼容薄壳，保持 `sys.modules` 同对象映射，勿删除。
-  - 5 个历史超限文件（`saves.py`、`translator.py`、`image_ocr.py`、`project.py`、`identity.py`）已在 `scripts/file_size_baseline.json` 锁定行数上限，禁止继续膨胀，留待 **F11** 专项拆分。
+  - F11 已拆分 5 个历史超限模块。文件规模和架构检查现无历史豁免，子模块位置见 `docs/ARCHITECTURE.md`。保留历史兼容导入路径。
 - **`adapters/`（引擎适配器：`renpy/`、`rpgmaker/`、`tyrano/`、`unity/`、`generic/`）**：
   - 严禁导入 `server`（`ARCH-002`）或跨引擎导入其他 `adapters.<other_engine>`（`ARCH-003`）。
   - 挂载必须非侵入式，保证 `uninstall_hook` 零残留还原，绝不覆写游戏原始资源。

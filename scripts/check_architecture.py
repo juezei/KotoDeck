@@ -25,8 +25,6 @@ Rules:
 - ARCH-004 (no-new-core-import-adapter-internal):
     Modules under `core/` may depend on `adapters` (registry) or `adapters.base`,
     but must not introduce new direct imports of `adapters.<engine>.*` internals.
-    Existing legacy couplings are explicitly listed in `LEGACY_CORE_ADAPTER_EXCEPTIONS`
-    with reason and F11 review condition.
     Positive example: `core/translation/pipeline.py` -> `import adapters`.
     Negative example: `core/library/new_mod.py` -> `from adapters.unity import adapter`.
 
@@ -55,24 +53,7 @@ SCAN_ROOTS = ("core", "adapters", "server")
 SHARED_ADAPTER_MODULES = {"base"}
 
 # Explicit legacy exceptions for ARCH-004: (file_rel, imported_module) -> metadata
-LEGACY_CORE_ADAPTER_EXCEPTIONS: dict[tuple[str, str], dict[str, str]] = {
-    ("core/library/packaging.py", "adapters.renpy.builtin_ui"): {
-        "reason": "Ren'Py tl/schinese export reuses Ren'Py builtin UI translation map.",
-        "review_condition": "Extract shared UI string table or adapter hook during F11.",
-    },
-    ("core/ocr/image_ocr.py", "adapters.renpy.adapter"): {
-        "reason": "Legacy OCR helper calls Ren'Py adapter extraction helpers directly.",
-        "review_condition": "Move engine-specific image discovery behind adapter interface in F11.",
-    },
-    ("core/ocr/image_ocr.py", "adapters.renpy.rpyc_reader"): {
-        "reason": "Legacy OCR helper inspects Ren'Py rpyc files directly.",
-        "review_condition": "Encapsulate inside adapters/renpy during F11 image_ocr.py split.",
-    },
-    ("core/ocr/image_ocr.py", "adapters.rpgmaker.adapter"): {
-        "reason": "Legacy OCR helper calls RPG Maker adapter helpers directly.",
-        "review_condition": "Encapsulate inside adapters/rpgmaker during F11 image_ocr.py split.",
-    },
-}
+LEGACY_CORE_ADAPTER_EXCEPTIONS: dict[tuple[str, str], dict[str, str]] = {}
 
 
 def resolve_relative_import(file_rel: str, level: int, module: str | None) -> tuple[str, bool]:
