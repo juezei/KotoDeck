@@ -11,23 +11,160 @@ def search_entries(proj, q, flt, page, size):
     dc, ui = load_json(proj.contexts_path, {"scenes": []}), load_json(proj.ui_path, {"items": []})
     srcs = unique_source_texts(dc, ui)
     cache = proj.load_cache()
+    locked_set = proj.get_locked_keys() if hasattr(proj, "get_locked_keys") else set()
     gf = load_json(proj.google_path, {})
     fl = load_json(proj.failed_path, {})
     qa_map = {x["src"]: x["detail"] for x in load_json(proj.qa_path, {}).get("issues", [])}
     matched = []
     for s in srcs:
         d = cache.get(s, "")
-        if flt == "untranslated" and d: continue
-        if flt == "translated" and not d: continue
-        if flt == "google" and s not in gf: continue
-        if flt == "failed" and s not in fl: continue
-        if flt == "qa" and s not in qa_map: continue
-        if q and q not in s.lower() and q not in d.lower(): continue
+        is_locked = s in locked_set
+        if flt == "untranslated" and d:
+            continue
+        if flt == "translated" and not d:
+            continue
+        if flt == "locked" and not is_locked:
+            continue
+        if flt == "google" and s not in gf:
+            continue
+        if flt == "failed" and s not in fl:
+            continue
+        if flt == "qa" and s not in qa_map:
+            continue
+        if q and q not in s.lower() and q not in d.lower():
+            continue
         tag = "failed" if s in fl else ("qa" if s in qa_map else ("google" if s in gf else ("ok" if d else "todo")))
         note = str(fl.get(s) or qa_map.get(s) or "")
-        matched.append({"src": s, "dst": d, "tag": tag, "note": note})
+        matched.append({"src": s, "dst": d, "tag": tag, "note": note, "locked": is_locked})
     start = (page - 1) * size
     return {"total": len(matched), "page": page, "size": size, "items": matched[start:start + size]}
+
+
+def list_project_scenes(proj, q: str = "", page: int = 1, size: int = 100) -> dict:
+    """汇总项目剧情场景目录（含每场景句数、已翻数、QA 异常数），供上下文校对器左侧导航。"""
+    dc = load_json(proj.contexts_path, {"scenes": []})
+    scenes = dc.get("scenes") if isinstance(dc, dict) else []
+    cache = proj.load_cache()
+    qa_srcs = {x.get("src") for x in load_json(proj.qa_path, {}).get("issues", []) if isinstance(x, dict)}
+    ql = (q or "").strip().lower()
+    items = []
+    for idx, sc in enumerate(scenes or []):
+        if not isinstance(sc, dict):
+            continue
+        entries = sc.get("entries") or []
+        sid = str(sc.get("id") or sc.get("label") or f"scene_{idx}")
+        fname = str(sc.get("file") or "")
+        label = str(sc.get("label") or sc.get("name") or sid)
+        if ql and ql not in sid.lower() and ql not in fname.lower() and ql not in label.lower():
+            continue
+        total = len(entries)
+        translated = 0
+        qa_cnt = 0
+        for e in entries:
+            txt = e.get("text", "") if isinstance(e, dict) else ""
+            if txt in cache and cache[txt]:
+                translated += 1
+            if txt in qa_srcs:
+                qa_cnt += 1
+        items.append({
+            "index": idx,
+            "id": sid,
+            "file": fname,
+            "label": label,
+            "total": total,
+            "translated": translated,
+            "qa_count": qa_cnt,
+        })
+    start = max(0, (page - 1) * size)
+    return {"total": len(items), "page": page, "size": size, "scenes": items[start:start + size]}
+
+
+def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = False) -> dict:
+    """按剧情顺序返回指定场景的上下文校对行（含前句、后句、说话人、全局/上下文覆盖层译文与 QA 标注）。"""
+    from core.cache_store import compute_context_hash
+
+    dc = load_json(proj.contexts_path, {"scenes": []})
+    scenes = dc.get("scenes") if isinstance(dc, dict) else []
+    if not isinstance(scenes, list) or scene_index < 0 or scene_index >= len(scenes):
+        raise ValueError(f"场景索引越界：{scene_index}")
+
+    sc = scenes[scene_index]
+    entries = sc.get("entries") or []
+    sid = str(sc.get("id") or sc.get("label") or f"scene_{scene_index}")
+    fname = str(sc.get("file") or "")
+    label = str(sc.get("label") or sc.get("name") or sid)
+    engine = str(proj.meta.get("engine") or "")
+
+    cache = proj.load_cache()
+    locked_set = proj.get_locked_keys() if hasattr(proj, "get_locked_keys") else set()
+    qa_map = {x["src"]: x["detail"] for x in load_json(proj.qa_path, {}).get("issues", []) if isinstance(x, dict) and x.get("src")}
+    ctx_by_hash = {
+        row["context_hash"]: row
+        for row in proj.list_context_entries(limit=5000)
+        if isinstance(row, dict) and row.get("context_hash")
+    }
+
+    ql = (q or "").strip().lower()
+    rows = []
+    n = len(entries)
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict):
+            continue
+        src = str(e.get("text") or "")
+        if not src:
+            continue
+        speaker = str(e.get("speaker") or "")
+        etype = str(e.get("type") or "dialogue")
+        prev_src = str(entries[i - 1].get("text") or "") if i > 0 and isinstance(entries[i - 1], dict) else ""
+        next_src = str(entries[i + 1].get("text") or "") if i + 1 < n and isinstance(entries[i + 1], dict) else ""
+        chash = compute_context_hash(
+            src,
+            speaker=speaker,
+            scene_id=sid,
+            prev_src=prev_src,
+            next_src=next_src,
+            engine=engine,
+        )
+        ctx_row = ctx_by_hash.get(chash)
+        global_dst = cache.get(src, "")
+        context_dst = ctx_row["dst"] if ctx_row else ""
+        effective_dst = context_dst or global_dst
+        qa_detail = qa_map.get(src, "")
+        is_locked = bool(
+            (ctx_row and (ctx_row.get("status") == "locked" or ctx_row.get("source") == "manual"))
+            or (src in locked_set)
+        )
+        if only_issues and not qa_detail:
+            continue
+        if ql and ql not in src.lower() and ql not in effective_dst.lower() and ql not in speaker.lower():
+            continue
+        rows.append({
+            "index": i,
+            "id": str(e.get("id") or f"{scene_index}:{i}"),
+            "speaker": speaker,
+            "type": etype,
+            "src": src,
+            "prev_src": prev_src,
+            "next_src": next_src,
+            "dst": effective_dst,
+            "global_dst": global_dst,
+            "context_dst": context_dst,
+            "context_hash": chash,
+            "has_context_override": bool(ctx_row),
+            "locked": is_locked,
+            "qa_detail": qa_detail,
+        })
+
+    return {
+        "scene": {
+            "index": scene_index,
+            "id": sid,
+            "file": fname,
+            "label": label,
+            "total": len(entries),
+        },
+        "items": rows,
+    }
 
 
 def pick_dialog(kind="folder"):

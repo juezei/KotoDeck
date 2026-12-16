@@ -24,6 +24,7 @@ import {
   type QaReport,
 } from '@/api/workbench'
 import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
+import SceneProofreader from '@/views/workbench/SceneProofreader.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -32,6 +33,7 @@ const props = defineProps<{ project: ProjectSummary }>()
 const app = useAppStore()
 const toast = useToastStore()
 
+const viewMode = ref<'dict' | 'scene'>('dict')
 const searchQuery = ref('')
 const filterKey = ref('all')
 const page = ref(1)
@@ -190,7 +192,26 @@ onMounted(() => {
 
     <!-- 顶部工具条 -->
     <div class="flex flex-wrap items-center gap-2.5">
-      <div class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
+      <div class="flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 p-0.5 dark:border-white/10 dark:bg-zinc-900">
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1 text-xs transition-colors"
+          :class="viewMode === 'dict' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/5'"
+          @click="viewMode = 'dict'"
+        >
+          全量词典
+        </button>
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1 text-xs transition-colors"
+          :class="viewMode === 'scene' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/5'"
+          @click="viewMode = 'scene'"
+        >
+          场景上下文
+        </button>
+      </div>
+
+      <div v-if="viewMode === 'dict'" class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
         <button
           v-for="f in filters"
           :key="f.key"
@@ -207,7 +228,7 @@ onMounted(() => {
         </button>
       </div>
 
-      <form class="relative min-w-[200px] flex-1 max-w-xs" @submit.prevent="page = 1; loadEntries()">
+      <form v-if="viewMode === 'dict'" class="relative min-w-[200px] flex-1 max-w-xs" @submit.prevent="page = 1; loadEntries()">
         <Search class="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
         <input
           v-model="searchQuery"
@@ -247,8 +268,11 @@ onMounted(() => {
       </div>
     </div>
 
+    <!-- 场景上下文校对器 -->
+    <SceneProofreader v-if="viewMode === 'scene'" :project="project" />
+
     <!-- 三列校对大表 -->
-    <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
+    <div v-else class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
       <div class="grid grid-cols-[1fr_1fr_110px] border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-400">
         <span>原文（控制符高亮）</span>
         <span>译文（双击直接编辑并锁定）</span>
@@ -334,7 +358,7 @@ onMounted(() => {
     </div>
 
     <!-- 分页 -->
-    <div class="flex items-center justify-between text-xs text-zinc-500">
+    <div v-if="viewMode === 'dict'" class="flex items-center justify-between text-xs text-zinc-500">
       <span class="font-mono tabular-nums">共 {{ total.toLocaleString() }} 条</span>
       <div class="flex items-center gap-2">
         <button

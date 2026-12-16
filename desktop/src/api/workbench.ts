@@ -129,6 +129,80 @@ export function saveRules(projectId: string, rules: ProjectRules) {
   )
 }
 
+export interface SceneSummary {
+  index: number
+  id: string
+  file: string
+  label: string
+  total: number
+  translated: number
+  qa_count: number
+}
+
+export interface SceneEntry {
+  index: number
+  id: string
+  speaker: string
+  type: string
+  src: string
+  prev_src: string
+  next_src: string
+  dst: string
+  global_dst: string
+  context_dst: string
+  context_hash: string
+  has_context_override: boolean
+  locked: boolean
+  qa_detail: string
+}
+
+export function fetchProjectScenes(projectId: string, q = '', page = 1, size = 150) {
+  const qs = new URLSearchParams({ page: String(page), size: String(size) })
+  if (q) qs.set('q', q)
+  return apiRequest<{ total: number; page: number; size: number; scenes: SceneSummary[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/scenes?${qs.toString()}`
+  )
+}
+
+export function fetchSceneEntries(
+  projectId: string,
+  sceneIndex: number,
+  params: { q?: string; only_issues?: boolean } = {}
+) {
+  const qs = new URLSearchParams({ scene_index: String(sceneIndex) })
+  if (params.q) qs.set('q', params.q)
+  if (params.only_issues) qs.set('only_issues', '1')
+  return apiRequest<{ scene: SceneSummary; items: SceneEntry[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/scene-entries?${qs.toString()}`
+  )
+}
+
+export function saveContextOverride(
+  projectId: string,
+  payload: {
+    src: string
+    dst: string
+    speaker?: string
+    scene_id?: string
+    prev_src?: string
+    next_src?: string
+    context_hash?: string
+    locked?: boolean
+  }
+) {
+  return apiRequest<{ ok: boolean; written: number }>(
+    `/api/projects/${encodeURIComponent(projectId)}/context-cache`,
+    { method: 'POST', body: JSON.stringify({ op: 'upsert', ...payload, locked: payload.locked ?? true }) }
+  )
+}
+
+export function deleteContextOverride(projectId: string, contextHash: string) {
+  return apiRequest<{ ok: boolean; context_hash: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/context-cache`,
+    { method: 'POST', body: JSON.stringify({ op: 'delete', context_hash: contextHash }) }
+  )
+}
+
 export function fetchEntries(
   projectId: string,
   params: { q?: string; filter?: string; page?: number; size?: number }

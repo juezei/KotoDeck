@@ -7,9 +7,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.2`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期 + 自动更新全部完成）
-- **当前阶段**：专项 C 一期完成，按序推进专项 C 二期 → 专项 D → 专项 E
+- **当前阶段**：专项 C 全部完成，下一步推进专项 D（全局热键 OCR + 局内悬浮窗）→ 专项 E
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 63/63 全部通过，0 ResourceWarning）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 65/65 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -81,9 +81,9 @@
 - [x] **一期**：新增 `core/library/name_parser.py` 多段名称清洗与版本号/渠道/平台/RJ 号解析（防续作号误合并）；升级 `identity.py` 四层识别；`meta.json` 平滑扩展 `title_zh` / `original_title` / `aliases` / `installations[]` 多版本共存与切换；前端游戏库/工作台/信息弹窗全面支持（拆分 `ProjectVersionsSection.vue`）；新增 `tests/test_work_versions.py`（55/55 全通过）。
 - [x] **二期**：内置轻量本地 SQLite 名称库 `core/library/catalog.py`（`game_catalog.db`）并联动 `identity.py` 跨中英文别名桥接识别；新增零第三方依赖的多源元数据刮削器 `core/library/metadata_scraper.py`（DLsite / Bangumi / VNDB）与安全封面下载；后端新增 `/metadata-search` 与 `/metadata-apply` 路由，前端落地 `ProjectMetadataLookup.vue`；新增 `tests/test_catalog_metadata.py`（58/58 全通过）。
 
-### 专项 C：翻译核心护城河（进行中）
+### 专项 C：翻译核心护城河（已完成）
 - [x] **一期**：翻译质量评分系统（`qa.py` 新增术语一致性检查与 0~100 质量评分/S~D 评级、`QaScoreCard.vue` 体检卡）+ 三层翻译规则可视化管理面板（`RulesPanel.vue` 直连 `/rules` 支持 DNT/译前/译后正则替换）+ CI 补齐 `ruff` 与 `cargo check`。
-- [ ] **二期**：上下文场景校对器（按场景/角色/前后文展示并支持上下文覆盖层编辑与锁定）。
+- [x] **二期**：上下文场景校对器（`project_helpers.py` 新增 `list_project_scenes`/`get_scene_entries` 并补齐 `locked` 筛选，`routes_translate.py` 新增 `/scenes` 与 `/scene-entries`，前端新增 `SceneProofreader.vue` 支持按场景/说话人/前后文双模式保存「全局译文」或「仅此上下文覆盖层」与撤销）。
 
 ### 专项 D：局内体验与通用兜底（待启动）
 - [ ] Tauri 全局热键（`Alt+Q`）+ 独立半透明悬浮窗（截屏 OCR 即译 + 局内最近 20 句实时修译/锁定）。
@@ -99,6 +99,15 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 C 二期（上下文场景校对器与上下文覆盖层编辑）
+- **做了什么**：
+  - `server/project_helpers.py` 新增 `list_project_scenes()`（按场景汇总总句数/已翻数/QA 异常数）与 `get_scene_entries()`（按剧情顺序组装说话人、前句、后句、全局译文与 `context_entries` 上下文覆盖层），并顺手修复 `search_entries()` 缺失 `locked` 筛选的问题。
+  - `server/routes_translate.py` 新增 `GET /api/projects/<id>/scenes` 与 `GET /api/projects/<id>/scene-entries`。
+  - 前端新增 `SceneProofreader.vue`（407 行）嵌入 `TabDict.vue`（「全量词典 / 场景上下文」一键切换），支持左侧场景导航、QA 异常过滤、双击编辑后选择「保存全局」或「仅此上下文覆盖」、一键撤销覆盖层与 AI 单句重翻。
+  - 新增 `tests/test_scene_proofreader.py`，全量测试 **65/65 通过**，前端 `vue-tsc && vite build` 零报错。
+- **核心改动文件**：`server/project_helpers.py`、`server/routes_translate.py`、`desktop/src/{api/workbench.ts,views/workbench/SceneProofreader.vue,views/workbench/TabDict.vue}`、`tests/test_scene_proofreader.py`、`docs/DECISIONS.md`。
+- **下一步**：启动 **专项 D（全局热键 `Alt+Q` 截屏 OCR + Tauri 独立半透明局内悬浮窗）**。
 
 ### [2026-12-16] 完成专项 C 一期（翻译质量评分系统 + 三层规则可视化面板 + CI 门禁加固）
 - **做了什么**：

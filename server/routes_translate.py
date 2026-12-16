@@ -14,7 +14,9 @@ from core.term_extractor import extract_terms
 from core.translator import retranslate_single_line, translate_project
 from server.project_helpers import (
     estimate_translation as _estimate_translation,
+    get_scene_entries as _get_scene_entries,
     import_any_dict as _import_any_dict,
+    list_project_scenes as _list_project_scenes,
     search_entries as _search_entries,
 )
 from server.settings_store import resolve_secret as _resolve_secret
@@ -63,6 +65,27 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(100, max(10, int((params.get("size") or ["40"])[0])))
         handler._send_json(200, _search_entries(proj, q, flt, page, size))
+        return True
+    if sub == "scenes":
+        params = urllib.parse.parse_qs(qs)
+        q = (params.get("q") or [""])[0].strip()
+        page = max(1, int((params.get("page") or ["1"])[0]))
+        size = min(300, max(10, int((params.get("size") or ["100"])[0])))
+        handler._send_json(200, _list_project_scenes(proj, q=q, page=page, size=size))
+        return True
+    if sub == "scene-entries":
+        params = urllib.parse.parse_qs(qs)
+        try:
+            sidx = int((params.get("scene_index") or ["0"])[0])
+        except ValueError:
+            handler._send_json(400, {"error": "无效的 scene_index"})
+            return True
+        q = (params.get("q") or [""])[0].strip()
+        only_issues = (params.get("only_issues") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+        try:
+            handler._send_json(200, _get_scene_entries(proj, sidx, q=q, only_issues=only_issues))
+        except ValueError as e:
+            handler._send_json(404, {"error": str(e)})
         return True
     if sub == "qa-issues":
         params = urllib.parse.parse_qs(qs)
