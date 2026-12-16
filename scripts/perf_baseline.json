@@ -1,0 +1,54 @@
+{
+  "recorded_date": "2026-12-16",
+  "hardware": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "cpu_count": 16,
+    "python_version": "3.13.2",
+    "sqlite_version": "3.45.3"
+  },
+  "baseline_measured": {
+    "10000": {
+      "import_ms": 185.13,
+      "import_peak_mib": 2.149,
+      "lookup_ms": 756.42,
+      "lookup_peak_mib": 5.212,
+      "incremental_ms": 209.22,
+      "incremental_peak_mib": 3.184,
+      "startup_list_ms": 221.72,
+      "startup_list_peak_mib": 4.979
+    },
+    "100000": {
+      "import_ms": 1563.77,
+      "import_peak_mib": 21.584,
+      "lookup_ms": 2226.62,
+      "lookup_peak_mib": 50.045,
+      "incremental_ms": 1699.01,
+      "incremental_peak_mib": 34.672,
+      "startup_list_ms": 1518.28,
+      "startup_list_peak_mib": 49.982
+    }
+  },
+  "thresholds": {
+    "10000": {
+      "import_ms": 1200.0,
+      "import_peak_mib": 15.0,
+      "lookup_ms": 3000.0,
+      "lookup_peak_mib": 25.0,
+      "incremental_ms": 1200.0,
+      "incremental_peak_mib": 20.0,
+      "startup_list_ms": 1500.0,
+      "startup_list_peak_mib": 25.0
+    },
+    "100000": {
+      "import_ms": 8000.0,
+      "import_peak_mib": 80.0,
+      "lookup_ms": 10000.0,
+      "lookup_peak_mib": 150.0,
+      "incremental_ms": 8000.0,
+      "incremental_peak_mib": 120.0,
+      "startup_list_ms": 8000.0,
+      "startup_list_peak_mib": 150.0
+    }
+  }
+}

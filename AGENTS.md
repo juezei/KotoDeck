@@ -11,6 +11,7 @@
 | [CLAUDE.md](CLAUDE.md) | 最高开发准则、技术栈版本红线、核心业务禁区与代码防腐烂纪律 | **每次开始任何任务前必读** |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统分层架构、现有依赖与目标边界、典型链路（JSON 导入 → 词库 → 挂载）源码与测试定位 | 定位模块、新增接口或跨层改动前必读 |
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | 持久化存储盘点（SQLite/JSON/`.ntpack`/存档）、长期标识、归属层级、版本迁移与故障恢复规范 | 修改数据结构、导入导出、迁移或存储格式前必读 |
+| [docs/PERFORMANCE_BASELINE.md](docs/PERFORMANCE_BASELINE.md) | 1 万/10 万词库规模性能基线与回归阈值（`scripts/benchmark_performance.py`） | 修改词库查询、批量导入、统计或任务切分算法前必读 |
 | [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) | 引擎与仓库外授权游戏副本兼容性矩阵及沙盒验收命令 | 改动引擎适配器、Loader 钩子或登记实机兼容性前必读 |
 | [contracts/README.md](contracts/README.md) | 前后端接口与任务契约（`task_contract.schema.json`、跨语言共用样例与破坏性变更检查器） | 修改后台任务、SSE 推送、流水线结果或 API 响应字段前必读 |
 | [docs/COLLABORATION.md](docs/COLLABORATION.md) | 多 Agent 分支/worktree 协作、环境与端口隔离矩阵、五级验收与独立审查清单（任务卡见 [docs/TASK_CARD_TEMPLATE.md](docs/TASK_CARD_TEMPLATE.md)） | 并行开发、填写任务卡或执行合并审查前必读 |
