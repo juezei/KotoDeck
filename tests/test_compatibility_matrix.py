@@ -106,6 +106,39 @@ class TestCompatibilityMatrix(unittest.TestCase):
         self.assertIn("bad_3", joined)
         self.assertIn("unsupported engine", joined)
 
+    def test_all_layouts_count_real_sources_and_handle_explicit_generic(self):
+        from tests.test_engine_matrix import GAMES
+        with tempfile.TemporaryDirectory() as tmp:
+            for engine, files in GAMES.items():
+                for layout in (['www', ''] if engine == 'rpgmaker' else ['']):
+                    root = Path(tmp) / (engine + layout)
+                    for name, payload in files.items():
+                        file = root / layout / name
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.write_bytes(payload.encode())
+                    result = compat_matrix.verify_external_game_copy(root, expected_engine=engine)
+                    self.assertEqual(result['extracted_unique'], int(engine != 'generic'), engine)
+
+    def test_empty_extraction_and_content_only_changes_fail(self):
+        from unittest.mock import patch
+        from adapters import get_adapter
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'script.rpy'
+            script.write_text('label start:\n    return\n')
+            with self.assertRaisesRegex(RuntimeError, 'no translatable'):
+                compat_matrix.verify_external_game_copy(Path(tmp))
+            script.write_text('label start:\n    "Hello world"\n')
+            adapter = get_adapter('renpy')
+            uninstall = adapter.uninstall_hook
+
+            def change(proj, folder):
+                uninstall(proj, folder)
+                (Path(folder) / 'script.rpy').write_text('changed')
+
+            with patch.object(adapter, 'uninstall_hook', side_effect=change):
+                with self.assertRaisesRegex(RuntimeError, 'script.rpy'):
+                    compat_matrix.verify_external_game_copy(Path(tmp))
+
     def test_verify_external_game_copy_rejects_in_repo_and_preserves_original_copy(self):
         # 1. Path inside repo must be rejected
         with self.assertRaises(ValueError):

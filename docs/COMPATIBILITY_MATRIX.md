@@ -32,7 +32,9 @@
 | 授权样本 #5（TyranoScript Electron / Web） | `tyrano` (V5 / Electron) | `0.10.0-beta.3` | `nexttrans_loader.js`（`index.html` 注入） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查 `resources/app` 目录识别与多分支脚本还原 |
 | 授权样本 #6（Unity Mono + BepInEx 5） | `unity` (Mono / BepInEx 5.x) | `0.10.0-beta.3` | `XUnity.AutoTranslator`（CustomTranslate 端点） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查单游戏 `runtime_token` 鉴权与 `AutoTranslator` 配置文件还原 |
 | 授权样本 #7（Unity IL2CPP + BepInEx 6） | `unity` (IL2CPP / BepInEx 6) | `0.10.0-beta.3` | `XUnity.AutoTranslator` IL2CPP 版 | 待验证 | 待验证 | 待验证 | 待验证 | 需仓库外授权 IL2CPP 样本实测 |
-| 授权样本 #8（未知引擎 / 纯 MTool 兼容） | `generic` (MTool JSON) | `0.10.0-beta.3` | 仅导出 `ManualTransFile.json`（不侵入挂载） | 待验证 | 待验证 | 不适用 | 不适用 | 挂载接口按预期返回不支持侵入式挂载提示 |
+| 授权样本 #8（未知引擎） | `generic` | `0.10.0-beta.3` | 通用管理与 OCR | 待验证 | 待验证 | 待验证 | 不适用 | 显式指定 `--expected-engine generic`，不提供专用挂载或 MTool 导出 |
+
+专用引擎按已提取的对白与界面原文去重计数。零条原文、没有生成词典条目、卸载后文件新增、缺失或内容变化均视为检查失败。Unity 样本需先准备可供提取的捕获文本或词典。
 
 ---
 

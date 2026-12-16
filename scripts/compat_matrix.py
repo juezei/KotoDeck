@@ -114,7 +114,8 @@ def _snapshot_tree_hashes(root: Path) -> dict[str, str]:
     for p in sorted(root.rglob("*")):
         if p.is_file():
             rel = p.relative_to(root).as_posix()
-            hashes[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+            with p.open('rb') as stream:
+                hashes[rel] = hashlib.file_digest(stream, 'sha256').hexdigest()
     return hashes
 
 
@@ -130,16 +131,11 @@ def verify_external_game_copy(
         raise FileNotFoundError(f"External game directory not found: {src}")
 
     # Prevent running against directories inside the source repository
-    try:
-        src.relative_to(ROOT_DIR)
+    if src.is_relative_to(ROOT_DIR):
         raise ValueError(f"Authorized real game copies must reside outside the repository: {src}")
-    except ValueError as exc:
-        if "outside the repository" in str(exc):
-            raise
 
     import core.common as _common
-    from adapters import detect_adapter
-    from core.library import project as _project_mod
+    from adapters import detect_adapter, get_adapter
     from core.library.project import Project
 
     with tempfile.TemporaryDirectory(prefix="kotodeck_f13_compat_") as tmp:
@@ -149,46 +145,51 @@ def verify_external_game_copy(
         shutil.copytree(src, sandbox_game)
         before_hashes = _snapshot_tree_hashes(sandbox_game)
 
-        orig_common_dir = _common.PROJECTS_DIR
-        orig_proj_dir = _project_mod.PROJECTS_DIR
-        _common.PROJECTS_DIR = str(sandbox_projects)
-        _project_mod.PROJECTS_DIR = str(sandbox_projects)
-        try:
-            ad = detect_adapter(str(sandbox_game))
-            if ad is None:
-                raise RuntimeError(f"Unable to detect game engine for {src}")
-            if expected_engine and ad.name != expected_engine:
-                raise RuntimeError(f"Detected engine {ad.name!r} != expected {expected_engine!r}")
+        ad = detect_adapter(str(sandbox_game))
+        if ad is None and expected_engine == 'generic':
+            ad = get_adapter('generic')
+        if ad is None:
+            raise RuntimeError(f"Unable to detect game engine for {src}")
+        if expected_engine and ad.name != expected_engine:
+            raise RuntimeError(f"Detected engine {ad.name!r} != expected {expected_engine!r}")
 
-            proj = Project("compat_probe")
-            proj.save_meta(name=src.name, engine=ad.name, game_dir=str(sandbox_game))
-            ext_res = ad.extract(proj, str(sandbox_game))
+        proj = Project("compat_probe", projects_dir=sandbox_projects)
+        proj.save_meta(name=src.name, engine=ad.name, game_dir=str(sandbox_game))
+        ad.extract(proj, str(sandbox_game))
+        sources = list(_common.unique_source_texts(
+            _common.load_json(proj.contexts_path, {}), _common.load_json(proj.ui_path, {})
+        ))
 
-            if ad.name != "generic":
-                proj.update_cache({"Start": "开始"}, source="manual", status="locked")
-                ad.install_hook(proj, str(sandbox_game))
-                ad.uninstall_hook(proj, str(sandbox_game))
-                after_hashes = _snapshot_tree_hashes(sandbox_game)
-                if after_hashes != before_hashes:
-                    diff_keys = sorted(set(before_hashes) ^ set(after_hashes))
-                    raise RuntimeError(f"Unmount left file differences in sandbox copy: {diff_keys[:10]}")
-                unmount_status = "通过"
-            else:
-                unmount_status = "不适用"
+        if ad.name != "generic":
+            if not sources:
+                raise RuntimeError(f'{ad.name}: no translatable text extracted')
+            # Exercise a real extracted key without discarding engine placeholders.
+            sample = sources[0]
+            probe = '\u6d4b\u8bd5' + ''.join(_common.tokens(sample, ad.name))
+            proj.update_cache({sample: probe}, source='manual', status='locked')
+            mounted = ad.install_hook(proj, str(sandbox_game))
+            if mounted.get('skipped') or not mounted.get('entries'):
+                raise RuntimeError('No dictionary entries mounted')
+            ad.uninstall_hook(proj, str(sandbox_game))
+            after_hashes = _snapshot_tree_hashes(sandbox_game)
+            if after_hashes != before_hashes:
+                diff_keys = sorted(k for k in before_hashes.keys() | after_hashes.keys()
+                                   if before_hashes.get(k) != after_hashes.get(k))
+                raise RuntimeError(f"Unmount left file differences in sandbox copy: {diff_keys[:10]}")
+            unmount_status = "通过"
+        else:
+            unmount_status = "不适用"
 
-            return {
-                "game_title": src.name,
-                "engine": ad.name,
-                "kotodeck_version": kotodeck_version or _common.APP_VERSION,
-                "tested_date": date.today().isoformat(),
-                "extracted_unique": int((ext_res or {}).get("unique") or 0),
-                "unmount_status": unmount_status,
-                "display_status": "待验证",
-                "save_load_status": "待验证",
-            }
-        finally:
-            _common.PROJECTS_DIR = orig_common_dir
-            _project_mod.PROJECTS_DIR = orig_proj_dir
+        return {
+            "game_title": src.name,
+            "engine": ad.name,
+            "kotodeck_version": kotodeck_version or _common.APP_VERSION,
+            "tested_date": date.today().isoformat(),
+            "extracted_unique": len(sources),
+            "unmount_status": unmount_status,
+            "display_status": "待验证",
+            "save_load_status": "待验证",
+        }
 
 
 def main(argv: list[str] | None = None) -> int:
