@@ -70,3 +70,14 @@
 - **决策**：
   - **一期**：在现有 `meta.json` 上平滑扩展 `title_zh`、`original_title`、`developer`、`aliases`、`rj_code` 与 `installations[]` 多版本列表，当前激活版本同步映射至顶层 `game_dir`/`exe_path`，100% 兼容现有词库与存档目录；新增 `core/library/name_parser.py` 负责多段目录名清洗与版本/渠道/平台/RJ 号提取。
   - **二期**：新增轻量本地 SQLite 名称库 `core/library/catalog.py`（`<PROJECTS_DIR>/_catalog/game_catalog.db`）沉淀作品/别名/外部 ID 映射，并接入 `identity.py` 实现跨中英文名/别名桥接识别；新增零重依赖多源刮削器 `core/library/metadata_scraper.py`（DLsite / Bangumi / VNDB）与安全封面下载器，用户在工作台一键应用元数据后自动反哺本地库，越用越准。
+
+---
+
+## ADR-007：翻译质量量化评分、三层规则可视化与 CI 静态门禁（专项 C 一期）
+- **日期**：2026-12-16
+- **状态**：已采纳
+- **背景**：单纯展示「已翻译 90%」无法体现译文可用性，且后端已有的 `rules.py` 三层规则缺少前端入口，CI 也缺少 Python 静态检查与 Rust 编译验证。
+- **决策**：
+  - 在 `core/translation/qa.py` 中补充固定术语一致性检测（`term_mismatch`）与加权扣分模型（占位符损坏 > 拒答/重复/错位 > 残留外文 > 人名/术语不一致），产出 0~100 综合质量分与 S/A/B/C/D 评级，并在词典页顶部以 `QaScoreCard.vue` 呈现。
+  - 在人设与术语页下方独立挂接 `RulesPanel.vue`，可视化维护 DNT 禁翻词典与译前/译后正则替换规则，直连现有 `/api/projects/<id>/rules` 接口。
+  - 在 `.github/workflows/ci.yml` 加入 `ruff check --select E9,F63,F7,F82` 与 `cargo check`，守住后端高危语法与 Rust 壳编译底线。

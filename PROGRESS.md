@@ -7,9 +7,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.2`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期 + 自动更新全部完成）
-- **当前阶段**：发版实测 `v0.10.0-beta.2` / Backlog 按需演进
+- **当前阶段**：专项 C 一期完成，按序推进专项 C 二期 → 专项 D → 专项 E
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 61/61 全部通过，0 ResourceWarning）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 63/63 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -81,15 +81,33 @@
 - [x] **一期**：新增 `core/library/name_parser.py` 多段名称清洗与版本号/渠道/平台/RJ 号解析（防续作号误合并）；升级 `identity.py` 四层识别；`meta.json` 平滑扩展 `title_zh` / `original_title` / `aliases` / `installations[]` 多版本共存与切换；前端游戏库/工作台/信息弹窗全面支持（拆分 `ProjectVersionsSection.vue`）；新增 `tests/test_work_versions.py`（55/55 全通过）。
 - [x] **二期**：内置轻量本地 SQLite 名称库 `core/library/catalog.py`（`game_catalog.db`）并联动 `identity.py` 跨中英文别名桥接识别；新增零第三方依赖的多源元数据刮削器 `core/library/metadata_scraper.py`（DLsite / Bangumi / VNDB）与安全封面下载；后端新增 `/metadata-search` 与 `/metadata-apply` 路由，前端落地 `ProjectMetadataLookup.vue`；新增 `tests/test_catalog_metadata.py`（58/58 全通过）。
 
+### 专项 C：翻译核心护城河（进行中）
+- [x] **一期**：翻译质量评分系统（`qa.py` 新增术语一致性检查与 0~100 质量评分/S~D 评级、`QaScoreCard.vue` 体检卡）+ 三层翻译规则可视化管理面板（`RulesPanel.vue` 直连 `/rules` 支持 DNT/译前/译后正则替换）+ CI 补齐 `ruff` 与 `cargo check`。
+- [ ] **二期**：上下文场景校对器（按场景/角色/前后文展示并支持上下文覆盖层编辑与锁定）。
+
+### 专项 D：局内体验与通用兜底（待启动）
+- [ ] Tauri 全局热键（`Alt+Q`）+ 独立半透明悬浮窗（截屏 OCR 即译 + 局内最近 20 句实时修译/锁定）。
+
+### 专项 E：批量库治理与数据看板（待启动）
+- [ ] 游戏库一键批量刮削中文译名与封面 + 游玩时长排行榜与年度游玩热力图。
+
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
-- [ ] 游玩时长数据看板（总时长排行、年度游玩热力图）
+- [x] CI 流程增加静态检查（Python `ruff` + 前端 `vue-tsc` + Rust `cargo check`，已在专项 C 一期落地）
 - [ ] 更多引擎适配器扩展（如 Wolf RPG、吉里吉里）
-- [ ] CI 流程增加静态检查（Python `ruff` + 前端 `vue-tsc`）
 
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 C 一期（翻译质量评分系统 + 三层规则可视化面板 + CI 门禁加固）
+- **做了什么**：
+  - `core/translation/qa.py` 新增固定术语一致性检测（`term_mismatch`）与 `compute_quality_summary()`（0~100 质量分、S/A/B/C/D 评级、覆盖率/占位符异常率/残余外文率/一致性问题率/错位退化率/人工锁定率），并由 `server/routes_translate.py` 返回。
+  - 前端新增 `QaScoreCard.vue`（106 行）嵌入 `TabDict.vue` 顶部，展示质检体检卡与按问题分类一键筛选；新增 `RulesPanel.vue`（214 行）嵌入 `TabMeta.vue` 下方，提供禁翻词典（DNT）、译前替换与译后修正（含正则开关）可视化管理。
+  - `.github/workflows/ci.yml` 新增 Python `ruff check`（高危语法/未定义名）与 Rust `cargo check` 门禁。
+  - 新增 `tests/test_qa_quality_and_rules.py`，全量测试 **63/63 通过**，前端 `vue-tsc && vite build` 零报错。
+- **核心改动文件**：`core/translation/qa.py`、`server/routes_translate.py`、`desktop/src/{api/workbench.ts,views/workbench/QaScoreCard.vue,views/workbench/RulesPanel.vue,views/workbench/TabDict.vue,views/workbench/TabMeta.vue}`、`.github/workflows/ci.yml`、`tests/test_qa_quality_and_rules.py`。
+- **下一步**：推进 **专项 C 二期**（上下文场景校对器，支持按场景/角色/前后文校对并写入上下文覆盖层）。
 
 ### [2026-12-16] 补全软件内自动检查更新、Beta 通道与 NSIS 静默原地升级
 - **做了什么**：

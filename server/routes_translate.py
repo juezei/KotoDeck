@@ -68,9 +68,14 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         params = urllib.parse.parse_qs(qs)
         cat = (params.get("category") or [""])[0]
         lim = int((params.get("limit") or ["100"])[0])
-        rep = load_json(proj.qa_path, {"counts": {}, "issues": []})
+        rep = load_json(proj.qa_path, {"counts": {}, "issues": [], "summary": None, "total_checked": 0})
         issues = [x for x in rep.get("issues", []) if not cat or x.get("category") == cat][:lim]
-        handler._send_json(200, {"counts": rep.get("counts", {}), "issues": issues})
+        handler._send_json(200, {
+            "counts": rep.get("counts", {}),
+            "summary": rep.get("summary"),
+            "total_checked": rep.get("total_checked", 0),
+            "issues": issues,
+        })
         return True
     return False
 
@@ -157,7 +162,11 @@ def handle_project_translate_post(
 
     if action == "qa":
         rep = run_qa(proj)
-        handler._send_json(200, {"counts": rep["counts"], "total_checked": rep["total_checked"]})
+        handler._send_json(200, {
+            "counts": rep["counts"],
+            "total_checked": rep["total_checked"],
+            "summary": rep.get("summary"),
+        })
         return True
 
     if action == "export-mtool":

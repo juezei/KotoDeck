@@ -11,6 +11,7 @@ import {
   saveTerms,
   type GlossaryItem,
 } from '@/api/workbench'
+import RulesPanel from '@/views/workbench/RulesPanel.vue'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
@@ -113,8 +114,9 @@ onMounted(loadData)
     <span>加载中...</span>
   </div>
 
+  <div v-else class="space-y-5">
   <!-- 左右双栏 -->
-  <div v-else class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+  <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
     <!-- 左栏：角色人设卡 -->
     <section class="flex flex-col rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
       <div class="flex items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-white/10">
@@ -239,5 +241,9 @@ onMounted(loadData)
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- 下方：三层翻译规则 -->
+  <RulesPanel :project="project" />
   </div>
 </template>

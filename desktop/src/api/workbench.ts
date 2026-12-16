@@ -66,10 +66,66 @@ export function startAutoPipeline(projectId: string, body: Record<string, unknow
   )
 }
 
+export interface QaSummary {
+  score: number
+  grade: string
+  total_unique: number
+  total_checked: number
+  missing: number
+  total_issues: number
+  coverage_pct: number
+  manual_locked_count: number
+  manual_locked_pct: number
+  validate_error_pct: number
+  residual_foreign_pct: number
+  consistency_issue_pct: number
+  anomaly_pct: number
+}
+
+export interface QaReport {
+  counts: Record<string, number>
+  total_checked: number
+  summary?: QaSummary | null
+  issues?: Array<{ category: string; src: string; dst: string; detail: string }>
+}
+
+export interface ReplaceRule {
+  src: string
+  dst: string
+  regex?: boolean
+  once?: boolean
+}
+
+export interface ProjectRules {
+  pre_replace: ReplaceRule[]
+  post_replace: ReplaceRule[]
+  dnt: string[]
+  conditional?: Array<Record<string, unknown>>
+}
+
 export function runProjectQa(projectId: string) {
-  return apiRequest<{ counts: Record<string, number>; total_checked: number }>(
+  return apiRequest<QaReport>(
     `/api/projects/${encodeURIComponent(projectId)}/qa`,
     { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function fetchQaReport(projectId: string, limit = 50) {
+  return apiRequest<QaReport>(
+    `/api/projects/${encodeURIComponent(projectId)}/qa-issues?limit=${limit}`
+  )
+}
+
+export function fetchRules(projectId: string) {
+  return apiRequest<{ rules: ProjectRules }>(
+    `/api/projects/${encodeURIComponent(projectId)}/rules`
+  )
+}
+
+export function saveRules(projectId: string, rules: ProjectRules) {
+  return apiRequest<{ rules: ProjectRules }>(
+    `/api/projects/${encodeURIComponent(projectId)}/rules`,
+    { method: 'POST', body: JSON.stringify({ rules }) }
   )
 }
 

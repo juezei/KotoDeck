@@ -30,6 +30,15 @@ def run_qa(proj, check_names=True):
             if en and zh and re.fullmatch(r"[A-Za-z][\w' .-]*", en):
                 char_rules.append((en, zh, re.compile(r"\b" + re.escape(en) + r"\b")))
 
+    terms = load_json(proj.terms_path, {})
+    term_rules = []
+    if isinstance(terms, dict):
+        for k, v in terms.items():
+            ks, vs = str(k or "").strip(), str(v or "").strip()
+            if len(ks) >= 2 and vs and ks != vs:
+                rx = re.compile(r"\b" + re.escape(ks) + r"\b") if re.fullmatch(r"[A-Za-z0-9][\w' .-]*", ks) else None
+                term_rules.append((ks, vs, rx))
+
     issues, counts, missing = [], collections.Counter(), 0
     for src in srcs:
         dst = cache.get(src)
@@ -72,6 +81,12 @@ def run_qa(proj, check_names=True):
                 issues.append({"category": "name_mismatch", "src": src, "dst": dst, "detail": f"原文含 {en}，译文未见 {zh}"})
                 counts["name_mismatch"] += 1
                 break
+        for tk, tv, trx in term_rules:
+            matched_term = bool(trx.search(src_c)) if trx else (tk in src_c)
+            if matched_term and tv not in dst_c:
+                issues.append({"category": "term_mismatch", "src": src, "dst": dst, "detail": f"术语 {tk} 应译为 {tv}"})
+                counts["term_mismatch"] += 1
+                break
 
     # 场景内相邻两句原文不同但译文完全相同（批量翻译串行错位的经典信号）
     dup_seen = set()
@@ -86,9 +101,95 @@ def run_qa(proj, check_names=True):
                 counts["adjacent_duplicate"] += 1
             prev_src, prev_dst = s, d
 
-    report = {"total_checked": len(srcs) - missing, "missing": missing, "counts": dict(counts), "issues": issues}
+    locked_keys = proj.get_locked_keys() if hasattr(proj, "get_locked_keys") else set()
+    summary = compute_quality_summary(
+        total_unique=len(srcs),
+        total_checked=len(srcs) - missing,
+        missing=missing,
+        counts=dict(counts),
+        locked_count=sum(1 for s in srcs if s in locked_keys),
+    )
+    report = {
+        "total_checked": len(srcs) - missing,
+        "missing": missing,
+        "counts": dict(counts),
+        "summary": summary,
+        "issues": issues,
+    }
     save_json(proj.qa_path, report)
     return report
+
+
+def compute_quality_summary(
+    *,
+    total_unique: int,
+    total_checked: int,
+    missing: int,
+    counts: dict,
+    locked_count: int = 0,
+) -> dict:
+    """根据质检计数与覆盖率计算 0~100 综合翻译质量分、评级与细分健康度指标。"""
+    c = counts or {}
+    checked = max(0, int(total_checked))
+    total = max(0, int(total_unique))
+    cov_pct = round(checked / total * 100.0, 2) if total > 0 else 0.0
+    locked_pct = round(min(checked, max(0, int(locked_count))) / checked * 100.0, 2) if checked > 0 else 0.0
+
+    val_err = int(c.get("validate_error", 0)) + int(c.get("newline_mismatch", 0))
+    foreign_err = int(c.get("residual_english", 0)) + int(c.get("residual_kana", 0))
+    consistency_err = int(c.get("name_mismatch", 0)) + int(c.get("term_mismatch", 0))
+    anomaly_err = (
+        int(c.get("length_anomaly", 0))
+        + int(c.get("repetition_degeneration", 0))
+        + int(c.get("refusal_detected", 0))
+        + int(c.get("punctuation_mismatch", 0))
+        + int(c.get("adjacent_duplicate", 0))
+    )
+    total_issues = val_err + foreign_err + consistency_err + anomaly_err
+
+    if checked == 0:
+        score = 0
+        grade = "-"
+        val_rate = foreign_rate = cons_rate = anomaly_rate = 0.0
+    else:
+        val_rate = round(val_err / checked * 100.0, 2)
+        foreign_rate = round(foreign_err / checked * 100.0, 2)
+        cons_rate = round(consistency_err / checked * 100.0, 2)
+        anomaly_rate = round(anomaly_err / checked * 100.0, 2)
+        # 扣分权重：占位符损坏最严重，其次拒答/重复/错位、残余外文、术语人名不一致
+        penalty = (
+            min(40.0, val_rate * 2.5)
+            + min(25.0, anomaly_rate * 1.8)
+            + min(20.0, foreign_rate * 1.5)
+            + min(15.0, cons_rate * 1.2)
+        )
+        score = max(0, min(100, int(round(100.0 - penalty))))
+        if score >= 95:
+            grade = "S"
+        elif score >= 88:
+            grade = "A"
+        elif score >= 75:
+            grade = "B"
+        elif score >= 60:
+            grade = "C"
+        else:
+            grade = "D"
+
+    return {
+        "score": score,
+        "grade": grade,
+        "total_unique": total,
+        "total_checked": checked,
+        "missing": max(0, int(missing)),
+        "total_issues": total_issues,
+        "coverage_pct": cov_pct,
+        "manual_locked_count": max(0, int(locked_count)),
+        "manual_locked_pct": locked_pct,
+        "validate_error_pct": val_rate,
+        "residual_foreign_pct": foreign_rate,
+        "consistency_issue_pct": cons_rate,
+        "anomaly_pct": anomaly_rate,
+    }
 
 
 def export_review_csv(proj, src_json_path, out_csv, category=None):

@@ -23,8 +23,12 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install optional runtime deps
-        run: python -m pip install --upgrade pip pillow
+      - name: Install optional runtime deps & linter
+        run: python -m pip install --upgrade pip pillow ruff
+
+      - name: Lint Python critical errors (ruff)
+        shell: pwsh
+        run: ruff check --select E9,F63,F7,F82 core server adapters tests cli.py run_server.py build_exe.py
 
       - name: Check JS adapter syntax
         shell: pwsh
@@ -46,3 +50,11 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check Tauri Rust shell (cargo check)
+        shell: pwsh
+        working-directory: desktop/src-tauri
+        run: cargo check

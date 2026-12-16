@@ -15,12 +15,15 @@ import { browsePath } from '@/api/projects'
 import {
   exportReviewCsv,
   fetchEntries,
+  fetchQaReport,
   importReviewCsv,
   retranslateSingleLine,
   runProjectQa,
   saveOverrideEntry,
   type DictEntry,
+  type QaReport,
 } from '@/api/workbench'
+import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -37,6 +40,7 @@ const total = ref(0)
 const items = ref<DictEntry[]>([])
 const loading = ref(false)
 const runningQa = ref(false)
+const qaReport = ref<QaReport | null>(null)
 
 const editingSrc = ref<string | null>(null)
 const editingDst = ref('')
@@ -114,12 +118,23 @@ async function handleRetranslate(entry: DictEntry) {
   }
 }
 
+async function loadQaSummary() {
+  try {
+    const res = await fetchQaReport(props.project.id, 1)
+    qaReport.value = res.summary ? res : null
+  } catch {
+    qaReport.value = null
+  }
+}
+
 async function handleRunQa() {
   runningQa.value = true
   try {
     const res = await runProjectQa(props.project.id)
+    qaReport.value = res
     const issueSum = Object.values(res.counts || {}).reduce((a, b) => a + b, 0)
-    toast.success(`质检完成：检查 ${res.total_checked} 条，发现 ${issueSum} 处问题`)
+    const scoreHint = res.summary ? `，质量分 ${res.summary.score} (${res.summary.grade})` : ''
+    toast.success(`质检完成：检查 ${res.total_checked} 条，发现 ${issueSum} 处问题${scoreHint}`)
     filterKey.value = 'qa'
     page.value = 1
     await loadEntries()
@@ -160,13 +175,19 @@ watch([filterKey], () => {
 watch(() => props.project.id, () => {
   page.value = 1
   loadEntries()
+  loadQaSummary()
 })
 
-onMounted(loadEntries)
+onMounted(() => {
+  loadEntries()
+  loadQaSummary()
+})
 </script>
 
 <template>
   <div class="space-y-4">
+    <QaScoreCard :report="qaReport" @filter-qa="filterKey = 'qa'; page = 1" />
+
     <!-- 顶部工具条 -->
     <div class="flex flex-wrap items-center gap-2.5">
       <div class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
