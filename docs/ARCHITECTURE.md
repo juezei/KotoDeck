@@ -1,0 +1,121 @@
+# ARCHITECTURE.md — KotoDeck 系统架构与依赖边界
+
+> 本文档描述 KotoDeck 的分层职责、现有依赖关系、目标演进边界以及核心业务链路的源码与测试定位。
+
+---
+
+## 1. 系统分层与职责边界
+
+KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”** 三端协同架构：
+
+```
++-------------------------------------------------------------------+
+|  [桌面原生层] desktop/src-tauri/ (Rust / Tauri v2)                |
+|  - 窗口管理（主窗口 + 透明置顶悬浮窗 overlay）、系统托盘、全局热键 |
+|  - Release 模式下托管 Python Sidecar 子进程并在退出时强制清理      |
++---------------------------------+---------------------------------+
+                                  | IPC (Tauri Commands / Plugins)
+                                  v
++-------------------------------------------------------------------+
+|  [前端交互层] desktop/src/{views,components,stores}/ (Vue 3 + TS) |
+|  - 页面路由、状态管理（Pinia）、交互表单、进度展示与用户确认        |
++---------------------------------+---------------------------------+
+                                  | 调用封装接口（禁止组件直调 fetch）
+                                  v
++-------------------------------------------------------------------+
+|  [API 客户端层] desktop/src/api/{client,projects,workbench,...}.ts |
+|  - 回环握手（/api/auth/handshake）、X-NT-Token 注入、SSE 流订阅     |
++---------------------------------+---------------------------------+
+                                  | Local HTTP / SSE (127.0.0.1:8765)
+                                  v
++-------------------------------------------------------------------+
+|  [HTTP / SSE 网关层] server/ (Python 标准库 ThreadingHTTPServer)   |
+|  - app.py（分发/鉴权/Origin 校验）+ routes_*.py（REST & SSE 路由） |
++---------------------------------+---------------------------------+
+                                  | 调用用例编排
+                                  v
++-------------------------------------------------------------------+
+|  [应用服务编排层] (渐进演化中，当前分布于以下模块)                 |
+|  - server/tasks.py（后台任务队列、互斥锁、取消信号、SSE 广播）     |
+|  - server/project_helpers.py（导入聚合、场景视图组装、工作量估算） |
+|  - core/translation/pipeline.py（一键流水线与跨版本升级编排）      |
++-----------------------+-----------------------+-------------------+
+                        |                       |
+                        v                       v
++-----------------------------------+   +---------------------------+
+|  [核心业务层] core/               |   |  [引擎适配器层] adapters/ |
+|  - translation/ 翻译/质检/规则/人设|   |  - base.py 统一适配器基类 |
+|  - ocr/         图片与截屏 OCR     |   |  - renpy / rpgmaker /     |
+|  - library/     作品/词库/存档/刮削|   |    tyrano / unity / generic |
+|  - runtime/     运行期钩子/进程/更新|   |  - 文本提取与非侵入式挂载 |
++-----------------------------------+   +---------------------------+
+```
+
+### 各层明确职责
+
+| 层级 | 目录 | 负责内容 | 严禁承担 |
+|---|---|---|---|
+| **Vue 交互层** | `desktop/src/views/`、`components/`、`stores/` | 页面布局、表单交互、Pinia 状态缓存、Toast 与弹窗 | 散落原生 `fetch`、拼接鉴权头、直接操作本地文件 |
+| **API 客户端层** | `desktop/src/api/` | 后端基址发现、Token 管理、错误统一拦截、SSE 事件流解析 | 业务规则计算、DOM 状态直接操作 |
+| **Server 网关层** | `server/` | HTTP 路由分发、回环鉴权、Origin 隔离、请求参数解析与 JSON/SSE 响应 | 直接读写 SQLite 底层表结构、耦合具体游戏引擎文件格式 |
+| **应用服务层** | `server/{tasks,project_helpers}.py`、`core/translation/pipeline.py` | 多步骤用例编排（流水线、跨版本升级、批量任务调度与进度汇总） | HTTP 报文头处理、引擎底层二进制解析 |
+| **核心业务层** | `core/{translation,ocr,library,runtime}/` | 翻译调度与校验、QA 评分、三层规则、作品识别、SQLite 词库/名称库、存档快照、运行期翻译 | 导入 `server`、耦合 HTTP/Tauri 细节 |
+| **引擎适配器层** | `adapters/{renpy,rpgmaker,tyrano,unity,generic}/` | 游戏引擎探测、脚本文本提取、非侵入式 Loader 挂载与零残留卸载、MTool 导出 | 导入 `server`、跨引擎互相导入内部实现 |
+| **Rust 桌面薄壳** | `desktop/src-tauri/` | 窗口/托盘/热键绑定、Sidecar 启停与退出清理 | 网页刮削、游戏解包、OCR 识别、LLM 调用 |
+
+---
+
+## 2. 现有依赖与目标演进边界
+
+### 2.1 当前真实依赖矩阵（由 `scripts/check_architecture.py` 静态校验）
+
+| 依赖方向 | 当前状态 | 规则编号 | 说明 |
+|---|---|---|---|
+| `server/` → `core/`、`adapters/` | **允许** | — | 网关层向下调用业务与注册表 |
+| `core/` → `adapters` / `adapters.base` | **允许** | — | 通过 `adapters.get_adapter()` / `detect_engine()` 解耦调用 |
+| `core/` → `server` | **零违规（禁止）** | `ARCH-001` | 保持核心业务与传输层彻底隔离 |
+| `adapters/` → `server` | **零违规（禁止）** | `ARCH-002` | 引擎适配器不感知 HTTP 服务 |
+| `adapters/<A>/` → `adapters/<B>/` | **零违规（禁止）** | `ARCH-003` | 共享逻辑统一沉淀至 `adapters/base.py` 或 `core/common.py` |
+| `core/` → `adapters.<engine>.*` | **4 处历史例外，禁止新增** | `ARCH-004` | 仅允许 `packaging.py`（1 处）与 `image_ocr.py`（3 处）既有调用，留待 F11 收敛 |
+
+### 2.2 目标演进原则（增量提取，不一次性重写）
+
+1. **应用服务层按需提取**：当前 `server/project_helpers.py`（404 行）与 `core/translation/pipeline.py` 已承担部分用例编排；后续仅在新增复杂用例或 F11 拆分大文件时逐步提取独立服务函数，不做推倒重来。
+2. **兼容薄壳长期保留**：`core/*.py`（如 `core/project.py`、`core/cache_store.py`）通过 `sys.modules` 映射到 `core/{library,translation,ocr,runtime}/*.py`，保证外部脚本、`mock.patch` 与 PyInstaller 打包兼容。
+3. **文件体积红线**：所有新增源码文件严格控制在 500 行以内（超 400 行预警）；5 个历史超限文件（`saves.py`、`translator.py`、`image_ocr.py`、`project.py`、`identity.py`）已在 `scripts/file_size_baseline.json` 锁定基线，留待 **F11** 逐个拆分。
+
+---
+
+## 3. 典型链路源码与测试定位：“JSON 导入 → 词库 → 挂载”
+
+新开发者可按下列路径一次性追踪从外部 JSON 词典导入、写入 SQLite 词库到非侵入式挂载进游戏目录的完整调用链：
+
+### 3.1 源码调用链
+
+| 阶段 | 模块 / 文件 | 关键符号 | 职责说明 |
+|---|---|---|---|
+| **1. 前端触发** | `desktop/src/views/workbench/TabDict.vue` | 词典导入操作按钮 | 选择本地 JSON 文件并触发导入 |
+| | `desktop/src/views/workbench/TabPipeline.vue` | 一键挂载按钮 | 触发目标游戏非侵入式挂载 |
+| **2. API 传输** | `desktop/src/api/workbench.ts` | `importProjectDict()`、`mountProject()` | 调用 `POST /api/projects/<id>/import-dict` 与 `/mount` |
+| **3. HTTP 路由** | `server/app.py` → `server/routes_translate.py` | `handle_project_translate_post()` | 校验 Token、解析请求体并分发 `import-dict` / `mount` |
+| **4. JSON 解析聚合** | `server/project_helpers.py` | `import_any_dict()` | 兼容 MTool 扁平键值 JSON 与 XUnity 结构，执行 `validate()` 占位符校验 |
+| **5. 词库持久化** | `core/library/project.py` | `Project.update_cache()`、`Project.stats()` | 汇总项目统计、写入全局词库并刷新导出镜像 |
+| | `core/library/cache_store.py` | `CacheStore.update_entries()`、`get_many()` | 写入 `<PROJECT_DIR>/cache.db`（SQLite WAL `entries` 表，保护人工锁定词条） |
+| **6. 适配器注册** | `adapters/__init__.py` → `adapters/base.py` | `get_adapter()`、`GameAdapter.install_hook()` | 按项目引擎分发到对应适配器实现 |
+| **7. 引擎挂载执行** | `adapters/renpy/adapter.py` + `loader_template.rpy` | `RenpyAdapter.install_hook()` | 注入运行期翻译钩子与字体配置 |
+| | `adapters/rpgmaker/adapter.py` + `loader_template.js` | `RpgMakerAdapter.install_hook()` | 注册非侵入式 JS 插件并输出字典映射 |
+| | `adapters/tyrano/adapter.py` + `loader_template.js` | `TyranoAdapter.install_hook()` | 注入 Tyrano 文本拦截与运行时查询脚本 |
+| | `adapters/unity/adapter.py` | `UnityAdapter.install_hook()` | 配置 XUnity `AutoTranslator` 端点或生成译文文件 |
+| | `adapters/generic/adapter.py` | `GenericAdapter.install_hook()` | 纯 MTool JSON 兼容模式，返回不支持侵入式挂载的明确提示 |
+
+### 3.2 对应测试文件定位
+
+| 验证环节 | 测试文件 | 关键测试用例 |
+|---|---|---|
+| SQLite 词库迁移、锁保护与按需查询 | `tests/regression/test_p1_features.py` | `test_sqlite_cache_migration_lock_and_ocr_isolation` |
+| | `tests/test_stability_v010.py` | `test_cache_store_indexed_queries_and_runtime_no_full_load` |
+| `.ntpack` / 词库导入导出往返 | `tests/regression/test_p3_packaging.py` | `test_ntpack_roundtrip_preserves_locks_glossary_terms_rules` |
+| 各引擎提取、挂载与零残留卸载 | `tests/test_adapter_tyrano.py` | `test_detect_extract_mount_node_and_unmount` |
+| | `tests/regression/test_p1_features.py` | `test_renpy_loader_template_chains_original_hooks`、`test_rpgmaker_loader_word_wrap_and_cjk_font` |
+| | `tests/regression/test_p2_features.py` | `test_xunity_custom_translate_endpoint_and_ini_config` |
+| 全自动流水线（提取 → 翻译 → 挂载） | `tests/test_flagship_flows.py` | `test_auto_pipeline_end_to_end` |

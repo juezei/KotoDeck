@@ -1,0 +1,68 @@
+# AGENTS.md — KotoDeck 仓库导航与开发入口
+
+> 本文件面向所有 AI 编码助手与新加入的开发者，提供唯一、简短的项目总入口。核心开发红线与历史决策不在此重复抄录，请按下方索引直接跳转正文。
+
+---
+
+## 1. 必读文档索引
+
+| 文档 | 用途 | 何时阅读 |
+|---|---|---|
+| [CLAUDE.md](CLAUDE.md) | 最高开发准则、技术栈版本红线、核心业务禁区与代码防腐烂纪律 | **每次开始任何任务前必读** |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统分层架构、现有依赖与目标边界、典型链路（JSON 导入 → 词库 → 挂载）源码与测试定位 | 定位模块、新增接口或跨层改动前必读 |
+| [PROGRESS.md](PROGRESS.md) | 当前开发阶段、专项 F 工程治理任务表与近期迭代记录（历史归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)） | 领取任务或提交收尾更新进度时必读 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 ~ ADR-010），解释历史防坑设计原因 | 怀疑某处设计“为什么这么写”时必读 |
+| [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | 桌面端 4 入口布局骨架与交互规范 | 修改 `desktop/src/` 页面或弹窗前必读 |
+| [docs/KotoDeck工程治理与长期维护.md](docs/KotoDeck工程治理与长期维护.md) | 专项 F（F1 ~ F15）治理目标与交付记录模板 | 执行工程治理任务时必读 |
+| [docs/KotoDeck产品增强与开发交接.md](docs/KotoDeck产品增强与开发交接.md) | 下一阶段产品功能规划（专项 F 第一、二批完成后恢复） | 治理阶段结束、恢复产品迭代后阅读 |
+
+---
+
+## 2. 统一验证与本地运行命令
+
+所有检查统一通过 `scripts/check.ps1` 执行（支持从任意子目录运行，PowerShell 5.1+ / 7+ 通用）：
+
+```powershell
+# 日常提交前默认检查（Ruff 关键错误 + 文件规模 + 架构边界 + JS 语法 + Python 编译 + 全量单测）
+.\scripts\check.ps1
+
+# 完整检查（追加前端 npm ci + vue-tsc/vite build + Rust cargo check）
+.\scripts\check.ps1 -Full
+
+# 本地已有 node_modules 时快速跑完整检查
+.\scripts\check.ps1 -Full -SkipNpmCi
+```
+
+本地开发启动（Debug 模式前后端分离）：
+```powershell
+python run_server.py --port 8765
+# 另开终端：cd desktop && npm run tauri dev
+```
+
+---
+
+## 3. 关键模块局部约束（集中索引，不依赖嵌套文件自动加载）
+
+- **`core/`（业务核心：`translation/`、`ocr/`、`library/`、`runtime/`）**：
+  - 严禁导入 `server` 或 `server.*`（由 `scripts/check_architecture.py` `ARCH-001` 强制拦截）。
+  - 禁止新增对 `adapters.<engine>.*` 内部实现的直接导入（`ARCH-004`），统一通过 `adapters` 注册表或 `adapters.base.GameAdapter` 调用。
+  - 根目录 `core/*.py` 为向后兼容薄壳，保持 `sys.modules` 同对象映射，勿删除。
+  - 5 个历史超限文件（`saves.py`、`translator.py`、`image_ocr.py`、`project.py`、`identity.py`）已在 `scripts/file_size_baseline.json` 锁定行数上限，禁止继续膨胀，留待 **F11** 专项拆分。
+- **`adapters/`（引擎适配器：`renpy/`、`rpgmaker/`、`tyrano/`、`unity/`、`generic/`）**：
+  - 严禁导入 `server`（`ARCH-002`）或跨引擎导入其他 `adapters.<other_engine>`（`ARCH-003`）。
+  - 挂载必须非侵入式，保证 `uninstall_hook` 零残留还原，绝不覆写游戏原始资源。
+- **`server/`（本地 HTTP / SSE 纯 API 网关）**：
+  - 仅负责路由分发、鉴权（`X-NT-Token`）、Origin 校验与 SSE 推送；禁止托管旧版静态网页，禁止向 `server/app.py` 堆积大段业务逻辑。
+- **`desktop/src/`（Vue 3 + TS + Tailwind CSS + Pinia）**：
+  - 网络请求与 SSE 统一收敛在 `desktop/src/api/`；页面/组件单文件超过 400 行需预警，超过 500 行触发 CI 阻断（`SIZE-001`）。
+- **`desktop/src-tauri/`（Tauri v2 Rust 薄壳）**：
+  - 严格使用 Tauri v2 插件与 `capabilities/default.json`，严禁混用 v1 `allowlist`。
+  - 仅承担窗口、托盘、全局热键与 Sidecar 生命周期（退出必杀子进程），禁止写入爬虫、OCR 或翻译业务逻辑。
+
+---
+
+## 4. 交付与提交纪律
+
+1. **隔离变更**：架构重构与产品新功能分 Commit 提交，不混合。
+2. **先测试后提交**：改动提交前必须通过 `.\scripts\check.ps1`（涉及前端/Rust 时跑 `-Full`），并在交付记录中写明实际验证结果与未验证项。
+3. **兼容性底线**：不得破坏历史 `projects/` 目录结构、SQLite 词库（`cache.db` / `game_catalog.db`）、`.ntpack` 与 MTool `ManualTransFile.json` 兼容。
