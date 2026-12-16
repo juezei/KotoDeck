@@ -102,3 +102,14 @@
   - 在 Tauri 2 Rust 侧接入 `tauri-plugin-global-shortcut` 并暴露 `toggle_overlay` / `show_overlay` / `hide_overlay` / `register_ocr_hotkey` 四个原生命令；启动默认绑定 `Alt+Q`，支持在设置页热更新并在系统托盘右键菜单与主窗口底栏提供快捷入口。
   - 在 `tauri.conf.json` 定义独立隐藏窗口 `overlay`（`url: "index.html?mode=overlay"`、无边框、透明背景、始终置顶、跳过任务栏），前端 `main.ts` 按 URL 参数分流挂载 `OverlayApp.vue`，零额外构建入口与 npm 依赖。
   - 悬浮窗内置「截屏 OCR 即译」（截屏前自动隐藏防遮挡、完成后自动唤回，支持一键复制与写入词库锁定）与「局内实时修译（最近 20 句自动轮询、点击即改并热推送、AI 单句重翻）」。
+
+---
+
+## ADR-010：批量元数据刮削与游玩时长数据看板（专项 E）
+- **日期**：2026-12-16
+- **状态**：已采纳
+- **背景**：批量扫盘入库后逐个手动补全译名与封面效率低，同时启动器缺乏游玩时长排行与年度游玩趋势可视化。
+- **决策**：
+  - 在 `core/library/analytics.py` 聚合每日游玩时长记录（`meta.play_daily` 保留近 400 天，兼容旧项目 `last_played_at` 兜底）、游玩时长排行榜、状态/引擎分布与年度 53 周热力图，并在 `process_manager.py` 游戏退出时自动入账。
+  - 新增 `batch_scrape_projects()` 按「仅补全缺失字段，绝不覆盖人工译名与已有封面」原则并发/顺序调用本地名称库与 DLsite/Bangumi/VNDB，接入统一后台任务与 SSE 实时进度（独立路由 `server/routes_library.py` 避免 `routes_projects.py` 超 500 行）。
+  - 前端在游戏库顶部新增「游玩看板」（`LibraryStatsModal.vue`）与「批量刮削」（`BatchScrapeModal.vue`）两个独立弹窗组件。

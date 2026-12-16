@@ -62,10 +62,14 @@ class GameProcessManager:
         elapsed = max(0, int(time.time() - rec["started_at"]))
         proj = rec["_proj"]
         try:
-            prev_sec = int(proj.meta.get("play_seconds") or 0)
-            proj.save_meta(play_seconds=prev_sec + elapsed, last_played_at=int(time.time()))
+            from core.library.analytics import record_play_session
+            record_play_session(proj, elapsed)
         except Exception:
-            pass
+            try:
+                prev_sec = int(proj.meta.get("play_seconds") or 0)
+                proj.save_meta(play_seconds=prev_sec + elapsed, last_played_at=int(time.time()))
+            except Exception:
+                pass
         with self._lock:
             if self._running.get(project_id) is rec:
                 del self._running[project_id]

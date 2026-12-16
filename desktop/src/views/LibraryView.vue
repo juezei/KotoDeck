@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
+  BarChart3,
   FolderSearch,
   Gamepad2,
+  Globe,
   LayoutGrid,
   Play,
   Plus,
@@ -19,6 +21,8 @@ import {
   launchProject,
   openProject,
 } from '@/api/projects'
+import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
+import LibraryStatsModal from '@/components/LibraryStatsModal.vue'
 import ScanModal from '@/components/ScanModal.vue'
 import {
   PLAY_STATUS_LIST,
@@ -39,6 +43,8 @@ const selectedEngine = ref('all')
 const selectedStatus = ref<StatusFilterKey>('all')
 const portraitMode = ref(false)
 const showScanModal = ref(false)
+const showStatsModal = ref(false)
+const showBatchScrapeModal = ref(false)
 const addingGame = ref(false)
 const launchingId = ref<string | null>(null)
 
@@ -180,6 +186,28 @@ async function handleLaunch(p: ProjectSummary) {
 
       <!-- 右侧主操作 -->
       <div class="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          :disabled="!app.backendReady"
+          title="游玩时长排行榜与年度热力图"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          @click="showStatsModal = true"
+        >
+          <BarChart3 class="h-3.5 w-3.5 text-indigo-500" />
+          <span>游玩看板</span>
+        </button>
+
+        <button
+          type="button"
+          :disabled="!app.backendReady || app.projects.length === 0"
+          title="一键批量刮削缺失中文译名与封面"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          @click="showBatchScrapeModal = true"
+        >
+          <Globe class="h-3.5 w-3.5 text-emerald-500" />
+          <span>批量刮削</span>
+        </button>
+
         <button
           type="button"
           :title="portraitMode ? '切换 4:3 横版封面' : '切换 3:4 竖版海报'"
@@ -417,5 +445,7 @@ async function handleLaunch(p: ProjectSummary) {
     </div>
 
     <ScanModal v-if="showScanModal" @close="showScanModal = false" />
+    <LibraryStatsModal v-if="showStatsModal" @close="showStatsModal = false" />
+    <BatchScrapeModal v-if="showBatchScrapeModal" @close="showBatchScrapeModal = false" />
   </div>
 </template>

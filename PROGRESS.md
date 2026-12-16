@@ -7,9 +7,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.2`（Phase 1 ~ 4 + 专项 A + 专项 B 一/二期 + 自动更新全部完成）
-- **当前阶段**：专项 D 完成，下一步推进专项 E（批量刮削 + 游玩时长看板）
+- **当前阶段**：专项 A ~ E 全部完成，准备发版 `v0.10.0-beta.3` 实机验收全套能力
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 65/65 全部通过，0 ResourceWarning）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 68/68 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -88,8 +88,8 @@
 ### 专项 D：局内体验与通用兜底（已完成）
 - [x] Tauri 全局热键（`Alt+Q`，支持设置页热更新）+ 独立半透明置顶悬浮窗 `overlay`（`tauri-plugin-global-shortcut` + `OverlayApp.vue`，支持框选截屏 OCR 即译/写入词库、局内最近 20 句实时修译/锁定/AI 重翻、透明度调节及托盘/底栏一键唤起）。
 
-### 专项 E：批量库治理与数据看板（待启动）
-- [ ] 游戏库一键批量刮削中文译名与封面 + 游玩时长排行榜与年度游玩热力图。
+### 专项 E：批量库治理与数据看板（已完成）
+- [x] 游戏库一键批量刮削中文译名与封面（`core/library/analytics.py` + `server/routes_library.py` + `BatchScrapeModal.vue`，接入统一后台任务与 SSE 进度/取消，仅补全缺失字段不覆盖人工数据）+ 游玩时长排行榜、状态/引擎分布与年度游玩热力图（`process_manager.py` 按日记录 `play_daily` + `LibraryStatsModal.vue`，68/68 测试全通过）。
 
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -99,6 +99,15 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 E（一键批量刮削元数据与封面 + 游玩时长数据看板与年度热力图）
+- **做了什么**：
+  - 新增 `core/library/analytics.py`：实现 `record_play_session()`（在 `process_manager.py` 游戏退出时按日累加 `play_daily`）、`compute_library_analytics()`（游玩时长 Top 15 排行、状态/引擎分布、53 周年度游玩热力图与连续活跃天数）以及 `batch_scrape_projects()`（按本地库/DLsite/Bangumi/VNDB 优先级补全缺失译名、社团与封面，绝不覆盖人工已填数据，支持进度回调与取消）。
+  - 新增 `server/routes_library.py` 并在 `server/app.py` 挂载 `GET /api/library/analytics` 与 `POST /api/library/batch-scrape`（走统一后台任务与互斥锁）。
+  - 前端新增 `LibraryStatsModal.vue`（255 行）与 `BatchScrapeModal.vue`（213 行）并接入 `LibraryView.vue`（451 行）顶部工具栏，支持年度切换、点击排行直达工作台及 SSE 实时刮削进度。
+  - 新增 `tests/test_library_analytics_and_batch_scrape.py`，全量测试 **68/68 通过**，前端 `vue-tsc && vite build` 零报错零警告。
+- **核心改动文件**：`core/library/analytics.py`、`core/runtime/process_manager.py`、`server/{routes_library.py,app.py}`、`desktop/src/{api/projects.ts,views/LibraryView.vue,components/LibraryStatsModal.vue,components/BatchScrapeModal.vue}`、`tests/test_library_analytics_and_batch_scrape.py`、`docs/DECISIONS.md`。
+- **下一步**：发布包含 **专项 C + 专项 D + 专项 E** 的 `v0.10.0-beta.3` 安装包并覆盖升级 `C:\software\KotoDeck` 进行全链路实机验收。
 
 ### [2026-12-16] 完成专项 D（全局热键 `Alt+Q` 截屏 OCR + Tauri 独立半透明局内悬浮窗）
 - **做了什么**：

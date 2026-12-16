@@ -347,3 +347,56 @@ export function applyProjectMetadata(
     body: JSON.stringify(payload),
   })
 }
+
+export interface LibraryAnalytics {
+  year: number
+  available_years: number[]
+  overview: {
+    total_games: number
+    total_play_seconds: number
+    total_launches: number
+    translated_games: number
+    covered_games: number
+    missing_meta_games: number
+    active_days: number
+    longest_streak: number
+    peak_day: string
+    peak_day_seconds: number
+  }
+  status_counts: Record<string, number>
+  engine_counts: Record<string, number>
+  top_played: Array<{
+    id: string
+    title: string
+    original_title: string
+    engine: string
+    play_seconds: number
+    launch_count: number
+    play_status: string
+    last_played_at: number
+    has_cover: boolean
+    cover_url: string
+  }>
+  heatmap: Array<{
+    date: string
+    seconds: number
+    level: number
+  }>
+}
+
+export function fetchLibraryAnalytics(year?: number) {
+  const qs = year ? `?year=${encodeURIComponent(String(year))}` : ''
+  return apiRequest<LibraryAnalytics>(`/api/library/analytics${qs}`)
+}
+
+export function startBatchScrape(payload: {
+  only_missing?: boolean
+  apply_cover?: boolean
+  sources?: string[]
+  project_ids?: string[]
+} = {}) {
+  return apiRequest<{ task_id: string }>('/api/library/batch-scrape', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
