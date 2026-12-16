@@ -6,6 +6,12 @@ import urllib.parse
 
 from core.common import APP_VERSION
 from core.process_manager import GAME_PROCESSES
+from core.runtime.diagnostics import (
+    compute_storage_stats,
+    export_sanitized_diagnostic_bundle,
+    preview_backup_retention_cleanup,
+    run_recovery_drill,
+)
 from core.updater import check_update, download_update, schedule_frozen_replace, schedule_nsis_upgrade
 from server.project_helpers import pick_dialog as _pick_dialog
 from server.tasks import TERMINAL_STATUSES, TaskConflictError, cancel_task, get_task, list_tasks, start_bg_task
@@ -55,6 +61,17 @@ def handle_system_get(handler, path, qs, *, on_ping_fn) -> bool:
 
     if path == "/api/games/running":
         handler._send_json(200, {"running": GAME_PROCESSES.list_running()})
+        return True
+
+    if path == "/api/diagnostics/storage":
+        handler._send_json(200, compute_storage_stats())
+        return True
+
+    if path == "/api/diagnostics/retention-preview":
+        params = urllib.parse.parse_qs(qs)
+        keep_n = int((params.get("keep_per_project") or ["5"])[0])
+        max_days = int((params.get("max_age_days") or ["0"])[0])
+        handler._send_json(200, preview_backup_retention_cleanup(keep_per_project=keep_n, max_age_days=max_days))
         return True
 
     if path == "/api/tasks":
@@ -135,6 +152,19 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
     }
     if path in browse_map:
         handler._send_json(200, {"path": _pick_dialog(browse_map[path])})
+        return True
+
+    if path == "/api/diagnostics/export":
+        st = load_settings_fn()
+        res = export_sanitized_diagnostic_bundle(
+            out_zip_path=(body.get("out_path") or "").strip() or None,
+            vault_dir=st.get("save_backup_dir") or None,
+        )
+        handler._send_json(200, res)
+        return True
+
+    if path == "/api/diagnostics/recovery-drill":
+        handler._send_json(200, run_recovery_drill())
         return True
 
     parts = [p for p in path.split("/") if p]

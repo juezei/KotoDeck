@@ -11,6 +11,7 @@ import urllib.parse
 from adapters import get_adapter
 from core.common import APP_VERSION, load_dotenv
 from core.project import Project
+from core.runtime.diagnostics import configure_rotating_logging
 from server.routes_library import handle_library_get, handle_library_post
 from server.routes_llm import handle_llm_get, handle_llm_post
 from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
@@ -336,6 +337,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def run_server(host="127.0.0.1", port=8765):
     load_dotenv()
+    configure_rotating_logging()
     connect_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     os.environ["NEXTTRANS_SERVER_URL"] = f"http://{connect_host}:{port}"
     srv = http.server.ThreadingHTTPServer((host, port), Handler)
