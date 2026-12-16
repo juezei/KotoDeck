@@ -71,6 +71,7 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
             json.dumps(
                 {
                     "api_key": secret_key,
+                    "custom_prompt": "PRIVATE_PROMPT_TEXT",
                     "webdav_pass": "mySecretWebdavPass99",
                     "save_backup_dir": r"C:\Users\AlicePlayer\Backups\KotoDeck",
                     "llm_profiles": [
@@ -92,6 +93,7 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
         secret_dialogue = "秘密のセリフ：主人公の本当の正体は王女様だ！"
         secret_translation = "秘密台词：主角的真实身份其实是公主殿下！"
         proj.update_cache({secret_dialogue: secret_translation}, source="manual", status="locked")
+        logger.error("%s %s", secret_dialogue, secret_translation)
         (Path(proj.dir) / "dialogue_contexts.json").write_text(
             json.dumps({"scenes": [{"scene_id": "s1", "entries": [{"text": secret_dialogue}]}]}, ensure_ascii=False),
             encoding="utf-8",
@@ -116,7 +118,10 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
         self.assertNotIn("AlicePlayer", all_text)
         self.assertNotIn(secret_dialogue, all_text)
         self.assertNotIn(secret_translation, all_text)
-        self.assertIn("<USER>", all_text)
+        self.assertNotIn('PRIVATE_PROMPT_TEXT', all_text)
+        self.assertNotIn(proj.id, all_text)
+        self.assertIn('<USER>', redact_sensitive_text(win_path))
+        self.assertTrue(all(n.endswith('.counts.json') for n in res['included_logs']))
 
     def test_storage_stats_and_backup_retention_preview_does_not_delete(self):
         vault_dir = self.projects_dir / "_saves_vault"
@@ -149,6 +154,19 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
         self.assertGreater(stats["sections"]["saves_vault"]["bytes"], 0)
         self.assertEqual(stats["projects"][0]["project_id"], "rpg_save_test")
 
+    def test_concurrent_project_survives_drill(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def concurrent_save(*args, **kwargs):
+            with ThreadPoolExecutor(1) as pool:
+                pool.submit(lambda: Project('normal').save_meta(name='normal')).result(timeout=5)
+            return create_backup(*args, **kwargs)
+
+        with mock.patch('core.runtime.diagnostics.create_backup', side_effect=concurrent_save):
+            self.assertTrue(run_recovery_drill()['ok'])
+        self.assertEqual(Project('normal').meta['name'], 'normal')
+        self.assertFalse((self.projects_dir / 'drill_recovery_game').exists())
+
     def test_recovery_drill_and_http_diagnostics_endpoints(self):
         drill = run_recovery_drill()
         self.assertTrue(drill["ok"])
@@ -156,6 +174,12 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
         self.assertTrue(drill["restored_cache_ok"])
 
         # HTTP endpoint smoke test
+        vault = Path(self._tmp.name) / 'custom'
+        slot = Path(self._tmp.name) / 'slot'
+        slot.mkdir()
+        (slot / 'save').write_bytes(b'data')
+        create_backup(Project('custom'), str(vault), save_dir=str(slot))
+        self.enterContext(mock.patch.object(_app, '_load_settings', return_value={'save_backup_dir': str(vault)}))
         srv = _app.http.server.ThreadingHTTPServer(("127.0.0.1", 0), _app.Handler)
         port = srv.server_address[1]
         t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -169,10 +193,12 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
             body1 = json.loads(r1.read().decode("utf-8"))
             self.assertEqual(r1.status, 200)
             self.assertIn("sections", body1)
+            self.assertEqual(body1['sections']['saves_vault']['files'], 1)
 
             conn.request("GET", "/api/diagnostics/retention-preview?keep_per_project=3", headers=headers)
             r2 = conn.getresponse()
             body2 = json.loads(r2.read().decode("utf-8"))
+            self.assertEqual(body2['total_snapshots'], 1)
             self.assertEqual(r2.status, 200)
             self.assertTrue(body2["dry_run"])
 

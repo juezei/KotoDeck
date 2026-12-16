@@ -49,7 +49,7 @@ def _stream_task_sse(handler, tid: str):
         pass
 
 
-def handle_system_get(handler, path, qs, *, on_ping_fn) -> bool:
+def handle_system_get(handler, path, qs, *, on_ping_fn, load_settings_fn) -> bool:
     if path == "/api/ping":
         on_ping_fn()
         handler._send_json(200, {"ok": True, "version": APP_VERSION})
@@ -64,14 +64,14 @@ def handle_system_get(handler, path, qs, *, on_ping_fn) -> bool:
         return True
 
     if path == "/api/diagnostics/storage":
-        handler._send_json(200, compute_storage_stats())
+        handler._send_json(200, compute_storage_stats(vault_dir=load_settings_fn().get("save_backup_dir")))
         return True
 
     if path == "/api/diagnostics/retention-preview":
         params = urllib.parse.parse_qs(qs)
         keep_n = int((params.get("keep_per_project") or ["5"])[0])
         max_days = int((params.get("max_age_days") or ["0"])[0])
-        handler._send_json(200, preview_backup_retention_cleanup(keep_per_project=keep_n, max_age_days=max_days))
+        handler._send_json(200, preview_backup_retention_cleanup(load_settings_fn().get("save_backup_dir"), keep_per_project=keep_n, max_age_days=max_days))
         return True
 
     if path == "/api/tasks":
@@ -158,7 +158,7 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
         st = load_settings_fn()
         res = export_sanitized_diagnostic_bundle(
             out_zip_path=(body.get("out_path") or "").strip() or None,
-            vault_dir=st.get("save_backup_dir") or None,
+            vault_dir=st.get("save_backup_dir") or None, settings_data=st,
         )
         handler._send_json(200, res)
         return True

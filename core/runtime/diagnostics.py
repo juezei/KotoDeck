@@ -93,20 +93,6 @@ def redact_sensitive_text(text: str, extra_secrets: list[str] | None = None) -> 
     return out
 
 
-def _collect_known_secrets(settings: dict[str, Any]) -> list[str]:
-    secrets_list: list[str] = []
-    for k in ("api_key", "webdav_pass"):
-        v = str(settings.get(k) or "").strip()
-        if v and "****" not in v:
-            secrets_list.append(v)
-    for prof in settings.get("llm_profiles") or []:
-        if isinstance(prof, dict):
-            v = str(prof.get("api_key") or "").strip()
-            if v and "****" not in v:
-                secrets_list.append(v)
-    return secrets_list
-
-
 def _dir_size_and_count(path: str) -> tuple[int, int]:
     if not path or not os.path.exists(path):
         return 0, 0
@@ -179,29 +165,13 @@ def compute_storage_stats(
     }
 
 
-def _mask_secret_value(val: Any) -> str:
-    s = str(val or "").strip()
-    if not s:
-        return ""
-    if len(s) <= 8:
-        return "****"
-    return f"{s[:3]}****{s[-4:]}"
-
-
-def _sanitize_settings_dict(raw_st: dict[str, Any], known_secrets: list[str]) -> dict[str, Any]:
-    safe = dict(raw_st or {})
-    for k in ("api_key", "webdav_pass"):
-        if k in safe:
-            safe[k] = _mask_secret_value(safe.get(k, ""))
-    profs = []
-    for p in safe.get("llm_profiles") or []:
-        if isinstance(p, dict):
-            cp = dict(p)
-            if "api_key" in cp:
-                cp["api_key"] = _mask_secret_value(cp.get("api_key", ""))
-            profs.append(cp)
-    safe["llm_profiles"] = profs
-    return safe
+def _log_counts(path, limit):
+    # Never serialize free-form messages, exception bodies or logger names.
+    with open(path, 'rb') as stream:
+        stream.seek(-min(os.fstat(stream.fileno()).st_size, max(0, limit)), os.SEEK_END)
+        sample = stream.read()
+    return {level: sample.count(f'[{level}]'.encode())
+            for level in ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL')}
 
 
 def export_sanitized_diagnostic_bundle(
@@ -218,15 +188,10 @@ def export_sanitized_diagnostic_bundle(
     if settings_data is not None:
         raw_st = dict(settings_data)
     else:
-        _common.load_dotenv()
         raw_st = load_json(os.path.join(pdir, "_settings.json"), {})
-    known_secrets = _collect_known_secrets(raw_st)
-    safe_st = _sanitize_settings_dict(raw_st, known_secrets)
-    for path_key in ("save_backup_dir", "last_project_id"):
-        if isinstance(safe_st.get(path_key), str):
-            safe_st[path_key] = redact_sensitive_text(safe_st[path_key], known_secrets)
-
-    # 仅汇总每个项目的结构化计数与元数据（绝不包含 dialogue_contexts / cache.db 游戏正文）
+    safe_st = {key: raw_st[key] for key in ('workers', 'batch_size', 'max_batch_chars')
+               if type(raw_st.get(key)) is int}
+    safe_st['custom_vault'] = bool(raw_st.get('save_backup_dir'))
     project_summaries: list[dict[str, Any]] = []
     if os.path.isdir(pdir):
         for pid in sorted(os.listdir(pdir)):
@@ -236,27 +201,18 @@ def export_sanitized_diagnostic_bundle(
             meta_p = os.path.join(full, "meta.json")
             if not os.path.isfile(meta_p):
                 continue
-            try:
-                proj = Project(pid)
-                m = proj.meta
-                project_summaries.append({
-                    "id": pid,
-                    "engine": m.get("engine", "unknown"),
-                    "schema_version": m.get("schema_version", 0),
-                    "hook_installed": bool(m.get("hook_installed", False)),
-                    "version_count": len(proj.get_installations()),
-                    "cache_entries": proj.count_cache(),
-                    "context_entries": proj.cache_store.context_count(),
-                    "play_seconds": int(m.get("play_seconds") or 0),
-                })
-            except Exception as exc:
-                project_summaries.append({
-                    "id": pid,
-                    "error": redact_sensitive_text(str(exc), known_secrets),
-                })
-
+            meta = load_json(meta_p, {})
+            if not isinstance(meta, dict):
+                continue
+            engine = meta.get('engine')
+            installs = meta.get('installations')
+            project_summaries.append({
+                'engine': engine if engine in ('renpy', 'unity', 'rpgmaker', 'tyrano', 'generic') else 'unknown',
+                'hook_installed': bool(meta.get('hook_installed')),
+                'version_count': len(installs) if isinstance(installs, list) else 0,
+            })
     storage = compute_storage_stats(pdir, vault_dir=vault_dir)
-    # 脱敏 storage 统计（不含本机路径）
+    storage.pop('projects', None)  # project IDs can contain personal titles
     diag_report = {
         "generated_at": int(time.time()),
         "app_version": _common.APP_VERSION,
@@ -282,20 +238,18 @@ def export_sanitized_diagnostic_bundle(
     with zipfile.ZipFile(target_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
             "diagnostic_report.json",
-            redact_sensitive_text(json.dumps(diag_report, ensure_ascii=False, indent=2), known_secrets).encode("utf-8"),
+            json.dumps(diag_report, ensure_ascii=False, indent=2).encode("utf-8"),
         )
         if os.path.isdir(ldir):
             for fn in sorted(os.listdir(ldir)):
-                if not fn.startswith("kotodeck.log"):
+                if not re.fullmatch(r"kotodeck\.log(?:\.\d+)?", fn):
                     continue
                 fp = os.path.join(ldir, fn)
                 if not os.path.isfile(fp):
                     continue
-                with open(fp, "rb") as f:
-                    raw_bytes = f.read()[-max_log_bytes_per_file:]
-                sanitized_log = redact_sensitive_text(raw_bytes.decode("utf-8", errors="replace"), known_secrets)
-                zf.writestr(f"logs/{fn}", sanitized_log.encode("utf-8"))
-                included_logs.append(fn)
+                summary = json.dumps(_log_counts(fp, max_log_bytes_per_file))
+                zf.writestr(f'logs/{fn}.counts.json', summary)
+                included_logs.append(fn + '.counts.json')
 
     return {
         "zip_path": os.path.abspath(target_zip),
@@ -384,55 +338,46 @@ def run_recovery_drill(
         original_save_bytes = b"KOTODECK_SAVE_SLOT_V1_INTACT"
         save_slot.write_bytes(original_save_bytes)
 
-        orig_common = _common.PROJECTS_DIR
-        _common.PROJECTS_DIR = str(sandbox_projects)
-        import core.library.project as _project_mod
-        orig_proj = _project_mod.PROJECTS_DIR
-        _project_mod.PROJECTS_DIR = str(sandbox_projects)
-        try:
-            proj = Project("drill_recovery_game")
-            proj.save_meta(name="Recovery Drill", engine="renpy", game_dir=str(tmp_path / "game"))
-            proj.update_cache(
-                {"Hello": "你好", "Player confirmed line": "玩家锁定译文"},
-                source="manual",
-                status="locked",
-            )
+        proj = Project("drill_recovery_game", projects_dir=sandbox_projects)
+        proj.save_meta(name="Recovery Drill", engine="renpy", game_dir=str(tmp_path / "game"))
+        proj.update_cache(
+            {"Hello": "你好", "Player confirmed line": "玩家锁定译文"},
+            source="manual",
+            status="locked",
+        )
 
-            # 1. Create save snapshot & DB backup
-            snap = create_backup(proj, str(sandbox_vault), save_dir=str(sandbox_saves), note="drill snapshot")
-            db_bak = tmp_path / "cache.db.bak"
-            shutil.copy2(proj.cache_db_path, db_bak)
+        # 1. Create save snapshot & DB backup
+        snap = create_backup(proj, str(sandbox_vault), save_dir=str(sandbox_saves), note="drill snapshot")
+        db_bak = tmp_path / "cache.db.bak"
+        shutil.copy2(proj.cache_db_path, db_bak)
 
-            # 2. Simulate save corruption and cache deletion
-            save_slot.write_bytes(b"CORRUPTED_SAVE_DATA")
-            os.remove(proj.cache_db_path)
+        # 2. Simulate save corruption and cache deletion
+        save_slot.write_bytes(b"CORRUPTED_SAVE_DATA")
+        os.remove(proj.cache_db_path)
 
-            # 3. Restore both from backup and verify exact content equality
-            restore_res = restore_backup(
-                str(sandbox_vault),
-                snap["id"],
-                proj,
-                target_dir=str(sandbox_saves),
-                safety_backup=False,
-            )
-            shutil.copy2(db_bak, proj.cache_db_path)
-            proj.cache_store._initialized = False
+        # 3. Restore both from backup and verify exact content equality
+        restore_res = restore_backup(
+            str(sandbox_vault),
+            snap["id"],
+            proj,
+            target_dir=str(sandbox_saves),
+            safety_backup=False,
+        )
+        shutil.copy2(db_bak, proj.cache_db_path)
+        proj.cache_store._initialized = False
 
-            restored_save_ok = save_slot.read_bytes() == original_save_bytes
-            restored_cache_ok = (
-                proj.get_cached("Hello") == "你好"
-                and proj.get_cached("Player confirmed line") == "玩家锁定译文"
-            )
-            if not (restored_save_ok and restored_cache_ok):
-                raise RuntimeError("Recovery drill verification failed: restored data mismatch")
+        restored_save_ok = save_slot.read_bytes() == original_save_bytes
+        restored_cache_ok = (
+            proj.get_cached("Hello") == "你好"
+            and proj.get_cached("Player confirmed line") == "玩家锁定译文"
+        )
+        if not (restored_save_ok and restored_cache_ok):
+            raise RuntimeError("Recovery drill verification failed: restored data mismatch")
 
-            return {
-                "ok": True,
-                "snapshot_id": snap["id"],
-                "restored_save_files": restore_res["restored_files"],
-                "restored_save_ok": restored_save_ok,
-                "restored_cache_ok": restored_cache_ok,
-            }
-        finally:
-            _common.PROJECTS_DIR = orig_common
-            _project_mod.PROJECTS_DIR = orig_proj
+        return {
+            "ok": True,
+            "snapshot_id": snap["id"],
+            "restored_save_files": restore_res["restored_files"],
+            "restored_save_ok": restored_save_ok,
+            "restored_cache_ok": restored_cache_ok,
+        }

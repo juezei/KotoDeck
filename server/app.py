@@ -253,7 +253,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if handle_library_get(self, path, qs):
             return
-        if handle_system_get(self, path, qs, on_ping_fn=_touch_ping):
+        if handle_system_get(self, path, qs, on_ping_fn=_touch_ping, load_settings_fn=_load_settings):
             return
         if handle_runtime_get(self, path, qs, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_overrides=LIVE_OVERRIDES):
             return
