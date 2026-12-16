@@ -1,0 +1,20 @@
+{
+  "warn_lines": 400,
+  "max_lines": 500,
+  "scope_dirs": [
+    "core",
+    "server",
+    "adapters",
+    "desktop/src",
+    "desktop/src-tauri/src"
+  ],
+  "extensions": [".py", ".ts", ".vue", ".rs"],
+  "legacy_baselines": {
+    "core/library/saves.py": 696,
+    "core/translation/translator.py": 664,
+    "core/ocr/image_ocr.py": 630,
+    "core/library/project.py": 591,
+    "core/library/identity.py": 554
+  },
+  "exceptions": []
+}

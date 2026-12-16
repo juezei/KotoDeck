@@ -178,14 +178,30 @@ if ($Full) {
 # 1. Ruff critical error lint
 $ruffArgs = @($ruff.PrefixArgs) + @(
     'check', '--select', 'E9,F63,F7,F82',
-    'core', 'server', 'adapters', 'tests', 'cli.py', 'run_server.py', 'build_exe.py'
+    'core', 'server', 'adapters', 'tests', 'scripts', 'cli.py', 'run_server.py', 'build_exe.py'
 )
 Invoke-CheckStep `
     -Name 'Lint Python critical errors (ruff)' `
     -WorkingDirectory $repoRoot `
     -Executable $ruff.Exe `
     -Arguments $ruffArgs `
-    -DisplayCommand "$($ruff.Display) check --select E9,F63,F7,F82 core server adapters tests cli.py run_server.py build_exe.py"
+    -DisplayCommand "$($ruff.Display) check --select E9,F63,F7,F82 core server adapters tests scripts cli.py run_server.py build_exe.py"
+
+# 1b. File size governance check (F3)
+Invoke-CheckStep `
+    -Name 'Check source file size limits' `
+    -WorkingDirectory $repoRoot `
+    -Executable 'python' `
+    -Arguments @('scripts/check_file_sizes.py') `
+    -DisplayCommand 'python scripts/check_file_sizes.py'
+
+# 1c. Python architecture & dependency boundary check (F3)
+Invoke-CheckStep `
+    -Name 'Check architecture dependency boundaries' `
+    -WorkingDirectory $repoRoot `
+    -Executable 'python' `
+    -Arguments @('scripts/check_architecture.py') `
+    -DisplayCommand 'python scripts/check_architecture.py'
 
 # 2. JS adapter loader syntax checks
 Invoke-CheckStep `
@@ -207,8 +223,8 @@ Invoke-CheckStep `
     -Name 'Compile Python modules' `
     -WorkingDirectory $repoRoot `
     -Executable 'python' `
-    -Arguments @('-m', 'compileall', '-q', 'core', 'server', 'adapters', 'cli.py', 'run_server.py', 'build_exe.py') `
-    -DisplayCommand 'python -m compileall -q core server adapters cli.py run_server.py build_exe.py'
+    -Arguments @('-m', 'compileall', '-q', 'core', 'server', 'adapters', 'scripts', 'cli.py', 'run_server.py', 'build_exe.py') `
+    -DisplayCommand 'python -m compileall -q core server adapters scripts cli.py run_server.py build_exe.py'
 
 # 4. Python unit tests
 Invoke-CheckStep `

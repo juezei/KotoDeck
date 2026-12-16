@@ -7,9 +7,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.3`（Phase 1 ~ 4 + 专项 A ~ E + 自动更新全部完成）
-- **当前阶段**：专项 F 工程治理（第一、二阶段按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进；已完成 F2，下一步 F3）
+- **当前阶段**：专项 F 工程治理（第一、二阶段按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进；已完成 F2、F3，下一步 F1）
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`；当前 68/68 单测通过，0 ResourceWarning）
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`；当前 73/73 单测通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -93,7 +93,7 @@
 
 ### 专项 F：工程治理与长期维护（当前优先，按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进）
 - [x] **F2 · 统一检查入口**：新增 `scripts/check.ps1`（默认 Ruff/JS/编译/单测，`-Full` 追加前端与 Cargo 检查及安全占位 Sidecar 管理），CI 复用 `./scripts/check.ps1 -Full`，`release.yml` 拒绝空占位 Sidecar。
-- [ ] **F3 · 文件规模和依赖边界检查**：新增 `scripts/check_file_sizes.py` 与 `scripts/check_architecture.py` 并接入 `scripts/check.ps1`。
+- [x] **F3 · 文件规模和依赖边界检查**：新增 `scripts/file_size_baseline.json`、`scripts/check_file_sizes.py`、`scripts/check_architecture.py` 与 `tests/test_engineering_governance.py` 并接入 `scripts/check.ps1`（锁定 5 个历史超限文件基线、拦截新增超限/基线反弹/反向或跨引擎导入）。
 - [ ] **F1 · 规范入口与模块职责**：建立 `AGENTS.md` 与 `docs/ARCHITECTURE.md`。
 - [ ] **F4 · 多 Agent 协作与验收**：分支/worktree、隔离规范、任务卡与合并演练。
 - [ ] **F5 · 数据归属与可恢复迁移**：`docs/DATA_MODEL.md`、版本迁移与 `tests/fixtures/legacy/` 兼容校验。
@@ -108,6 +108,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 F3（文件规模与依赖边界自动化检查）
+- **做了什么**：新增 `scripts/file_size_baseline.json`（锁定 5 个 F11 历史超限文件基线，无自动重写）、`scripts/check_file_sizes.py`（`SIZE-001~004` 新文件超 500 拦截、历史文件增长拦截、缩小手动下调棘轮、例外字段校验）、`scripts/check_architecture.py`（AST 校验绝对/相对导入 `ARCH-001~004` 边界及 4 处历史 `core -> adapters.<engine>` 例外与动态导入提示），接入 `scripts/check.ps1` 并新增 `tests/test_engineering_governance.py`（73/73 测试全绿，CLI 违规退出码实测通过）。
+- **核心改动文件**：`scripts/{file_size_baseline.json,check_file_sizes.py,check_architecture.py,check.ps1}`、`tests/test_engineering_governance.py`、`PROGRESS.md`。
+- **下一步**：实施 **F1（规范入口 `AGENTS.md` 与架构地图 `docs/ARCHITECTURE.md`）**。
 
 ### [2026-12-16] 完成专项 F2（统一本地与 CI 检查入口 `scripts/check.ps1`）
 - **做了什么**：新增 `scripts/check.ps1`（支持任意工作目录定位仓库、PowerShell 5.1+/7+、缺失工具提示与非零退出、`-Full` 前端与 Cargo 检查、安全占位 Sidecar 仅清理自建文件）；`.github/workflows/ci.yml` 统一调用 `./scripts/check.ps1 -Full`；`.github/workflows/release.yml` 增加非空真实 Sidecar 门禁。完成缺工具、正常默认、`-Full -SkipNpmCi` 保留真实 Sidecar、模拟失败用例、缺失 Sidecar 占位与清理 5 项实测。
