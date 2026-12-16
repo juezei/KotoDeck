@@ -113,6 +113,17 @@ class TestFileSizeGovernance(unittest.TestCase):
 
 
 class TestArchitectureGovernance(unittest.TestCase):
+    def test_registry_subpackage_imports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(root, 'core/bad.py', 'from adapters import get_adapter, renpy as rp')
+            _write(root, 'adapters/unity/bad.py', 'from adapters import rpgmaker')
+            _write(root, 'core/good.py', 'from adapters import get_adapter, detect_adapter')
+            errors, _, _ = check_architecture.check_architecture(root)
+            self.assertEqual(len(errors), 2, errors)
+            self.assertIn('ARCH-003', str(errors))
+            self.assertIn('ARCH-004', str(errors))
+
     def test_valid_dependencies_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

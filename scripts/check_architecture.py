@@ -19,7 +19,7 @@ Rules:
     modules of another engine `adapters/<other_engine>.*` (absolute or relative).
     Allowed shared imports: `adapters` (registry), `adapters.base`, and its own
     package `adapters.<engine>.*`.
-    Positive example: `adapters/tyrano/adapter.py` -> `from adapters.base import GameAdapter`.
+    Positive example: `adapters/tyrano/adapter.py` -> `from adapters.base import EngineAdapter`.
     Negative example: `adapters/tyrano/adapter.py` -> `from ..renpy import adapter`.
 
 - ARCH-004 (no-new-core-import-adapter-internal):
@@ -114,6 +114,10 @@ def check_architecture(root: Path) -> tuple[list[str], list[str], int]:
     notes: list[str] = []
     scanned = 0
 
+    adapter_root = root / 'adapters'
+    engines = {'renpy', 'rpgmaker', 'tyrano', 'unity', 'generic'}
+    if adapter_root.is_dir():
+        engines.update(d.name for d in adapter_root.iterdir() if d.is_dir() and d.name not in SKIP_DIRS)
     for top in SCAN_ROOTS:
         base = root / top
         if not base.exists():
@@ -134,6 +138,14 @@ def check_architecture(root: Path) -> tuple[list[str], list[str], int]:
                 continue
 
             imports, dynamic = extract_imports(rel, tree)
+            # ImportFrom may address the package itself, e.g. from adapters import unity as u.
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ImportFrom) or not node.module:
+                    continue
+                parent = resolve_relative_import(rel, node.level, node.module)[0] if node.level else node.module
+                if parent == 'adapters':
+                    imports.extend((node.lineno, 'adapters.' + alias.name, bool(node.level))
+                                   for alias in node.names if alias.name in engines)
             for lineno, call_name in dynamic:
                 notes.append(
                     f"[NOTE] {rel}:{lineno}: dynamic import '{call_name}(...)' "
@@ -182,7 +194,7 @@ def check_architecture(root: Path) -> tuple[list[str], list[str], int]:
                             f"[ARCH-004] {rel}:{lineno}: forbidden direct adapter internal import '{target}'{rel_tag}.\n"
                             "  Rule   : core/ may only import adapters (registry) or adapters.base, "
                             "not engine-specific internals.\n"
-                            "  Fix    : Route through adapters.get_adapter()/detect_engine() or add a method on GameAdapter."
+                            "  Fix    : Route through adapters.get_adapter()/detect_adapter() or add a method on EngineAdapter."
                         )
 
     return errors, notes, scanned
