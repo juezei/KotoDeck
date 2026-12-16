@@ -19,6 +19,7 @@ def get_cache_lock(project_id):
         return lk
 from core.cache_store import CacheStore
 from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
+from core.library import storage_migration as _sm
 from core.library.name_parser import parse_release_name
 
 
@@ -55,6 +56,7 @@ class Project:
         self.id = validate_project_id(project_id)
         self.dir = os.path.realpath(os.path.join(PROJECTS_DIR, self.id))
         os.makedirs(self.dir, exist_ok=True)
+        _sm.recover_interrupted_journal(self.dir)
         self.meta_path = os.path.join(self.dir, "meta.json")
         self.contexts_path = os.path.join(self.dir, "dialogue_contexts.json")
         self.ui_path = os.path.join(self.dir, "ui_texts.json")
@@ -76,8 +78,10 @@ class Project:
 
     def save_meta(self, **updates):
         m = self.meta
+        _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
         m.update(updates)
         m.setdefault("id", self.id)
+        m["schema_version"] = _sm.PROJECT_META_SCHEMA_VERSION
         m["updated_at"] = int(time.time())
         save_json(self.meta_path, m)
         return m
@@ -398,7 +402,6 @@ def _norm_fp_token(s):
 
 
 def compute_game_fingerprint(game_dir, engine_name):
-    """提取引擎内部唯一指纹（不受文件夹改名/版本号影响），委托至 core.identity.compute_hard_fingerprint。"""
     from core.identity import compute_hard_fingerprint
     return compute_hard_fingerprint(game_dir, engine_name)
 
@@ -448,19 +451,12 @@ def find_project_by_fingerprint(fingerprint, exclude_dir=""):
 
 
 def relocate_project(proj, new_game_dir, new_engine="", exe_path=""):
-    """原地升级版本 / 更换游戏目录：保留全部词库、人设、术语、封面与标签，并刷新内容指纹。"""
     from core.identity import compute_content_signature_from_dir
     norm_dir = os.path.abspath(new_game_dir)
     eng = new_engine or proj.meta.get("engine", "renpy")
     fp = compute_game_fingerprint(norm_dir, eng) or proj.meta.get("fingerprint", "")
     csig = compute_content_signature_from_dir(norm_dir, eng)
-    upd = {
-        "game_dir": norm_dir,
-        "engine": eng,
-        "exe_path": os.path.abspath(exe_path) if exe_path else "",
-        "fingerprint": fp,
-        "hook_installed": False,
-    }
+    upd = {"game_dir": norm_dir, "engine": eng, "exe_path": os.path.abspath(exe_path) if exe_path else "", "fingerprint": fp, "hook_installed": False}
     if csig:
         upd["content_sig"] = csig
     proj.save_meta(**upd)

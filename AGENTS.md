@@ -10,6 +10,7 @@
 |---|---|---|
 | [CLAUDE.md](CLAUDE.md) | 最高开发准则、技术栈版本红线、核心业务禁区与代码防腐烂纪律 | **每次开始任何任务前必读** |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统分层架构、现有依赖与目标边界、典型链路（JSON 导入 → 词库 → 挂载）源码与测试定位 | 定位模块、新增接口或跨层改动前必读 |
+| [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | 持久化存储盘点（SQLite/JSON/`.ntpack`/存档）、长期标识、归属层级、版本迁移与故障恢复规范 | 修改数据结构、导入导出、迁移或存储格式前必读 |
 | [docs/COLLABORATION.md](docs/COLLABORATION.md) | 多 Agent 分支/worktree 协作、环境与端口隔离矩阵、五级验收与独立审查清单（任务卡见 [docs/TASK_CARD_TEMPLATE.md](docs/TASK_CARD_TEMPLATE.md)） | 并行开发、填写任务卡或执行合并审查前必读 |
 | [PROGRESS.md](PROGRESS.md) | 当前开发阶段、专项 F 工程治理任务表与近期迭代记录（历史归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)） | 领取任务或提交收尾更新进度时必读 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 ~ ADR-010），解释历史防坑设计原因 | 怀疑某处设计“为什么这么写”时必读 |

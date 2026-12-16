@@ -1,0 +1,7 @@
+{
+  "pre_replace": [
+    { "src": "美咲", "dst": "美崎", "regex": false, "once": false }
+  ],
+  "post_replace": [],
+  "dnt": ["ScarletLaw"]
+}

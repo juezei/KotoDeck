@@ -6,7 +6,7 @@ import re
 import sqlite3
 import time
 
-from core.common import load_json
+from core.library.storage_migration import ensure_cache_db_migrated
 
 
 _WS_RE = re.compile(r"\s+")
@@ -62,56 +62,7 @@ class CacheStore:
     def _ensure_init(self):
         if self._initialized and os.path.exists(self.db_path):
             return
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS entries (
-                    src        TEXT PRIMARY KEY,
-                    dst        TEXT NOT NULL,
-                    source     TEXT NOT NULL DEFAULT 'imported',
-                    status     TEXT NOT NULL DEFAULT 'auto',
-                    updated_at INTEGER NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS context_entries (
-                    context_hash TEXT PRIMARY KEY,
-                    engine       TEXT NOT NULL DEFAULT '',
-                    source_lang  TEXT NOT NULL DEFAULT '',
-                    target_lang  TEXT NOT NULL DEFAULT 'zh-CN',
-                    src          TEXT NOT NULL,
-                    speaker      TEXT NOT NULL DEFAULT '',
-                    scene_id     TEXT NOT NULL DEFAULT '',
-                    prev_src     TEXT NOT NULL DEFAULT '',
-                    next_src     TEXT NOT NULL DEFAULT '',
-                    dst          TEXT NOT NULL,
-                    source       TEXT NOT NULL DEFAULT 'llm',
-                    status       TEXT NOT NULL DEFAULT 'auto',
-                    updated_at   INTEGER NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_context_entries_src ON context_entries(src)"
-            )
-            cur = conn.execute("SELECT COUNT(*) FROM entries")
-            cnt = cur.fetchone()[0]
-            if cnt == 0 and self.legacy_json_path and os.path.isfile(self.legacy_json_path):
-                legacy = load_json(self.legacy_json_path, {})
-                if isinstance(legacy, dict) and legacy:
-                    now = int(time.time())
-                    rows = [
-                        (k, v, "imported", "auto", now)
-                        for k, v in legacy.items()
-                        if isinstance(k, str) and isinstance(v, str)
-                    ]
-                    if rows:
-                        conn.executemany(
-                            "INSERT OR REPLACE INTO entries (src, dst, source, status, updated_at) VALUES (?, ?, ?, ?, ?)",
-                            rows,
-                        )
+        ensure_cache_db_migrated(self.db_path, legacy_json_path=self.legacy_json_path)
         self._initialized = True
 
     def get(self, src: str):

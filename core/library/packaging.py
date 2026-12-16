@@ -7,6 +7,11 @@ import zlib
 
 from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
 from core.common import APP_VERSION, RESOURCE_DIR, load_json, save_json, validate
+from core.library.storage_migration import (
+    NTPACK_FORMAT_VERSION,
+    CrossMediaJournal,
+    check_json_schema_version,
+)
 from core.rules import load_rules, save_rules
 
 
@@ -135,8 +140,8 @@ def export_standalone_patch(proj, out_zip=None):
     return {"out": out_path, "engine": eng, "entries": entries_count}
 
 
-def export_ntpack(proj, out_path=None):
-    """导出 .ntpack 译文包（词库+来源/锁定状态+人设+术语+三层规则+指纹），便于跨版本与社区共享。"""
+def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="ntpack"):
+    """导出 .ntpack 译文包（词库+来源/锁定状态+上下文覆盖+人设+术语+三层规则+指纹），便于跨版本与社区共享。"""
     dst_path = out_path or os.path.join(proj.dir, f"{proj.id}.ntpack")
     os.makedirs(os.path.dirname(dst_path), exist_ok=True)
     cache = proj.load_cache(exclude_sources=("ocr",))
@@ -150,97 +155,144 @@ def export_ntpack(proj, out_path=None):
         }
         for s, d in cache.items()
     ]
+    ctx_entries = proj.list_context_entries(limit=10000)
+    glossary = load_json(proj.glossary_path, [])
+    terms = load_json(proj.terms_path, {})
+    rules = load_rules(proj)
+    locked_count = sum(1 for e in entries if e["status"] == "locked" or e["source"] == "manual")
+    now = int(time.time())
     manifest = {
         "format": "ntpack",
-        "format_version": 1,
+        "format_version": NTPACK_FORMAT_VERSION,
         "app_version": APP_VERSION,
-        "exported_at": int(time.time()),
+        "exported_at": now,
+        "pack_id": (pack_id or f"pack_{proj.id}_{now}").strip(),
+        "pack_label": (pack_label or proj.meta.get("title_zh") or proj.meta.get("name") or proj.id).strip(),
+        "source_tag": (source_tag or "ntpack").strip(),
         "project_name": proj.meta.get("name", proj.id),
+        "title_zh": proj.meta.get("title_zh", ""),
+        "original_title": proj.meta.get("original_title", ""),
         "engine": proj.meta.get("engine", "unknown"),
         "fingerprint": proj.meta.get("fingerprint", ""),
         "entries_count": len(entries),
+        "summary": {
+            "entries": len(entries),
+            "locked_entries": locked_count,
+            "context_entries": len(ctx_entries),
+            "glossary": len(glossary) if isinstance(glossary, list) else 0,
+            "terms": len(terms) if isinstance(terms, dict) else 0,
+        },
     }
     with zipfile.ZipFile(dst_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
         zf.writestr("entries.json", json.dumps(entries, ensure_ascii=False).encode("utf-8"))
-        zf.writestr("glossary.json", json.dumps(load_json(proj.glossary_path, []), ensure_ascii=False, indent=2).encode("utf-8"))
-        zf.writestr("terms.json", json.dumps(load_json(proj.terms_path, {}), ensure_ascii=False, indent=2).encode("utf-8"))
-        zf.writestr("rules.json", json.dumps(load_rules(proj), ensure_ascii=False, indent=2).encode("utf-8"))
-    return {"out": dst_path, "entries": len(entries), "fingerprint": manifest["fingerprint"]}
+        zf.writestr("context_entries.json", json.dumps(ctx_entries, ensure_ascii=False).encode("utf-8"))
+        zf.writestr("glossary.json", json.dumps(glossary, ensure_ascii=False, indent=2).encode("utf-8"))
+        zf.writestr("terms.json", json.dumps(terms, ensure_ascii=False, indent=2).encode("utf-8"))
+        zf.writestr("rules.json", json.dumps(rules, ensure_ascii=False, indent=2).encode("utf-8"))
+    return {
+        "out": dst_path,
+        "entries": len(entries),
+        "fingerprint": manifest["fingerprint"],
+        "manifest": manifest,
+    }
 
 
-def import_ntpack(proj, pack_path, overwrite=False):
-    """导入 .ntpack 译文包并无损合并词库、人设卡、术语表与三层规则。"""
+def import_ntpack(proj, pack_path, overwrite=False, step_hook=None):
+    """导入 .ntpack 译文包并无损合并词库、上下文覆盖、人设卡、术语表与三层规则（带跨介质回滚保护）。"""
     if not pack_path or not os.path.isfile(pack_path):
         raise ValueError("未找到指定的 .ntpack 译文包文件")
     with zipfile.ZipFile(pack_path, "r") as zf:
         names = set(zf.namelist())
         if "entries.json" not in names:
             raise ValueError("无效的 .ntpack 文件（缺少 entries.json）")
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8")) if "manifest.json" in names else {}
+        check_json_schema_version(manifest, "ntpack/manifest.json", NTPACK_FORMAT_VERSION)
         entries = json.loads(zf.read("entries.json").decode("utf-8"))
+        ctx_in = json.loads(zf.read("context_entries.json").decode("utf-8")) if "context_entries.json" in names else []
         glossary_in = json.loads(zf.read("glossary.json").decode("utf-8")) if "glossary.json" in names else []
         terms_in = json.loads(zf.read("terms.json").decode("utf-8")) if "terms.json" in names else {}
         rules_in = json.loads(zf.read("rules.json").decode("utf-8")) if "rules.json" in names else None
+        if isinstance(rules_in, dict):
+            check_json_schema_version(rules_in, "ntpack/rules.json", 2)
 
-    cur_cache = proj.load_cache()
-    locked_in, normal_in = {}, {}
-    for it in entries or []:
-        if not isinstance(it, dict):
-            continue
-        s, d = it.get("src"), it.get("dst")
-        if not isinstance(s, str) or not isinstance(d, str) or not d:
-            continue
-        if not overwrite and s in cur_cache:
-            continue
-        if it.get("status") == "locked" or it.get("source") == "manual":
-            locked_in[s] = d
-        else:
-            normal_in[s] = d
-    if normal_in:
-        proj.update_cache(normal_in, source="imported", status="auto", respect_locked=not overwrite)
-    if locked_in:
-        proj.update_cache(locked_in, source="manual", status="locked", respect_locked=False)
-
-    added_terms = 0
-    if isinstance(terms_in, dict) and terms_in:
-        cur_terms = load_json(proj.terms_path, {})
-        for k, v in terms_in.items():
-            if overwrite or k not in cur_terms:
-                cur_terms[k] = v
-                added_terms += 1
-        if added_terms:
-            save_json(proj.terms_path, cur_terms)
-
-    added_gloss = 0
-    if isinstance(glossary_in, list) and glossary_in:
-        cur_gloss = load_json(proj.glossary_path, [])
-        by_key = {(c.get("var") or c.get("name") or "").lower(): i for i, c in enumerate(cur_gloss) if isinstance(c, dict)}
-        for c in glossary_in:
-            if not isinstance(c, dict):
+    journal = CrossMediaJournal(proj.dir, "import_ntpack").begin(
+        [proj.cache_db_path, proj.terms_path, proj.glossary_path, proj.rules_path]
+    )
+    try:
+        cur_cache = proj.load_cache()
+        locked_in, normal_in = {}, {}
+        for it in entries or []:
+            if not isinstance(it, dict):
                 continue
-            ck = (c.get("var") or c.get("name") or "").lower()
-            if not ck:
+            s, d = it.get("src"), it.get("dst")
+            if not isinstance(s, str) or not isinstance(d, str) or not d:
                 continue
-            if ck in by_key:
-                dst_c = cur_gloss[by_key[ck]]
-                for f in ("zh", "style", "relations", "note"):
-                    if c.get(f) and (overwrite or not dst_c.get(f)):
-                        dst_c[f] = c[f]
-                        added_gloss += 1
+            if not overwrite and s in cur_cache:
+                continue
+            if it.get("status") == "locked" or it.get("source") == "manual":
+                locked_in[s] = d
             else:
-                cur_gloss.append(c)
-                by_key[ck] = len(cur_gloss) - 1
-                added_gloss += 1
-        if added_gloss:
-            save_json(proj.glossary_path, cur_gloss)
+                normal_in[s] = d
+        if normal_in:
+            proj.update_cache(normal_in, source="imported", status="auto", respect_locked=not overwrite)
+        if locked_in:
+            proj.update_cache(locked_in, source="manual", status="locked", respect_locked=False)
+        if isinstance(ctx_in, list) and ctx_in:
+            proj.update_context_cache(ctx_in, source="imported", status="auto", respect_locked=not overwrite)
 
-    if isinstance(rules_in, dict):
-        cur_r = load_rules(proj)
-        if overwrite or (not cur_r["pre_replace"] and not cur_r["post_replace"] and not cur_r["dnt"]):
-            save_rules(proj, rules_in)
+        if step_hook:
+            step_hook("ntpack:cache_written")
+
+        added_terms = 0
+        if isinstance(terms_in, dict) and terms_in:
+            cur_terms = load_json(proj.terms_path, {})
+            for k, v in terms_in.items():
+                if overwrite or k not in cur_terms:
+                    cur_terms[k] = v
+                    added_terms += 1
+            if added_terms:
+                save_json(proj.terms_path, cur_terms)
+
+        added_gloss = 0
+        if isinstance(glossary_in, list) and glossary_in:
+            cur_gloss = load_json(proj.glossary_path, [])
+            by_key = {(c.get("var") or c.get("name") or "").lower(): i for i, c in enumerate(cur_gloss) if isinstance(c, dict)}
+            for c in glossary_in:
+                if not isinstance(c, dict):
+                    continue
+                ck = (c.get("var") or c.get("name") or "").lower()
+                if not ck:
+                    continue
+                if ck in by_key:
+                    dst_c = cur_gloss[by_key[ck]]
+                    for f in ("zh", "style", "relations", "note"):
+                        if c.get(f) and (overwrite or not dst_c.get(f)):
+                            dst_c[f] = c[f]
+                            added_gloss += 1
+                else:
+                    cur_gloss.append(c)
+                    by_key[ck] = len(cur_gloss) - 1
+                    added_gloss += 1
+            if added_gloss:
+                save_json(proj.glossary_path, cur_gloss)
+
+        if isinstance(rules_in, dict):
+            cur_r = load_rules(proj)
+            if overwrite or (not cur_r["pre_replace"] and not cur_r["post_replace"] and not cur_r["dnt"]):
+                save_rules(proj, rules_in)
+
+        if step_hook:
+            step_hook("ntpack:json_written")
+
+        journal.commit()
+    except Exception:
+        journal.rollback()
+        raise
 
     return {
         "imported_entries": len(normal_in) + len(locked_in),
         "imported_terms": added_terms,
         "imported_glossary": added_gloss,
+        "format_version": int(manifest.get("format_version") or 1),
     }

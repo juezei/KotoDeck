@@ -1,0 +1,90 @@
+# DATA_MODEL.md — KotoDeck 存储盘点、数据归属与可恢复迁移规范
+
+> 本文档盘点 KotoDeck 全部持久化存储（SQLite、JSON、项目目录、存档库与 `.ntpack` 译文交换包），明确长期标识、归属层级、读写方、删除影响、版本迁移与故障恢复机制。
+
+---
+
+## 1. 持久化存储全景盘点
+
+所有用户数据默认保存在 `<ROOT_DIR>/projects/`（可通过环境变量 `KOTODECK_PROJECTS_DIR` 或 `run_server.py --data-dir` 隔离重定向）：
+
+| 存储路径 | 格式与引擎 | 版本标识 | 核心内容 |
+|---|---|---|---|
+| `<PROJECTS_DIR>/<project_id>/meta.json` | JSON（原子写入） | `schema_version: 2` | 作品名称、中译名/原名/别名/RJ 号、多版本 `installations[]`、激活版本、指纹、独立 `runtime_token`、游玩状态与统计 |
+| `<PROJECTS_DIR>/<project_id>/cache.db` | SQLite WAL | `PRAGMA user_version = 2` + `schema_migrations` | 双层词库：`entries`（全局译文与锁定状态）与 `context_entries`（场景/说话人/前后句覆盖层） |
+| `<PROJECTS_DIR>/<project_id>/translation_cache.json` | JSON（历史兼容） | 无（v0.9.x 遗留） | 旧版全量词库 JSON；首次打开旧项目时自动导入 `cache.db` 并保留原文件作只读留档 |
+| `<PROJECTS_DIR>/<project_id>/glossary.json` | JSON 列表 | 兼容无版本字段 | 角色人设卡与玩家确认的人名/昵称/称呼（`var`/`name`、`zh`、`style`、`relations`、`note`） |
+| `<PROJECTS_DIR>/<project_id>/terms.json` | JSON 字典 | 兼容无版本字段 | 固定术语表（原文 → 译文，强制注入提示词与 QA 术语一致性校验） |
+| `<PROJECTS_DIR>/<project_id>/rules.json` | JSON 对象 | `schema_version: 2` | 三层规则与条件词典：`pre_replace`、`post_replace`、`dnt`、`conditional` |
+| `<PROJECTS_DIR>/<project_id>/dialogue_contexts.json` & `ui_texts.json` | JSON 对象 | 引擎提取结构 | 当前激活版本提取的剧情对话场景上下文（`scenes[]`）与界面/系统文本（`items[]`） |
+| `<PROJECTS_DIR>/<project_id>/failed_items.json` & `google_fallback.json` & `qa_report.json` | JSON | 运行产物 | 翻译失败条目、Google 兜底条目、质检明细与 0~100 质量评分摘要 |
+| `<PROJECTS_DIR>/<project_id>/cover.*` | 图片文件 | — | 作品本地封面图（`png`/`jpg`/`webp`） |
+| `<PROJECTS_DIR>/_catalog/game_catalog.db` | SQLite WAL | `PRAGMA user_version = 1` + `schema_migrations` | 跨作品本地名称库：`catalog_games`、`catalog_aliases`、`catalog_external_ids` |
+| `<PROJECTS_DIR>/_settings.json` | JSON（原子写入） | 兼容增量字段 | 大模型方案列表（`llm_profiles`）、主力/备用模型、界面偏好、快捷键与 WebDAV/更新通道配置 |
+| `<PROJECTS_DIR>/_saves_vault/<project_id>/<snap_id>/` | ZIP / 目录 + `meta.json` | 快照元数据 | 游戏存档快照压缩包、文件清单、大小与时间戳 |
+| `<任意路径>/*.ntpack` | ZIP 交换包 | `manifest.json` `format_version: 2` | 便携译文方案包：`manifest.json`、`entries.json`、`context_entries.json`、`glossary.json`、`terms.json`、`rules.json` |
+| `<游戏目录>/nexttrans_missed.json` & Loader 钩子 | 游戏侧非侵入文件 | — | 运行期未命中词条记录与引擎非侵入式加载脚本（`unmount` 零残留清除） |
+
+---
+
+## 2. 长期标识体系（Identifiers）
+
+| 标识 | 生成规则与格式 | 稳定性与作用域 |
+|---|---|---|
+| **`project_id`** | `<规范化目录名_32字符>_<sha1(abs_game_dir)[:6]>`，正则 `^[A-Za-z0-9_\u4e00-\u9fff-]{1,80}$` | 作品级永久主键；即使后续添加新版本目录或更换激活目录，`project_id` 保持不变，确保持久化词库与存档不丢失 |
+| **`work_id`** | `work_<sha1(seed)[:12]>`（存于 `game_catalog.db`） | 跨项目、跨中英文/RJ 号的作品规范标识，用于关联外部刮削信息与识别同名异目录游戏 |
+| **`installation.id`** | `inst_<sha1(normcase(abs_game_dir))[:8]>` | 单一本地安装副本标识；同一 `project_id` 下可挂载多个 `installations[]`（如 `v0.4.1` 与 `v0.4.2` 共存） |
+| **`entries.src`** | 游戏原文精确字符串（区分空白与控制符） | 全局词库主键（`PRIMARY KEY`），所有版本共享同一条全局译文基准 |
+| **`context_hash`** | `sha256(engine \x1f source_lang \x1f target_lang \x1f scene_id \x1f speaker \x1f prev_src \x1f src \x1f next_src)[:32]` | 场景上下文覆盖层主键；同一短句在不同场景或不同说话人下拥有独立 `context_hash`，互不干扰 |
+| **`pack_id`** | `pack_<project_id>_<timestamp>`（存于 `.ntpack` `manifest.json`） | 译文交换包来源标识，记录导出时间、来源标签与条目摘要 |
+| **`snap_id`** | `<timestamp>_<rand>`（存于 `_saves_vault/<project_id>/`） | 单次存档快照唯一标识 |
+
+---
+
+## 3. 数据归属矩阵与必保行为
+
+| 数据类别 | 归属层级 | 读写方 | 删除影响 | 必保行为与约束 |
+|---|---|---|---|---|
+| **作品、安装路径、版本 (`meta.json`)** | 作品级（1 作品 → N 安装版本） | 读：`Project.meta`、`stats()`、`identity.py`；写：`Project.save_meta()`、`add_or_update_installation()`、`activate_installation()` | 移除单个 `installation` 仅解绑该目录（至少保留 1 个）；删除整个 `project_id` 目录才清除作品与词库 | 切换激活版本仅更新顶层 `game_dir`/`exe_path` 与当前提取原文，绝不丢弃旧安装记录与已有词库 |
+| **玩家确认的人名、昵称、称呼 (`glossary.json` / `terms.json`)** | **默认归属作品**；外部 `.ntpack` 覆盖已存在项需显式 `overwrite=True` 确认 | 读：`translator.py`、`qa.py`、`packaging.py`；写：`routes_translate.py`、`profiler.py`、`term_extractor.py`、`import_ntpack()` | 删除单条仅影响后续提示词与 QA 校验，不自动清空已锁定正文 | 更换大模型、重译正文或跨版本升级后持续沿用人名与术语；非覆盖导入 `.ntpack` 时保留本地已确认名称 |
+| **旧 JSON、精修包、自主翻译 (`cache.db` + `.ntpack`)** | 译文方案级（`entries.source` 区分 `manual` / `llm` / `imported` / `google` / `ocr`；`.ntpack` 记录 `pack_id`、`pack_label`、`summary`） | 读：`CacheStore`、`export_ntpack()`；写：`update_cache()`、`import_ntpack()`、`import_any_dict()` | 导出 `.ntpack` 为只读快照；导入 `.ntpack` 前自动建立跨介质备份 | 非覆盖导入不覆盖已有译文与人工锁定；切换/恢复旧 `.ntpack` 可通过 `overwrite=True` 完整还原且带有中断回滚保护 |
+| **人工锁定、场景覆盖、校对历史 (`entries.status='locked'` & `context_entries`)** | 粒度隔离：**全局整句锁定** vs **场景上下文覆盖 (`context_hash`)** vs **人名/术语表** | 读：`resolve_translation()`、`SceneProofreader`；写：`update_cache()`、`update_context_cache()`、`delete_context_entry()` | 撤销单条 `context_entries`（`delete_context_entry`）仅回退该上下文译文，保留全局词库与其余场景修改 | 锁定人名（`glossary`/`terms`）不会锁定整句译文（正文仍可按新人名重译）；全局翻译绝不覆盖 `status='locked'` 或 `source='manual'` 条目 |
+| **原文、漏翻、存档快照 (`dialogue_contexts.json`、`ui_texts.json`、`nexttrans_missed.json`、`_saves_vault`)** | 关联当前激活安装版本与场景；存档快照归属 `project_id` 并记录 `game_version` | 读：`Project.stats()`、`saves.py`；写：`adapters/*.extract()`、`routes_translate.py`、`saves.py` | 重提原文仅刷新 `dialogue_contexts.json`/`ui_texts.json`，不删除 `cache.db` 历史译文 | 重新提取或版本升级后通过原文集合对比精确区分「真正新增句」「旧版漏翻（`runtime_missed`）」「文本变更句」与「已删除旧句」 |
+
+---
+
+## 4. 版本化迁移、升级前备份与高版本写保护
+
+### 4.1 协议版本号注册表（定义于 `core/library/storage_migration.py`）
+
+| 存储对象 | 版本字段 | 当前版本 | 兼容读取范围 | 遇到更高版本时的行为 |
+|---|---|---|---|---|
+| `cache.db` | `PRAGMA user_version` | `2` | `0`（含仅存在 `translation_cache.json` 的旧项目）、`1`、`2` | 立即抛出 `HigherVersionDataError`，停止一切建表与写入 |
+| `game_catalog.db` | `PRAGMA user_version` | `1` | `0`、`1` | 立即抛出 `HigherVersionDataError`，停止写入 |
+| `meta.json` | `schema_version` | `2` | 无版本字段（`0`）、`1`、`2` | 立即抛出 `HigherVersionDataError`，拒绝覆写 `meta.json` |
+| `rules.json` | `schema_version` | `2` | 无版本字段（`0`）、`1`、`2` | 立即抛出 `HigherVersionDataError`，拒绝读取/覆写 |
+| `.ntpack` (`manifest.json`) | `format_version` | `2` | 无 `manifest.json` 的旧包、`1`、`2` | 立即抛出 `HigherVersionDataError`，拒绝导入 |
+
+### 4.2 升级前一致性备份与分步回滚流程
+
+1. **只读版本预检**：打开任意 SQLite 库或 JSON/交换包前，先以只读方式探测版本；若高于当前软件支持版本，直接抛出 `HigherVersionDataError` 并提示升级 KotoDeck。
+2. **升级前一致性备份**：
+   - SQLite 数据库使用 `sqlite3.Connection.backup()` 在线备份 API 生成 `<db_path>.bak.v<from>_<ts>_<pid>`（确保 WAL 脏页完整落盘）。
+   - JSON 文件复制生成 `<json_path>.bak.v<from>_<ts>_<pid>`。
+3. **分步迁移与审计**：每步 DDL/数据规范化在独立事务中执行，写入 `schema_migrations(from_version, to_version, note, applied_at)` 并递增 `PRAGMA user_version`。
+4. **迁移后校验与自动恢复**：执行 `PRAGMA integrity_check`、关键表存在性检查及版本号校验；任何一步抛出异常或校验失败时，自动关闭连接并从备份快照恢复原文件（同时清理残留 `-wal`/`-shm`）。
+
+### 4.3 跨介质更新与中断恢复（`CrossMediaJournal`）
+
+- 当单次操作同时修改 SQLite（`cache.db`）与外部 JSON（`glossary.json`、`terms.json`、`rules.json`）时（如 `import_ntpack`），先通过 `CrossMediaJournal.begin()` 为所有目标文件建立一致性备份并写入 `<project_dir>/.migration_journal.json`（`status: "in_progress"`）。
+- 若操作正常完成，`commit()` 删除日志；若进程异常中断或中途报错，`rollback()` 或下次初始化 `Project(project_id)` 时的 `recover_interrupted_journal()` 会自动将全部关联文件回滚至操作前的一致性快照。
+
+---
+
+## 5. 历史样本与回归测试索引
+
+- **脱敏历史样本目录**：`tests/fixtures/legacy/`
+  - `v095_project/`：模拟 `v0.9.5` 旧项目（无 `schema_version` / 无 `installations[]` 的 `meta.json`、仅有 `translation_cache.json` 无 `cache.db`、含 `glossary.json` / `terms.json` / `rules.json` / `dialogue_contexts.json` / `ui_texts.json`）。
+  - `v095_sample.ntpack`：模拟 `v0.9.5` 导出的 `format_version: 1` 译文包。
+- **自动化验证套件**：`tests/test_storage_migration_and_ownership.py`
+  - 覆盖：首次迁移、重复运行幂等性、迁移中途失败自动回滚重开、跨介质崩溃日志恢复、高版本数据库/JSON/`.ntpack` 停写保护，以及五大归属场景的逐条内容比对。

@@ -1,0 +1,15 @@
+{
+  "id": "ScarletLaw_legacy_a1b2c3",
+  "name": "Scarlet Law v0.9.5",
+  "game_dir": "D:\\Games\\ScarletLaw-0.9.5-pc",
+  "engine": "renpy",
+  "fingerprint": "renpy:scarlet_law_1700000000",
+  "hook_installed": false,
+  "tags": ["视觉小说", "v0.9.5留档"],
+  "note": "旧版手工校对存档项目",
+  "favorite": true,
+  "play_seconds": 5400,
+  "launch_count": 3,
+  "created_at": 1730000000,
+  "updated_at": 1730003600
+}

@@ -1,0 +1,13 @@
+{
+  "scenes": [
+    {
+      "id": "script.rpy:10",
+      "file": "script.rpy",
+      "entries": [
+        { "id": "s1", "speaker": "misaki", "text": "美咲が待ってるよ。" },
+        { "id": "s2", "speaker": "misaki", "text": "おはよう、[mc]！今日もいい天気だね。" },
+        { "id": "s3", "speaker": "misaki", "text": "放課後、屋上に来てくれる？" }
+      ]
+    }
+  ]
+}

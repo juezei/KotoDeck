@@ -11,6 +11,7 @@ import time
 
 import core.common as _common
 from core.library.name_parser import normalize_title_key, parse_release_name
+from core.library.storage_migration import ensure_catalog_db_migrated
 
 
 def default_catalog_path() -> str:
@@ -42,52 +43,7 @@ class GameCatalog:
     def _ensure_init(self):
         if self._initialized and os.path.exists(self.db_path):
             return
-        with self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS catalog_games (
-                    id              TEXT PRIMARY KEY,
-                    canonical_title TEXT NOT NULL,
-                    title_zh        TEXT NOT NULL DEFAULT '',
-                    developer       TEXT NOT NULL DEFAULT '',
-                    engine          TEXT NOT NULL DEFAULT '',
-                    rj_code         TEXT NOT NULL DEFAULT '',
-                    cover_url       TEXT NOT NULL DEFAULT '',
-                    source          TEXT NOT NULL DEFAULT 'user',
-                    updated_at      INTEGER NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS catalog_aliases (
-                    norm_key   TEXT NOT NULL,
-                    alias      TEXT NOT NULL,
-                    game_id    TEXT NOT NULL,
-                    alias_type TEXT NOT NULL DEFAULT 'alias',
-                    PRIMARY KEY (norm_key, game_id)
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_catalog_aliases_norm ON catalog_aliases(norm_key)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_catalog_aliases_gid ON catalog_aliases(game_id)"
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS catalog_external_ids (
-                    source      TEXT NOT NULL,
-                    external_id TEXT NOT NULL,
-                    game_id     TEXT NOT NULL,
-                    PRIMARY KEY (source, external_id)
-                )
-                """
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_catalog_games_rj ON catalog_games(rj_code)"
-            )
+        ensure_catalog_db_migrated(self.db_path)
         self._initialized = True
 
     def _hydrate(self, conn, row) -> dict:

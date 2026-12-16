@@ -13,7 +13,7 @@
     "core/library/saves.py": 696,
     "core/translation/translator.py": 664,
     "core/ocr/image_ocr.py": 630,
-    "core/library/project.py": 591,
+    "core/library/project.py": 587,
     "core/library/identity.py": 554
   },
   "exceptions": []

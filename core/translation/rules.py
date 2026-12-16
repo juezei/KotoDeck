@@ -3,6 +3,7 @@ import os
 import re
 
 from core.common import load_json, save_json
+from core.library.storage_migration import RULES_SCHEMA_VERSION, check_json_schema_version
 
 EMPTY_RULES = {"pre_replace": [], "post_replace": [], "dnt": [], "conditional": []}
 
@@ -74,12 +75,18 @@ def normalize_rules(data):
 
 def load_rules(proj):
     path = getattr(proj, "rules_path", os.path.join(proj.dir, "rules.json"))
-    return normalize_rules(load_json(path, EMPTY_RULES))
+    raw = load_json(path, EMPTY_RULES)
+    check_json_schema_version(raw, "rules.json", RULES_SCHEMA_VERSION)
+    return normalize_rules(raw)
 
 
 def save_rules(proj, data):
-    norm = normalize_rules(data)
     path = getattr(proj, "rules_path", os.path.join(proj.dir, "rules.json"))
+    if os.path.isfile(path):
+        check_json_schema_version(load_json(path, {}), "rules.json", RULES_SCHEMA_VERSION)
+    check_json_schema_version(data, "rules.json", RULES_SCHEMA_VERSION)
+    norm = normalize_rules(data)
+    norm["schema_version"] = RULES_SCHEMA_VERSION
     save_json(path, norm)
     return norm
 

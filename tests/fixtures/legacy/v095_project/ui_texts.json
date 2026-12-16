@@ -1,0 +1,7 @@
+{
+  "count": 2,
+  "items": [
+    { "id": "ui:0", "file": "screens.rpy", "type": "ui", "text": "Start Game", "dst": "" },
+    { "id": "ui:1", "file": "screens.rpy", "type": "ui", "text": "Load Save", "dst": "" }
+  ]
+}
