@@ -18,7 +18,7 @@ from server.project_helpers import (
     search_entries as _search_entries,
 )
 from server.settings_store import resolve_secret as _resolve_secret
-from server.tasks import start_bg_task
+from server.tasks import TaskConflictError, start_bg_task
 
 
 def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, load_settings_fn, live_lock, live_recent) -> bool:
@@ -310,45 +310,80 @@ def handle_project_translate_post(
             handler._send_json(400, {"error": "请先在「大模型配置」中填写 API Key，或切换为本地 Ollama / 免费 Google 模式"})
             return True
 
-        if action == "profiles":
-            tid = start_bg_task(lambda cb, _s: build_profiles(proj, cfg, force=bool(body.get("force")), progress_cb=cb))
-        elif action == "extract-terms":
-            tid = start_bg_task(lambda cb, _s: extract_terms(proj, cfg, progress_cb=cb))
-        elif action == "auto-pipeline":
-            tid = start_bg_task(lambda cb, stop_ev: run_auto_pipeline(
-                proj, cfg, adapter=ad, game_dir=gdir,
-                force_extract=bool(body.get("force_extract", False)),
-                auto_profiles=bool(body.get("auto_profiles", True)),
-                auto_terms=bool(body.get("auto_terms", True)),
-                auto_mount=bool(body.get("auto_mount", True)),
-                auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
-                capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
-                progress_cb=cb, stop_event=stop_ev,
-            ))
-        elif action == "upgrade-version":
-            new_dir = (body.get("new_game_dir") or "").strip().strip('"')
-            if not new_dir or not os.path.isdir(new_dir):
-                handler._send_json(400, {"error": "请先选择新版本游戏目录"})
-                return True
-            tid = start_bg_task(lambda cb, stop_ev: upgrade_project_version(
-                proj, new_dir, cfg,
-                vault_dir=st.get("save_backup_dir", ""),
-                migrate_saves=bool(body.get("migrate_saves", True)),
-                auto_translate=bool(body.get("auto_translate", True)),
-                auto_mount=bool(body.get("auto_mount", True)),
-                auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
-                capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
-                progress_cb=cb, stop_event=stop_ev,
-            ))
-        else:
-            if action == "retranslate":
-                src_kind = body.get("source") or "qa"
-                cfg["retranslate"] = (
-                    proj.failed_path if src_kind == "failed"
-                    else (proj.google_path if src_kind == "google" else proj.qa_path)
+        pname = proj.meta.get("name") or proj.id
+        try:
+            if action == "profiles":
+                tid = start_bg_task(
+                    lambda cb, _s: build_profiles(proj, cfg, force=bool(body.get("force")), progress_cb=cb),
+                    task_type="profiles",
+                    project_id=proj.id,
+                    title=f"角色人设生成 · {pname}",
+                    exclusive=True,
                 )
-                cfg["category"] = body.get("category", "")
-            tid = start_bg_task(lambda cb, stop_ev: translate_project(proj, cfg, progress_cb=cb, stop_event=stop_ev))
+            elif action == "extract-terms":
+                tid = start_bg_task(
+                    lambda cb, _s: extract_terms(proj, cfg, progress_cb=cb),
+                    task_type="extract_terms",
+                    project_id=proj.id,
+                    title=f"术语提取 · {pname}",
+                    exclusive=True,
+                )
+            elif action == "auto-pipeline":
+                tid = start_bg_task(
+                    lambda cb, stop_ev: run_auto_pipeline(
+                        proj, cfg, adapter=ad, game_dir=gdir,
+                        force_extract=bool(body.get("force_extract", False)),
+                        auto_profiles=bool(body.get("auto_profiles", True)),
+                        auto_terms=bool(body.get("auto_terms", True)),
+                        auto_mount=bool(body.get("auto_mount", True)),
+                        auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
+                        capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
+                        progress_cb=cb, stop_event=stop_ev,
+                    ),
+                    task_type="translate",
+                    project_id=proj.id,
+                    title=f"一键全自动流水线 · {pname}",
+                    exclusive=True,
+                )
+            elif action == "upgrade-version":
+                new_dir = (body.get("new_game_dir") or "").strip().strip('"')
+                if not new_dir or not os.path.isdir(new_dir):
+                    handler._send_json(400, {"error": "请先选择新版本游戏目录"})
+                    return True
+                tid = start_bg_task(
+                    lambda cb, stop_ev: upgrade_project_version(
+                        proj, new_dir, cfg,
+                        vault_dir=st.get("save_backup_dir", ""),
+                        migrate_saves=bool(body.get("migrate_saves", True)),
+                        auto_translate=bool(body.get("auto_translate", True)),
+                        auto_mount=bool(body.get("auto_mount", True)),
+                        auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
+                        capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
+                        progress_cb=cb, stop_event=stop_ev,
+                    ),
+                    task_type="upgrade",
+                    project_id=proj.id,
+                    title=f"跨版本升级 · {pname}",
+                    exclusive=True,
+                )
+            else:
+                if action == "retranslate":
+                    src_kind = body.get("source") or "qa"
+                    cfg["retranslate"] = (
+                        proj.failed_path if src_kind == "failed"
+                        else (proj.google_path if src_kind == "google" else proj.qa_path)
+                    )
+                    cfg["category"] = body.get("category", "")
+                tid = start_bg_task(
+                    lambda cb, stop_ev: translate_project(proj, cfg, progress_cb=cb, stop_event=stop_ev),
+                    task_type="translate",
+                    project_id=proj.id,
+                    title=f"{'定向重翻' if action == 'retranslate' else '智能翻译'} · {pname}",
+                    exclusive=True,
+                )
+        except TaskConflictError as e:
+            handler._send_json(409, {"error": str(e)})
+            return True
         handler._send_json(200, {"task_id": tid})
         return True
 

@@ -114,6 +114,61 @@ class CacheStore:
                         )
         self._initialized = True
 
+    def get(self, src: str):
+        """按主键查询单条译文，避免整表加载。"""
+        if not isinstance(src, str) or not src:
+            return None
+        self._ensure_init()
+        with self._connect() as conn:
+            row = conn.execute("SELECT dst FROM entries WHERE src = ?", (src,)).fetchone()
+        return row[0] if row else None
+
+    def get_many(self, sources) -> dict:
+        """按主键批量查询译文（自动分块规避 SQLite 变量上限）。"""
+        keys = [s for s in dict.fromkeys(sources or []) if isinstance(s, str) and s]
+        if not keys:
+            return {}
+        self._ensure_init()
+        out = {}
+        chunk_size = 400
+        with self._connect() as conn:
+            for i in range(0, len(keys), chunk_size):
+                chunk = keys[i : i + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT src, dst FROM entries WHERE src IN ({placeholders})",
+                    chunk,
+                ).fetchall()
+                for k, v in rows:
+                    out[k] = v
+        return out
+
+    def count_entries(self) -> int:
+        """使用 SQL COUNT(*) 返回词库总条数。"""
+        self._ensure_init()
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0])
+
+    def count_existing(self, sources) -> int:
+        """统计给定原文集合中已存在于词库的条数（无需加载译文内容）。"""
+        keys = [s for s in dict.fromkeys(sources or []) if isinstance(s, str) and s]
+        if not keys:
+            return 0
+        self._ensure_init()
+        total = 0
+        chunk_size = 400
+        with self._connect() as conn:
+            for i in range(0, len(keys), chunk_size):
+                chunk = keys[i : i + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                total += int(
+                    conn.execute(
+                        f"SELECT COUNT(*) FROM entries WHERE src IN ({placeholders})",
+                        chunk,
+                    ).fetchone()[0]
+                )
+        return total
+
     def load_dict(self, exclude_sources=None):
         self._ensure_init()
         with self._connect() as conn:
@@ -142,10 +197,10 @@ class CacheStore:
             ).fetchall()
         return {r[0] for r in rows}
 
-    def update_many(self, mapping, source="llm", status="auto", respect_locked=False):
+    def update_many(self, mapping, source="llm", status="auto", respect_locked=False, return_dict=True):
         self._ensure_init()
         if not mapping:
-            return self.load_dict()
+            return self.load_dict() if return_dict else {}
         now = int(time.time())
         with self._connect() as conn:
             locked = set()
@@ -166,7 +221,7 @@ class CacheStore:
                     "INSERT OR REPLACE INTO entries (src, dst, source, status, updated_at) VALUES (?, ?, ?, ?, ?)",
                     rows,
                 )
-        return self.load_dict()
+        return self.load_dict() if return_dict else None
 
     def replace_all(self, mapping, default_source="imported"):
         """全量同步映射（兼容旧 save_cache），保留未变化条目的 source/status 元数据。"""

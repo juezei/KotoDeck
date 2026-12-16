@@ -1,4 +1,4 @@
-"""统一后台任务中心（支持任务分类、所属游戏、进度、取消与历史列表）。"""
+"""统一后台任务中心（支持任务分类、所属游戏、进度规范化、同项目互斥、取消与历史列表）。"""
 import threading
 import time
 import uuid
@@ -6,6 +6,45 @@ import uuid
 TASKS = {}
 TASKS_LOCK = threading.Lock()
 MAX_RETAINED_TASKS = 200
+TERMINAL_STATUSES = ("done", "error", "cancelled", "stopped")
+
+
+class TaskConflictError(RuntimeError):
+    """同一项目存在冲突的运行中任务时抛出。"""
+
+
+def _normalize_progress(ev) -> dict:
+    """将各模块回调上报的 progress 统一规整为带 percent (0~100) 的字典。"""
+    if isinstance(ev, (int, float)):
+        raw = float(ev)
+        pct = int(round(raw * 100 if 0 <= raw <= 1 else raw))
+        return {"percent": max(0, min(100, pct))}
+    if not isinstance(ev, dict):
+        return {"percent": 0}
+
+    out = dict(ev)
+    if "percent" in out and isinstance(out["percent"], (int, float)):
+        pct = float(out["percent"])
+        out["percent"] = max(0, min(100, int(round(pct * 100 if 0 < pct <= 1 else pct))))
+        return out
+
+    pct = 0
+    total_items = out.get("total_items")
+    translated = out.get("translated")
+    total_jobs = out.get("total_jobs")
+    done_jobs = out.get("done_jobs")
+    total = out.get("total")
+    done = out.get("done")
+    if isinstance(total_jobs, (int, float)) and total_jobs > 0 and isinstance(done_jobs, (int, float)):
+        pct = int(round(done_jobs / total_jobs * 100))
+    elif isinstance(total_items, (int, float)) and total_items > 0 and isinstance(translated, (int, float)):
+        pct = int(round(translated / total_items * 100))
+    elif isinstance(total, (int, float)) and total > 0 and isinstance(done, (int, float)):
+        pct = int(round(done / total * 100))
+    elif out.get("phase") == "done":
+        pct = 100
+    out["percent"] = max(0, min(100, pct))
+    return out
 
 
 def _public_task_view(t: dict) -> dict:
@@ -25,18 +64,37 @@ def _prune_locked():
         TASKS.pop(tid, None)
 
 
-def start_bg_task(fn, *, task_type: str = "generic", project_id: str = "", title: str = ""):
+def start_bg_task(
+    fn,
+    *,
+    task_type: str = "generic",
+    project_id: str = "",
+    title: str = "",
+    exclusive: bool = False,
+):
+    ttype = str(task_type or "generic")
+    pid = str(project_id or "")
     tid = uuid.uuid4().hex[:10]
     stop_ev = threading.Event()
     now = int(time.time())
     with TASKS_LOCK:
+        if exclusive and pid:
+            for existing in TASKS.values():
+                if (
+                    existing.get("status") == "running"
+                    and existing.get("project_id") == pid
+                    and existing.get("type") == ttype
+                ):
+                    raise TaskConflictError(
+                        f"项目 {pid} 已有运行中的「{existing.get('title') or ttype}」任务（{existing.get('id')}），请等待完成或先取消"
+                    )
         TASKS[tid] = {
             "id": tid,
-            "type": str(task_type or "generic"),
-            "project_id": str(project_id or ""),
-            "title": str(title or task_type or "后台任务"),
+            "type": ttype,
+            "project_id": pid,
+            "title": str(title or ttype or "后台任务"),
             "status": "running",
-            "progress": {},
+            "progress": {"phase": "queued", "percent": 0},
             "result": None,
             "error": None,
             "created_at": now,
@@ -47,15 +105,24 @@ def start_bg_task(fn, *, task_type: str = "generic", project_id: str = "", title
 
     def _run():
         def _cb(ev):
+            norm = _normalize_progress(ev)
             with TASKS_LOCK:
                 if tid in TASKS:
-                    TASKS[tid]["progress"] = ev
+                    TASKS[tid]["progress"] = norm
         try:
             res = fn(_cb, stop_ev)
+            final_status = "cancelled" if stop_ev.is_set() else "done"
             with TASKS_LOCK:
                 if tid in TASKS:
+                    prog = dict(TASKS[tid].get("progress") or {})
+                    if final_status == "done":
+                        prog["percent"] = 100
+                        prog.setdefault("phase", "done")
+                    else:
+                        prog["phase"] = "cancelled"
                     TASKS[tid].update({
-                        "status": "stopped" if stop_ev.is_set() else "done",
+                        "status": final_status,
+                        "progress": prog,
                         "result": res,
                         "finished_at": int(time.time()),
                     })

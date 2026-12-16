@@ -45,3 +45,28 @@
 - **决策**：
   - 设定单文件 400~500 行熔断线，超限先拆分再加功能；重构与新功能必须分 Commit 进行。
   - 新增测试按功能模块命名，老版本测试逐步归档至 `tests/regression/`。
+
+---
+
+## ADR-005：Runtime 安全边界、统一任务契约与 SQLite 按需查询（专项 A）
+- **日期**：2026-12-16
+- **状态**：已采纳
+- **背景**：
+  - 原 `/api/runtime/*` 对所有来源返回 `CORS: *` 且回环免 Token，存在外部网页通过本机回环跨站读取词库或消耗 LLM 额度的风险。
+  - 任务中心存在前后端契约不一致（后端取消终态为 `stopped` 导致 SSE 不关闭、前端按数字读取对象型 `progress`）。
+  - `CacheStore` 虽然使用 SQLite WAL，但 `runtime_translator` 与 `Project.stats()` 仍频繁全表 `load_dict()`；且翻译并发 worker 异常被静默吞掉。
+- **决策**：
+  - **Runtime 权限隔离**：强制拦截外部 `http(s)://` 网页 Origin（返回 403 且不发 CORS 头），仅放行本地可信源与游戏引擎运行环境（无 Origin / `null` / `file://` / `chrome-extension://`）；为每个游戏分配独立 `runtime_token` 阻止跨游戏越权。
+  - **统一任务协议与互斥**：取消终态统一为 `cancelled`，SSE 在终态退出并显式关闭连接；所有后台任务规范化 `progress.percent (0~100)`，同项目同类型任务启用 `exclusive=True` 防重入（冲突返回 409）。
+  - **SQLite 索引按需查询**：`CacheStore` 提供 `get()` / `get_many()` / `count_entries()` / `count_existing()`，运行期翻译与项目列表统计不再全表加载。
+  - **翻译异常可观测**：并发 worker 异常写入日志并汇总 `worker_errors` 与 `partial_failure`，不再静默丢弃。
+
+---
+
+## ADR-006：游戏库向“作品 + 多版本安装”平滑演进（专项 B 规划）
+- **日期**：2026-12-16
+- **状态**：规划中
+- **背景**：同款游戏不同版本目录（如 `ScarletLaw-standard-0.4.2-pc`、`ScarletLaw-0.4.1-pc`、`【PC】Scarlet Law`）在原模型下只能覆盖迁址，无法在同一作品下共存，且缺少中文译名/原名/别名体系。
+- **决策**：
+  - 在现有 `meta.json` 上平滑扩展 `title_zh`、`original_title`、`aliases` 与 `installations[]` 多版本列表，当前激活版本同步映射至顶层 `game_dir`/`exe_path`，100% 兼容现有词库与存档目录。
+  - 升级 `identity.py` 多段名称清洗、版本号提取与别名匹配评分，再逐步沉淀本地游戏名称库与外部元数据补全（DLsite / VNDB / Bangumi）。

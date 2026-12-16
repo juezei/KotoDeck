@@ -6,10 +6,10 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-alpha.2`（Phase 1 ~ 4 主线全部完成）
-- **当前阶段**：实机体验反馈 & Backlog 按需迭代
+- **当前基线版本**：`v0.9.5-legacy` → `v0.10.0-beta.1-dev`（Phase 1 ~ 4 + 专项 A 稳定性加固完成）
+- **当前阶段**：专项 B — 游戏作品化、中文译名/原名与多版本自动归类
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`
-- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 48/48 全部通过）
+- **回归测试命令**：`python -m unittest discover -s tests -v`（当前 52/52 全部通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，新增 `GET /` 与 `/api/auth/handshake` 纯 JSON 握手（仅回环返回 Token）及 `/api/tasks/<id>/stream` SSE 推送。
   - 本机环境：`Python 3.13.2`、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -70,6 +70,17 @@
 - [x] 评估并落地 `core/` 按业务域拆分子包（`translation/`、`ocr/`、`library/`、`runtime/`），并在 `core/*.py` 保留 `sys.modules` 同对象兼容薄壳（48/48 全量测试与模块身份校验通过）
 - [x] 整理 `tests/` 目录：历史版本回归测试归档至 `tests/regression/`，新增测试按模块命名（48/48 全量递归发现通过）
 
+### 专项 A：v0.10.0-beta 稳定性与安全加固（已完成）
+- [x] **统一任务协议与 SSE 生命周期**：取消终态统一为 `cancelled`，SSE 显式关闭连接防泄露；`progress.percent` 规范化；同项目同类型后台任务互斥（409）；前端 `TasksView` / `TabPipeline` / `App` 全面对齐。
+- [x] **翻译异常可观测**：移除 `core/translation/translator.py` 静默 `pass`，记录 `worker_errors` 与 `partial_failure`。
+- [x] **SQLite 索引按需查询**：`CacheStore` 新增 `get` / `get_many` / `count_entries` / `count_existing`，`runtime_translator` 与 `Project.stats()` 消除全表 `load_cache()`。
+- [x] **Runtime 安全边界加固**：拦截外部 `http(s)://` 网页 Origin（403 且不输出 CORS `*`）；新增单游戏独立 `runtime_token` 隔离（阻止跨游戏越权）并写入挂载模板。
+- [x] **离线感知与警告清零**：前端 `app.ts` 连续 3 次心跳失败自动标离线并提供底栏重连；清理 `adapters/` 与测试中所有 `ResourceWarning`；新增 `tests/test_stability_v010.py`（52/52 全通过）。
+
+### 专项 B：游戏作品化与多版本自动归类（下一步）
+- [ ] **一期**：升级 `identity.py` 多段名称清洗、版本号/渠道解析、别名匹配评分；在 `meta.json` 平滑扩展 `title_zh` / `original_title` / `aliases` / `installations[]` 多版本列表，支持同一作品下多版本目录共存与切换（前端库卡片与工作台展示中文译名 + 原名 + 版本切换）。
+- [ ] **二期**：内置轻量本地 `game_catalog.db` 并接入 DLsite / VNDB / Bangumi 元数据补全。
+
 ### 远期功能增强池（Backlog，主架构稳固后再挑着做）
 - [ ] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi / SteamGridDB 封面补全）
 - [ ] 游玩时长数据看板（总时长排行、年度游玩热力图）
@@ -79,6 +90,16 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加）
+
+### [2026-12-16] 完成专项 A（v0.10.0-beta 稳定性与安全加固）
+- **做了什么**：
+  - 统一任务契约（`cancelled` 终态、规范化 `progress.percent`、同项目同类型 409 互斥）并修复 SSE 取消后连接关闭；同步更新前端 `projects.ts`、`TasksView`、`TabPipeline`、`App` 与 3 次失败离线重连感知。
+  - 修复 `translator.py` 并发 worker 异常静默吞掉问题，输出 `worker_errors` 与 `partial_failure`。
+  - 优化 `CacheStore`、`Project.stats()` 与 `runtime_translator.py` 走 SQLite 索引按需查询，消除运行期与列表页全表读取。
+  - 加固 Runtime 安全边界：拦截外部网页 Origin（403）并落盘单游戏独立 `runtime_token` 隔离。
+  - 清理全部文件句柄 `ResourceWarning`，新增 `tests/test_stability_v010.py`（52/52 通过），前端 `vue-tsc && vite build` 通过，补充 `ADR-005`/`ADR-006`。
+- **核心改动文件**：`server/{tasks,app,routes_runtime,routes_system,routes_translate,routes_ocr}.py`、`core/library/{cache_store,project}.py`、`core/runtime/runtime_translator.py`、`core/translation/translator.py`、`adapters/{renpy,rpgmaker}/*`、`desktop/src/{api/projects,api/workbench,stores/app,App,views/TasksView,views/workbench/TabPipeline}.*`、`tests/test_stability_v010.py`、`docs/DECISIONS.md`。
+- **下一步**：启动专项 B 第一期（多段名称标准化 + 版本号解析 + `title_zh`/原名 + 同作品多版本共存切换）。
 
 ### [2026-12-16] 完成 `core/` 业务域四子包拆分并保留同对象兼容薄壳
 - **做了什么**：将 `core/` 下 20 个业务模块归类至 `translation/`（8）、`ocr/`（2）、`library/`（5）、`runtime/`（5）四个子包（`common.py`/`models.py` 保留在根层共享）；原路径保留 `sys.modules` 同对象映射薄壳，确保外部导入、`mock.patch` 与 PyInstaller 追踪零破坏；`compileall` 与 48/48 单元测试全通过。

@@ -15,7 +15,7 @@ from core.image_ocr import (
 )
 from core.project import Project
 from core.screen_ocr import capture_screen_region, ocr_and_translate_image
-from server.tasks import start_bg_task
+from server.tasks import TaskConflictError, start_bg_task
 
 
 def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
@@ -96,13 +96,35 @@ def handle_project_ocr_post(handler, proj, gdir, action, body, *, load_settings_
     if action == "images-scan":
         scope = (body.get("scope") or "ui").strip()
         max_imgs = min(500, max(20, int(body.get("max_images") or 220)))
-        tid = start_bg_task(lambda cb, _s: scan_game_images(proj, gdir, scope=scope, max_images=max_imgs, progress_cb=cb))
+        pname = proj.meta.get("name") or proj.id
+        try:
+            tid = start_bg_task(
+                lambda cb, _s: scan_game_images(proj, gdir, scope=scope, max_images=max_imgs, progress_cb=cb),
+                task_type="ocr_scan",
+                project_id=proj.id,
+                title=f"扫描图片 · {pname}",
+                exclusive=True,
+            )
+        except TaskConflictError as e:
+            handler._send_json(409, {"error": str(e)})
+            return True
         handler._send_json(200, {"task_id": tid})
         return True
     if action == "images-translate":
         st = load_settings_fn()
         ids = body.get("ids") if isinstance(body.get("ids"), list) else None
-        tid = start_bg_task(lambda cb, _s: translate_and_render_images(proj, gdir, st, img_ids=ids, progress_cb=cb))
+        pname = proj.meta.get("name") or proj.id
+        try:
+            tid = start_bg_task(
+                lambda cb, _s: translate_and_render_images(proj, gdir, st, img_ids=ids, progress_cb=cb),
+                task_type="ocr_translate",
+                project_id=proj.id,
+                title=f"图片 OCR 翻译 · {pname}",
+                exclusive=True,
+            )
+        except TaskConflictError as e:
+            handler._send_json(409, {"error": str(e)})
+            return True
         handler._send_json(200, {"task_id": tid})
         return True
     if action == "image-update":

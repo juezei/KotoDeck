@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue'
+import { getTaskDisplayTitle, getTaskPercent } from '@/api/projects'
 import {
   Archive,
   ChevronLeft,
@@ -139,7 +140,15 @@ onBeforeUnmount(() => {
           class="inline-block h-2 w-2 rounded-full"
           :class="app.backendReady ? 'bg-emerald-500' : 'bg-rose-500'"
         />
-        <span>{{ app.backendReady ? `后端已连接 (v${app.backendVersion})` : '后端未连接' }}</span>
+        <span>{{ app.backendReady ? `后端已连接 (v${app.backendVersion})` : '后端已离线' }}</span>
+        <button
+          v-if="!app.backendReady"
+          type="button"
+          class="rounded border border-rose-500/30 px-1.5 py-0.5 text-[11px] text-rose-500 hover:bg-rose-500/10"
+          @click="app.connect()"
+        >
+          重连
+        </button>
       </div>
 
       <div v-if="app.runningGames.length > 0" class="truncate font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
@@ -153,7 +162,7 @@ onBeforeUnmount(() => {
         class="flex items-center gap-2 font-mono tabular-nums text-indigo-600 hover:underline dark:text-indigo-400"
         @click="app.navigate('tasks')"
       >
-        <span>任务运行中 {{ Math.round((app.runningTask.progress || 0) * 100) }}%</span>
+        <span>{{ getTaskDisplayTitle(app.runningTask) }} {{ getTaskPercent(app.runningTask) }}%</span>
       </button>
       <div v-else class="font-mono tabular-nums">
         已入库 {{ app.projects.length }} 款游戏

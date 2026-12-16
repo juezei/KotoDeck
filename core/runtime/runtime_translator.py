@@ -11,15 +11,56 @@ from core.runtime_guard import (
     RUNTIME_CIRCUIT,
     RUNTIME_CONCURRENCY,
     RUNTIME_METRICS,
+    _split_outer_ws,
     build_numeric_template_pair,
+    extract_numeric_template,
     lookup_numeric_template,
     lookup_with_ws_normalization,
+    normalize_ws_key,
 )
 from core.translation_protocol import build_system_prompt, parse_json_array
 
 _RUNTIME_LOCK = threading.Lock()
 _INFLIGHT_LOCK = threading.Lock()
 _INFLIGHT_EVENTS = {}  # (project_id, src) -> threading.Event
+
+
+def _collect_candidate_keys(texts, use_num_tpl: bool = True) -> list[str]:
+    """为运行期查询构造所有可能命中的精确/空白归一化/数字模板键，供 SQLite 索引批量查询。"""
+    keys = []
+    seen = set()
+
+    def _add(k):
+        if isinstance(k, str) and k and k not in seen:
+            seen.add(k)
+            keys.append(k)
+
+    for src in texts:
+        if not isinstance(src, str) or not src:
+            continue
+        _add(src)
+        _, core, _ = _split_outer_ws(src)
+        if core:
+            _add(core)
+        norm = normalize_ws_key(src)
+        if norm:
+            _add(norm)
+        if use_num_tpl and core:
+            ext = extract_numeric_template(core)
+            if ext:
+                tpl, nums = ext
+                _add(tpl)
+                if len(nums) == 1:
+                    _add(tpl.replace("{{N}}", "{{N0}}"))
+    return keys
+
+
+def _load_runtime_subset(proj, texts, use_num_tpl: bool = True) -> dict:
+    """优先走 SQLite 主键批量按需查询；兼容未实现 get_cached_many 的轻量 mock 对象。"""
+    if hasattr(proj, "get_cached_many"):
+        keys = _collect_candidate_keys(texts, use_num_tpl=use_num_tpl)
+        return proj.get_cached_many(keys)
+    return proj.load_cache()
 
 
 def translate_runtime_texts(
@@ -62,7 +103,7 @@ def translate_runtime_texts(
         src_lang = detect_source_lang(clean)
     use_num_tpl = bool(cfg.get("numeric_template", True))
     rules = load_rules(proj)
-    cache = proj.load_cache()
+    cache = _load_runtime_subset(proj, clean, use_num_tpl=use_num_tpl)
     result = {}
     missing = []
     for src in clean:
@@ -86,7 +127,7 @@ def translate_runtime_texts(
     # singleflight：按 (project_id, src) 去重并发请求，同一文本只触发一次 LLM 调用
     own_missing, own_events, wait_events = [], {}, []
     with _INFLIGHT_LOCK:
-        cache2 = proj.load_cache()
+        cache2 = _load_runtime_subset(proj, missing, use_num_tpl=use_num_tpl)
         for src in missing:
             hit2, _ = lookup_with_ws_normalization(cache2, src)
             if hit2 and not validate(src, hit2, engine=engine, source_lang=src_lang):
@@ -177,7 +218,7 @@ def translate_runtime_texts(
 
                 if new_map:
                     circuit.record_success(proj.id)
-                    proj.update_cache(new_map, source=source, status="auto", respect_locked=True)
+                    proj.update_cache(new_map, source=source, status="auto", respect_locked=True, return_dict=False)
                     if use_num_tpl:
                         tpl_map = {}
                         for s_k, d_v in new_map.items():
@@ -185,7 +226,7 @@ def translate_runtime_texts(
                             if pair:
                                 tpl_map[pair[0]] = pair[1]
                         if tpl_map:
-                            proj.update_cache(tpl_map, source="template", status="auto", respect_locked=True)
+                            proj.update_cache(tpl_map, source="template", status="auto", respect_locked=True, return_dict=False)
                     result.update(new_map)
                 elif llm_failed or (has_llm and not new_map):
                     metrics.inc("failures")
@@ -202,7 +243,7 @@ def translate_runtime_texts(
     if wait_events:
         for _, ev in wait_events:
             ev.wait(timeout=30.0)
-        latest = proj.load_cache()
+        latest = _load_runtime_subset(proj, [src for src, _ in wait_events], use_num_tpl=use_num_tpl)
         for src, _ in wait_events:
             hit, _ = lookup_with_ws_normalization(latest, src)
             if hit and not validate(src, hit, engine=engine, source_lang=src_lang):

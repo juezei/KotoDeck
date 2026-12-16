@@ -241,7 +241,12 @@ export function subscribeTaskStream(
     try {
       const data = JSON.parse(ev.data) as TaskItem
       onUpdate(data)
-      if (data.status === 'done' || data.status === 'error' || data.status === 'cancelled') {
+      if (
+        data.status === 'done' ||
+        data.status === 'error' ||
+        data.status === 'cancelled' ||
+        data.status === 'stopped'
+      ) {
         es.close()
         onDone?.(data)
       }

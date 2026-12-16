@@ -32,6 +32,7 @@ export const useAppStore = defineStore('app', () => {
   }
 
   let pollTimer: number | null = null
+  let statusFailCount = 0
 
   const selectedProject = computed(() =>
     projects.value.find((p) => p.id === selectedProjectId.value) || null
@@ -89,13 +90,22 @@ export const useAppStore = defineStore('app', () => {
   }
 
   async function refreshStatus() {
-    if (!backendReady.value) return
+    if (!backendReady.value && statusFailCount === 0) return
     try {
       const [r, t] = await Promise.all([fetchRunningGames(), fetchTasks('', 30)])
       runningGames.value = r.running || []
       tasks.value = t.tasks || []
+      statusFailCount = 0
+      if (!backendReady.value) {
+        backendReady.value = true
+        backendError.value = ''
+      }
     } catch {
-      // keep silent on transient polling failures
+      statusFailCount += 1
+      if (statusFailCount >= 3) {
+        backendReady.value = false
+        backendError.value = '本地后端服务心跳超时（可能已退出）'
+      }
     }
   }
 

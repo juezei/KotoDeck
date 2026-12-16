@@ -8,7 +8,7 @@ from core.common import APP_VERSION
 from core.process_manager import GAME_PROCESSES
 from core.updater import check_update, download_update, schedule_frozen_replace
 from server.project_helpers import pick_dialog as _pick_dialog
-from server.tasks import cancel_task, get_task, list_tasks, start_bg_task
+from server.tasks import TERMINAL_STATUSES, cancel_task, get_task, list_tasks, start_bg_task
 
 
 def _stream_task_sse(handler, tid: str):
@@ -20,9 +20,10 @@ def _stream_task_sse(handler, tid: str):
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
     handler.send_header("Cache-Control", "no-cache")
-    handler.send_header("Connection", "keep-alive")
+    handler.send_header("Connection", "close")
     handler._send_cors_headers()
     handler.end_headers()
+    handler.close_connection = True
 
     last_payload = None
     try:
@@ -35,7 +36,7 @@ def _stream_task_sse(handler, tid: str):
                 handler.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
                 handler.wfile.flush()
                 last_payload = payload
-            if cur.get("status") in ("done", "error", "cancelled"):
+            if cur.get("status") in TERMINAL_STATUSES:
                 break
             time.sleep(0.35)
     except (BrokenPipeError, ConnectionResetError, OSError):

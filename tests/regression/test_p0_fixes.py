@@ -93,7 +93,8 @@ class TestP0Fixes(unittest.TestCase, _TempWorkspaceMixin):
         ad.install_hook(proj, gdir)
 
         dict_path = os.path.join(gdir, "data", "nexttrans_dict.json")
-        d = json.load(open(dict_path, encoding="utf-8"))
+        with open(dict_path, encoding="utf-8") as df:
+            d = json.load(df)
         # 校验等长多行派生兜底
         self.assertEqual(d.get("Row A"), "第一行")
         self.assertEqual(d.get("Row B"), "第二行")

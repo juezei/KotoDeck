@@ -58,6 +58,19 @@ def _is_trusted_origin(origin: str) -> bool:
         return False
 
 
+def _is_allowed_runtime_origin(origin: str) -> bool:
+    """允许游戏本地运行环境（无 Origin / null / file:// / chrome-extension:// / 本机可信来源），拒绝外部 http(s) 网页。"""
+    if not origin or origin == "null":
+        return True
+    if _is_trusted_origin(origin):
+        return True
+    try:
+        parsed = urllib.parse.urlparse(origin)
+        return parsed.scheme in ("file", "chrome-extension", "app")
+    except Exception:
+        return False
+
+
 def _check_runtime_rate_limit(client_ip):
     """滑动窗口速率限制：每分钟每 IP 最多 RUNTIME_RATE_LIMIT_PER_MIN 次 Runtime 请求。"""
     now = time.time()
@@ -109,10 +122,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return False
 
     def _send_cors_headers(self):
-        if self._is_runtime_path():
-            self.send_header("Access-Control-Allow-Origin", "*")
-            return
         origin = (self.headers.get("Origin") or "").strip()
+        if self._is_runtime_path():
+            if not _is_allowed_runtime_origin(origin):
+                return
+            if _is_trusted_origin(origin):
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+            else:
+                self.send_header("Access-Control-Allow-Origin", "*")
+            return
         if _is_trusted_origin(origin):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
@@ -127,14 +146,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return (params.get("token") or [""])[0].strip()
         return ""
 
+    def _extract_runtime_token(self, body=None):
+        tok = (self.headers.get("X-NT-Runtime-Token") or "").strip()
+        if tok:
+            return tok
+        _, _, qs = self.path.partition("?")
+        if qs:
+            params = urllib.parse.parse_qs(qs)
+            qtok = (params.get("rt_token") or params.get("runtime_token") or [""])[0].strip()
+            if qtok:
+                return qtok
+        if isinstance(body, dict):
+            btok = str(body.get("runtime_token") or "").strip()
+            if btok:
+                return btok
+        return ""
+
+    def _has_admin_token(self) -> bool:
+        tok = self._extract_token()
+        return bool(tok and secrets.compare_digest(tok, API_TOKEN))
+
     def _check_auth(self, path, is_post=False):
         if not path.startswith("/api/"):
             return True
         if self._is_runtime_path(path):
-            # 本机回环游戏免 Token，非本机（LAN）必须携带有效 Token
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not _is_allowed_runtime_origin(origin):
+                self._send_json(403, {"error": "forbidden origin"})
+                return False
+            # 非本机（LAN）必须携带管理端 API_TOKEN 或单游戏 runtime_token（后者在路由层按 project_id 校验）
             if not self._is_loopback_client():
-                tok = self._extract_token()
-                if not tok or not secrets.compare_digest(tok, API_TOKEN):
+                if not self._has_admin_token() and not self._extract_runtime_token():
                     self._send_json(401, {"error": "unauthorized"})
                     return False
             ip = (self.client_address[0] if self.client_address else "unknown")
@@ -144,8 +186,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         if not is_post and self._is_public_get(path):
             return True
-        tok = self._extract_token()
-        if not tok or not secrets.compare_digest(tok, API_TOKEN):
+        if not self._has_admin_token():
             self._send_json(401, {"error": "unauthorized"})
             return False
         return True
@@ -177,7 +218,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(204)
         self._send_cors_headers()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-NT-Token")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-NT-Token, X-NT-Runtime-Token")
         self.end_headers()
 
     def _send_file(self, fpath, ctype=None):

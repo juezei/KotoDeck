@@ -255,9 +255,13 @@ class RPGMakerAdapter(EngineAdapter):
         os.makedirs(pdir, exist_ok=True)
         tpl = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.js")
         live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
-        code = (open(tpl, "r", encoding="utf-8").read()
+        with open(tpl, "r", encoding="utf-8") as tf:
+            tpl_code = tf.read()
+        rt_token = proj.ensure_runtime_token()
+        code = (tpl_code
                 .replace("__LIVE_URL__", live_url)
-                .replace("__PROJECT_ID__", proj.id))
+                .replace("__PROJECT_ID__", proj.id)
+                .replace("__RUNTIME_TOKEN__", rt_token))
         plugin_path = os.path.join(pdir, PLUGIN_FILE)
         with open(plugin_path, "w", encoding="utf-8") as f:
             f.write(code)
@@ -267,7 +271,8 @@ class RPGMakerAdapter(EngineAdapter):
         if os.path.exists(pjs):
             if not os.path.exists(bak):
                 shutil.copy2(pjs, bak)
-            raw = open(pjs, "r", encoding="utf-8-sig").read()
+            with open(pjs, "r", encoding="utf-8-sig") as f:
+                raw = f.read()
             if f'"{PLUGIN_NAME}"' not in raw:
                 entry = '{"name":"NextTransLoader","status":true,"description":"NextTrans","parameters":{}}'
                 idx = raw.rfind("]")

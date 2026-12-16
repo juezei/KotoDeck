@@ -1,5 +1,6 @@
 """上下文翻译管线（可供 CLI 与本地 Web 服务共用，支持实时进度回调）。"""
 import json
+import logging
 import math
 import os
 import random
@@ -556,6 +557,9 @@ class Translator:
             self._translate_items(items, _bp2)
 
 
+_LOGGER = logging.getLogger("kotodeck.translator")
+
+
 def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     dc = load_json(proj.contexts_path, {"scenes": []})
     ui = load_json(proj.ui_path, {"items": []})
@@ -587,20 +591,32 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     tr = Translator(proj, cfg, cache, hints, stop_event=stop_event, polished_set=polished_set, source_lang=src_lang, rules=rules)
     pool = ThreadPoolExecutor(max_workers=cfg.get("workers", 4))
     done = 0
+    worker_errors = []
     try:
         futs = {pool.submit(tr.run, j): j for j in jobs}
         for fut in as_completed(futs):
             done += 1
+            job = futs[fut]
             try:
                 fut.result()
             except NonRetryableHTTP:
                 tr.stop.set()
                 raise
-            except Exception:
-                pass
+            except Exception as exc:
+                label = job.get("label") or job.get("id") or f"job#{done}"
+                _LOGGER.exception("Translation worker failed for %s: %s", label, exc)
+                worker_errors.append({
+                    "job": str(label),
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+                for it in job.get("items") or []:
+                    txt = it.get("text") if isinstance(it, dict) else None
+                    if isinstance(txt, str) and txt and txt not in tr.cache:
+                        tr.failed.setdefault(txt, f"worker_error: {type(exc).__name__}: {exc}")
             if progress_cb:
                 progress_cb({"phase": "running", "total_jobs": len(jobs), "total_items": total_items,
                              "done_jobs": done, "translated": tr.translated, "failed": len(tr.failed),
+                             "worker_errors": len(worker_errors),
                              "google_fallback": len(tr.google_used), "usage": dict(tr.usage)})
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
@@ -613,8 +629,16 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             save_json(proj.failed_path, tr.failed)
         elif os.path.exists(proj.failed_path):
             os.remove(proj.failed_path)
-    return {"translated": tr.translated, "failed": len(tr.failed), "google_fallback": len(tr.google_used),
-            "cache_size": len(tr.cache), "source_lang": src_lang, "usage": dict(tr.usage)}
+    return {
+        "translated": tr.translated,
+        "failed": len(tr.failed),
+        "google_fallback": len(tr.google_used),
+        "cache_size": len(tr.cache),
+        "source_lang": src_lang,
+        "usage": dict(tr.usage),
+        "worker_errors": worker_errors,
+        "partial_failure": bool(worker_errors or tr.failed),
+    }
 
 
 def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto"):

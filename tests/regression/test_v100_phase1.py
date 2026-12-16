@@ -248,10 +248,10 @@ class TestV100Phase1(unittest.TestCase):
 
             for _ in range(30):
                 st = tasks_mod.get_task(tid)
-                if st and st["status"] == "stopped":
+                if st and st["status"] == "cancelled":
                     break
                 time.sleep(0.05)
-            self.assertEqual(tasks_mod.get_task(tid)["status"], "stopped")
+            self.assertEqual(tasks_mod.get_task(tid)["status"], "cancelled")
         finally:
             gate.set()
             srv.shutdown()

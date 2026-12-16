@@ -11,7 +11,13 @@ import {
   Square,
   XCircle,
 } from 'lucide-vue-next'
-import { cancelTask, type TaskItem } from '@/api/projects'
+import {
+  cancelTask,
+  getTaskDisplayTitle,
+  getTaskPercent,
+  getTaskProgressDetail,
+  type TaskItem,
+} from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -38,8 +44,17 @@ function toggleError(id: string) {
 }
 
 function formatPct(t: TaskItem): number {
-  const raw = Number(t.progress || 0)
-  return Math.min(100, Math.max(0, Math.round(raw > 1 ? raw : raw * 100)))
+  return getTaskPercent(t)
+}
+
+function statusBadge(t: TaskItem): string {
+  if (t.status === 'done') {
+    const partial = Boolean(t.result && (t.result as Record<string, unknown>).partial_failure)
+    return partial ? '部分完成' : '已完成'
+  }
+  if (t.status === 'cancelled' || t.status === 'stopped') return '已取消'
+  if (t.status === 'error') return '失败'
+  return t.status
 }
 
 function formatTime(ts?: number): string {
@@ -113,7 +128,13 @@ onMounted(() => {
             <div class="flex min-w-0 items-center gap-2">
               <Loader2 class="h-4 w-4 shrink-0 animate-spin text-indigo-500" />
               <span class="truncate text-sm font-medium">
-                {{ t.message || '后台任务执行中' }}
+                {{ getTaskDisplayTitle(t) }}
+              </span>
+              <span
+                v-if="getTaskProgressDetail(t)"
+                class="hidden font-mono text-[11px] text-zinc-500 sm:inline"
+              >
+                {{ getTaskProgressDetail(t) }}
               </span>
               <span class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
                 {{ t.id.slice(0, 8) }}
@@ -170,7 +191,10 @@ onMounted(() => {
               <XCircle v-else-if="t.status === 'error'" class="h-4 w-4 shrink-0 text-rose-500" />
               <AlertCircle v-else class="h-4 w-4 shrink-0 text-amber-500" />
               <span class="truncate text-sm">
-                {{ t.message || (t.status === 'done' ? '任务完成' : t.status) }}
+                {{ getTaskDisplayTitle(t) }}
+              </span>
+              <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
+                {{ statusBadge(t) }}
               </span>
               <span class="font-mono text-[11px] text-zinc-400">
                 {{ t.id.slice(0, 8) }}

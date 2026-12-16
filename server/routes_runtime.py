@@ -1,4 +1,6 @@
 """Runtime 与 XUnity 实时翻译路由模块（从 server/app.py 解耦）。"""
+import os
+import secrets
 import time
 import urllib.parse
 
@@ -6,6 +8,30 @@ from core.common import load_json, validate
 from core.project import Project
 from core.runtime_guard import RUNTIME_METRICS
 from core.translator import translate_runtime_texts
+
+
+def _verify_runtime_project_access(handler, proj: Project, body=None) -> bool:
+    """校验单游戏独立 Runtime Token 隔离：
+    - 携带管理端 X-NT-Token 直接放行；
+    - 携带单游戏 Runtime Token 时必须与目标项目严格匹配（阻止跨游戏越权）；
+    - 非回环或开启 NEXTTRANS_STRICT_RUNTIME_TOKEN=1 时强制要求有效 Runtime Token。
+    """
+    if hasattr(handler, "_has_admin_token") and handler._has_admin_token():
+        return True
+    rt_tok = handler._extract_runtime_token(body) if hasattr(handler, "_extract_runtime_token") else ""
+    if rt_tok:
+        expected = proj.ensure_runtime_token()
+        if not secrets.compare_digest(rt_tok, expected):
+            handler._send_json(403, {"error": "invalid runtime token for project"})
+            return False
+        return True
+
+    strict = os.environ.get("NEXTTRANS_STRICT_RUNTIME_TOKEN", "").strip().lower() in ("1", "true", "yes")
+    is_loopback = handler._is_loopback_client() if hasattr(handler, "_is_loopback_client") else True
+    if strict or not is_loopback:
+        handler._send_json(401, {"error": "runtime token required"})
+        return False
+    return True
 
 
 def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_overrides) -> bool:
@@ -25,6 +51,8 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
             except ValueError as e:
                 handler._send_json(400, {"error": str(e)})
                 return True
+            if not _verify_runtime_project_access(handler, proj):
+                return True
             cfg = load_settings_fn()
             res = translate_runtime_texts(proj, [text], cfg, source="xunity", source_lang=src_lang)
             translated = (res.get("translations") or {}).get(text) or text
@@ -32,7 +60,7 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
         handler.send_response(200)
         handler.send_header("Content-Type", "text/plain; charset=utf-8")
         handler.send_header("Content-Length", str(len(body)))
-        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler._send_cors_headers()
         handler.end_headers()
         handler.wfile.write(body)
         return True
@@ -40,6 +68,14 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
     if path == "/api/runtime/updates":
         params = urllib.parse.parse_qs(qs)
         pid = (params.get("project_id") or [""])[0].strip()
+        if pid:
+            try:
+                proj = Project(pid)
+            except ValueError as e:
+                handler._send_json(400, {"error": str(e)})
+                return True
+            if not _verify_runtime_project_access(handler, proj):
+                return True
         try:
             since = float((params.get("since") or ["0"])[0] or 0)
         except ValueError:
@@ -62,6 +98,8 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
             return True
+        if not _verify_runtime_project_access(handler, proj):
+            return True
         merged = {s: d for s, d in proj.load_cache().items() if not validate(s, d)}
         for ch in load_json(proj.glossary_path, []):
             nm, zh = ch.get("name", ""), (ch.get("zh") or "").strip()
@@ -80,6 +118,14 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
 def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, live_recent) -> bool:
     if path == "/api/runtime/trace":
         pid = (body.get("project_id") or "").strip()
+        if pid:
+            try:
+                proj = Project(pid)
+            except ValueError as e:
+                handler._send_json(400, {"error": str(e)})
+                return True
+            if not _verify_runtime_project_access(handler, proj, body=body):
+                return True
         items = body.get("items") or []
         if pid and isinstance(items, list):
             now = time.time()
@@ -103,7 +149,13 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
         if not pid or not isinstance(texts, list):
             handler._send_json(400, {"error": "missing project_id or texts"})
             return True
-        proj = Project(pid)
+        try:
+            proj = Project(pid)
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+            return True
+        if not _verify_runtime_project_access(handler, proj, body=body):
+            return True
         cfg = load_settings_fn()
         res = translate_runtime_texts(proj, texts, cfg)
         handler._send_json(200, {"ok": True, **res})

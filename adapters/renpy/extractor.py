@@ -171,7 +171,8 @@ def extract_renpy_game(game_dir, old_glossary=None):
                 continue
             fp = os.path.join(root, fn)
             rel = os.path.relpath(fp, game_dir).replace("\\", "/")
-            lines = open(fp, "r", encoding="utf-8", errors="replace").readlines()
+            with open(fp, "r", encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()
             cur_lbl = parent_lbl = None
             cur_ents, bstack, skip_until = [], [], -1
             py_buf, py_start_ln = [], 0

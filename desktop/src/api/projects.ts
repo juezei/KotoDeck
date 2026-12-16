@@ -19,16 +19,80 @@ export interface RunningGameItem {
   [key: string]: unknown
 }
 
+export interface TaskProgress {
+  phase?: string
+  percent?: number
+  total_items?: number
+  translated?: number
+  failed?: number
+  total_jobs?: number
+  done_jobs?: number
+  worker_errors?: number
+  message?: string
+  [key: string]: unknown
+}
+
 export interface TaskItem {
   id: string
-  status: 'running' | 'done' | 'error' | 'cancelled' | string
-  progress?: number
+  type?: string
+  title?: string
+  status: 'queued' | 'running' | 'done' | 'error' | 'cancelled' | string
+  progress?: TaskProgress | number
   message?: string
   project_id?: string
   error?: string
-  result?: unknown
+  result?: Record<string, unknown> | null
   created_at?: number
+  finished_at?: number
   [key: string]: unknown
+}
+
+export function getTaskPercent(t?: TaskItem | null): number {
+  if (!t) return 0
+  if (t.status === 'done') return 100
+  const p = t.progress
+  if (typeof p === 'number') {
+    const v = p > 1 ? p : p * 100
+    return Math.min(100, Math.max(0, Math.round(v)))
+  }
+  if (p && typeof p === 'object') {
+    if (typeof p.percent === 'number') {
+      return Math.min(100, Math.max(0, Math.round(p.percent)))
+    }
+    if (typeof p.total_jobs === 'number' && p.total_jobs > 0 && typeof p.done_jobs === 'number') {
+      return Math.min(100, Math.max(0, Math.round((p.done_jobs / p.total_jobs) * 100)))
+    }
+    if (typeof p.total_items === 'number' && p.total_items > 0 && typeof p.translated === 'number') {
+      return Math.min(100, Math.max(0, Math.round((p.translated / p.total_items) * 100)))
+    }
+  }
+  return 0
+}
+
+export function getTaskDisplayTitle(t?: TaskItem | null): string {
+  if (!t) return '后台任务'
+  if (t.title) return t.title
+  if (t.message) return t.message
+  if (t.progress && typeof t.progress === 'object' && typeof t.progress.message === 'string' && t.progress.message) {
+    return t.progress.message
+  }
+  return t.type || '后台任务'
+}
+
+export function getTaskProgressDetail(t?: TaskItem | null): string {
+  if (!t || !t.progress || typeof t.progress !== 'object') return ''
+  const p = t.progress
+  const parts: string[] = []
+  if (typeof p.phase === 'string' && p.phase) parts.push(p.phase)
+  if (typeof p.translated === 'number' && typeof p.total_items === 'number' && p.total_items > 0) {
+    parts.push(`${p.translated}/${p.total_items} 句`)
+  } else if (typeof p.done_jobs === 'number' && typeof p.total_jobs === 'number' && p.total_jobs > 0) {
+    parts.push(`${p.done_jobs}/${p.total_jobs} 批`)
+  }
+  if (typeof p.failed === 'number' && p.failed > 0) {
+    parts.push(`失败 ${p.failed}`)
+  }
+  return parts.join(' · ')
 }
 
 export function fetchProjects() {

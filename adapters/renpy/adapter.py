@@ -166,11 +166,15 @@ class RenPyAdapter(EngineAdapter):
         os.replace(dict_path + ".tmp", dict_path)
         tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.rpy")
         live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
-        code = (open(tpl_path, "r", encoding="utf-8").read()
+        with open(tpl_path, "r", encoding="utf-8") as tf:
+            tpl_code = tf.read()
+        rt_token = proj.ensure_runtime_token()
+        code = (tpl_code
                 .replace("__CAPTURE_MISSED__", "True" if capture_missed else "False")
                 .replace("__AUTO_FONT__", "True" if auto_font else "False")
                 .replace("__LIVE_URL__", live_url)
-                .replace("__PROJECT_ID__", proj.id))
+                .replace("__PROJECT_ID__", proj.id)
+                .replace("__RUNTIME_TOKEN__", rt_token))
         loader_path = os.path.join(gdir, LOADER_NAME)
         with open(loader_path, "w", encoding="utf-8") as f:
             f.write(code)

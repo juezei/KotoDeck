@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+import secrets
 import threading
 import time
 
@@ -84,15 +85,46 @@ class Project:
         with get_cache_lock(self.id):
             return self.cache_store.load_dict(exclude_sources=exclude_sources)
 
+    def get_cached(self, src):
+        with get_cache_lock(self.id):
+            return self.cache_store.get(src)
+
+    def get_cached_many(self, sources):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_many(sources)
+
+    def count_cache(self):
+        with get_cache_lock(self.id):
+            return self.cache_store.count_entries()
+
+    def count_cached_sources(self, sources):
+        with get_cache_lock(self.id):
+            return self.cache_store.count_existing(sources)
+
+    def ensure_runtime_token(self) -> str:
+        """获取或生成当前游戏的独立 Runtime Token（与全局管理 API_TOKEN 隔离）。"""
+        m = self.meta
+        tok = (m.get("runtime_token") or "").strip()
+        if not tok:
+            tok = secrets.token_urlsafe(24)
+            self.save_meta(runtime_token=tok)
+        return tok
+
     def save_cache(self, cache):
         with get_cache_lock(self.id):
             self.cache_store.replace_all(cache)
 
-    def update_cache(self, mapping, source="llm", status="auto", respect_locked=False):
+    def update_cache(self, mapping, source="llm", status="auto", respect_locked=False, return_dict=True):
         if not mapping:
-            return self.load_cache()
+            return self.load_cache() if return_dict else {}
         with get_cache_lock(self.id):
-            return self.cache_store.update_many(mapping, source=source, status=status, respect_locked=respect_locked)
+            return self.cache_store.update_many(
+                mapping,
+                source=source,
+                status=status,
+                respect_locked=respect_locked,
+                return_dict=return_dict,
+            )
 
     def get_locked_keys(self):
         with get_cache_lock(self.id):
@@ -141,11 +173,11 @@ class Project:
 
     def stats(self):
         m = self.meta
-        cache = self.load_cache()
+        cache_size = self.count_cache()
         dc = load_json(self.contexts_path, {"scenes": []})
         ui = load_json(self.ui_path, {"items": []})
         srcs = unique_source_texts(dc, ui)
-        covered = sum(1 for s in srcs if s in cache)
+        covered = self.count_cached_sources(srcs) if srcs else 0
         has_cov = bool(self.cover_path())
         upd = int(m.get("updated_at") or 0)
         created = int(m.get("created_at") or upd or 0)
@@ -162,7 +194,7 @@ class Project:
             "total_unique": len(srcs),
             "translated": covered,
             "missing": len(srcs) - covered,
-            "cache_size": len(cache),
+            "cache_size": cache_size,
             "context_cache_size": self.cache_store.context_count(),
             "coverage_pct": round(covered / len(srcs) * 100, 2) if srcs else 0.0,
             "scenes": len(dc.get("scenes", [])),

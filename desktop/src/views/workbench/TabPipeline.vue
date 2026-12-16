@@ -2,7 +2,14 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ArrowRight, CheckCircle2, Loader2, Play, Sparkles, Square } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { cancelTask, mountProject, unmountProject, type TaskItem } from '@/api/projects'
+import {
+  cancelTask,
+  getTaskPercent,
+  getTaskProgressDetail,
+  mountProject,
+  unmountProject,
+  type TaskItem,
+} from '@/api/projects'
 import {
   extractProject,
   startAutoPipeline,
@@ -42,10 +49,13 @@ function watchTask(taskId: string, label: string) {
     taskId,
     (task) => {
       activeTask.value = task
-      if (task.message) {
+      const detail = getTaskProgressDetail(task)
+      const pct = getTaskPercent(task)
+      const line = detail ? `${detail} (${pct}%)` : task.message || ''
+      if (line) {
         const last = logs.value[logs.value.length - 1] || ''
-        if (!last.endsWith(task.message)) {
-          appendLog(task.message)
+        if (!last.endsWith(line)) {
+          appendLog(line)
         }
       }
     },
@@ -54,9 +64,15 @@ function watchTask(taskId: string, label: string) {
       await app.refreshProjects()
       await app.refreshStatus()
       if (finalTask.status === 'done') {
-        appendLog(`${label} 完成`)
-        toast.success(`${label} 已完成`)
-      } else if (finalTask.status === 'cancelled') {
+        const partial = Boolean(finalTask.result && (finalTask.result as Record<string, unknown>).partial_failure)
+        if (partial) {
+          appendLog(`${label} 部分完成（存在少量失败句，请查看质检/词典）`)
+          toast.info(`${label} 部分完成（存在少量失败句）`)
+        } else {
+          appendLog(`${label} 完成`)
+          toast.success(`${label} 已完成`)
+        }
+      } else if (finalTask.status === 'cancelled' || finalTask.status === 'stopped') {
         appendLog(`${label} 已取消`)
         toast.info(`${label} 已取消`)
       } else {
@@ -272,15 +288,17 @@ onBeforeUnmount(() => {
       <!-- 实时进度条 -->
       <div v-if="activeTask" class="mt-4 space-y-1.5">
         <div class="flex items-center justify-between text-xs">
-          <span class="text-zinc-600 dark:text-zinc-300">{{ activeTask.message || activeTask.status }}</span>
+          <span class="text-zinc-600 dark:text-zinc-300">
+            {{ getTaskProgressDetail(activeTask) || activeTask.title || activeTask.status }}
+          </span>
           <span class="font-mono tabular-nums text-zinc-500">
-            {{ Math.round((activeTask.progress || 0) * 100) }}%
+            {{ getTaskPercent(activeTask) }}%
           </span>
         </div>
         <div class="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
           <div
             class="h-full rounded-full bg-indigo-500 transition-all"
-            :style="{ width: `${Math.min(100, Math.round((activeTask.progress || 0) * 100))}%` }"
+            :style="{ width: `${getTaskPercent(activeTask)}%` }"
           />
         </div>
       </div>
