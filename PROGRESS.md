@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 工程治理（第一、二阶段按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进；已完成 F2、F3、F1，下一步 F4）
+- **当前阶段**：专项 F 工程治理（第一、二阶段按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进；已完成 F2、F3、F1、F4，下一步 F5）
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`；当前 73/73 单测通过，0 ResourceWarning）
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`；当前 74/74 单测通过，0 ResourceWarning）
 - **当前已知约束 / 坑点**：
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
   - 5 个历史超限文件（`saves.py`、`translator.py`、`image_ocr.py`、`project.py`、`identity.py`）已在 `scripts/file_size_baseline.json` 锁定行数上限，留待 **F11** 专项拆分。
@@ -31,7 +31,7 @@
 - [x] **F2 · 统一检查入口**：新增 `scripts/check.ps1`（默认 Ruff/文件规模/架构边界/JS/编译/单测，`-Full` 追加前端与 Cargo 检查及安全占位 Sidecar 管理），CI 复用 `./scripts/check.ps1 -Full`，`release.yml` 拒绝空占位 Sidecar。
 - [x] **F3 · 文件规模和依赖边界检查**：新增 `scripts/file_size_baseline.json`、`scripts/check_file_sizes.py`、`scripts/check_architecture.py` 与 `tests/test_engineering_governance.py` 并接入 `scripts/check.ps1`（锁定 5 个历史超限文件基线、拦截新增超限/基线反弹/反向或跨引擎导入）。
 - [x] **F1 · 规范入口与模块职责**：建立根目录 `AGENTS.md`（总导航入口与局部模块约束）、`docs/ARCHITECTURE.md`（七层架构边界与“JSON 导入 → 词库 → 挂载”全链路索引）及 `docs/PROGRESS_ARCHIVE.md`（历史阶段与早期日志归档）。
-- [ ] **F4 · 多 Agent 协作与验收**：分支/worktree、隔离规范、任务卡与合并演练。
+- [x] **F4 · 多 Agent 协作与验收**：新增 `docs/COLLABORATION.md`、`docs/TASK_CARD_TEMPLATE.md`，支持 `KOTODECK_PROJECTS_DIR` / `run_server.py --data-dir` 多实例数据目录隔离并新增隔离单测，完成双任务并行 Git worktree 合并与回归演练。
 - [ ] **F5 · 数据归属与可恢复迁移**：`docs/DATA_MODEL.md`、版本迁移与 `tests/fixtures/legacy/` 兼容校验。
 - [ ] **F6 · API 与任务契约**：`contracts/` 契约定义与前后端共用样例回归。
 - [ ] **F7 · 引擎与翻译固定测试集**：多引擎最小目录与模拟模型翻译固定集。
@@ -45,6 +45,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### [2026-12-16] 完成专项 F4（多 Agent 协作、环境隔离与五级验收规范）
+- **做了什么**：编写 `docs/COLLABORATION.md`（一任务一分支/worktree 规范、高冲突重叠文件单一整合者、环境与端口隔离矩阵、不可隔离串行实机场景、五级交付门禁与 Diff 审查清单）与 `docs/TASK_CARD_TEMPLATE.md`；在 `core/common.py` 与 `run_server.py` 新增 `KOTODECK_PROJECTS_DIR` / `--data-dir` 隔离支持并新增 `TestDataDirIsolation` 单测（74/74 通过），完成临时双 worktree 并行开发、审查、合并与回归演练。
+- **核心改动文件**：`docs/COLLABORATION.md`、`docs/TASK_CARD_TEMPLATE.md`、`core/common.py`、`run_server.py`、`AGENTS.md`、`tests/test_engineering_governance.py`、`PROGRESS.md`。
+- **下一步**：实施 **F5（数据归属与可恢复迁移）**。
 
 ### [2026-12-16] 完成专项 F1（规范入口 `AGENTS.md`、架构边界 `docs/ARCHITECTURE.md` 与历史进度归档）
 - **做了什么**：建立根目录 `AGENTS.md`（唯一简短导航入口与各模块局部约束）、编写 `docs/ARCHITECTURE.md`（七层职责、依赖规则矩阵及“JSON 导入 → 词库 → 挂载”全链路源码与测试索引）、将 Phase 0 ~ 专项 E 历史清单及早期日志归档至 `docs/PROGRESS_ARCHIVE.md`；核验入口导航链路并跑通 `.\scripts\check.ps1`（73/73 单测全绿）。

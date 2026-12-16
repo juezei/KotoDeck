@@ -161,5 +161,38 @@ class TestArchitectureGovernance(unittest.TestCase):
             self.assertIn("core/dyn.py:2", notes[0])
 
 
+class TestDataDirIsolation(unittest.TestCase):
+    def test_kotodeck_projects_dir_env_overrides_default_in_subprocess(self):
+        import os
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            isolated = Path(tmp) / "isolated_projects"
+            env = dict(os.environ)
+            env["KOTODECK_PROJECTS_DIR"] = str(isolated)
+            code = (
+                "import json, core.common as c, core.library.catalog as cat, "
+                "core.library.saves as sav, server.settings_store as st; "
+                "print(json.dumps({"
+                "'projects': c.PROJECTS_DIR, "
+                "'catalog': cat.default_catalog_path(), "
+                "'vault': sav.DEFAULT_VAULT_DIR, "
+                "'settings': st.SETTINGS_PATH"
+                "}))"
+            )
+            out = subprocess.check_output(
+                [sys.executable, "-c", code],
+                cwd=str(ROOT),
+                env=env,
+                text=True,
+                encoding="utf-8",
+            )
+            data = json.loads(out)
+            self.assertEqual(Path(data["projects"]), isolated.resolve())
+            self.assertEqual(Path(data["catalog"]).parent.parent, isolated.resolve())
+            self.assertEqual(Path(data["vault"]).parent, isolated.resolve())
+            self.assertEqual(Path(data["settings"]).parent, isolated.resolve())
+
+
 if __name__ == "__main__":
     unittest.main()

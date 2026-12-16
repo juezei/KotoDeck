@@ -9,14 +9,22 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-from server.app import run_server
-
 
 def main():
     parser = argparse.ArgumentParser(description="KotoDeck Local API Server")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
     parser.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
+    parser.add_argument(
+        "--data-dir",
+        default="",
+        help="隔离数据根目录（设置后覆盖 PROJECTS_DIR，用于多 Agent/并行测试隔离）",
+    )
     args = parser.parse_args()
+
+    if args.data_dir and args.data_dir.strip():
+        os.environ["KOTODECK_PROJECTS_DIR"] = os.path.abspath(args.data_dir.strip())
+
+    from server.app import run_server
 
     if hasattr(sys.stdout, "reconfigure"):
         try:

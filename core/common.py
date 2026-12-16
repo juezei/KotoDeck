@@ -9,7 +9,8 @@ APP_VERSION = "0.10.0"
 DEFAULT_UPDATE_REPO = "juezei/KotoDeck"
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR
-PROJECTS_DIR = os.path.join(ROOT_DIR, "projects")
+_ENV_PROJECTS_DIR = os.environ.get("KOTODECK_PROJECTS_DIR", "").strip()
+PROJECTS_DIR = os.path.abspath(_ENV_PROJECTS_DIR) if _ENV_PROJECTS_DIR else os.path.join(ROOT_DIR, "projects")
 TOKEN_RE = re.compile(r"\[\[|\{\{|\[[^\[\]]*\]|\{[^{}]*\}")
 ENGINE_TOKEN_RES = {
     "renpy": TOKEN_RE,
