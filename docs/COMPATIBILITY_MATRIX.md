@@ -1,0 +1,41 @@
+# COMPATIBILITY_MATRIX.md — KotoDeck 引擎与真实游戏兼容性矩阵（F13）
+
+> 本文档维护各支持引擎与授权游戏副本的实测兼容性记录。
+> 遵循 [docs/KotoDeck工程治理与长期维护.md](KotoDeck工程治理与长期维护.md) F13 规范：**授权真实游戏副本必须存放在仓库外**（不入 Git）；尚未在真实桌面与游戏窗口中完成验收的维度统一填写 **`待验证`**，严禁杜撰结果。
+
+---
+
+## 1. 维护与实测规范
+
+1. **仓库外副本执行**：将授权游戏目录放在仓库外部（例如 `D:\Games\...`），使用沙盒校验脚本在不修改原始目录的前提下执行识别、提取、挂载与零残留卸载检查：
+   ```powershell
+   python scripts/compat_matrix.py --verify-game-dir "D:\Games\<GameFolder>" --expected-engine renpy
+   ```
+2. **人工局内实测补填**：
+   - 运行期挂载后启动游戏，依次检查：**局内显示**（字体、换行、变量占位符、悬浮窗热键）、**存读档**（保存/读取/跨版本备份恢复）与**卸载还原**（`unmount` 后原目录无残留、游戏原生启动正常）。
+   - 全部确认后更新下表对应行，填入实测日期（`YYYY-MM-DD`）、KotoDeck 版本与插件环境；未实测项保持 `待验证`。
+3. **本地外部台账校验**：如需在本地维护包含私有游戏名的 JSON 台账（建议置于仓库外或 `.gitignore` 路径），可用以下命令校验字段合法性并生成 Markdown 表格：
+   ```powershell
+   python scripts/compat_matrix.py --matrix-json "<path_outside_repo>\compat_records.json" --render-md
+   ```
+
+---
+
+## 2. 引擎与代表性样本兼容性总表
+
+| 游戏 / 样本 | 引擎与版本 | 软件版本 | 插件 / 运行环境 | 实测日期 | 局内显示 | 存读档 | 卸载还原 | 备注 |
+|---|---|---|---|---|---|---|---|---|
+| 授权样本 #1（Ren'Py 8.x 视觉小说） | `renpy` (8.x / Python 3) | `0.10.0-beta.3` | 无额外插件（内置 `00_nexttrans_loader.rpy` + 自动中文字体） | 待验证 | 待验证 | 待验证 | 待验证 | 仓库内仅含 `test_engine_matrix.py` 合成固件；真实游戏待仓库外副本实测 |
+| 授权样本 #2（Ren'Py 7.x / `.rpa` 归档） | `renpy` (7.x / Python 2) | `0.10.0-beta.3` | `.rpa` 只读提取 + `00_nexttrans_loader.rpy` | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查 `.rpa` 加密/旧版 pickle 兼容与字体回退 |
+| 授权样本 #3（RPG Maker MV） | `rpgmaker` (MV 1.6.x / NW.js) | `0.10.0-beta.3` | `NextTransLoader.js`（`www/js/plugins.js`） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查对话框自动换行与 `www/save` 备份还原 |
+| 授权样本 #4（RPG Maker MZ） | `rpgmaker` (MZ 1.8.x / NW.js) | `0.10.0-beta.3` | `NextTransLoader.js`（`js/plugins.js`） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查插件指令 357 文本与 `save/` 存档目录探测 |
+| 授权样本 #5（TyranoScript Electron / Web） | `tyrano` (V5 / Electron) | `0.10.0-beta.3` | `nexttrans_loader.js`（`index.html` 注入） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查 `resources/app` 目录识别与多分支脚本还原 |
+| 授权样本 #6（Unity Mono + BepInEx 5） | `unity` (Mono / BepInEx 5.x) | `0.10.0-beta.3` | `XUnity.AutoTranslator`（CustomTranslate 端点） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查单游戏 `runtime_token` 鉴权与 `AutoTranslator` 配置文件还原 |
+| 授权样本 #7（Unity IL2CPP + BepInEx 6） | `unity` (IL2CPP / BepInEx 6) | `0.10.0-beta.3` | `XUnity.AutoTranslator` IL2CPP 版 | 待验证 | 待验证 | 待验证 | 待验证 | 需仓库外授权 IL2CPP 样本实测 |
+| 授权样本 #8（未知引擎 / 纯 MTool 兼容） | `generic` (MTool JSON) | `0.10.0-beta.3` | 仅导出 `ManualTransFile.json`（不侵入挂载） | 待验证 | 待验证 | 不适用 | 不适用 | 挂载接口按预期返回不支持侵入式挂载提示 |
+
+---
+
+## 3. 历史基线说明
+
+- 仓库内自动化回归测试（`tests/test_engine_matrix.py`）已覆盖 6 种引擎最小合成目录的识别、提取、JSON 导入、重复挂载与卸载哈希还原；真实商业/同人游戏窗口渲染、字体遮挡与游戏内原生存档读写受限于版权与桌面交互，统一通过本矩阵在仓库外副本逐步登记。

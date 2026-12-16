@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：F1～F12 已完成本地检查，下一步推进 F13～F15。
+- **当前阶段**：F1～F13 已完成本地检查，下一步推进 F14、F15。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，98 项 Python、1 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，101 项 Python、1 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -41,7 +41,8 @@
 - [x] **F11 · 历史模块拆分**：保留兼容入口，补充 `tests/test_module_compatibility.py`。
 - [x] **F10 · 提示词与质量**：新增 `core/translation/prompt_registry.py`（提示词版本注册表、每次执行记录模型/参数/提示词/词库版本至 `prompt_runs.json`、固定样本人名/控制符/返工率/费用对比评估）并接入 `translator.py` 与 `tests/test_prompt_versioning_and_eval.py`。
 - [x] **F12 · 发布验收**：新增 `scripts/verify_release.py` 与 `tests/test_release_verification.py` 并接入 `.github/workflows/release.yml`（真实 Sidecar 启动/心跳/鉴权/退出端口释放校验、NSIS 安装/升级/卸载用户数据保留、失败保留诊断报告并阻止发布），加固 Tauri 退出进程树清理。
-- [ ] **F13～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
+- [x] **F13 · 兼容性矩阵**：建立 `docs/COMPATIBILITY_MATRIX.md`、`scripts/compat_matrix.py` 与 `tests/test_compatibility_matrix.py`（仓库外授权游戏副本沙盒烟测与零残留哈希还原、未实测统一标注 `待验证`）。
+- [ ] **F14～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -51,6 +52,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · F13 兼容性矩阵与仓库外沙盒验收框架
+- 建立 `docs/COMPATIBILITY_MATRIX.md` 与 `scripts/compat_matrix.py`（接入 `AGENTS.md`），规范仓库外授权游戏副本的识别/提取/挂载/卸载哈希还原检查及兼容性台账校验，未实测项统一标注 `待验证`。
+- `scripts/check.ps1` 通过 101 项 Python 单测。真实商业/同人游戏窗口渲染与原生存档读写待仓库外授权副本逐步补测。
 
 ### 2026-12-16 · F12 发布验收门禁与进程树清理
 - 新增 `scripts/verify_release.py` 并接入 `.github/workflows/release.yml`，校验真实 Sidecar 启动/心跳/鉴权、进程树退出与端口释放、安装/原地升级/卸载后 `projects/` 用户数据保留，失败时输出 JSON 诊断报告并阻止发布；加固 `desktop/src-tauri/src/lib.rs` 退出时 Windows 进程树清理。
