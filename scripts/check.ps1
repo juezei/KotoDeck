@@ -260,6 +260,11 @@ Invoke-CheckStep `
     -DisplayCommand 'python -m unittest discover -s tests -v'
 
 if ($Full) {
+    foreach ($suite in @('test', 'test:e2e')) {
+        Invoke-CheckStep -Name "Desktop $suite" -WorkingDirectory $desktopDir `
+            -Executable 'npm' -Arguments @('run', $suite) -DisplayCommand "npm run $suite"
+    }
+
     # 6. Desktop frontend typecheck and build
     Invoke-CheckStep `
         -Name 'Build Vue 3 desktop frontend (vue-tsc + vite)' `
