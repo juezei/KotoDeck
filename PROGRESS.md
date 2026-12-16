@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 验收修复已通过本地回归。F12 真实安装升级与 F13 授权游戏实测仍待验证。
+- **当前阶段**：专项 F 验收修复 R1～R9 已通过本地回归。F12 真实安装升级与 F13 授权游戏实测仍待验证。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，113 项 Python、1 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，121 项 Python、2 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -53,6 +53,12 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · 早期工程治理复验 R1～R9
+- 导入与恢复按项目串行，先校验整组备份。补迁旧元数据，区分合并、覆盖合并和确认后完整恢复，恢复前生成可撤销备份。
+- 升级结果覆盖嵌套失败，增加 v1 契约基线和架构子包导入检查。校正源码导航，纳入两份规划文档。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过 121 项 Python、2 项组件与 2 项浏览器测试、Vue 构建和 Cargo 检查。未操作真实游戏或用户数据。
+
 
 ### 2026-12-16 · F10、F12～F15 验收修复
 - F15 演练独立目录、诊断白名单和自定义备份库。F12 要求旧版与新版安装、文件版本、正常退出和卸载检查，CI 缺旧版安装包时阻止发布。

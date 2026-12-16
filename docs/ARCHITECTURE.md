@@ -106,24 +106,25 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 
 | 阶段 | 模块 / 文件 | 关键符号 | 职责说明 |
 |---|---|---|---|
-| **1. 前端触发** | `desktop/src/views/workbench/TabDict.vue` | 词典导入操作按钮 | 选择本地 JSON 文件并触发导入 |
-| | `desktop/src/views/workbench/TabPipeline.vue` | 一键挂载按钮 | 触发目标游戏非侵入式挂载 |
-| **2. API 传输** | `desktop/src/api/workbench.ts` | `importProjectDict()`、`mountProject()` | 调用 `POST /api/projects/<id>/import-dict` 与 `/mount` |
-| **3. HTTP 路由** | `server/app.py` → `server/routes_translate.py` | `handle_project_translate_post()` | 校验 Token、解析请求体并分发 `import-dict` / `mount` |
-| **4. JSON 解析聚合** | `server/project_helpers.py` | `import_any_dict()` | 兼容 MTool 扁平键值 JSON 与 XUnity 结构，执行 `validate()` 占位符校验 |
-| **5. 词库持久化** | `core/library/project.py` | `Project.update_cache()`、`Project.stats()` | 汇总项目统计、写入全局词库并刷新导出镜像 |
-| | `core/library/cache_store.py` | `CacheStore.update_entries()`、`get_many()` | 写入 `<PROJECT_DIR>/cache.db`（SQLite WAL `entries` 表，保护人工锁定词条） |
-| **6. 适配器注册** | `adapters/__init__.py` → `adapters/base.py` | `get_adapter()`、`GameAdapter.install_hook()` | 按项目引擎分发到对应适配器实现 |
-| **7. 引擎挂载执行** | `adapters/renpy/adapter.py` + `loader_template.rpy` | `RenpyAdapter.install_hook()` | 注入运行期翻译钩子与字体配置 |
-| | `adapters/rpgmaker/adapter.py` + `loader_template.js` | `RpgMakerAdapter.install_hook()` | 注册非侵入式 JS 插件并输出字典映射 |
+| **1. 桌面入口** | `desktop/src/views/workbench/TabDict.vue` | `importReviewCsv()` | 当前提供 CSV 校对导入。MTool JSON 的桌面导入入口计划见 A2 |
+| | `desktop/src/views/workbench/TabExport.vue` → `desktop/src/api/workbench.ts` | `importNtpack()` | `.ntpack` 走 `import-ntpack`，支持合并、覆盖合并、完整恢复。MTool 卡片目前仅导出 |
+| **2. 挂载请求** | `desktop/src/views/workbench/TabPipeline.vue` → `desktop/src/api/projects.ts` | `mountProject()` | 调用 `POST /api/projects/<id>/mount` |
+| **3. HTTP 路由** | `server/app.py` → `server/routes_translate.py` | `handle_project_translate_post()` | JSON 调用 `POST /api/projects/<id>/import-dict`，传 `path` 和 `mode`。导入后另行挂载 |
+| **4. JSON 解析聚合** | `server/project_helpers.py` | `import_any_dict()` | 解析 MTool 扁平字符串映射或 zlib 压缩字典，校验控制符与原文匹配 |
+| **5. 词库持久化** | `core/library/project_cache.py` → `core/library/cache_store.py` | `save_cache()` → `replace_all()` | JSON 导入合并后写入 SQLite。普通批量更新使用 `update_cache()` → `update_many()`，锁定保护取决于写入方式 |
+| **6. 适配器注册** | `adapters/__init__.py` → `adapters/base.py` | `get_adapter()`、`EngineAdapter.install_hook()` | 按项目引擎分发到对应适配器实现 |
+| **7. 引擎挂载执行** | `adapters/renpy/adapter.py` + `loader_template.rpy` | `RenPyAdapter.install_hook()` | 注入运行期翻译钩子与字体配置 |
+| | `adapters/rpgmaker/adapter.py` + `loader_template.js` | `RPGMakerAdapter.install_hook()` | 注册非侵入式 JS 插件并输出字典映射 |
 | | `adapters/tyrano/adapter.py` + `loader_template.js` | `TyranoAdapter.install_hook()` | 注入 Tyrano 文本拦截与运行时查询脚本 |
 | | `adapters/unity/adapter.py` | `UnityAdapter.install_hook()` | 配置 XUnity `AutoTranslator` 端点或生成译文文件 |
-| | `adapters/generic/adapter.py` | `GenericAdapter.install_hook()` | 纯 MTool JSON 兼容模式，返回不支持侵入式挂载的明确提示 |
+| | `adapters/generic/adapter.py` | `GenericAdapter.install_hook()` | 通用游戏管理和 OCR，挂载与 MTool 导出均返回 `skipped` |
 
 ### 3.2 对应测试文件定位
 
 | 验证环节 | 测试文件 | 关键测试用例 |
 |---|---|---|
+| JSON 导入与挂载文件回读 | `tests/test_engine_matrix.py` | `test_roundtrip` |
+| 并发导入、备份预检、快照恢复 | `tests/test_import_recovery.py` | `test_refresh_cannot_recover_active_import`、`test_restore_requires_confirmation_and_supports_undo` |
 | SQLite 词库迁移、锁保护与按需查询 | `tests/regression/test_p1_features.py` | `test_sqlite_cache_migration_lock_and_ocr_isolation` |
 | | `tests/test_stability_v010.py` | `test_cache_store_indexed_queries_and_runtime_no_full_load` |
 | `.ntpack` / 词库导入导出往返 | `tests/regression/test_p3_packaging.py` | `test_ntpack_roundtrip_preserves_locks_glossary_terms_rules` |
