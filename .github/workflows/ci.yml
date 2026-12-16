@@ -24,7 +24,7 @@ jobs:
           node-version: "22"
 
       - name: Install optional runtime deps & linter
-        run: python -m pip install --upgrade pip pillow ruff
+        run: python -m pip install -r requirements-dev.txt
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable

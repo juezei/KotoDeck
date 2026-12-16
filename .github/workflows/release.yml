@@ -39,7 +39,7 @@ jobs:
           workspaces: "./desktop/src-tauri -> target"
 
       - name: Install Python build dependencies
-        run: python -m pip install --upgrade pip pyinstaller pillow
+        run: python -m pip install -r requirements-dev.txt
 
       - name: Verify tests before packaging
         shell: pwsh

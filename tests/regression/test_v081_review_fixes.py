@@ -345,7 +345,7 @@ _realSetTimeout(() => {{
 
     # ── P2-1: 短句日韩语检测与版本号 ──
     def test_p2_1_short_ja_ko_detection_and_version(self):
-        self.assertGreaterEqual(tuple(int(x) for x in APP_VERSION.split(".")), (0, 8, 1))
+        self.assertGreaterEqual(tuple(int(x) for x in APP_VERSION.partition('-')[0].split(".")), (0, 8, 1))
         self.assertEqual(detect_source_lang(["本当に？"]), "ja")
         self.assertEqual(detect_source_lang(["정말?"]), "ko")
         self.assertEqual(detect_source_lang(["Hello world"]), "en")

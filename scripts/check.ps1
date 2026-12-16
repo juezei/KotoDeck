@@ -297,8 +297,8 @@ if ($Full) {
             -Name 'Check Tauri Rust shell (cargo check)' `
             -WorkingDirectory $tauriDir `
             -Executable 'cargo' `
-            -Arguments @('check') `
-            -DisplayCommand 'cargo check'
+            -Arguments @('check', '--locked') `
+            -DisplayCommand 'cargo check --locked'
     } finally {
         if ($createdPlaceholder -and (Test-Path -LiteralPath $sidecarPath)) {
             Remove-Item -LiteralPath $sidecarPath -Force

@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：F1～F8 已完成本地检查，继续 F9、F11。
+- **当前阶段**：F1～F9 已完成本地检查，继续 F11。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，当前 89/89 通过）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，90 项 Python、1 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -37,7 +37,8 @@
 - [x] **F6 · API 与任务契约**：`contracts/` 契约、破坏性变更检测与跨语言样例，统一部分失败和取消状态。
 - [x] **F7 · 引擎与翻译固定测试集**：`tests/test_engine_matrix.py` 与 `tests/test_translation_matrix.py` 覆盖六种游戏目录场景和离线模拟模型。
 - [x] **F8 · 前端交互**：完整检查运行 Vitest 和 Playwright。默认使用 Windows Edge，可用 `KOTODECK_BROWSER` 切换已安装的浏览器通道。测试使用本地 15420 端口及模拟 API。
-- [ ] **F9 ~ F15（P1 / P2 后续批次）**：详见 [docs/KotoDeck工程治理与长期维护.md](docs/KotoDeck工程治理与长期维护.md)（其中历史大文件重构留待 **F11** 专项处理）。
+- [x] **F9 · 依赖与构建版本**：Windows Python 3.13 环境执行 `python -m pip install -r requirements-dev.txt`。CI 使用 Node 22、Rust stable，完整检查执行 `npm ci` 和 `cargo check --locked`。依赖升级单独提交，需重跑干净安装与完整检查。
+- [ ] **F10～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -48,6 +49,9 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+
+### 2026-12-16 · F9 依赖与版本一致性
+- 清洁 Python venv 安装 9 个固定版本，`pip check` 与 `check.ps1 -Full` 通过。统一后端与桌面预发布版本，新增两端清单与锁文件版本回归。未生成安装包。
 ### 2026-12-16 · F8 桌面交互回归
 - `check.ps1 -Full -SkipNpmCi` 通过，覆盖升级失败重试、离线重连、扫盘入库预览、部分完成详情与取消。未覆盖原生对话框，MTool 导入预览待 A2 实现。
 
