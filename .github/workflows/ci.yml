@@ -57,4 +57,7 @@ jobs:
       - name: Check Tauri Rust shell (cargo check)
         shell: pwsh
         working-directory: desktop/src-tauri
-        run: cargo check
+        run: |
+          New-Item -ItemType Directory -Force -Path binaries | Out-Null
+          New-Item -ItemType File -Force -Path binaries/kotodeck-server-x86_64-pc-windows-msvc.exe | Out-Null
+          cargo check
