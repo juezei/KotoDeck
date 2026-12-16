@@ -74,6 +74,22 @@ jobs:
         working-directory: desktop
         run: npm run tauri build
 
+      - name: Release acceptance gate (Sidecar, NSIS install/upgrade/uninstall, port cleanup)
+        shell: pwsh
+        run: |
+          python scripts/verify_release.py `
+            --sidecar "desktop/src-tauri/binaries/kotodeck-server-x86_64-pc-windows-msvc.exe" `
+            --installer-glob "desktop/src-tauri/target/release/bundle/nsis/*-setup.exe" `
+            --report-dir "dist/release-diagnostics"
+
+      - name: Upload release verification diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verification-diagnostics
+          path: dist/release-diagnostics
+          if-no-files-found: ignore
+
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2

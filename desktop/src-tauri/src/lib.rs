@@ -162,8 +162,15 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
-            // 退出桌面端时强制终止 Python Sidecar，防止残留僵尸进程占用 8765 端口
+            // 退出桌面端时强制终止 Python Sidecar 进程树，防止残留僵尸进程占用 8765 端口
             if let Some(child) = app_handle.state::<ServerChild>().0.lock().unwrap().take() {
+                #[cfg(target_os = "windows")]
+                {
+                    let pid = child.pid();
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/F", "/T", "/PID", &pid.to_string()])
+                        .output();
+                }
                 let _ = child.kill();
             }
         }

@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：F1～F11 已完成本地检查，下一步推进 F12～F15。
+- **当前阶段**：F1～F12 已完成本地检查，下一步推进 F13～F15。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，95 项 Python、1 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，98 项 Python、1 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -40,7 +40,8 @@
 - [x] **F9 · 依赖与构建版本**：Windows Python 3.13 环境执行 `python -m pip install -r requirements-dev.txt`。CI 使用 Node 22、Rust stable，完整检查执行 `npm ci` 和 `cargo check --locked`。依赖升级单独提交，需重跑干净安装与完整检查。
 - [x] **F11 · 历史模块拆分**：保留兼容入口，补充 `tests/test_module_compatibility.py`。
 - [x] **F10 · 提示词与质量**：新增 `core/translation/prompt_registry.py`（提示词版本注册表、每次执行记录模型/参数/提示词/词库版本至 `prompt_runs.json`、固定样本人名/控制符/返工率/费用对比评估）并接入 `translator.py` 与 `tests/test_prompt_versioning_and_eval.py`。
-- [ ] **F12～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
+- [x] **F12 · 发布验收**：新增 `scripts/verify_release.py` 与 `tests/test_release_verification.py` 并接入 `.github/workflows/release.yml`（真实 Sidecar 启动/心跳/鉴权/退出端口释放校验、NSIS 安装/升级/卸载用户数据保留、失败保留诊断报告并阻止发布），加固 Tauri 退出进程树清理。
+- [ ] **F13～F15**：详见 [工程治理与长期维护](docs/KotoDeck工程治理与长期维护.md)。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -50,6 +51,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · F12 发布验收门禁与进程树清理
+- 新增 `scripts/verify_release.py` 并接入 `.github/workflows/release.yml`，校验真实 Sidecar 启动/心跳/鉴权、进程树退出与端口释放、安装/原地升级/卸载后 `projects/` 用户数据保留，失败时输出 JSON 诊断报告并阻止发布；加固 `desktop/src-tauri/src/lib.rs` 退出时 Windows 进程树清理。
+- 本机真实 `kotodeck-server` Sidecar（`20.9 MB`）、`scripts/check.ps1`（98 项单测）与 `cargo check --locked` 全部通过。未在无守护桌面会话下运行真实 NSIS `setup.exe` 安装包。
 
 ### 2026-12-16 · F10 提示词版本化与离线质量评估
 - 新增 `core/translation/prompt_registry.py`，为翻译/人设/术语/精翻/校对提示词建立版本号与摘要，每次翻译记录模型、参数、提示词与术语表版本到 `prompt_runs.json`，并提供固定样本人名、控制符、返工率与估算费用对比评估。
