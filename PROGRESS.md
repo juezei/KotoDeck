@@ -8,10 +8,11 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 工程治理（第一、二阶段按 F2 → F3 → F1 → F4 → F5 → F6 → F7 推进；已完成 F2、F3、F1、F4、F5，下一步 F6）
+- **当前阶段**：专项 F 第一批与 F5、F6 已完成，下一步 F7。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`；当前 79/79 单测通过，0 ResourceWarning）
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，当前 83/83 通过）。
 - **当前已知约束 / 坑点**：
+  - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
   - 5 个历史超限文件（`saves.py`、`translator.py`、`image_ocr.py`、`project.py`、`identity.py`）已在 `scripts/file_size_baseline.json` 锁定行数上限，留待 **F11** 专项拆分。
   - 本机环境：`Python 3.13.2`（`ruff 0.17.7`、`Pillow 13.0.0`）、`Node v24.19.0`、`npm 11.17.0`、`rustc/cargo 1.100.1`（`C:\software\rust`）、`VS 2022 Build Tools`（`C:\software\VSBuildTools`）已全部就绪。
@@ -33,7 +34,7 @@
 - [x] **F1 · 规范入口与模块职责**：建立根目录 `AGENTS.md`（总导航入口与局部模块约束）、`docs/ARCHITECTURE.md`（七层架构边界与“JSON 导入 → 词库 → 挂载”全链路索引）及 `docs/PROGRESS_ARCHIVE.md`（历史阶段与早期日志归档）。
 - [x] **F4 · 多 Agent 协作与验收**：新增 `docs/COLLABORATION.md`、`docs/TASK_CARD_TEMPLATE.md`，支持 `KOTODECK_PROJECTS_DIR` / `run_server.py --data-dir` 多实例数据目录隔离并新增隔离单测，完成双任务并行 Git worktree 合并与回归演练。
 - [x] **F5 · 数据归属与可恢复迁移**：建立 `docs/DATA_MODEL.md` 与 `core/library/storage_migration.py`（SQLite `PRAGMA user_version` + `schema_migrations` 审计、升级前一致性备份、失败自动回滚、跨介质日志 `CrossMediaJournal` 中断恢复与高版本停写保护），新增 `tests/fixtures/legacy/` 历史样本与 `tests/test_storage_migration_and_ownership.py`。
-- [ ] **F6 · API 与任务契约**：`contracts/` 契约定义与前后端共用样例回归。
+- [x] **F6 · API 与任务契约**：`contracts/` 契约、破坏性变更检测与跨语言样例，统一部分失败和取消状态。
 - [ ] **F7 · 引擎与翻译固定测试集**：多引擎最小目录与模拟模型翻译固定集。
 - [ ] **F8 ~ F15（P1 / P2 后续批次）**：详见 [docs/KotoDeck工程治理与长期维护.md](docs/KotoDeck工程治理与长期维护.md)（其中历史大文件重构留待 **F11** 专项处理）。
 
@@ -45,6 +46,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-16 · F6 任务契约
+- 自动流水线与桌面端对齐部分失败、挂载失败和历史响应。修复 Node 加载 Vite 环境变量及 CI 安装依赖顺序。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过 83 项测试（含 7 个共享样例）、Vue 构建及 Cargo 检查。下一步 F7。
 
 ### [2026-12-16] 完成专项 F5（存储盘点、数据归属、版本化迁移与历史样本兼容验证）
 - **做了什么**：编写 `docs/DATA_MODEL.md`（全量存储盘点、长期标识、五类数据归属与读写/删除矩阵）；新增 `core/library/storage_migration.py` 并接入 `cache_store.py`、`catalog.py`、`project.py`、`packaging.py`、`rules.py`（实现 SQLite `PRAGMA user_version` / JSON `schema_version` / `.ntpack` `format_version` 版本校验、高版本停写 `HigherVersionDataError`、升级前一致性备份、分步回滚与跨介质崩溃恢复 `CrossMediaJournal`）；沉淀 `tests/fixtures/legacy/`（`v095_project` 与 `v095_sample.ntpack`）与 `tests/test_storage_migration_and_ownership.py`（79/79 单测全绿，同步下调 `project.py` 基线 591→587）。

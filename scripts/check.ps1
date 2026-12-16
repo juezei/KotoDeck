@@ -178,14 +178,14 @@ if ($Full) {
 # 1. Ruff critical error lint
 $ruffArgs = @($ruff.PrefixArgs) + @(
     'check', '--select', 'E9,F63,F7,F82',
-    'core', 'server', 'adapters', 'tests', 'scripts', 'cli.py', 'run_server.py', 'build_exe.py'
+    'core', 'server', 'adapters', 'tests', 'scripts', 'contracts', 'cli.py', 'run_server.py', 'build_exe.py'
 )
 Invoke-CheckStep `
     -Name 'Lint Python critical errors (ruff)' `
     -WorkingDirectory $repoRoot `
     -Executable $ruff.Exe `
     -Arguments $ruffArgs `
-    -DisplayCommand "$($ruff.Display) check --select E9,F63,F7,F82 core server adapters tests scripts cli.py run_server.py build_exe.py"
+    -DisplayCommand "$($ruff.Display) check --select E9,F63,F7,F82 core server adapters tests scripts contracts cli.py run_server.py build_exe.py"
 
 # 1b. File size governance check (F3)
 Invoke-CheckStep `
@@ -223,16 +223,8 @@ Invoke-CheckStep `
     -Name 'Compile Python modules' `
     -WorkingDirectory $repoRoot `
     -Executable 'python' `
-    -Arguments @('-m', 'compileall', '-q', 'core', 'server', 'adapters', 'scripts', 'cli.py', 'run_server.py', 'build_exe.py') `
-    -DisplayCommand 'python -m compileall -q core server adapters scripts cli.py run_server.py build_exe.py'
-
-# 4. Python unit tests
-Invoke-CheckStep `
-    -Name 'Run Python unit tests' `
-    -WorkingDirectory $repoRoot `
-    -Executable 'python' `
-    -Arguments @('-m', 'unittest', 'discover', '-s', 'tests', '-v') `
-    -DisplayCommand 'python -m unittest discover -s tests -v'
+    -Arguments @('-m', 'compileall', '-q', 'core', 'server', 'adapters', 'scripts', 'contracts', 'cli.py', 'run_server.py', 'build_exe.py') `
+    -DisplayCommand 'python -m compileall -q core server adapters scripts contracts cli.py run_server.py build_exe.py'
 
 if ($Full) {
     $desktopDir = Join-Path $repoRoot 'desktop'
@@ -241,7 +233,7 @@ if ($Full) {
     $sidecarName = Get-WindowsSidecarName
     $sidecarPath = Join-Path $binariesDir $sidecarName
 
-    # 5. Desktop frontend dependencies (npm ci)
+    # Install TypeScript before discovery so clean CI runs the shared contract tests.
     if (-not $SkipNpmCi) {
         Invoke-CheckStep `
             -Name 'Install desktop frontend dependencies (npm ci)' `
@@ -254,6 +246,20 @@ if ($Full) {
         Write-Host "==> [Install desktop frontend dependencies (npm ci)] SKIPPED (-SkipNpmCi)" -ForegroundColor Yellow
     }
 
+    if (-not (Test-Path (Join-Path $desktopDir 'node_modules/typescript/bin/tsc'))) {
+        throw 'Missing desktop TypeScript compiler. Run npm ci in desktop.'
+    }
+}
+
+# Python unit tests including cross-language task contract checks
+Invoke-CheckStep `
+    -Name 'Run Python unit tests' `
+    -WorkingDirectory $repoRoot `
+    -Executable 'python' `
+    -Arguments @('-m', 'unittest', 'discover', '-s', 'tests', '-v') `
+    -DisplayCommand 'python -m unittest discover -s tests -v'
+
+if ($Full) {
     # 6. Desktop frontend typecheck and build
     Invoke-CheckStep `
         -Name 'Build Vue 3 desktop frontend (vue-tsc + vite)' `

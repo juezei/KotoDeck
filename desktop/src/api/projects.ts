@@ -67,6 +67,71 @@ export interface TaskItem {
   [key: string]: unknown
 }
 
+export const TERMINAL_TASK_STATUSES = ['done', 'error', 'cancelled', 'stopped'] as const
+
+export function isTerminalTaskStatus(status?: string): boolean {
+  if (!status) return false
+  return (TERMINAL_TASK_STATUSES as readonly string[]).includes(status)
+}
+
+export function isTaskPartialFailure(t?: TaskItem | null): boolean {
+  if (!t || t.status !== 'done') return false
+  const res = t.result
+  if (!res || typeof res !== 'object') return false
+  if (Boolean((res as Record<string, unknown>).partial_failure)) return true
+  const stages = (res as Record<string, unknown>).stages
+  if (stages && typeof stages === 'object') {
+    const st = stages as Record<string, unknown>
+    if (typeof st.mount_error === 'string' && st.mount_error.trim().length > 0) {
+      return true
+    }
+    const tr = st.translate
+    if (tr && typeof tr === 'object') {
+      const trObj = tr as Record<string, unknown>
+      if (Boolean(trObj.partial_failure)) return true
+      if (typeof trObj.failed === 'number' && trObj.failed > 0 && typeof trObj.translated === 'number' && trObj.translated > 0) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+export function getTaskStatusLabel(t?: TaskItem | null): string {
+  if (!t) return ''
+  if (t.status === 'done') {
+    return isTaskPartialFailure(t) ? '部分完成' : '已完成'
+  }
+  if (t.status === 'cancelled' || t.status === 'stopped') return '已取消'
+  if (t.status === 'error') return '失败'
+  if (t.status === 'running') return '运行中'
+  if (t.status === 'queued') return '排队中'
+  return t.status
+}
+
+export function getTaskFailureSummary(t?: TaskItem | null): string {
+  if (!t) return ''
+  if (typeof t.error === 'string' && t.error.trim()) return t.error.trim()
+  const res = t.result
+  if (res && typeof res === 'object') {
+    const stages = (res as Record<string, unknown>).stages
+    if (stages && typeof stages === 'object') {
+      const st = stages as Record<string, unknown>
+      if (typeof st.mount_error === 'string' && st.mount_error.trim()) {
+        return `自动挂载失败：${st.mount_error.trim()}`
+      }
+      const tr = st.translate
+      if (tr && typeof tr === 'object') {
+        const failed = Number((tr as Record<string, unknown>).failed || 0)
+        if (failed > 0) {
+          return `部分文本未完成翻译（失败 ${failed} 句）`
+        }
+      }
+    }
+  }
+  return ''
+}
+
 export function getTaskPercent(t?: TaskItem | null): number {
   if (!t) return 0
   if (t.status === 'done') return 100

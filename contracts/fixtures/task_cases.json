@@ -1,0 +1,192 @@
+{
+  "description": "Shared fixtures verified identically by Python backend tests and TypeScript/Vue frontend helpers.",
+  "cases": [
+    {
+      "name": "auto_pipeline_full_success",
+      "task": {
+        "id": "t_ok_001",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "一键全自动流水线 · Demo",
+        "status": "done",
+        "progress": { "phase": "done", "percent": 100, "done_jobs": 5, "total_jobs": 5 },
+        "result": {
+          "partial_failure": false,
+          "stages": {
+            "extract": { "unique": 12 },
+            "translate": { "translated": 12, "failed": 0, "partial_failure": false },
+            "mount": { "installed": true }
+          }
+        },
+        "error": null,
+        "created_at": 1734300000,
+        "finished_at": 1734300010
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": false,
+        "status_label": "已完成",
+        "failure_summary": ""
+      }
+    },
+    {
+      "name": "auto_pipeline_partial_translation_failure",
+      "task": {
+        "id": "t_part_002",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "一键全自动流水线 · Demo",
+        "status": "done",
+        "progress": { "phase": "done", "percent": 100, "translated": 9, "total_items": 12, "failed": 3 },
+        "result": {
+          "partial_failure": true,
+          "stages": {
+            "extract": { "unique": 12 },
+            "translate": {
+              "translated": 9,
+              "failed": 3,
+              "worker_errors": [{ "job": "scene_2", "error": "TimeoutError: upstream timeout" }],
+              "partial_failure": true
+            },
+            "mount": { "installed": true }
+          }
+        },
+        "error": null,
+        "created_at": 1734300100,
+        "finished_at": 1734300120
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": true,
+        "status_label": "部分完成",
+        "failure_summary": "部分文本未完成翻译（失败 3 句）"
+      }
+    },
+    {
+      "name": "legacy_response_without_top_level_partial_failure",
+      "task": {
+        "id": "t_legacy_003",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "一键全自动流水线 · Legacy",
+        "status": "done",
+        "progress": { "phase": "done", "percent": 100 },
+        "result": {
+          "stages": {
+            "translate": {
+              "translated": 7,
+              "failed": 2,
+              "partial_failure": true
+            }
+          }
+        },
+        "error": null,
+        "created_at": 1734300200,
+        "finished_at": 1734300215
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": true,
+        "status_label": "部分完成",
+        "failure_summary": "部分文本未完成翻译（失败 2 句）"
+      }
+    },
+    {
+      "name": "auto_pipeline_mount_failure_preserves_translation",
+      "task": {
+        "id": "t_mount_004",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "一键全自动流水线 · MountFail",
+        "status": "done",
+        "progress": { "phase": "done", "percent": 100 },
+        "result": {
+          "partial_failure": true,
+          "stages": {
+            "translate": { "translated": 10, "failed": 0, "partial_failure": false },
+            "mount_error": "PermissionError: game directory is read-only"
+          }
+        },
+        "error": null,
+        "created_at": 1734300300,
+        "finished_at": 1734300312
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 100,
+        "partial_failure": true,
+        "status_label": "部分完成",
+        "failure_summary": "自动挂载失败：PermissionError: game directory is read-only"
+      }
+    },
+    {
+      "name": "auto_pipeline_total_translation_failure",
+      "task": {
+        "id": "t_fail_005",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "一键全自动流水线 · TotalFail",
+        "status": "error",
+        "progress": { "phase": "translate", "percent": 60 },
+        "result": null,
+        "error": "翻译全部失败（失败 12 句，异常 1 批）",
+        "created_at": 1734300400,
+        "finished_at": 1734300418
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 60,
+        "partial_failure": false,
+        "status_label": "失败",
+        "failure_summary": "翻译全部失败（失败 12 句，异常 1 批）"
+      }
+    },
+    {
+      "name": "task_cancelled_terminal",
+      "task": {
+        "id": "t_cancel_006",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "智能翻译 · Cancelled",
+        "status": "cancelled",
+        "progress": { "phase": "cancelled", "percent": 40, "done_jobs": 2, "total_jobs": 5 },
+        "result": { "stages": { "extract": { "unique": 10 } } },
+        "error": null,
+        "created_at": 1734300500,
+        "finished_at": 1734300508
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 40,
+        "partial_failure": false,
+        "status_label": "已取消",
+        "failure_summary": ""
+      }
+    },
+    {
+      "name": "legacy_stopped_status_compatible",
+      "task": {
+        "id": "t_stop_007",
+        "type": "translate",
+        "project_id": "proj_demo",
+        "title": "旧版终止任务",
+        "status": "stopped",
+        "progress": { "phase": "stopped", "percent": 25 },
+        "result": null,
+        "error": null,
+        "created_at": 1734300600,
+        "finished_at": 1734300605
+      },
+      "expected": {
+        "is_terminal": true,
+        "percent": 25,
+        "partial_failure": false,
+        "status_label": "已取消",
+        "failure_summary": ""
+      }
+    }
+  ]
+}

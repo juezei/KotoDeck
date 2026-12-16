@@ -14,8 +14,11 @@ import {
 import {
   cancelTask,
   getTaskDisplayTitle,
+  getTaskFailureSummary,
   getTaskPercent,
   getTaskProgressDetail,
+  getTaskStatusLabel,
+  isTaskPartialFailure,
   type TaskItem,
 } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
@@ -48,13 +51,11 @@ function formatPct(t: TaskItem): number {
 }
 
 function statusBadge(t: TaskItem): string {
-  if (t.status === 'done') {
-    const partial = Boolean(t.result && (t.result as Record<string, unknown>).partial_failure)
-    return partial ? '部分完成' : '已完成'
-  }
-  if (t.status === 'cancelled' || t.status === 'stopped') return '已取消'
-  if (t.status === 'error') return '失败'
-  return t.status
+  return getTaskStatusLabel(t)
+}
+
+function errorDetail(t: TaskItem): string {
+  return getTaskFailureSummary(t)
 }
 
 function formatTime(ts?: number): string {
@@ -187,7 +188,11 @@ onMounted(() => {
         <div v-for="t in historyTasks" :key="t.id" class="p-3.5 text-sm">
           <div class="flex items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-2">
-              <CheckCircle2 v-if="t.status === 'done'" class="h-4 w-4 shrink-0 text-emerald-500" />
+              <AlertCircle
+                v-if="t.status === 'done' && isTaskPartialFailure(t)"
+                class="h-4 w-4 shrink-0 text-amber-500"
+              />
+              <CheckCircle2 v-else-if="t.status === 'done'" class="h-4 w-4 shrink-0 text-emerald-500" />
               <XCircle v-else-if="t.status === 'error'" class="h-4 w-4 shrink-0 text-rose-500" />
               <AlertCircle v-else class="h-4 w-4 shrink-0 text-amber-500" />
               <span class="truncate text-sm">
@@ -206,7 +211,7 @@ onMounted(() => {
                 {{ formatTime(t.created_at) }}
               </span>
               <button
-                v-if="t.error"
+                v-if="errorDetail(t)"
                 type="button"
                 class="inline-flex items-center gap-1 text-xs text-rose-600 hover:underline dark:text-rose-400"
                 @click="toggleError(t.id)"
@@ -219,9 +224,9 @@ onMounted(() => {
           </div>
 
           <pre
-            v-if="t.error && expandedErrors.has(t.id)"
+            v-if="errorDetail(t) && expandedErrors.has(t.id)"
             class="mt-2.5 overflow-x-auto rounded-lg border border-rose-500/20 bg-rose-500/5 p-3 font-mono text-xs whitespace-pre-wrap text-rose-600 dark:text-rose-300"
-          >{{ t.error }}</pre>
+          >{{ errorDetail(t) }}</pre>
         </div>
       </div>
     </section>

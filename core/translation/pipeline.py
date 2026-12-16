@@ -42,7 +42,7 @@ def run_auto_pipeline(
     if not gdir or not os.path.isdir(gdir):
         raise ValueError("游戏目录不存在，请先确认游戏路径")
     ad = adapter or get_adapter(proj.meta.get("engine", "renpy"))
-    summary = {"stages": {}}
+    summary = {"partial_failure": False, "stages": {}}
 
     def emit(stage, done, total, extra=None):
         if progress_cb:
@@ -86,18 +86,32 @@ def run_auto_pipeline(
 
     # 4. 增量上下文精翻
     emit("translate", 3, 5)
-    summary["stages"]["translate"] = translate_project(
+    tr_res = translate_project(
         proj, cfg, progress_cb=progress_cb, stop_event=stop_event
     )
+    summary["stages"]["translate"] = tr_res
     if stop_event and stop_event.is_set():
         return summary
+
+    if isinstance(tr_res, dict):
+        tr_done = int(tr_res.get("translated") or 0)
+        tr_failed = int(tr_res.get("failed") or 0)
+        tr_werr = len(tr_res.get("worker_errors") or [])
+        if tr_done == 0 and (tr_failed > 0 or tr_werr > 0):
+            raise RuntimeError(f"翻译全部失败（失败 {tr_failed} 句，异常 {tr_werr} 批）")
+        if tr_res.get("partial_failure") or tr_failed > 0 or tr_werr > 0:
+            summary["partial_failure"] = True
 
     # 5. 一键挂载
     if auto_mount:
         emit("mount", 4, 5)
-        summary["stages"]["mount"] = _mount_adapter(
-            ad, proj, gdir, capture_missed=capture_missed, auto_font=auto_font
-        )
+        try:
+            summary["stages"]["mount"] = _mount_adapter(
+                ad, proj, gdir, capture_missed=capture_missed, auto_font=auto_font
+            )
+        except Exception as exc:
+            summary["stages"]["mount_error"] = str(exc)[:240]
+            summary["partial_failure"] = True
     emit("done", 5, 5)
     return summary
 

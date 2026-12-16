@@ -2,7 +2,7 @@ const DEFAULT_API_HOST = '127.0.0.1'
 const DEFAULT_API_PORT = 8765
 
 export const API_BASE: string =
-  import.meta.env.VITE_API_BASE || `http://${DEFAULT_API_HOST}:${DEFAULT_API_PORT}`
+  import.meta.env?.VITE_API_BASE || `http://${DEFAULT_API_HOST}:${DEFAULT_API_PORT}`
 
 let cachedToken = ''
 

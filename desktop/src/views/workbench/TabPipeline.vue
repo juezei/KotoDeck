@@ -4,8 +4,10 @@ import { ArrowRight, CheckCircle2, Loader2, Play, Sparkles, Square } from 'lucid
 import type { ProjectSummary } from '@/api/client'
 import {
   cancelTask,
+  getTaskFailureSummary,
   getTaskPercent,
   getTaskProgressDetail,
+  isTaskPartialFailure,
   mountProject,
   unmountProject,
   type TaskItem,
@@ -64,10 +66,10 @@ function watchTask(taskId: string, label: string) {
       await app.refreshProjects()
       await app.refreshStatus()
       if (finalTask.status === 'done') {
-        const partial = Boolean(finalTask.result && (finalTask.result as Record<string, unknown>).partial_failure)
-        if (partial) {
-          appendLog(`${label} 部分完成（存在少量失败句，请查看质检/词典）`)
-          toast.info(`${label} 部分完成（存在少量失败句）`)
+        if (isTaskPartialFailure(finalTask)) {
+          const detail = getTaskFailureSummary(finalTask) || '存在少量失败句，请查看质检/词典'
+          appendLog(`${label} 部分完成（${detail}）`)
+          toast.info(`${label} 部分完成（${detail}）`)
         } else {
           appendLog(`${label} 完成`)
           toast.success(`${label} 已完成`)

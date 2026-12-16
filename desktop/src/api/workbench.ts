@@ -1,5 +1,5 @@
 import { API_BASE, apiRequest, getApiToken, type ProjectSummary } from './client'
-import type { TaskItem } from './projects'
+import { isTerminalTaskStatus, type TaskItem } from './projects'
 
 export interface DictEntry {
   src: string
@@ -371,12 +371,7 @@ export function subscribeTaskStream(
     try {
       const data = JSON.parse(ev.data) as TaskItem
       onUpdate(data)
-      if (
-        data.status === 'done' ||
-        data.status === 'error' ||
-        data.status === 'cancelled' ||
-        data.status === 'stopped'
-      ) {
+      if (isTerminalTaskStatus(data.status)) {
         es.close()
         onDone?.(data)
       }
