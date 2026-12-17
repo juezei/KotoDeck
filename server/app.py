@@ -14,6 +14,7 @@ from core.project import Project
 from core.runtime.diagnostics import configure_rotating_logging
 from server.routes_health import handle_project_health_get, handle_project_health_post
 from server.routes_library import handle_library_get, handle_library_post
+from server.routes_live_ocr import handle_project_live_ocr_get, handle_project_live_ocr_post
 from server.routes_llm import handle_llm_get, handle_llm_post
 from server.routes_memory import handle_project_memory_get, handle_project_memory_post
 from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
@@ -304,6 +305,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if handle_project_ocr_get(self, proj, sub, qs):
                 return
+            if handle_project_live_ocr_get(self, proj, sub, qs):
+                return
 
         self._send_json(404, {"error": "not found"})
 
@@ -342,6 +345,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ):
                     return
                 if handle_project_ocr_post(self, proj, gdir, action, body, load_settings_fn=_load_settings):
+                    return
+                if handle_project_live_ocr_post(self, proj, action, body, load_settings_fn=_load_settings):
                     return
                 if handle_project_name_locks_post(self, proj, action, body, load_settings_fn=_load_settings):
                     return

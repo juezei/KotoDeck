@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import LiveOcrOverlayPanel from '@/components/LiveOcrOverlayPanel.vue'
+
+const mocks = vi.hoisted(() => ({
+  fetchOcrRegions: vi.fn(),
+  pickAndSaveOcrRegion: vi.fn(),
+  activateOcrRegion: vi.fn(),
+  deleteOcrRegion: vi.fn(),
+  runLiveOcrTick: vi.fn(),
+  searchOcrHistory: vi.fn(),
+  correctOcrEntry: vi.fn(),
+  hideOverlayWindow: vi.fn(),
+  showOverlayWindow: vi.fn(),
+}))
+
+vi.mock('@/api/liveOcr', async (original) => ({
+  ...(await original<typeof import('@/api/liveOcr')>()),
+  fetchOcrRegions: mocks.fetchOcrRegions,
+  pickAndSaveOcrRegion: mocks.pickAndSaveOcrRegion,
+  activateOcrRegion: mocks.activateOcrRegion,
+  deleteOcrRegion: mocks.deleteOcrRegion,
+  runLiveOcrTick: mocks.runLiveOcrTick,
+  searchOcrHistory: mocks.searchOcrHistory,
+  correctOcrEntry: mocks.correctOcrEntry,
+}))
+vi.mock('@/api/overlay', async (original) => ({
+  ...(await original<typeof import('@/api/overlay')>()),
+  hideOverlayWindow: mocks.hideOverlayWindow,
+  showOverlayWindow: mocks.showOverlayWindow,
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.fetchOcrRegions.mockResolvedValue({
+    active_region_id: 'reg_1',
+    regions: [{ id: 'reg_1', name: '对话框', box: { x1: 100, y1: 500, x2: 1100, y2: 700 } }],
+  })
+  mocks.runLiveOcrTick.mockResolvedValue({
+    ok: true,
+    status: 'translated',
+    region_id: 'reg_1',
+    region_name: '对话框',
+    src: 'おはよう、美咲。',
+    dst: '早安，美咲。',
+    cache_hit: true,
+    source: 'ocr',
+  })
+  mocks.searchOcrHistory.mockResolvedValue({
+    total: 1,
+    items: [
+      {
+        id: 'h1',
+        ts: 1734300000,
+        region_id: 'reg_1',
+        region_name: '对话框',
+        src: 'おはよう、美咲。',
+        dst: '早安，美咲。',
+        cache_hit: true,
+        source: 'ocr',
+        corrected: false,
+      },
+    ],
+  })
+  mocks.correctOcrEntry.mockResolvedValue({
+    ok: true,
+    src: 'おはよう、美咲。',
+    dst: '早上好，美崎！',
+    locked: true,
+    history_updated: 1,
+  })
+})
+
+test('LiveOcrOverlayPanel 支持区域记忆、连续识别双语展示、历史搜索与局内校对回写', async () => {
+  const w = mount(LiveOcrOverlayPanel, { props: { projectId: 'p_d2' } })
+  await flushPromises()
+
+  expect(w.text()).toContain('对话框 (1000×200)')
+
+  // 启动连续识别 -> 立即触发首轮 tick 并展示双语与缓存命中提示
+  await w.findAll('button').find((b) => b.text().includes('开始连续识别'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.runLiveOcrTick).toHaveBeenCalledWith('p_d2', {
+    region_id: 'reg_1',
+    require_focus: true,
+    stable_frames: 2,
+    reset: true,
+  })
+  expect(w.text()).toContain('おはよう、美咲。')
+  expect(w.text()).toContain('早安，美咲。')
+  expect(w.text()).toContain('缓存零费用命中')
+
+  // 暂停连续识别
+  await w.findAll('button').find((b) => b.text().includes('暂停连续识别'))!.trigger('click')
+
+  // 点击译文进入局内校对并回写锁定
+  await w.get('button[title="校对并锁定回写词库"]').trigger('click')
+  await w.get('textarea[aria-label="校对译文"]').setValue('早上好，美崎！')
+  await w.findAll('button').find((b) => b.text().includes('回写锁定'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.correctOcrEntry).toHaveBeenCalledWith('p_d2', 'おはよう、美咲。', '早上好，美崎！', 'reg_1')
+  expect(w.text()).toContain('早上好，美崎！')
+
+  // 打开历史搜索
+  await w.findAll('button').find((b) => b.text().includes('历史搜索'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.searchOcrHistory).toHaveBeenCalled()
+  expect(w.text()).toContain('おはよう、美咲。')
+  w.unmount()
+})

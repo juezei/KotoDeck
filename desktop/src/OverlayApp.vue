@@ -25,8 +25,9 @@ import {
 } from '@/api/overlay'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
 import { retranslateSingleLine, saveOverrideEntry } from '@/api/workbench'
+import LiveOcrOverlayPanel from '@/components/LiveOcrOverlayPanel.vue'
 
-type OverlayTab = 'ocr' | 'live'
+type OverlayTab = 'ocr' | 'continuous' | 'live'
 
 const activeTab = ref<OverlayTab>('ocr')
 const opacityLevel = ref<number>(0.9)
@@ -277,19 +278,28 @@ onBeforeUnmount(() => {
         </option>
       </select>
 
-      <div class="grid grid-cols-2 gap-1 rounded-lg bg-white/5 p-0.5 text-xs">
+      <div class="grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-0.5 text-xs">
         <button
           type="button"
-          class="inline-flex items-center justify-center gap-1.5 rounded-md py-1 transition-colors"
+          class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
           :class="activeTab === 'ocr' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'"
           @click="activeTab = 'ocr'"
         >
           <ScanText class="h-3.5 w-3.5" />
-          <span>截屏 OCR</span>
+          <span>单次截屏</span>
         </button>
         <button
           type="button"
-          class="inline-flex items-center justify-center gap-1.5 rounded-md py-1 transition-colors"
+          class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
+          :class="activeTab === 'continuous' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'"
+          @click="activeTab = 'continuous'"
+        >
+          <ScanText class="h-3.5 w-3.5" />
+          <span>连续 OCR</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
           :class="activeTab === 'live' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'"
           @click="activeTab = 'live'"
         >
@@ -360,6 +370,13 @@ onBeforeUnmount(() => {
           </p>
         </div>
       </div>
+
+      <!-- Tab 1.5: 局内连续 OCR（区域记忆 / 稳定帧 / 失焦暂停 / 历史搜索 / 校对回写） -->
+      <LiveOcrOverlayPanel
+        v-else-if="activeTab === 'continuous'"
+        :project-id="selectedProjectId"
+        @tip="showTip"
+      />
 
       <!-- Tab 2: 局内最近 20 句实时修译 -->
       <div v-else class="space-y-2.5">

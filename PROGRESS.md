@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4（全部 P1 功能项）** 已完成并通过本地全量回归；下一步可推进 D1（实机兼容性验收）或按需进入 D2（局内 OCR 增强）。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，172 项 Python、19 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，175 项 Python、20 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -61,6 +61,7 @@
 - [x] **B4 · 翻译记忆和版本历史**：新增 `core/library/translation_memory.py`（`_translation_memory.db` 项目/系列/全局三层复用、短句与多义词强制场景确认、来源追溯）与 `core/library/version_history.py`（独立 `history.db` 记录单句/整批修改、版本对比、单句与整批撤销）；接入 `server/routes_memory.py`、`live-override` 自动记账及 `TabDict.vue` / `MemoryHistoryPanel.vue`。
 - [x] **C3 · 游戏库和启动**：新增 `core/library/collections.py`（8 个内置 + 自定义智能集合、批量整理标签/收藏/游玩状态、安全目录迁移 `relocate`/`move`、按日期分组的存档时间线）与 `core/runtime/launch_service.py`（每游戏启动参数 `launch_args`、原版启动临时卸载并在退出后恢复挂载、单游戏退出自动备份）；接入 `LibraryCollectionsBar.vue`、`ProjectLaunchOptionsSection.vue`、`WorkbenchView.vue` 原版启动按钮与 `SaveTimelineList.vue`。
 - [x] **C4 · 游戏健康检查**：新增 `core/runtime/{health_check,health_repair}.py` 与 `server/routes_health.py`；支持 6 项只读体检（主程序与目录、版本记录、挂载依赖、挂载残留、中文字体、存档与备份），提供单项安全修复（重探主程序、切换有效版本、重新挂载、一键清理残留、开启自动中文字体、立即备份）与脱敏诊断报告 ZIP 导出（附 `project_health.json`，排除密钥/用户名路径/游戏正文）；前端新增 `ProjectHealthModal.vue` 挂入 `WorkbenchView.vue`。
+- [x] **D2 · 局内 OCR 增强**：新增 `core/ocr/live_ocr.py`、`server/routes_live_ocr.py`、`desktop/src/api/liveOcr.ts` 与 `LiveOcrOverlayPanel.vue`（挂入 `OverlayApp.vue`），扩展 `core/ocr/screen_ocr.py`；支持按游戏记忆多个识别区域、无弹窗连续识别、dHash 稳定帧与文本去重、项目词库/人工锁/OCR 缓存优先、窗口失焦自动暂停、双语对照展示、历史记录搜索及局内校对锁定回写（同步记入版本历史与翻译记忆）。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -70,6 +71,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · D2 局内 OCR 增强（区域记忆、连续稳定帧、失焦暂停、缓存、双语历史与校对回写）
+- 新增 `core/ocr/live_ocr.py` 与 `server/routes_live_ocr.py`（`/api/projects/{id}/ocr-{regions,tick,history,correct}`），扩展 `core/ocr/screen_ocr.py`（`pick_screen_box`、`capture_screen_box`、`is_project_window_focused`）；实现按游戏持久化识别区域、dHash 稳定帧过滤打字机动画、静止画面与文本去重、缓存零模型命中、窗口失焦自动暂停、去重历史搜索及局内校对锁定回写。
+- 前端新增 `desktop/src/api/liveOcr.ts` 与 `LiveOcrOverlayPanel.vue` 并挂入 `OverlayApp.vue`「连续 OCR」页签；通过 175 项 Python 单测、20 项 Vitest、Ruff、文件规模（188 文件）、架构边界（124 文件）与前端构建。未在真实游戏窗口前台/后台切换与高帧率打字机动画下实机录屏验证。
 
 ### 2026-12-17 · C4 游戏健康检查、安全修复入口与脱敏诊断导出
 - 新增 `core/runtime/{health_check,health_repair}.py` 与 `server/routes_health.py`（`/api/projects/{id}/health`、`health-repair`、`health-export`），覆盖主程序、版本、挂载依赖、残留（对齐 `00_nexttrans_loader.rpy`）、字体与备份 6 项只读检查，支持 6 种自动修复动作、导航修复入口与脱敏诊断包导出。

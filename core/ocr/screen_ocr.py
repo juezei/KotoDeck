@@ -21,8 +21,8 @@ def _enable_dpi_aware():
             pass
 
 
-def capture_screen_region():
-    """弹出全屏半透明框选遮罩，让用户拖拽截取屏幕任意区域，返回 PNG 字节（按 Esc/右键取消返回 None）。"""
+def _pick_screen_box_with_shot():
+    """弹出全屏半透明框选遮罩，返回 (shot, box)；按 Esc/右键取消返回 (shot, None)。"""
     import tkinter as tk
 
     _enable_dpi_aware()
@@ -81,13 +81,106 @@ def capture_screen_region():
     root.focus_force()
     root.mainloop()
     root.destroy()
+    return shot, result["box"]
 
-    if not result["box"]:
+
+def pick_screen_box():
+    """弹出框选遮罩仅返回屏幕坐标字典 {x1, y1, x2, y2}（取消返回 None）。"""
+    _, box = _pick_screen_box_with_shot()
+    if not box:
         return None
-    cropped = shot.crop(result["box"])
+    x1, y1, x2, y2 = box
+    return {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2)}
+
+
+def capture_screen_region():
+    """弹出全屏半透明框选遮罩，让用户拖拽截取屏幕任意区域，返回 PNG 字节（按 Esc/右键取消返回 None）。"""
+    shot, box = _pick_screen_box_with_shot()
+    if not box:
+        return None
+    cropped = shot.crop(box)
     buf = io.BytesIO()
     cropped.save(buf, format="PNG")
     return buf.getvalue()
+
+
+def capture_screen_box(box) -> bytes:
+    """无弹窗直接截取屏幕指定矩形区域 [x1, y1, x2, y2] 或 dict，返回 PNG 字节。"""
+    _enable_dpi_aware()
+    if isinstance(box, dict):
+        x1, y1, x2, y2 = int(box["x1"]), int(box["y1"]), int(box["x2"]), int(box["y2"])
+    else:
+        x1, y1, x2, y2 = (int(v) for v in box)
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError("无效的截屏区域坐标")
+    cropped = ImageGrab.grab(bbox=(x1, y1, x2, y2))
+    buf = io.BytesIO()
+    cropped.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def get_foreground_process_info() -> dict:
+    """获取当前 Windows 前台窗口的 PID 与进程名（非 Windows 返回空字典）。"""
+    import os
+    import sys
+
+    if sys.platform != "win32":
+        return {"pid": 0, "exe_name": ""}
+    try:
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return {"pid": 0, "exe_name": ""}
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        pid_val = int(pid.value)
+        exe_name = ""
+        if pid_val:
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid_val)
+            if hproc:
+                try:
+                    buf = ctypes.create_unicode_buffer(512)
+                    size = ctypes.c_ulong(len(buf))
+                    if kernel32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(size)):
+                        exe_name = os.path.basename(buf.value).lower()
+                finally:
+                    kernel32.CloseHandle(hproc)
+        return {"pid": pid_val, "exe_name": exe_name}
+    except Exception:
+        return {"pid": 0, "exe_name": ""}
+
+
+def is_project_window_focused(proj, running_map: dict | None = None, fg_info: dict | None = None) -> bool:
+    """判断指定游戏窗口当前是否处于前台聚焦状态。"""
+    import os
+
+    info = fg_info if isinstance(fg_info, dict) else get_foreground_process_info()
+    fg_pid = int(info.get("pid") or 0)
+    fg_exe = str(info.get("exe_name") or "").strip().lower()
+    if not fg_pid and not fg_exe:
+        return False
+
+    if running_map is None:
+        try:
+            from core.process_manager import GAME_PROCESSES
+            running_map = GAME_PROCESSES.list_running()
+        except Exception:
+            running_map = {}
+
+    rec = (running_map or {}).get(proj.id)
+    if isinstance(rec, dict):
+        if rec.get("pid") and int(rec["pid"]) == fg_pid:
+            return True
+        rec_exe = os.path.basename(str(rec.get("exe_path") or "")).lower()
+        if rec_exe and fg_exe and rec_exe == fg_exe:
+            return True
+
+    meta_exe = os.path.basename(str((proj.meta or {}).get("exe_path") or "")).lower()
+    if meta_exe and fg_exe and meta_exe == fg_exe:
+        return True
+    return False
 
 
 def ocr_and_translate_image(img_bytes, cfg, proj=None, engine="auto", redraw_mode="erase"):
