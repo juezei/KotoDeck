@@ -101,6 +101,8 @@ def load_settings(settings_path: str = None) -> dict:
         "price_cached_per_m": active.get("price_cached_per_m"),
         "budget_limit_cny": max(0.0, float(s.get("budget_limit_cny") or 0.0)),
         "model_pricing": dict(s.get("model_pricing")) if isinstance(s.get("model_pricing"), dict) else {},
+        "style_preset": str(s.get("style_preset") or "default"),
+        "role_profile_ids": dict(s.get("role_profile_ids")) if isinstance(s.get("role_profile_ids"), dict) else {},
         "llm_profiles": profiles,
         "active_profile_id": active_id,
         "auto_font": bool(s.get("auto_font", True)),

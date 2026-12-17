@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2（预算与队列）** 已完成并通过本地全量回归；下一步可按需推进 B3 / B4 / C3 / C4。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2 / B3（翻译质量）** 已完成并通过本地全量回归；下一步可按需推进 B4 / C3 / C4。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，158 项 Python、13 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，162 项 Python、14 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -57,6 +57,7 @@
 - [x] **A3 · 译文包管理**：新增 `core/library/translation_packs.py`、`CacheStore.apply_pack_entries`、`server/routes_packs.py`、`desktop/src/api/translationPacks.ts` 与 `TranslationPacksManager.vue`；支持每款游戏保存多套译文包（JSON/zlib、`.ntpack`、当前词库快照），记录作者、来源、适配版本、文件摘要与启用状态，切换包时彻底清除上一包独有译文并完整保留用户个人修改（全局与上下文锁定）及 OCR 词条。
 - [x] **A4 · 游戏更新与继承**：新增 `core/library/upgrade_diff.py`（只读沙盒提取新版原文并归类可复用/新增/变更/失效/冲突五类项），升级 `pipeline.upgrade_project_version()`（保留旧版至 `installations`、支持 `translate_only_added` 精准仅补译新增、无 API Key 关闭补译亦可升级），`routes_projects.py` `launch` 支持按 `install_id` 直接启动旧版本；前端新增 `UpgradeDiffPreview.vue` 并为 `ProjectVersionsSection.vue` 增加单版本启动入口。
 - [x] **B2 · 预算与队列**：新增 `core/translation/budget.py`（按模型配置单价、区分预估与实际累计用量账本 `usage_ledger.json`、`BudgetGuard` 预算暂停与 `RateLimitBackoff` 指数退避）及 `core/translation/task_queue.py`（`_task_queue.json` 脱敏持久化与重启中断恢复）；接入 `translator.py`、`pipeline.py`、`server/routes_queue.py`、`BudgetEstimateCard.vue` 与 `TasksView.vue` 可续传队列。
+- [x] **B3 · 翻译质量**：新增 `core/translation/{quality_presets,scene_summary,proofreader,quality_eval}.py` 与 `server/routes_quality.py`；支持 6 套风格预设、角色语气/自称/口癖注入、章节摘要生成与上下文注入、多模型按角色分工（`translate`/`ui`/`summary`/`proofread`）、独立校对管线与固定样本质量/费用对比评估；前端新增 `QualityControlsCard.vue` 挂入 `TabPipeline.vue`。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -66,6 +67,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · B3 翻译质量（角色语气、章节摘要、风格预设、多模型分工与独立校对）
+- 新增 `core/translation/{quality_presets,scene_summary,proofreader,quality_eval}.py` 与 `server/routes_quality.py`：提供 6 套风格预设、角色 `tone`/`pronoun`/`catchphrase` 注入、章节摘要持久化与 `chapter_summary` 上下文注入、多模型分工（剧情/UI/摘要/校对）、保护人工锁定的独立校对管线及固定样本对比评估（术语一致性、控制符错误、返工率、费用）。
+- 前端新增 `desktop/src/api/quality.ts` 与 `QualityControlsCard.vue`（挂入 `TabPipeline.vue`）；通过 162 项 Python 单测、14 项 Vitest、Ruff、文件规模（168 文件）、架构边界（114 文件）与前端构建。未连接真实付费模型执行在线质量对比。
 
 ### 2026-12-17 · B2 预算控制、按模型定价、限流退避与队列持久化续传
 - 新增 `core/translation/budget.py`（自定义模型单价、预估与项目 `usage_ledger.json` 实际用量分离、`BudgetGuard` 预算暂停与 `RateLimitBackoff` 限流指数退避）与 `core/translation/task_queue.py`（脱敏队列持久化与重启中断恢复），接入 `translator.py`、`pipeline.py`、`settings_store.py` 与 `server/routes_queue.py`（`/api/queue`、`/api/queue/resume`、`/api/queue/remove`）。

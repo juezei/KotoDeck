@@ -52,9 +52,11 @@ class TranslationWorker:
                     continue
                 chars, terms = self.hints.build(hist + win + nxt)
                 locked_names = build_locked_name_hints(hist + win + nxt, self.name_locks, engine=self.engine)
-                def _bp(ak, fb, hist=hist, win=win, nxt=nxt, b=b, i2k=i2k, chars=chars, terms=terms, locked_names=locked_names, items=items):
+                ch_summary = (getattr(self, "scene_summaries", None) or {}).get(job["label"], "")
+                def _bp(ak, fb, hist=hist, win=win, nxt=nxt, b=b, i2k=i2k, chars=chars, terms=terms, locked_names=locked_names, ch_summary=ch_summary, items=items):
                     p = {"scene": job["label"]}
                     if b["branch"]: p["branch"] = b["branch"]
+                    if ch_summary: p["chapter_summary"] = ch_summary
                     if chars: p["characters"] = chars
                     if terms: p["terms"] = terms
                     if locked_names: p["locked_names"] = locked_names
@@ -121,4 +123,5 @@ class TranslationWorker:
                 if terms: p["terms"] = terms
                 if locked_names: p["locked_names"] = locked_names
                 return p
-            self._translate_items(items, _bp2)
+            role_cfg = getattr(self, "ui_cfg", None) if kind in ("ui", "short_common") else None
+            self._translate_items(items, _bp2, call_cfg=role_cfg)

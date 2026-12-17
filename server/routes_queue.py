@@ -27,6 +27,8 @@ def build_translate_cfg(proj: Project, body: dict, st: dict) -> dict:
         "custom_prompt": body.get("custom_prompt") if "custom_prompt" in body else st.get("custom_prompt", ""),
         "source_lang": body.get("source_lang") or proj.meta.get("source_lang") or "auto",
         "prompt_preset": body.get("prompt_preset") or st.get("prompt_preset", ""),
+        "style_preset": body.get("style_preset") or st.get("style_preset", "default"),
+        "role_profile_ids": body.get("role_profile_ids") if isinstance(body.get("role_profile_ids"), dict) else (st.get("role_profile_ids") if isinstance(st.get("role_profile_ids"), dict) else {}),
         "output_format": body.get("output_format") or st.get("output_format", "json"),
         "max_batch_chars": int(body.get("max_batch_chars") or st.get("max_batch_chars", 2200)),
         "context_mode": body.get("context_mode") or st.get("context_mode", "window"),
@@ -44,6 +46,10 @@ def build_translate_cfg(proj: Project, body: dict, st: dict) -> dict:
         fb_p = next((x for x in (st.get("llm_profiles") or []) if x.get("id") == fb_pid), None)
         if fb_p:
             cfg["fallback_cfg"] = dict(fb_p)
+    from core.translation.quality_presets import resolve_role_cfg
+    ui_pid = str((cfg.get("role_profile_ids") or {}).get("ui") or "").strip()
+    if ui_pid:
+        cfg["role_cfgs"] = {"ui": resolve_role_cfg(cfg, st, "ui")}
     return cfg
 
 

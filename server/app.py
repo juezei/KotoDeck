@@ -17,6 +17,11 @@ from server.routes_llm import handle_llm_get, handle_llm_post
 from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
 from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
 from server.routes_packs import handle_project_packs_get, handle_project_packs_post
+from server.routes_quality import (
+    handle_project_quality_get,
+    handle_project_quality_post,
+    handle_quality_get,
+)
 from server.routes_queue import handle_queue_get, handle_queue_post
 from server.routes_projects import (
     handle_project_meta_get,
@@ -264,6 +269,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if handle_llm_get(self, path, qs, load_settings_fn=_load_settings):
             return
+        if handle_quality_get(self, path, qs):
+            return
         if handle_saves_get(self, path, qs, load_settings_fn=_load_settings):
             return
 
@@ -279,6 +286,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if handle_project_name_locks_get(self, proj, sub, qs):
                 return
             if handle_project_packs_get(self, proj, sub, qs):
+                return
+            if handle_project_quality_get(self, proj, sub, qs):
                 return
             if handle_project_translate_get(
                 self, proj, sub, qs,
@@ -331,6 +340,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if handle_project_name_locks_post(self, proj, action, body, load_settings_fn=_load_settings):
                     return
                 if handle_project_packs_post(self, proj, action, body):
+                    return
+                if handle_project_quality_post(self, proj, action, body, load_settings_fn=_load_settings):
                     return
                 if handle_project_translate_post(
                     self, proj, ad, gdir, action, body,

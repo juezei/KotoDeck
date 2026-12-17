@@ -49,6 +49,8 @@ from core.runtime_translator import (
 from .budget import BudgetGuard, RateLimitBackoff, record_actual_usage, resolve_model_pricing
 from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
 from .name_locks import load_name_locks, name_conflicts_path
+from .quality_presets import resolve_role_cfg
+from .scene_summary import load_scene_summary_texts
 from .translation_jobs import (
     _TranslationSession, _speaker_label, _split_branches, _is_short, build_jobs, build_retranslate_jobs,
 )
@@ -66,6 +68,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
         self.preserve_names_retranslate = bool(cfg.get("preserve_names_retranslate"))
         self.keep_old_style = bool(cfg.get("keep_old_style", False))
         self.name_locks = list(name_locks) if name_locks is not None else load_name_locks(proj)
+        self.scene_summaries = load_scene_summary_texts(proj)
+        self.ui_cfg = resolve_role_cfg(cfg, None, "ui")
         self.polished_set = polished_set if polished_set is not None else set()
         self.polished_path = os.path.join(proj.dir, "polished_keys.json")
         self.lock = threading.Lock()
@@ -135,7 +139,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
             "next_src": ctx.get("next_src", ""),
         }
 
-    def _translate_items(self, items, build_payload, session_key=None, batch_span=None):
+    def _translate_items(self, items, build_payload, session_key=None, batch_span=None, call_cfg=None):
+        active_cfg = call_cfg or self.cfg
         pending, fb, reasons = list(items), {}, {}
         last_name_conflicts = {}
         dnt_map = {}
@@ -162,7 +167,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 req_exc = None
                 raw_out = ""
                 user_content = json.dumps(build_payload({it["key"] for it in chunk}, fb), ensure_ascii=False, indent=1)
-                sys_prompt = build_system_prompt(self.cfg, self.source_lang, has_locked_names=has_locks)
+                sys_prompt = build_system_prompt(active_cfg, self.source_lang, has_locked_names=has_locks)
                 if use_xml_protocol:
                     sys_prompt += XML_FALLBACK_INSTRUCTION
                 try:
@@ -170,7 +175,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                     if sess is not None and rnd == 0 and len(chunk) == len(pending):
                         msgs.extend(sess.prepare_history(batch_span=batch_span))
                     msgs.append({"role": "user", "content": user_content})
-                    raw_out, u = call_llm_with_usage(self.cfg, msgs)
+                    raw_out, u = call_llm_with_usage(active_cfg, msgs)
                     self._record_usage(u)
                     got = parse_json_array(raw_out)
                 except NonRetryableHTTP:

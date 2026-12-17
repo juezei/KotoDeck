@@ -60,6 +60,10 @@ def build_system_prompt(cfg, source_lang="en", *, has_locked_names: bool = False
             base,
             flags=re.M,
         )
+    from core.translation.quality_presets import get_style_preset_instruction
+    style_inst = get_style_preset_instruction(cfg)
+    if style_inst:
+        base += f"\n\n{style_inst}"
     if has_locked_names:
         from core.translation.name_enforcement import NAME_LOCK_PROMPT_RULE
         base += NAME_LOCK_PROMPT_RULE
@@ -150,7 +154,14 @@ class Hints:
         for ch, nre, vns, vre in self.chars:
             if ch.get("name") in spks or (vns & svs) or (nre and nre.search(blob)) or (vre and vre.search(blob)):
                 desc = ch.get("name", "") + (f" → {ch['zh']}" if ch.get("zh") else "")
-                ex = [x for x in (ch.get("style"), ch.get("relations"), ch.get("note")) if x]
+                ex = []
+                if ch.get("tone"):
+                    ex.append(f"语气:{ch['tone']}")
+                if ch.get("pronoun"):
+                    ex.append(f"自称:{ch['pronoun']}")
+                if ch.get("catchphrase"):
+                    ex.append(f"口癖:{ch['catchphrase']}")
+                ex.extend(x for x in (ch.get("style"), ch.get("relations"), ch.get("note")) if x)
                 if ex:
                     desc += "（" + "；".join(ex) + "）"
                 chars.append(desc)
