@@ -26,6 +26,7 @@ from server.project_helpers import (
     list_project_scenes as _list_project_scenes,
     search_entries as _search_entries,
 )
+from server.routes_queue import build_translate_cfg as _build_translate_cfg, start_queued_translation as _start_queued_translation
 from server.settings_store import resolve_secret as _resolve_secret
 from server.tasks import TaskConflictError, start_bg_task
 
@@ -369,40 +370,15 @@ def handle_project_translate_post(
 
     if action in ("translate", "retranslate", "profiles", "extract-terms", "auto-pipeline", "upgrade-version"):
         st = load_settings_fn()
-        eng = body.get("engine") or st.get("engine", "llm")
-        proto = body.get("protocol") or st.get("protocol", "openai")
-        cfg = {
-            "engine": eng,
-            "protocol": proto,
-            "api_base": body.get("api_base") or st["api_base"],
-            "api_key": _resolve_secret(body.get("api_key"), st["api_key"]) if "api_key" in body else st["api_key"],
-            "model": body.get("model") or st["model"],
-            "temperature": float(body.get("temperature") if body.get("temperature") is not None else st.get("temperature", 0.3)),
-            "batch_size": int(body.get("batch_size") or st.get("batch_size", 30)),
-            "window": int(body.get("window") or 50),
-            "workers": int(body.get("workers") or st.get("workers", 4)),
-            "timeout": int(body.get("timeout") or st.get("timeout", 90)),
-            "custom_prompt": body.get("custom_prompt") if "custom_prompt" in body else st.get("custom_prompt", ""),
-            "source_lang": body.get("source_lang") or proj.meta.get("source_lang") or "auto",
-            "prompt_preset": body.get("prompt_preset") or st.get("prompt_preset", ""),
-            "output_format": body.get("output_format") or st.get("output_format", "json"),
-            "max_batch_chars": int(body.get("max_batch_chars") or st.get("max_batch_chars", 2200)),
-            "context_mode": body.get("context_mode") or st.get("context_mode", "window"),
-            "polish_all": bool(body.get("polish_all", False)),
-            "reset_polish": bool(body.get("reset_polish", False)),
-            "google_fallback": True,
-        }
-        fb_pid = (body.get("fallback_profile_id") or st.get("fallback_profile_id") or "").strip()
-        if fb_pid:
-            fb_p = next((x for x in (st.get("llm_profiles") or []) if x.get("id") == fb_pid), None)
-            if fb_p:
-                cfg["fallback_cfg"] = dict(fb_p)
+        cfg = _build_translate_cfg(proj, body, st)
+        eng, proto = cfg["engine"], cfg["protocol"]
         need_llm_key = not (action == "upgrade-version" and not bool(body.get("auto_translate", True)))
         if need_llm_key and eng != "google" and proto != "ollama" and not cfg["api_key"]:
             handler._send_json(400, {"error": "请先在「大模型配置」中填写 API Key，或切换为本地 Ollama / 免费 Google 模式"})
             return True
 
         pname = proj.meta.get("name") or proj.id
+        qid = ""
         try:
             if action == "profiles":
                 tid = start_bg_task(
@@ -421,22 +397,9 @@ def handle_project_translate_post(
                     exclusive=True,
                 )
             elif action == "auto-pipeline":
-                tid = start_bg_task(
-                    lambda cb, stop_ev: run_auto_pipeline(
-                        proj, cfg, adapter=ad, game_dir=gdir,
-                        force_extract=bool(body.get("force_extract", False)),
-                        auto_profiles=bool(body.get("auto_profiles", True)),
-                        auto_terms=bool(body.get("auto_terms", True)),
-                        auto_mount=bool(body.get("auto_mount", True)),
-                        mount_on_partial_failure=bool(body.get("mount_on_partial_failure", True)),
-                        auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
-                        capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
-                        progress_cb=cb, stop_event=stop_ev,
-                    ),
-                    task_type="translate",
-                    project_id=proj.id,
+                tid, qid = _start_queued_translation(
+                    proj, "auto-pipeline", body, cfg, st,
                     title=f"一键全自动流水线 · {pname}",
-                    exclusive=True,
                 )
             elif action == "upgrade-version":
                 new_dir = (body.get("new_game_dir") or "").strip().strip('"')
@@ -461,24 +424,17 @@ def handle_project_translate_post(
                     exclusive=True,
                 )
             else:
-                if action == "retranslate":
-                    src_kind = body.get("source") or "qa"
-                    cfg["retranslate"] = (
-                        proj.failed_path if src_kind == "failed"
-                        else (proj.google_path if src_kind == "google" else proj.qa_path)
-                    )
-                    cfg["category"] = body.get("category", "")
-                tid = start_bg_task(
-                    lambda cb, stop_ev: translate_project(proj, cfg, progress_cb=cb, stop_event=stop_ev),
-                    task_type="translate",
-                    project_id=proj.id,
+                tid, qid = _start_queued_translation(
+                    proj, action, body, cfg, st,
                     title=f"{'定向重翻' if action == 'retranslate' else '智能翻译'} · {pname}",
-                    exclusive=True,
                 )
         except TaskConflictError as e:
             handler._send_json(409, {"error": str(e)})
             return True
-        handler._send_json(200, {"task_id": tid})
+        resp_body = {"task_id": tid}
+        if qid:
+            resp_body["queue_id"] = qid
+        handler._send_json(200, resp_body)
         return True
 
     return False

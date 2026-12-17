@@ -17,6 +17,7 @@ from server.routes_llm import handle_llm_get, handle_llm_post
 from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
 from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
 from server.routes_packs import handle_project_packs_get, handle_project_packs_post
+from server.routes_queue import handle_queue_get, handle_queue_post
 from server.routes_projects import (
     handle_project_meta_get,
     handle_project_meta_post,
@@ -255,6 +256,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if handle_library_get(self, path, qs):
             return
+        if handle_queue_get(self, path, qs):
+            return
         if handle_system_get(self, path, qs, on_ping_fn=_touch_ping, load_settings_fn=_load_settings):
             return
         if handle_runtime_get(self, path, qs, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_overrides=LIVE_OVERRIDES):
@@ -308,6 +311,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if handle_projects_collection_post(self, path, body, save_settings_fn=_save_settings):
                 return
             if handle_library_post(self, path, body):
+                return
+            if handle_queue_post(self, path, body, load_settings_fn=_load_settings):
                 return
 
             parts = [p for p in path.split("/") if p]

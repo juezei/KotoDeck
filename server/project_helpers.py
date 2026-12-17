@@ -359,46 +359,5 @@ def ensure_auto_cover(proj, gdir):
 
 
 def estimate_translation(proj, st):
-    dc, ui = load_json(proj.contexts_path, {"scenes": []}), load_json(proj.ui_path, {"items": []})
-    srcs = unique_source_texts(dc, ui)
-    cache = proj.load_cache()
-    missing = [s for s in srcs if s not in cache]
-    chars = sum(len(s) for s in missing)
-    base_tok = max(0, int(chars / 3.8))
-    in_tok = int(base_tok * 1.85) + (len(missing) * 14)
-    out_tok = int(base_tok * 1.1) + (len(missing) * 6)
-    bs = max(1, int(st.get("batch_size") or 30))
-    batches = (len(missing) + bs - 1) // bs if missing else 0
-
-    eng = st.get("engine", "llm")
-    proto = (st.get("protocol") or "openai").lower()
-    model = (st.get("model") or "").lower()
-    if eng == "google" or proto == "ollama":
-        cny_in, cny_out, label = 0.0, 0.0, ("免费 Google" if eng == "google" else "本地 Ollama 免费")
-    elif "deepseek" in model:
-        cny_in, cny_out, label = 2.0, 8.0, "DeepSeek 参考价"
-    elif "4o-mini" in model or "mini" in model:
-        cny_in, cny_out, label = 1.1, 4.4, "GPT-4o-mini 参考价"
-    elif "gemini" in model and "flash" in model:
-        cny_in, cny_out, label = 0.75, 3.0, "Gemini Flash 参考价"
-    elif "claude" in model and "sonnet" in model:
-        cny_in, cny_out, label = 22.0, 110.0, "Claude Sonnet 参考价"
-    elif "gpt-4o" in model:
-        cny_in, cny_out, label = 18.0, 72.0, "GPT-4o 参考价"
-    else:
-        cny_in, cny_out, label = 2.0, 8.0, "通用模型参考价"
-
-    cost_cny = round((in_tok / 1_000_000) * cny_in + (out_tok / 1_000_000) * cny_out, 3)
-    return {
-        "missing_lines": len(missing),
-        "total_chars": chars,
-        "est_input_tokens": in_tok,
-        "est_output_tokens": out_tok,
-        "est_total_tokens": in_tok + out_tok,
-        "est_batches": batches,
-        "est_cost_cny": cost_cny,
-        "price_label": label,
-        "model": st.get("model", ""),
-        "engine": eng,
-        "protocol": proto,
-    }
+    from core.translation.budget import estimate_project_translation
+    return estimate_project_translation(proj, st)

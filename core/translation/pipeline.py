@@ -101,6 +101,13 @@ def run_auto_pipeline(
         proj, cfg, progress_cb=progress_cb, stop_event=stop_event
     )
     summary["stages"]["translate"] = tr_res
+    if isinstance(tr_res, dict) and tr_res.get("paused_by_budget"):
+        summary["paused_by_budget"] = True
+        summary["pause_reason"] = tr_res.get("pause_reason", "")
+        summary["actual_cost_cny"] = tr_res.get("actual_cost_cny", 0.0)
+        summary["partial_failure"] = True
+        summary["mount_status"] = "skipped_on_failure"
+        return summary
     if stop_event and stop_event.is_set():
         return _cancelled_return()
 

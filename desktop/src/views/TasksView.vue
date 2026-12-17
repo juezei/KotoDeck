@@ -7,10 +7,18 @@ import {
   ChevronRight,
   ListTodo,
   Loader2,
+  Play,
   RefreshCw,
   Square,
+  Trash2,
   XCircle,
 } from 'lucide-vue-next'
+import {
+  fetchTaskQueue,
+  removeQueueTask,
+  resumeQueueTask,
+  type PersistedQueueItem,
+} from '@/api/budgetQueue'
 import {
   cancelTask,
   getTaskDisplayTitle,
@@ -35,7 +43,13 @@ const refreshing = ref(false)
 const cancellingId = ref<string | null>(null)
 const retryingId = ref<string | null>(null)
 const mountingId = ref<string | null>(null)
+const resumingQueueId = ref<string | null>(null)
+const queueItems = ref<PersistedQueueItem[]>([])
 const expandedErrors = ref<Set<string>>(new Set())
+
+const resumableQueue = computed(() =>
+  queueItems.value.filter((q) => q.status === 'paused_budget' || q.status === 'interrupted' || q.status === 'queued')
+)
 
 const runningTasks = computed(() =>
   app.tasks.filter((t) => t.status === 'running')
@@ -69,12 +83,44 @@ function formatTime(ts?: number): string {
   return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
+async function loadQueue() {
+  try {
+    const res = await fetchTaskQueue()
+    queueItems.value = res.items || []
+  } catch {
+    queueItems.value = []
+  }
+}
+
 async function handleRefresh() {
   refreshing.value = true
   try {
-    await app.refreshStatus()
+    await Promise.all([app.refreshStatus(), loadQueue()])
   } finally {
     refreshing.value = false
+  }
+}
+
+async function handleResumeQueue(item: PersistedQueueItem) {
+  resumingQueueId.value = item.id
+  try {
+    const nextBudget = item.status === 'paused_budget' ? 0 : undefined
+    await resumeQueueTask(item.id, nextBudget)
+    toast.success(`已续传任务：${item.title}`)
+    await Promise.all([app.refreshStatus(), loadQueue()])
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '续传任务失败')
+  } finally {
+    resumingQueueId.value = null
+  }
+}
+
+async function handleRemoveQueue(item: PersistedQueueItem) {
+  try {
+    await removeQueueTask(item.id)
+    await loadQueue()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '移除队列项失败')
   }
 }
 
@@ -122,6 +168,7 @@ async function handleContinueMount(t: TaskItem) {
 
 onMounted(() => {
   app.refreshStatus()
+  void loadQueue()
 })
 </script>
 
@@ -198,6 +245,55 @@ onMounted(() => {
             <span class="font-mono text-xs tabular-nums text-zinc-500">
               {{ formatPct(t) }}%
             </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 待续传 / 预算暂停队列 -->
+    <section v-if="resumableQueue.length > 0" class="space-y-3">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+        可续传队列 ({{ resumableQueue.length }})
+      </h2>
+      <div class="space-y-2">
+        <div
+          v-for="q in resumableQueue"
+          :key="q.id"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs"
+        >
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium text-zinc-800 dark:text-zinc-100">{{ q.title }}</span>
+              <span class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                {{ q.status === 'paused_budget' ? '预算暂停' : q.status === 'interrupted' ? '重启中断' : '排队中' }}
+              </span>
+              <span v-if="q.actual_cost_cny > 0" class="font-mono text-[11px] text-zinc-500">
+                已用 ¥{{ q.actual_cost_cny.toFixed(4) }}
+              </span>
+            </div>
+            <p v-if="q.pause_reason" class="text-[11px] text-amber-700 dark:text-amber-300">
+              {{ q.pause_reason }}
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              :disabled="resumingQueueId === q.id"
+              class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              @click="handleResumeQueue(q)"
+            >
+              <Loader2 v-if="resumingQueueId === q.id" class="h-3.5 w-3.5 animate-spin" />
+              <Play v-else class="h-3.5 w-3.5" />
+              <span>{{ q.status === 'paused_budget' ? '放开预算续传' : '断点续传' }}</span>
+            </button>
+            <button
+              type="button"
+              title="移除队列记录"
+              class="rounded-lg border border-zinc-200 p-1.5 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 dark:border-white/10"
+              @click="handleRemoveQueue(q)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       </div>

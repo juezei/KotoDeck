@@ -46,6 +46,7 @@ from core.runtime_translator import (
     translate_runtime_texts as _rt_translate_runtime_texts,
 )
 
+from .budget import BudgetGuard, RateLimitBackoff, record_actual_usage, resolve_model_pricing
 from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
 from .name_locks import load_name_locks, name_conflicts_path
 from .translation_jobs import (
@@ -76,6 +77,13 @@ class Translator(TranslationWorker, TranslationCacheMixin):
         self.name_conflicts = []
         self.failure_stats = {}
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
+        self.pricing = resolve_model_pricing(cfg)
+        self.budget = BudgetGuard(self.pricing, float(cfg.get("budget_limit_cny") or 0.0), stop_event=self.stop)
+        self.backoff = RateLimitBackoff(
+            base_delay=float(cfg.get("rate_limit_base_delay") or 1.0),
+            max_delay=float(cfg.get("rate_limit_max_delay") or 30.0),
+            sleep_fn=cfg.get("_sleep_fn"),
+        )
         cm = str(cfg.get("context_mode") or "window").strip().lower()
         self.context_mode = cm if cm in ("window", "hybrid", "multi_turn") else "window"
         self._sessions = {}
@@ -90,6 +98,13 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 )
                 self._sessions[session_key] = sess
             return sess
+
+    def _record_usage(self, u):
+        if isinstance(u, dict):
+            with self.lock:
+                for uk in ("prompt_tokens", "completion_tokens", "cached_tokens"):
+                    self.usage[uk] += int(u.get(uk) or 0)
+            self.budget.record_usage(u)
 
     def _record_failure_kind(self, kind: str):
         with self.lock:
@@ -140,6 +155,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
             sz = max(1, math.ceil(len(pending) / (2 ** rnd)))
             nxt = []
             for k in range(0, len(pending), sz):
+                if self.stop.is_set():
+                    break
                 chunk = pending[k:k + sz]
                 req_err = None
                 req_exc = None
@@ -154,10 +171,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                         msgs.extend(sess.prepare_history(batch_span=batch_span))
                     msgs.append({"role": "user", "content": user_content})
                     raw_out, u = call_llm_with_usage(self.cfg, msgs)
-                    if isinstance(u, dict):
-                        with self.lock:
-                            for uk in ("prompt_tokens", "completion_tokens", "cached_tokens"):
-                                self.usage[uk] += int(u.get(uk) or 0)
+                    self._record_usage(u)
                     got = parse_json_array(raw_out)
                 except NonRetryableHTTP:
                     self._record_failure_kind("auth")
@@ -212,6 +226,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                         sess.record_turn(user_content, raw_out, batch_span=batch_span)
                     else:
                         sess.reset()
+                if chunk_all_ok:
+                    self.backoff.on_success()
                 if not chunk_all_ok:
                     fkind = classify_translation_failure(
                         exc=req_exc, raw_out=raw_out, got=got,
@@ -220,7 +236,9 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                     self._record_failure_kind(fkind)
                     if fkind == "format_error":
                         use_xml_protocol = True
-                    elif fkind in ("rate_limit", "timeout_net"):
+                    elif fkind == "rate_limit":
+                        self.backoff.wait(exc=req_exc, stop_event=self.stop)
+                    elif fkind == "timeout_net":
                         time.sleep(min(2.0, 0.4 * (rnd + 1)))
             pending = nxt
         # 防风控备用模型双通道：主模型拒答或空返导致未完成时，自动切换备用模型（如 DeepSeek / 本地 Ollama / Sakura）
@@ -235,10 +253,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 from core.translation.prompt_registry import tracked_call, resolve_prompt_kind
                 raw_fb, u_fb = tracked_call(self.proj, fb_cfg, msgs_fb, call_llm_with_usage,
                                              resolve_prompt_kind(fb_cfg), self.source_lang)
-                if isinstance(u_fb, dict):
-                    with self.lock:
-                        for uk in ("prompt_tokens", "completion_tokens", "cached_tokens"):
-                            self.usage[uk] += int(u_fb.get(uk) or 0)
+                self._record_usage(u_fb)
                 got_fb = parse_json_array(raw_fb)
             except Exception as e:
                 got_fb = {}
@@ -303,7 +318,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 with self.lock:
                     self.google_used.update(g_ok)
             pending = still
-        if pending:
+        if pending and not self.budget.paused:
             with self.lock:
                 for it in pending:
                     self.failed[it["src"]] = reasons.get(it["key"], "未完成")
@@ -391,7 +406,8 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
                 progress_cb({"phase": "running", "total_jobs": len(jobs), "total_items": total_items,
                              "done_jobs": done, "translated": tr.translated, "failed": len(tr.failed),
                              "worker_errors": len(worker_errors),
-                             "google_fallback": len(tr.google_used), "usage": dict(tr.usage)})
+                             "google_fallback": len(tr.google_used), "usage": dict(tr.usage),
+                             "actual_cost_cny": tr.budget.actual_cost_cny, "budget_limit_cny": tr.budget.limit_cny})
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
         tr.save()
@@ -408,26 +424,27 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             save_json(nc_path, {"conflicts": tr.name_conflicts})
         elif os.path.exists(nc_path):
             os.remove(nc_path)
-    was_cancelled = bool(stop_event and stop_event.is_set())
+    paused_by_budget = bool(tr.budget.paused)
+    was_cancelled = bool(stop_event and stop_event.is_set()) and not paused_by_budget
     unprocessed = max(0, total_items - tr.translated - len(tr.failed))
     skipped_total = skipped_base + unprocessed
     all_failed = (tr.translated == 0) and (len(tr.failed) > 0 or bool(worker_errors))
+    rec_info = record_actual_usage(
+        proj, tr.usage, tr.pricing,
+        run_kind="retranslate" if is_retranslate else "translate",
+        translated=tr.translated, failed=len(tr.failed), paused_by_budget=paused_by_budget,
+    )
     result_payload = {
-        "translated": tr.translated,
-        "reused": reused_count,
-        "failed": len(tr.failed),
-        "skipped": skipped_total,
-        "total_items": total_items,
-        "google_fallback": len(tr.google_used),
-        "cache_size": len(tr.cache),
-        "source_lang": src_lang,
-        "usage": dict(tr.usage),
-        "worker_errors": worker_errors,
-        "name_conflicts": list(tr.name_conflicts),
-        "partial_failure": bool(worker_errors or tr.failed or tr.name_conflicts),
-        "all_failed": all_failed,
-        "cancelled": was_cancelled,
-        "provenance": provenance,
+        "translated": tr.translated, "reused": reused_count, "failed": len(tr.failed),
+        "skipped": skipped_total, "total_items": total_items,
+        "google_fallback": len(tr.google_used), "cache_size": len(tr.cache),
+        "source_lang": src_lang, "usage": dict(tr.usage),
+        "actual_cost_cny": rec_info["cost_cny"], "pricing": tr.pricing,
+        "budget_limit_cny": tr.budget.limit_cny, "paused_by_budget": paused_by_budget,
+        "pause_reason": tr.budget.pause_reason, "rate_limit_retries": tr.backoff.events_count,
+        "worker_errors": worker_errors, "name_conflicts": list(tr.name_conflicts),
+        "partial_failure": bool(worker_errors or tr.failed or tr.name_conflicts or paused_by_budget),
+        "all_failed": all_failed, "cancelled": was_cancelled, "provenance": provenance,
     }
     append_prompt_run_record(
         proj,

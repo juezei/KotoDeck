@@ -52,6 +52,9 @@ def normalize_profile(p: dict) -> dict:
         "workers": max(1, int(p.get("workers") or 4)),
         "timeout": max(10, int(p.get("timeout") or 90)),
         "custom_prompt": str(p.get("custom_prompt") or ""),
+        "price_input_per_m": float(p["price_input_per_m"]) if p.get("price_input_per_m") not in (None, "") else None,
+        "price_output_per_m": float(p["price_output_per_m"]) if p.get("price_output_per_m") not in (None, "") else None,
+        "price_cached_per_m": float(p["price_cached_per_m"]) if p.get("price_cached_per_m") not in (None, "") else None,
     }
 
 
@@ -93,6 +96,11 @@ def load_settings(settings_path: str = None) -> dict:
         "workers": active["workers"],
         "timeout": active["timeout"],
         "custom_prompt": active["custom_prompt"],
+        "price_input_per_m": active.get("price_input_per_m"),
+        "price_output_per_m": active.get("price_output_per_m"),
+        "price_cached_per_m": active.get("price_cached_per_m"),
+        "budget_limit_cny": max(0.0, float(s.get("budget_limit_cny") or 0.0)),
+        "model_pricing": dict(s.get("model_pricing")) if isinstance(s.get("model_pricing"), dict) else {},
         "llm_profiles": profiles,
         "active_profile_id": active_id,
         "auto_font": bool(s.get("auto_font", True)),

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
+import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
 import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.vue'
@@ -37,6 +38,7 @@ const workMode = ref<'existing' | 'autonomous'>(
 )
 const busyStep = ref<string | null>(null)
 const mountOnPartialFailure = ref(false)
+const budgetLimitCny = ref(0)
 const showPreserveNames = ref(false)
 const activeTask = ref<TaskItem | null>(null)
 const logs = ref<string[]>([])
@@ -115,7 +117,10 @@ async function handleExtract() {
 async function handleTranslate() {
   busyStep.value = 'translate'
   try {
-    const res = await startTranslate(props.project.id)
+    const res = await startTranslate(
+      props.project.id,
+      budgetLimitCny.value > 0 ? { budget_limit_cny: budgetLimitCny.value } : {}
+    )
     watchTask(res.task_id, '智能翻译')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动翻译失败')
@@ -144,9 +149,13 @@ async function handleToggleMount() {
 async function handleAutoPipeline() {
   busyStep.value = 'auto'
   try {
-    const res = await startAutoPipeline(props.project.id, {
+    const payload: Record<string, unknown> = {
       mount_on_partial_failure: mountOnPartialFailure.value,
-    })
+    }
+    if (budgetLimitCny.value > 0) {
+      payload.budget_limit_cny = budgetLimitCny.value
+    }
+    const res = await startAutoPipeline(props.project.id, payload)
     watchTask(res.task_id, '一键全自动流水线')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动全自动流水线失败')
@@ -242,6 +251,8 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
+    <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" />
+
     <!-- 4 步横排流水线卡片 -->
     <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
       <!-- 1. 识别 -->
