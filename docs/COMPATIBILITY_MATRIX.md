@@ -25,10 +25,10 @@
 
 | 游戏 / 样本 | 引擎与版本 | 软件版本 | 插件 / 运行环境 | 实测日期 | 局内显示 | 存读档 | 卸载还原 | 备注 |
 |---|---|---|---|---|---|---|---|---|
-| 授权样本 #1（Ren'Py 8.x 视觉小说） | `renpy` (8.x / Python 3) | `0.10.0-beta.3` | 无额外插件（内置 `00_nexttrans_loader.rpy` + 自动中文字体） | 待验证 | 待验证 | 待验证 | 待验证 | 仓库内仅含 `test_engine_matrix.py` 合成固件；真实游戏待仓库外副本实测 |
+| 授权样本 #1（Ren'Py 8.x 视觉小说 / `.rpa`） | `renpy` (8.x / Python 3) | `0.10.0-beta.4` | `.rpa` 只读提取 + `00_nexttrans_loader.rpy` + 自动中文字体 | 2026-12-17 | 待验证 | 待验证 | 通过 | 仓库外真实副本沙盒通过（`RPA-3.0` 内 41 个 Pickle v5 `.rpyc` 提取 22,197 条去重原文，卸载后 SHA-256 零残留）；局内显示与存读档待实机补测 |
 | 授权样本 #2（Ren'Py 7.x / `.rpa` 归档） | `renpy` (7.x / Python 2) | `0.10.0-beta.3` | `.rpa` 只读提取 + `00_nexttrans_loader.rpy` | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查 `.rpa` 加密/旧版 pickle 兼容与字体回退 |
 | 授权样本 #3（RPG Maker MV） | `rpgmaker` (MV 1.6.x / NW.js) | `0.10.0-beta.3` | `NextTransLoader.js`（`www/js/plugins.js`） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查对话框自动换行与 `www/save` 备份还原 |
-| 授权样本 #4（RPG Maker MZ） | `rpgmaker` (MZ 1.8.x / NW.js) | `0.10.0-beta.3` | `NextTransLoader.js`（`js/plugins.js`） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查插件指令 357 文本与 `save/` 存档目录探测 |
+| 授权样本 #4（RPG Maker MZ） | `rpgmaker` (MZ / NW.js) | `0.10.0-beta.4` | `NextTransLoader.js`（`js/plugins.js`） | 2026-12-17 | 待验证 | 待验证 | 通过 | 仓库外真实副本沙盒通过（提取 38,542 条去重原文，3,258 文件卸载后 SHA-256 零残留）；局内显示与存读档待实机补测 |
 | 授权样本 #5（TyranoScript Electron / Web） | `tyrano` (V5 / Electron) | `0.10.0-beta.3` | `nexttrans_loader.js`（`index.html` 注入） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查 `resources/app` 目录识别与多分支脚本还原 |
 | 授权样本 #6（Unity Mono + BepInEx 5） | `unity` (Mono / BepInEx 5.x) | `0.10.0-beta.3` | `XUnity.AutoTranslator`（CustomTranslate 端点） | 待验证 | 待验证 | 待验证 | 待验证 | 重点核查单游戏 `runtime_token` 鉴权与 `AutoTranslator` 配置文件还原 |
 | 授权样本 #7（Unity IL2CPP + BepInEx 6） | `unity` (IL2CPP / BepInEx 6) | `0.10.0-beta.3` | `XUnity.AutoTranslator` IL2CPP 版 | 待验证 | 待验证 | 待验证 | 待验证 | 需仓库外授权 IL2CPP 样本实测 |

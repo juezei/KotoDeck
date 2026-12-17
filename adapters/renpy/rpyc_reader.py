@@ -5,7 +5,7 @@ import pickle
 import re
 import struct
 import zlib
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 
 from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, unescape_renpy
 
@@ -25,14 +25,47 @@ class _DummyNode:
                     self.__dict__.update(part)
 
 
+class _PyExpr(str):
+    """安全占位 Ren'Py PyExpr：继承 str 以便 AST 遍历直接按字符串处理。"""
+    def __new__(cls, s, filename="", linenumber=0, *args, **kwargs):
+        return str.__new__(cls, s)
+
+
+_SAFE_BUILTINS = {
+    "list": list,
+    "dict": dict,
+    "tuple": tuple,
+    "str": str,
+    "int": int,
+    "float": float,
+    "bool": bool,
+    "set": set,
+    "frozenset": frozenset,
+    "slice": slice,
+    "complex": complex,
+    "bytearray": bytearray,
+    "bytes": bytes,
+}
+
+
 class _SafeRenPyUnpickler(pickle.Unpickler):
     _NODE_CLASSES = {}
 
     def find_class(self, module, name):
-        if module == "builtins" and name in ("set", "frozenset", "slice", "complex", "bytearray", "bytes"):
-            return getattr(__builtins__ if isinstance(__builtins__, dict) else __builtins__, name, _DummyNode)
-        if module == "collections" and name in ("OrderedDict", "defaultdict"):
+        if module in ("builtins", "__builtin__") and name in _SAFE_BUILTINS:
+            return _SAFE_BUILTINS[name]
+        if module == "collections" and name == "defaultdict":
+            return defaultdict
+        if module == "collections" and name == "OrderedDict":
+            return OrderedDict
+        if name == "RevertableDict":
             return dict
+        if name == "RevertableList":
+            return list
+        if name == "RevertableSet":
+            return set
+        if name == "PyExpr":
+            return _PyExpr
         key = f"{module}.{name}"
         cls = self._NODE_CLASSES.get(key)
         if cls is None:
