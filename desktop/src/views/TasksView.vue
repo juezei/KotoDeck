@@ -19,8 +19,12 @@ import {
   getTaskProgressDetail,
   getTaskStatusLabel,
   isTaskPartialFailure,
+  mountProject,
   type TaskItem,
 } from '@/api/projects'
+import { buildTaskCompletionReport } from '@/api/taskReport'
+import { startRetranslate } from '@/api/workbench'
+import TaskReportSummary from '@/components/TaskReportSummary.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -29,6 +33,8 @@ const toast = useToastStore()
 
 const refreshing = ref(false)
 const cancellingId = ref<string | null>(null)
+const retryingId = ref<string | null>(null)
+const mountingId = ref<string | null>(null)
 const expandedErrors = ref<Set<string>>(new Set())
 
 const runningTasks = computed(() =>
@@ -82,6 +88,35 @@ async function handleCancel(tid: string) {
     toast.error(err instanceof Error ? err.message : '取消失败')
   } finally {
     cancellingId.value = null
+  }
+}
+
+async function handleRetryFailed(t: TaskItem) {
+  if (!t.project_id) return
+  retryingId.value = t.id
+  try {
+    await startRetranslate(t.project_id, 'failed')
+    toast.success('已启动「仅重试失败项」任务')
+    await app.refreshStatus()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动失败重试失败')
+  } finally {
+    retryingId.value = null
+  }
+}
+
+async function handleContinueMount(t: TaskItem) {
+  if (!t.project_id) return
+  mountingId.value = t.id
+  try {
+    const res = await mountProject(t.project_id)
+    if (res.project) app.upsertProject(res.project)
+    toast.success('已挂载汉化补丁')
+    await app.refreshProjects()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '挂载失败')
+  } finally {
+    mountingId.value = null
   }
 }
 
@@ -222,6 +257,16 @@ onMounted(() => {
               </button>
             </div>
           </div>
+
+          <TaskReportSummary
+            v-if="buildTaskCompletionReport(t).hasReport"
+            :report="buildTaskCompletionReport(t)"
+            :retrying="retryingId === t.id"
+            :mounting="mountingId === t.id"
+            compact
+            @retry-failed="handleRetryFailed(t)"
+            @continue-mount="handleContinueMount(t)"
+          />
 
           <pre
             v-if="errorDetail(t) && expandedErrors.has(t.id)"

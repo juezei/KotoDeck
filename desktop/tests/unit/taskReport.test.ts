@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import type { ProjectSummary } from '@/api/client'
+import type { TaskItem } from '@/api/projects'
+import { buildTaskCompletionReport } from '@/api/taskReport'
+import TasksView from '@/views/TasksView.vue'
+import TabPipeline from '@/views/workbench/TabPipeline.vue'
+import { useAppStore } from '@/stores/app'
+
+const mocks = vi.hoisted(() => ({
+  startAutoPipeline: vi.fn(),
+  startTranslate: vi.fn(),
+  startRetranslate: vi.fn(),
+  subscribeTaskStream: vi.fn(),
+  mountProject: vi.fn(),
+  unmountProject: vi.fn(),
+  cancelTask: vi.fn(),
+  extractProject: vi.fn(),
+}))
+
+vi.mock('@/api/workbench', async (original) => ({
+  ...(await original<typeof import('@/api/workbench')>()),
+  startAutoPipeline: mocks.startAutoPipeline,
+  startTranslate: mocks.startTranslate,
+  startRetranslate: mocks.startRetranslate,
+  subscribeTaskStream: mocks.subscribeTaskStream,
+  extractProject: mocks.extractProject,
+}))
+vi.mock('@/api/projects', async (original) => ({
+  ...(await original<typeof import('@/api/projects')>()),
+  mountProject: mocks.mountProject,
+  unmountProject: mocks.unmountProject,
+  cancelTask: mocks.cancelTask,
+}))
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+})
+
+test('buildTaskCompletionReport 覆盖独立翻译与全自动流水线的 5 种终态及嵌套/旧版响应', () => {
+  const cases: Array<{ name: string; task: TaskItem; outcome: string; mount: string; retry: boolean; contMount: boolean }> = [
+    {
+      name: '全自动全部成功',
+      task: {
+        id: 't1', type: 'translate', project_id: 'p1', status: 'done',
+        result: { partial_failure: false, mount_status: 'mounted', stages: { translate: { reused: 4, translated: 6, failed: 0, skipped: 0 }, mount: { installed: true } } },
+      },
+      outcome: 'success', mount: 'mounted', retry: false, contMount: false,
+    },
+    {
+      name: '全自动部分失败暂停挂载',
+      task: {
+        id: 't2', type: 'translate', project_id: 'p1', status: 'done',
+        result: { partial_failure: true, mount_status: 'skipped_on_failure', stages: { translate: { reused: 2, translated: 5, failed: 3, skipped: 1 }, mount_skipped: 'partial_failure_policy' } },
+      },
+      outcome: 'partial', mount: 'skipped_on_failure', retry: true, contMount: true,
+    },
+    {
+      name: '独立翻译全部失败',
+      task: {
+        id: 't3', type: 'translate', project_id: 'p1', status: 'done',
+        result: { reused: 0, translated: 0, failed: 4, skipped: 0, partial_failure: true, all_failed: true },
+      },
+      outcome: 'failed', mount: 'n/a', retry: true, contMount: false,
+    },
+    {
+      name: '全自动挂载失败',
+      task: {
+        id: 't4', type: 'translate', project_id: 'p1', status: 'done',
+        result: { partial_failure: true, mount_status: 'failed', stages: { translate: { reused: 1, translated: 9, failed: 0, skipped: 0 }, mount_error: 'read only' } },
+      },
+      outcome: 'partial', mount: 'failed', retry: false, contMount: true,
+    },
+    {
+      name: '取消任务',
+      task: {
+        id: 't5', type: 'translate', project_id: 'p1', status: 'cancelled',
+        result: { cancelled: true, mount_status: 'cancelled', stages: { translate: { reused: 1, translated: 2, failed: 0, skipped: 7 } } },
+      },
+      outcome: 'cancelled', mount: 'cancelled', retry: false, contMount: false,
+    },
+    {
+      name: '跨版本升级嵌套响应',
+      task: {
+        id: 't6', type: 'upgrade', project_id: 'p1', status: 'done',
+        result: { partial_failure: true, pipeline: { stages: { translate: { translated: 4, failed: 1 }, mount_error: 'locked' } } },
+      },
+      outcome: 'partial', mount: 'failed', retry: true, contMount: true,
+    },
+  ]
+
+  for (const c of cases) {
+    const rep = buildTaskCompletionReport(c.task)
+    expect(rep.hasReport, c.name).toBe(true)
+    expect(rep.outcome, c.name).toBe(c.outcome)
+    expect(rep.mountStatus, c.name).toBe(c.mount)
+    expect(rep.canRetryFailed, c.name).toBe(c.retry)
+    expect(rep.canContinueMount, c.name).toBe(c.contMount)
+  }
+})
+
+test('TabPipeline 与 TasksView 一致展示复用/新增/失败/跳过/挂载状态，并支持仅重试失败项与继续挂载', async () => {
+  const project: ProjectSummary = {
+    id: 'p1',
+    name: 'DemoVN',
+    engine: 'renpy',
+    game_dir: 'D:/DemoVN',
+    total_lines: 10,
+    translated_lines: 7,
+    hook_installed: false,
+  }
+  const partialTask: TaskItem = {
+    id: 'task_partial_1',
+    type: 'translate',
+    title: '一键全自动流水线 · DemoVN',
+    project_id: 'p1',
+    status: 'done',
+    progress: { phase: 'done', percent: 100 },
+    result: {
+      partial_failure: true,
+      mount_status: 'skipped_on_failure',
+      stages: {
+        translate: { reused: 3, translated: 4, failed: 2, skipped: 1, partial_failure: true },
+        mount_skipped: 'partial_failure_policy',
+      },
+    },
+  }
+
+  const app = useAppStore()
+  vi.spyOn(app, 'refreshProjects').mockResolvedValue()
+  vi.spyOn(app, 'refreshStatus').mockResolvedValue()
+  app.tasks = [partialTask]
+
+  mocks.startAutoPipeline.mockResolvedValue({ task_id: 'task_partial_1' })
+  mocks.startRetranslate.mockResolvedValue({ task_id: 'task_retry_2' })
+  mocks.mountProject.mockResolvedValue({ result: { installed: true }, project: { ...project, hook_installed: true } })
+  mocks.subscribeTaskStream.mockImplementation((_tid, _onUpd, onDone) => {
+    onDone?.(partialTask)
+    return () => {}
+  })
+
+  // 1) TabPipeline：默认 mount_on_partial_failure=false，完成后展示四项统计、挂载状态与重试/继续挂载按钮
+  const wPipe = mount(TabPipeline, { props: { project } })
+  await wPipe.findAll('button').find((b) => b.text().includes('一键全自动流水线'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.startAutoPipeline).toHaveBeenCalledWith('p1', { mount_on_partial_failure: false })
+
+  for (const expected of ['部分失败', '复用 3', '新增 4', '失败 2', '跳过 1', '因失败暂停挂载']) {
+    expect(wPipe.text()).toContain(expected)
+  }
+
+  await wPipe.findAll('button').find((b) => b.text().includes('仅重试失败项'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.startRetranslate).toHaveBeenCalledWith('p1', 'failed')
+
+  await wPipe.findAll('button').find((b) => b.text().includes('继续挂载'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.mountProject).toHaveBeenCalledWith('p1')
+  wPipe.unmount()
+
+  // 2) TasksView：同一任务展示完全一致的指标与操作按钮
+  const wTasks = mount(TasksView)
+  await flushPromises()
+  for (const expected of ['部分失败', '复用 3', '新增 4', '失败 2', '跳过 1', '因失败暂停挂载']) {
+    expect(wTasks.text()).toContain(expected)
+  }
+  await wTasks.findAll('button').find((b) => b.text().includes('仅重试失败项'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.startRetranslate).toHaveBeenCalledTimes(2)
+  wTasks.unmount()
+})

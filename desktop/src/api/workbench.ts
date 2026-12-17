@@ -59,6 +59,17 @@ export function startTranslate(projectId: string, body: Record<string, unknown> 
   )
 }
 
+export function startRetranslate(
+  projectId: string,
+  source: 'failed' | 'qa' | 'google' = 'failed',
+  extra: Record<string, unknown> = {}
+) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/retranslate`,
+    { method: 'POST', body: JSON.stringify({ source, ...extra }) }
+  )
+}
+
 export function startAutoPipeline(projectId: string, body: Record<string, unknown> = {}) {
   return apiRequest<{ task_id: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/auto-pipeline`,

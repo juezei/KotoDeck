@@ -13,7 +13,7 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from core.common import TOKEN_RE, detect_source_lang, google_translate, load_json, save_json, validate
+from core.common import TOKEN_RE, detect_source_lang, google_translate, load_json, save_json, unique_source_texts, validate
 from core.llm import NonRetryableHTTP, call_llm, call_llm_with_usage
 from core.rules import apply_post_rules, apply_pre_rules, load_rules
 from core.runtime_guard import (
@@ -318,11 +318,13 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     dc = load_json(proj.contexts_path, {"scenes": []})
     ui = load_json(proj.ui_path, {"items": []})
     cache = proj.load_cache()
+    all_sources = unique_source_texts(dc, ui)
     hints = Hints(load_json(proj.glossary_path, []), load_json(proj.terms_path, {}))
     name_locks = load_name_locks(proj)
     polished_path = os.path.join(proj.dir, "polished_keys.json")
     polish_all = bool(cfg.get("polish_all"))
     preserve_retranslate = bool(cfg.get("preserve_names_retranslate"))
+    is_retranslate = bool(cfg.get("retranslate"))
     if polish_all or preserve_retranslate:
         if cfg.get("reset_polish") and os.path.exists(polished_path):
             os.remove(polished_path)
@@ -330,12 +332,22 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         jobs = build_jobs(dc, ui, cache, cfg, done_set=polished_set)
     else:
         polished_set = set()
-        jobs = build_retranslate_jobs(cfg["retranslate"], cache, cfg) if cfg.get("retranslate") else build_jobs(dc, ui, cache, cfg)
+        jobs = build_retranslate_jobs(cfg["retranslate"], cache, cfg) if is_retranslate else build_jobs(dc, ui, cache, cfg)
     total_items = sum(j["size"] for j in jobs)
+    if is_retranslate:
+        reused_count, skipped_base = 0, 0
+    else:
+        skip_ref = polished_set if (polish_all or preserve_retranslate) else cache
+        reused_count = sum(1 for s in all_sources if s in skip_ref)
+        skipped_base = max(0, len(all_sources) - reused_count - total_items)
     if progress_cb:
         progress_cb({"phase": "start", "total_jobs": len(jobs), "total_items": total_items, "done_jobs": 0, "translated": 0, "failed": 0})
     if not jobs:
-        return {"translated": 0, "failed": 0, "google_fallback": 0, "cache_size": len(cache)}
+        return {
+            "translated": 0, "reused": reused_count, "failed": 0, "skipped": skipped_base,
+            "total_items": 0, "google_fallback": 0, "cache_size": len(cache),
+            "partial_failure": False, "all_failed": False, "cancelled": False,
+        }
 
     src_lang = (cfg.get("source_lang") or proj.meta.get("source_lang") or "auto").strip().lower()
     if src_lang == "auto":
@@ -396,9 +408,16 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             save_json(nc_path, {"conflicts": tr.name_conflicts})
         elif os.path.exists(nc_path):
             os.remove(nc_path)
+    was_cancelled = bool(stop_event and stop_event.is_set())
+    unprocessed = max(0, total_items - tr.translated - len(tr.failed))
+    skipped_total = skipped_base + unprocessed
+    all_failed = (tr.translated == 0) and (len(tr.failed) > 0 or bool(worker_errors))
     result_payload = {
         "translated": tr.translated,
+        "reused": reused_count,
         "failed": len(tr.failed),
+        "skipped": skipped_total,
+        "total_items": total_items,
         "google_fallback": len(tr.google_used),
         "cache_size": len(tr.cache),
         "source_lang": src_lang,
@@ -406,6 +425,8 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         "worker_errors": worker_errors,
         "name_conflicts": list(tr.name_conflicts),
         "partial_failure": bool(worker_errors or tr.failed or tr.name_conflicts),
+        "all_failed": all_failed,
+        "cancelled": was_cancelled,
         "provenance": provenance,
     }
     append_prompt_run_record(

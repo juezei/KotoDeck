@@ -16,9 +16,12 @@ import {
 import {
   extractProject,
   startAutoPipeline,
+  startRetranslate,
   startTranslate,
   subscribeTaskStream,
 } from '@/api/workbench'
+import { buildTaskCompletionReport } from '@/api/taskReport'
+import TaskReportSummary from '@/components/TaskReportSummary.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -31,9 +34,12 @@ const workMode = ref<'existing' | 'autonomous'>(
   props.project.translation_mode === 'pack_only' ? 'existing' : 'autonomous'
 )
 const busyStep = ref<string | null>(null)
+const mountOnPartialFailure = ref(false)
 const activeTask = ref<TaskItem | null>(null)
 const logs = ref<string[]>([])
 let unsub: (() => void) | null = null
+
+const activeReport = computed(() => buildTaskCompletionReport(activeTask.value))
 
 const totalLines = computed(() => Number(props.project.total_lines || 0))
 const translatedLines = computed(() => Number(props.project.translated_lines || 0))
@@ -135,10 +141,38 @@ async function handleToggleMount() {
 async function handleAutoPipeline() {
   busyStep.value = 'auto'
   try {
-    const res = await startAutoPipeline(props.project.id)
+    const res = await startAutoPipeline(props.project.id, {
+      mount_on_partial_failure: mountOnPartialFailure.value,
+    })
     watchTask(res.task_id, '一键全自动流水线')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动全自动流水线失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleRetryFailed() {
+  busyStep.value = 'retry'
+  try {
+    const res = await startRetranslate(props.project.id, 'failed')
+    watchTask(res.task_id, '仅重试失败项')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动失败重试失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleContinueMount() {
+  busyStep.value = 'mount'
+  try {
+    const res = await mountProject(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    appendLog('已手动完成挂载')
+    toast.success('已挂载汉化补丁')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '挂载失败')
   } finally {
     busyStep.value = null
   }
@@ -309,6 +343,10 @@ onBeforeUnmount(() => {
           <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
             自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载
           </p>
+          <label class="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+            <input v-model="mountOnPartialFailure" type="checkbox" />
+            <span>部分失败后仍自动挂载（取消勾选则在有失败句时暂停挂载，等待确认）</span>
+          </label>
         </div>
         <div class="flex items-center gap-2">
           <button
@@ -350,6 +388,16 @@ onBeforeUnmount(() => {
           />
         </div>
       </div>
+
+      <!-- 统一完成报告（与任务中心一致） -->
+      <TaskReportSummary
+        v-if="activeReport.hasReport"
+        :report="activeReport"
+        :retrying="busyStep === 'retry'"
+        :mounting="busyStep === 'mount'"
+        @retry-failed="handleRetryFailed"
+        @continue-mount="handleContinueMount"
+      />
 
       <!-- 实时滚动日志框 -->
       <div class="mt-4 h-44 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs leading-relaxed text-zinc-600 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-400">

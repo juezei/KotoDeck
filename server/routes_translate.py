@@ -427,6 +427,7 @@ def handle_project_translate_post(
                         auto_profiles=bool(body.get("auto_profiles", True)),
                         auto_terms=bool(body.get("auto_terms", True)),
                         auto_mount=bool(body.get("auto_mount", True)),
+                        mount_on_partial_failure=bool(body.get("mount_on_partial_failure", True)),
                         auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
                         capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
                         progress_cb=cb, stop_event=stop_ev,

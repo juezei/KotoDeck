@@ -32,6 +32,7 @@ def run_auto_pipeline(
     auto_profiles=True,
     auto_terms=True,
     auto_mount=True,
+    mount_on_partial_failure=True,
     auto_font=True,
     capture_missed=True,
     progress_cb=None,
@@ -42,7 +43,12 @@ def run_auto_pipeline(
     if not gdir or not os.path.isdir(gdir):
         raise ValueError("游戏目录不存在，请先确认游戏路径")
     ad = adapter or get_adapter(proj.meta.get("engine", "renpy"))
-    summary = {"partial_failure": False, "stages": {}}
+    summary = {"partial_failure": False, "cancelled": False, "mount_status": "not_mounted", "stages": {}}
+
+    def _cancelled_return():
+        summary["cancelled"] = True
+        summary["mount_status"] = "cancelled"
+        return summary
 
     def emit(stage, done, total, extra=None):
         if progress_cb:
@@ -51,13 +57,16 @@ def run_auto_pipeline(
                 payload.update(extra)
             progress_cb(payload)
 
+    if stop_event and stop_event.is_set():
+        return _cancelled_return()
+
     # 1. 静态提取
     need_extract = force_extract or not os.path.isfile(proj.contexts_path)
     if need_extract:
         emit("extract", 0, 5)
         summary["stages"]["extract"] = ad.extract(proj, gdir)
     if stop_event and stop_event.is_set():
-        return summary
+        return _cancelled_return()
 
     has_llm = _has_llm(cfg)
     # 2. 自动生成空白角色人设卡
@@ -70,7 +79,7 @@ def run_auto_pipeline(
             except Exception as e:
                 summary["stages"]["profiles_error"] = str(e)[:160]
     if stop_event and stop_event.is_set():
-        return summary
+        return _cancelled_return()
 
     # 3. 自动抽取高频术语
     if auto_terms and has_llm:
@@ -82,7 +91,7 @@ def run_auto_pipeline(
             except Exception as e:
                 summary["stages"]["terms_error"] = str(e)[:160]
     if stop_event and stop_event.is_set():
-        return summary
+        return _cancelled_return()
 
     # 4. 增量上下文精翻
     emit("translate", 3, 5)
@@ -91,8 +100,9 @@ def run_auto_pipeline(
     )
     summary["stages"]["translate"] = tr_res
     if stop_event and stop_event.is_set():
-        return summary
+        return _cancelled_return()
 
+    tr_has_failure = False
     if isinstance(tr_res, dict):
         tr_done = int(tr_res.get("translated") or 0)
         tr_failed = int(tr_res.get("failed") or 0)
@@ -101,17 +111,27 @@ def run_auto_pipeline(
             raise RuntimeError(f"翻译全部失败（失败 {tr_failed} 句，异常 {tr_werr} 批）")
         if tr_res.get("partial_failure") or tr_failed > 0 or tr_werr > 0:
             summary["partial_failure"] = True
+            tr_has_failure = True
 
-    # 5. 一键挂载
+    # 5. 一键挂载（支持部分失败后是否继续挂载的明确选择）
     if auto_mount:
-        emit("mount", 4, 5)
-        try:
-            summary["stages"]["mount"] = _mount_adapter(
-                ad, proj, gdir, capture_missed=capture_missed, auto_font=auto_font
-            )
-        except Exception as exc:
-            summary["stages"]["mount_error"] = str(exc)[:240]
-            summary["partial_failure"] = True
+        if tr_has_failure and not mount_on_partial_failure:
+            summary["stages"]["mount_skipped"] = "partial_failure_policy"
+            summary["mount_status"] = "skipped_on_failure"
+        else:
+            emit("mount", 4, 5)
+            try:
+                mount_res = _mount_adapter(
+                    ad, proj, gdir, capture_missed=capture_missed, auto_font=auto_font
+                )
+                summary["stages"]["mount"] = mount_res
+                summary["mount_status"] = (
+                    "skipped" if isinstance(mount_res, dict) and mount_res.get("skipped") else "mounted"
+                )
+            except Exception as exc:
+                summary["stages"]["mount_error"] = str(exc)[:240]
+                summary["mount_status"] = "failed"
+                summary["partial_failure"] = True
     emit("done", 5, 5)
     return summary
 

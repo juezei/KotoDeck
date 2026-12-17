@@ -78,7 +78,9 @@ function taskOutcome(t: TaskItem) {
   const result = (t.result ?? {}) as Record<string, unknown>
   const pipeline = (result.pipeline ?? result) as Record<string, unknown>
   const stages = pipeline.stages as Record<string, unknown> | undefined
-  const translation = stages?.translate as Record<string, unknown> | undefined
+  const translation = (stages?.translate ?? (typeof result.failed === 'number' ? result : undefined)) as
+    | Record<string, unknown>
+    | undefined
   const saves = result.migrated_saves as Record<string, unknown> | undefined
   const errors: string[] = []
   if (saves?.error) errors.push(`存档迁移失败：${saves.error}`)
