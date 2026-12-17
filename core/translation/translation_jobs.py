@@ -37,21 +37,33 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
     ui_bs = cfg.get("ui_batch_size", 40)
     short_freq = cfg.get("short_freq", 5)
     skip_set = cache if done_set is None else done_set
+    scope_scenes = set(cfg.get("scope_scenes") or [])
+    scope_sources = set(cfg.get("scope_sources") or [])
+    in_scope = lambda txt: (not scope_sources) or (txt in scope_sources)
 
     freq, owner = Counter(), {}
     for sc in dc.get("scenes", []):
+        sid = sc.get("scene_id") or sc.get("id") or ""
+        if scope_scenes and sid not in scope_scenes:
+            continue
         for e in sc.get("entries", []):
-            freq[e["text"]] += 1
-            owner.setdefault(e["text"], e["id"])
-    for x in ui.get("items", []):
-        owner.setdefault(x["text"], x["id"])
+            if in_scope(e["text"]):
+                freq[e["text"]] += 1
+                owner.setdefault(e["text"], e["id"])
+    if not scope_scenes:
+        for x in ui.get("items", []):
+            if in_scope(x["text"]):
+                owner.setdefault(x["text"], x["id"])
 
     short_pool = [t for t, c in freq.items() if short_freq > 0 and c >= short_freq and t not in skip_set and _is_short(t)]
     short_set = set(short_pool)
-    need = lambda e: e["text"] not in skip_set and e["text"] not in short_set and owner[e["text"]] == e["id"]
+    need = lambda e: in_scope(e["text"]) and e["text"] not in skip_set and e["text"] not in short_set and owner.get(e["text"]) == e["id"]
     jobs = [{"kind": "short_common", "label": f"short_{k}", "items": short_pool[k:k + ui_bs]}
             for k in range(0, len(short_pool), ui_bs)]
     for sc in dc.get("scenes", []):
+        sid = sc.get("scene_id") or sc.get("id") or ""
+        if scope_scenes and sid not in scope_scenes:
+            continue
         batches = []
         for br, seg in _split_branches(sc.get("entries", [])):
             i = 0
@@ -69,8 +81,8 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
                     batches.append({"branch": br, "seg": seg, "start": i, "end": j, "pending": pend})
                 i = j
         if batches:
-            jobs.append({"kind": "scene", "label": sc["scene_id"], "batches": batches})
-    if not cfg.get("skip_ui"):
+            jobs.append({"kind": "scene", "label": sid, "batches": batches})
+    if not cfg.get("skip_ui") and not scope_scenes:
         by_file = {}
         for x in ui.get("items", []):
             if need(x):

@@ -1,4 +1,5 @@
 """Per-job prompt construction and contextual translation dispatch."""
+from .name_enforcement import build_locked_name_hints
 from .translation_jobs import _speaker_label
 
 
@@ -27,30 +28,37 @@ class TranslationWorker:
                         "scope": "dialogue" if spk else "narration",
                     }
                     if row["id"] in b["pending"] and not self.is_done(row["text"]):
-                        if not self.polish_all:
-                            ctx_hit = self.proj.resolve_cached(
-                                row["text"], speaker=spk, scene_id=job["label"],
-                                prev_src=prev_s, next_src=next_s,
-                                engine=self.engine or "", source_lang=self.source_lang,
-                            )
+                        ctx_hit = self.proj.resolve_cached(
+                            row["text"], speaker=spk, scene_id=job["label"],
+                            prev_src=prev_s, next_src=next_s,
+                            engine=self.engine or "", source_lang=self.source_lang,
+                        )
+                        if self.preserve_names_retranslate:
+                            if ctx_hit and ctx_hit.get("tier") == "context_locked":
+                                self.commit({row["text"]: ctx_hit["dst"]}, source=ctx_hit.get("source", "manual"))
+                                continue
+                        elif not self.polish_all:
                             if ctx_hit and ctx_hit.get("tier") in ("context_locked", "context_auto"):
                                 self.commit({row["text"]: ctx_hit["dst"]}, source=ctx_hit.get("source", "llm"))
                                 continue
                         k = str(len(items) + 1)
                         it = {"key": k, "src": row["text"], "_ctx": ctx_meta}
-                        if self.polish_all and self.get(row["text"]):
+                        include_old = self.polish_all or (self.preserve_names_retranslate and self.keep_old_style)
+                        if include_old and self.get(row["text"]):
                             it["old_dst"] = self.get(row["text"])
                         items.append(it)
                         i2k[row["id"]] = k
                 if not items:
                     continue
                 chars, terms = self.hints.build(hist + win + nxt)
-                def _bp(ak, fb, hist=hist, win=win, nxt=nxt, b=b, i2k=i2k, chars=chars, terms=terms, items=items):
+                locked_names = build_locked_name_hints(hist + win + nxt, self.name_locks, engine=self.engine)
+                def _bp(ak, fb, hist=hist, win=win, nxt=nxt, b=b, i2k=i2k, chars=chars, terms=terms, locked_names=locked_names, items=items):
                     p = {"scene": job["label"]}
                     if b["branch"]: p["branch"] = b["branch"]
                     if chars: p["characters"] = chars
                     if terms: p["terms"] = terms
-                    if hist: p["previous_lines"] = [{"speaker": _speaker_label(h), "src": h["text"], "dst": self.get(h["text"]) or ""} for h in hist]
+                    if locked_names: p["locked_names"] = locked_names
+                    if hist: p["previous_lines"] = [{"speaker": _speaker_label(h), "src": h["text"], "dst": self.get_context_ref(h["text"])} for h in hist]
                     old_map = {x["key"]: x.get("old_dst", "") for x in items}
                     pre_map = {x["key"]: x.get("_pre_src", x["src"]) for x in items}
                     lines = []
@@ -61,23 +69,26 @@ class TranslationWorker:
                             d["src"] = pre_map.get(k, r["text"])
                             if old_map.get(k): d["old_dst"] = old_map[k]
                             if k in fb: d["last_error"] = fb[k]
-                        elif self.get(r["text"]):
-                            d["dst"] = self.get(r["text"])
+                        else:
+                            ref_dst = self.get_context_ref(r["text"])
+                            if ref_dst:
+                                d["dst"] = ref_dst
                         lines.append(d)
                     p["lines"] = lines
                     if nxt: p["next_lines"] = [{"speaker": _speaker_label(x), "src": x["text"]} for x in nxt]
                     return p
-                sess_key = (job["label"], "polish" if self.polish_all else "translate")
+                sess_key = (job["label"], "retranslate_names" if self.preserve_names_retranslate else ("polish" if self.polish_all else "translate"))
                 self._translate_items(items, _bp, session_key=sess_key, batch_span=(s, e))
         else:
             if not self._slot():
                 return
+            include_old = self.polish_all or (self.preserve_names_retranslate and self.keep_old_style)
             if kind == "short_common":
                 items = []
                 for i, s in enumerate(job["items"]):
                     if not self.is_done(s):
                         it = {"key": str(len(items) + 1), "src": s}
-                        if self.polish_all and self.get(s): it["old_dst"] = self.get(s)
+                        if include_old and self.get(s): it["old_dst"] = self.get(s)
                         items.append(it)
                 cat = "高频通用短句：请给出多场景通用的中性译法"
             elif kind == "retranslate":
@@ -88,13 +99,14 @@ class TranslationWorker:
                 for x in job["items"]:
                     if not self.is_done(x["text"]):
                         it = {"key": str(len(items) + 1), "src": x["text"], "type": x.get("type", "ui"), "_ctx": {"scope": "ui", "scene_id": job["label"]}}
-                        if self.polish_all and self.get(x["text"]): it["old_dst"] = self.get(x["text"])
+                        if include_old and self.get(x["text"]): it["old_dst"] = self.get(x["text"])
                         items.append(it)
                 cat = f"游戏界面 / 按钮 / 提示 ({job['label']})"
             if not items:
                 return
             chars, terms = self.hints.build([{"text": it["src"]} for it in items])
-            def _bp2(ak, fb, items=items, chars=chars, terms=terms, cat=cat):
+            locked_names = build_locked_name_hints([{"text": it["src"]} for it in items], self.name_locks, engine=self.engine)
+            def _bp2(ak, fb, items=items, chars=chars, terms=terms, locked_names=locked_names, cat=cat):
                 lines = []
                 for it in items:
                     if it["key"] not in ak: continue
@@ -107,5 +119,6 @@ class TranslationWorker:
                 p = {"category": cat, "lines": lines}
                 if chars: p["characters"] = chars
                 if terms: p["terms"] = terms
+                if locked_names: p["locked_names"] = locked_names
                 return p
             self._translate_items(items, _bp2)

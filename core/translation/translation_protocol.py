@@ -45,7 +45,7 @@ def is_refusal_text(text) -> bool:
     return isinstance(text, str) and bool(REFUSAL_RE.search(text))
 
 
-def build_system_prompt(cfg, source_lang="en") -> str:
+def build_system_prompt(cfg, source_lang="en", *, has_locked_names: bool = False) -> str:
     preset = (cfg.get("prompt_preset") or "").strip().lower()
     model_low = (cfg.get("model") or "").strip().lower()
     if preset == "sakura" or "sakura" in model_low:
@@ -60,6 +60,9 @@ def build_system_prompt(cfg, source_lang="en") -> str:
             base,
             flags=re.M,
         )
+    if has_locked_names:
+        from core.translation.name_enforcement import NAME_LOCK_PROMPT_RULE
+        base += NAME_LOCK_PROMPT_RULE
     extra = (cfg.get("custom_prompt") or "").strip()
     return f"{base}\n\n补充风格要求：\n{extra}" if extra else base
 

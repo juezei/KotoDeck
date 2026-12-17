@@ -7,9 +7,19 @@ class TranslationCacheMixin:
         with self.lock:
             return self.cache.get(src)
 
+    def get_context_ref(self, src):
+        """获取上下文参考译文：保留旧人名重译且不沿用旧文风时，绝不引用旧机翻正文。"""
+        with self.lock:
+            if getattr(self, "preserve_names_retranslate", False) and not getattr(self, "keep_old_style", False):
+                if src not in self.polished_set:
+                    return ""
+            return self.cache.get(src) or ""
+
     def is_done(self, src):
         with self.lock:
-            return (src in self.polished_set) if self.polish_all else (src in self.cache)
+            if self.polish_all or getattr(self, "preserve_names_retranslate", False):
+                return src in self.polished_set
+            return src in self.cache
 
     def commit(self, mapping, source="llm", ctx_items=None):
         with self.lock:
@@ -21,7 +31,7 @@ class TranslationCacheMixin:
                     row.setdefault("source", source)
                     row.setdefault("status", "auto")
                     self._dirty_ctx.append(row)
-            if self.polish_all:
+            if self.polish_all or getattr(self, "preserve_names_retranslate", False):
                 self.polished_set.update(mapping.keys())
             self.translated += len(mapping)
             self.unsaved += len(mapping)
@@ -41,7 +51,7 @@ class TranslationCacheMixin:
         if self._dirty_ctx:
             self.proj.update_context_cache(self._dirty_ctx, respect_locked=True)
             self._dirty_ctx.clear()
-        if self.polish_all:
+        if self.polish_all or getattr(self, "preserve_names_retranslate", False):
             save_json(self.polished_path, sorted(self.polished_set))
         self.unsaved = 0
 

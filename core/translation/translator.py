@@ -46,6 +46,8 @@ from core.runtime_translator import (
     translate_runtime_texts as _rt_translate_runtime_texts,
 )
 
+from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
+from .name_locks import load_name_locks, name_conflicts_path
 from .translation_jobs import (
     _TranslationSession, _speaker_label, _split_branches, _is_short, build_jobs, build_retranslate_jobs,
 )
@@ -54,12 +56,15 @@ from .translation_worker import TranslationWorker
 
 
 class Translator(TranslationWorker, TranslationCacheMixin):
-    def __init__(self, proj, cfg, cache, hints, stop_event=None, polished_set=None, source_lang="en", rules=None):
+    def __init__(self, proj, cfg, cache, hints, stop_event=None, polished_set=None, source_lang="en", rules=None, name_locks=None):
         self.proj, self.cfg, self.cache, self.hints = proj, cfg, cache, hints
         self.engine = (proj.meta.get("engine") or "").strip().lower() or None
         self.source_lang = (source_lang or cfg.get("source_lang") or "en").strip().lower()
         self.rules = rules if rules is not None else load_rules(proj)
         self.polish_all = bool(cfg.get("polish_all"))
+        self.preserve_names_retranslate = bool(cfg.get("preserve_names_retranslate"))
+        self.keep_old_style = bool(cfg.get("keep_old_style", False))
+        self.name_locks = list(name_locks) if name_locks is not None else load_name_locks(proj)
         self.polished_set = polished_set if polished_set is not None else set()
         self.polished_path = os.path.join(proj.dir, "polished_keys.json")
         self.lock = threading.Lock()
@@ -68,6 +73,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
         self._dirty = {}
         self._dirty_ctx = []
         self.failed, self.google_used = {}, {}
+        self.name_conflicts = []
         self.failure_stats = {}
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
         cm = str(cfg.get("context_mode") or "window").strip().lower()
@@ -116,7 +122,9 @@ class Translator(TranslationWorker, TranslationCacheMixin):
 
     def _translate_items(self, items, build_payload, session_key=None, batch_span=None):
         pending, fb, reasons = list(items), {}, {}
+        last_name_conflicts = {}
         dnt_map = {}
+        has_locks = any(r.get("locked", True) for r in self.name_locks)
         for it in items:
             pre_txt, saved_dnt = apply_pre_rules(it["src"], self.rules, context=it.get("_ctx"))
             it["_pre_src"] = pre_txt
@@ -137,7 +145,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 req_exc = None
                 raw_out = ""
                 user_content = json.dumps(build_payload({it["key"] for it in chunk}, fb), ensure_ascii=False, indent=1)
-                sys_prompt = build_system_prompt(self.cfg, self.source_lang)
+                sys_prompt = build_system_prompt(self.cfg, self.source_lang, has_locked_names=has_locks)
                 if use_xml_protocol:
                     sys_prompt += XML_FALLBACK_INSTRUCTION
                 try:
@@ -182,11 +190,20 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                         chunk_had_token_err = True
                         fb[key] = reasons[key] = err
                         nxt.append(it)
-                    else:
-                        ok[src] = dst
-                        ci = self._make_ctx_item(it, dst)
-                        if ci:
-                            ok_ctx.append(ci)
+                        continue
+                    n_confs = check_locked_names_in_line(
+                        src, dst, self.name_locks, engine=self.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")
+                    ) if has_locks else []
+                    if n_confs:
+                        last_name_conflicts[key] = n_confs
+                        fb[key] = reasons[key] = format_name_conflict_feedback(n_confs)
+                        nxt.append(it)
+                        continue
+                    last_name_conflicts.pop(key, None)
+                    ok[src] = dst
+                    ci = self._make_ctx_item(it, dst)
+                    if ci:
+                        ok_ctx.append(ci)
                 if ok:
                     self.commit(ok, ctx_items=ok_ctx)
                 chunk_all_ok = (len(ok) == len(chunk)) and not req_exc
@@ -212,7 +229,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
             still_fb, fb_ok, fb_ctx = [], {}, []
             try:
                 msgs_fb = [
-                    {"role": "system", "content": build_system_prompt(fb_cfg, self.source_lang)},
+                    {"role": "system", "content": build_system_prompt(fb_cfg, self.source_lang, has_locked_names=has_locks)},
                     {"role": "user", "content": json.dumps(build_payload({it["key"] for it in pending}, fb), ensure_ascii=False, indent=1)},
                 ]
                 from core.translation.prompt_registry import tracked_call, resolve_prompt_kind
@@ -234,11 +251,18 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                     if src == src.strip():
                         dst = dst.strip()
                     if not validate(src, dst, engine=self.engine, source_lang=self.source_lang):
-                        fb_ok[src] = dst
-                        ci = self._make_ctx_item(it, dst)
-                        if ci:
-                            fb_ctx.append(ci)
-                        continue
+                        fb_confs = check_locked_names_in_line(
+                            src, dst, self.name_locks, engine=self.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")
+                        ) if has_locks else []
+                        if not fb_confs:
+                            last_name_conflicts.pop(key, None)
+                            fb_ok[src] = dst
+                            ci = self._make_ctx_item(it, dst)
+                            if ci:
+                                fb_ctx.append(ci)
+                            continue
+                        last_name_conflicts[key] = fb_confs
+                        reasons[key] = format_name_conflict_feedback(fb_confs)
                 still_fb.append(it)
             if fb_ok:
                 self.commit(fb_ok, source="llm_fallback", ctx_items=fb_ctx)
@@ -253,7 +277,15 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                         raw_g = google_translate(pre_src, engine=self.engine, source_lang=self.source_lang)
                         dst = apply_post_rules(raw_g, self.rules, dnt_map.get(it["key"]), context=it.get("_ctx"))
                         g_err = validate(src, dst, engine=self.engine, source_lang=self.source_lang)
+                        if not g_err and has_locks:
+                            g_confs = check_locked_names_in_line(
+                                src, dst, self.name_locks, engine=self.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")
+                            )
+                            if g_confs:
+                                last_name_conflicts[it["key"]] = g_confs
+                                g_err = format_name_conflict_feedback(g_confs)
                         if not g_err:
+                            last_name_conflicts.pop(it["key"], None)
                             break
                     except Exception as e:
                         g_err = f"Google 兜底失败：{e}"[:120]
@@ -275,6 +307,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
             with self.lock:
                 for it in pending:
                     self.failed[it["src"]] = reasons.get(it["key"], "未完成")
+                    if it["key"] in last_name_conflicts:
+                        self.name_conflicts.extend(last_name_conflicts[it["key"]])
 
 
 _LOGGER = logging.getLogger("kotodeck.translator")
@@ -285,9 +319,11 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     ui = load_json(proj.ui_path, {"items": []})
     cache = proj.load_cache()
     hints = Hints(load_json(proj.glossary_path, []), load_json(proj.terms_path, {}))
+    name_locks = load_name_locks(proj)
     polished_path = os.path.join(proj.dir, "polished_keys.json")
     polish_all = bool(cfg.get("polish_all"))
-    if polish_all:
+    preserve_retranslate = bool(cfg.get("preserve_names_retranslate"))
+    if polish_all or preserve_retranslate:
         if cfg.get("reset_polish") and os.path.exists(polished_path):
             os.remove(polished_path)
         polished_set = set(load_json(polished_path, [])) | proj.get_locked_keys()
@@ -311,7 +347,10 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     from core.translation.prompt_registry import append_prompt_run_record, build_run_provenance
     provenance = build_run_provenance(proj, cfg, source_lang=src_lang)
 
-    tr = Translator(proj, cfg, cache, hints, stop_event=stop_event, polished_set=polished_set, source_lang=src_lang, rules=rules)
+    tr = Translator(
+        proj, cfg, cache, hints, stop_event=stop_event, polished_set=polished_set,
+        source_lang=src_lang, rules=rules, name_locks=name_locks,
+    )
     pool = ThreadPoolExecutor(max_workers=cfg.get("workers", 4))
     done = 0
     worker_errors = []
@@ -352,6 +391,11 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             save_json(proj.failed_path, tr.failed)
         elif os.path.exists(proj.failed_path):
             os.remove(proj.failed_path)
+        nc_path = name_conflicts_path(proj)
+        if tr.name_conflicts:
+            save_json(nc_path, {"conflicts": tr.name_conflicts})
+        elif os.path.exists(nc_path):
+            os.remove(nc_path)
     result_payload = {
         "translated": tr.translated,
         "failed": len(tr.failed),
@@ -360,7 +404,8 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         "source_lang": src_lang,
         "usage": dict(tr.usage),
         "worker_errors": worker_errors,
-        "partial_failure": bool(worker_errors or tr.failed),
+        "name_conflicts": list(tr.name_conflicts),
+        "partial_failure": bool(worker_errors or tr.failed or tr.name_conflicts),
         "provenance": provenance,
     }
     append_prompt_run_record(
