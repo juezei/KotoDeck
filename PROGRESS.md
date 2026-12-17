@@ -7,10 +7,10 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.10.0-beta.4`（GitHub Pre-release 已正式发布，Tag `v0.10.0-beta.4` / Commit `a31ac36`；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+- **当前基线版本**：`v0.10.0-beta.5`（含 Ren'Py 8.x `.rpa` Pickle v5 提取修复，暂未打 tag 发版；上一正式预发布 `v0.10.0-beta.4` / Commit `a31ac36`；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，175 项 Python、20 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，178 项 Python、20 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -71,6 +71,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · 版本升级至 0.10.0-beta.5（纳入 Ren'Py `.rpa` Pickle v5 修复）
+- 纳入 Commit `d5ae23d` 的 Ren'Py `rpyc_reader.py` 修复（支持 Pickle v5 `defaultdict`、`OrderedDict`、`RevertableDict/List/Set` 与 `PyExpr`，并完成外部 Ren'Py 8.x `.rpa` 与 RPG Maker MZ 真实副本沙盒卸载零残留校验）。
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.5` 并完成发版前检查（暂未创建或推送标签）。
 
 ### 2026-12-17 · `v0.10.0-beta.4` 正式发布（GitHub Pre-release）
 - 修复 `scripts/verify_release.py` 中 `_assert_user_data_preserved()` 对 `meta.json` 的校验逻辑（兼容桌面端启动时正常的 schema v2 迁移与缩进重写，仍严格拦截文件丢失、非法 JSON 与字段篡改），补充单测至 `tests/test_release_verification.py`（Commit `a31ac36`）。
