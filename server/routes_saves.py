@@ -4,11 +4,13 @@ import urllib.parse
 
 from core.project import Project
 from core.saves import (
+    SaveRestoreError,
     create_backup,
     delete_backup,
     get_vault_dir,
     list_backups,
     make_cloud_backend,
+    preview_restore_backup,
     restore_backup,
     sync_cloud,
 )
@@ -43,6 +45,26 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
         handler._send_json(200, {"backup": meta})
         return True
 
+    if path == "/api/saves/restore-preview":
+        snap_id = (body.get("snap_id") or "").strip()
+        tpid = (body.get("target_project_id") or "").strip()
+        if not snap_id or not tpid:
+            handler._send_json(400, {"error": "缺少快照 ID 或目标游戏"})
+            return True
+        st = load_settings_fn()
+        try:
+            prev = preview_restore_backup(
+                st.get("save_backup_dir"),
+                snap_id,
+                Project(tpid),
+                target_dir=body.get("target_dir", ""),
+                mode=(body.get("mode") or "merge").strip(),
+            )
+            handler._send_json(200, {"preview": prev})
+        except (ValueError, SaveRestoreError) as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
     if path == "/api/saves/restore":
         snap_id = (body.get("snap_id") or "").strip()
         tpid = (body.get("target_project_id") or "").strip()
@@ -50,14 +72,25 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
             handler._send_json(400, {"error": "缺少快照 ID 或目标游戏"})
             return True
         st = load_settings_fn()
-        res = restore_backup(
-            st.get("save_backup_dir"),
-            snap_id,
-            Project(tpid),
-            target_dir=body.get("target_dir", ""),
-            safety_backup=bool(body.get("safety_backup", True)),
-        )
-        handler._send_json(200, {"result": res})
+        try:
+            res = restore_backup(
+                st.get("save_backup_dir"),
+                snap_id,
+                Project(tpid),
+                target_dir=body.get("target_dir", ""),
+                safety_backup=bool(body.get("safety_backup", True)),
+                mode=(body.get("mode") or "merge").strip(),
+                confirm_replace=body.get("confirm_replace") is True,
+            )
+            handler._send_json(200, {"result": res})
+        except SaveRestoreError as e:
+            handler._send_json(400, {
+                "error": str(e),
+                "safety_backup": e.safety_backup,
+                "rolled_back": e.rolled_back,
+            })
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
         return True
 
     if path == "/api/saves/delete":

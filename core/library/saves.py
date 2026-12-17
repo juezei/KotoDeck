@@ -8,6 +8,7 @@ import zipfile
 
 from core.common import PROJECTS_DIR
 from .save_detection import _dir_stats, _renpy_save_directory_name, _unity_app_info, detect_save_dirs
+from .save_restore import SaveRestoreError, execute_safe_restore, inspect_save_archive, preview_restore_plan
 from .cloud_storage import CloudStorageBackend, WebDAVBackend, _safe_game_folder, make_cloud_backend
 from .translation_bundle import TRANSLATION_BUNDLE_NAME, _apply_translation_bundle, _pack_translation_bundle
 
@@ -112,55 +113,42 @@ def _find_snap_zip(vault_dir, snap_id):
     return ""
 
 
-def restore_backup(vault_dir, snap_id, target_proj, target_dir="", safety_backup=True):
-    """恢复快照到目标游戏存档目录（支持跨版本迁移），默认先对目标现有存档做安全备份。"""
+def preview_restore_backup(vault_dir, snap_id, target_proj, target_dir="", mode="merge"):
+    """只读预览快照恢复影响：校验压缩包完整性，并列明新增、覆盖及完整替换时将删除的文件。"""
     zp = _find_snap_zip(vault_dir, snap_id)
     if not zp:
         raise ValueError(f"未找到存档快照：{snap_id}")
+    return preview_restore_plan(zp, target_proj, target_dir=target_dir, mode=mode)
 
-    dst = (target_dir or "").strip()
-    if not dst:
-        det = detect_save_dirs(target_proj)
-        dst = det["primary"]
-    if not dst:
-        raise ValueError("未找到目标游戏存档目录，请先手动指定")
 
-    os.makedirs(dst, exist_ok=True)
-    safety_snap = None
-    if safety_backup:
-        cnt, _ = _dir_stats(dst)
-        if cnt > 0:
-            safety_snap = create_backup(
-                target_proj, vault_dir, save_dir=dst,
-                note="恢复前自动安全备份", auto=True,
-            )
-
-    dst_real = os.path.realpath(dst)
-    restored = 0
-    with zipfile.ZipFile(zp, "r") as zf:
-        for info in zf.infolist():
-            if not info.filename.startswith("files/") or info.is_dir():
-                continue
-            rel = info.filename[len("files/"):].replace("\\", "/")
-            parts = [p for p in rel.split("/") if p]
-            if not parts or rel.startswith("/") or any(p in (".", "..") or ":" in p for p in parts):
-                continue
-            out_path = os.path.join(dst_real, *parts)
-            out_real = os.path.realpath(out_path)
-            try:
-                if os.path.commonpath([dst_real, out_real]) != dst_real:
-                    continue
-            except ValueError:
-                continue
-            os.makedirs(os.path.dirname(out_real), exist_ok=True)
-            with zf.open(info, "r") as src_f, open(out_real, "wb") as dst_f:
-                dst_f.write(src_f.read())
-            restored += 1
-    return {
-        "restored_files": restored,
-        "target_dir": os.path.abspath(dst),
-        "safety_backup": safety_snap["id"] if safety_snap else "",
-    }
+def restore_backup(
+    vault_dir,
+    snap_id,
+    target_proj,
+    target_dir="",
+    safety_backup=True,
+    *,
+    mode="merge",
+    confirm_replace=False,
+    disk_usage_fn=None,
+    step_hook=None,
+):
+    """安全可回滚恢复快照到目标游戏存档目录（默认合并语义，完整替换需显式确认）。"""
+    zp = _find_snap_zip(vault_dir, snap_id)
+    if not zp:
+        raise ValueError(f"未找到存档快照：{snap_id}")
+    return execute_safe_restore(
+        vault_dir,
+        zp,
+        target_proj,
+        target_dir=target_dir,
+        safety_backup=safety_backup,
+        mode=mode,
+        confirm_replace=confirm_replace,
+        create_backup_fn=create_backup,
+        disk_usage_fn=disk_usage_fn,
+        step_hook=step_hook,
+    )
 
 
 def delete_backup(vault_dir, snap_id):

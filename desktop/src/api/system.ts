@@ -110,10 +110,51 @@ export function createSaveBackup(projectId: string, note = '', saveDir = '') {
   })
 }
 
-export function restoreSaveBackup(snapId: string, targetProjectId: string) {
+export interface SaveRestorePreview {
+  mode: 'merge' | 'replace'
+  target_dir: string
+  total_files: number
+  total_bytes: number
+  unsafe_skipped: number
+  existing_files: number
+  will_add: string[]
+  will_overwrite: string[]
+  will_delete: string[]
+  requires_confirm: boolean
+}
+
+export function previewSaveRestore(
+  snapId: string,
+  targetProjectId: string,
+  mode: 'merge' | 'replace' = 'merge',
+  targetDir = ''
+) {
+  return apiRequest<{ preview: SaveRestorePreview }>('/api/saves/restore-preview', {
+    method: 'POST',
+    body: JSON.stringify({
+      snap_id: snapId,
+      target_project_id: targetProjectId,
+      target_dir: targetDir,
+      mode,
+    }),
+  })
+}
+
+export function restoreSaveBackup(
+  snapId: string,
+  targetProjectId: string,
+  options: { mode?: 'merge' | 'replace'; confirm_replace?: boolean; target_dir?: string; safety_backup?: boolean } = {}
+) {
   return apiRequest<{ result: Record<string, unknown> }>('/api/saves/restore', {
     method: 'POST',
-    body: JSON.stringify({ snap_id: snapId, target_project_id: targetProjectId, safety_backup: true }),
+    body: JSON.stringify({
+      snap_id: snapId,
+      target_project_id: targetProjectId,
+      target_dir: options.target_dir || '',
+      safety_backup: options.safety_backup ?? true,
+      mode: options.mode || 'merge',
+      confirm_replace: options.confirm_replace === true,
+    }),
   })
 }
 

@@ -18,6 +18,7 @@ import {
   fetchProjectSaveDirs,
   fetchSaves,
   openSavesVault,
+  previewSaveRestore,
   restoreSaveBackup,
   syncSavesCloud,
   updateProjectSaveDir,
@@ -34,6 +35,7 @@ const allBackups = ref<SaveBackupItem[]>([])
 const vaultDir = ref('')
 const saveDirInput = ref('')
 const noteInput = ref('')
+const restoreMode = ref<'merge' | 'replace'>('merge')
 const loading = ref(false)
 const backingUp = ref(false)
 const syncing = ref(false)
@@ -130,15 +132,39 @@ async function handleBackup() {
 }
 
 async function handleRestore(snap: SaveBackupItem) {
-  const ok = await toast.confirm({
-    title: '还原存档快照',
-    message: `确定将快照「${snap.note || snap.id}」还原到游戏目录吗？\n（还原前会自动为当前存档创建一份安全备份）`,
-    confirmText: '确认还原',
-  })
-  if (!ok) return
+  const mode = restoreMode.value
   try {
-    await restoreSaveBackup(snap.id, snap.project_id)
-    toast.success('存档已成功还原')
+    const { preview } = await previewSaveRestore(snap.id, snap.project_id, mode, saveDirInput.value.trim())
+    const lines = [
+      `快照：${snap.note || snap.id}`,
+      `目标目录：${preview.target_dir}`,
+      `模式：${mode === 'replace' ? '完整替换（删除快照外文件）' : '合并还原（默认，保留其余现有文件）'}`,
+      `预计新增 ${preview.will_add.length} 个、覆盖 ${preview.will_overwrite.length} 个文件`,
+    ]
+    if (mode === 'replace' && preview.will_delete.length > 0) {
+      const sample = preview.will_delete.slice(0, 6).join('\n  - ')
+      const extra = preview.will_delete.length > 6 ? `\n  ...等共 ${preview.will_delete.length} 个文件` : ''
+      lines.push(`将删除以下现有文件：\n  - ${sample}${extra}`)
+    }
+    lines.push('（还原前会先在临时目录解压验证，并为当前存档创建安全备份；中途失败自动回滚）')
+
+    const ok = await toast.confirm({
+      title: mode === 'replace' ? '确认完整替换存档' : '确认合并还原存档',
+      message: lines.join('\n'),
+      confirmText: mode === 'replace' ? '备份并替换' : '确认还原',
+      danger: mode === 'replace' && preview.will_delete.length > 0,
+    })
+    if (!ok) return
+
+    const res = await restoreSaveBackup(snap.id, snap.project_id, {
+      mode,
+      confirm_replace: mode === 'replace',
+      target_dir: saveDirInput.value.trim(),
+      safety_backup: true,
+    })
+    restoreMode.value = 'merge'
+    const sb = String(res.result?.safety_backup || '')
+    toast.success(sb ? `存档还原成功（已保留安全备份：${sb}）` : '存档已成功还原')
     await loadAllBackups()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '还原失败')
@@ -296,6 +322,17 @@ onMounted(async () => {
 
         <!-- 本地快照表格 -->
         <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/70 px-4 py-2 text-xs dark:border-white/10 dark:bg-zinc-900/50">
+            <span class="text-zinc-500">还原模式：</span>
+            <select
+              v-model="restoreMode"
+              aria-label="存档还原模式"
+              class="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            >
+              <option value="merge">合并还原（默认，保留未覆盖文件）</option>
+              <option value="replace">完整替换（先预览将删除文件）</option>
+            </select>
+          </div>
           <div class="grid grid-cols-[150px_1fr_90px_130px] border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-400">
             <span>备份时间</span>
             <span>备注</span>
