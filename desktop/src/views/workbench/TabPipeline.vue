@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square, Us
 import type { ProjectSummary } from '@/api/client'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
 import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
+import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.vue'
 import {
   cancelTask,
   getTaskFailureSummary,
@@ -232,11 +233,13 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <ExistingTranslationPanel
-      v-if="workMode === 'existing'"
-      :project="project"
-      @switch-to-autonomous="workMode = 'autonomous'"
-    />
+    <template v-if="workMode === 'existing'">
+      <ExistingTranslationPanel
+        :project="project"
+        @switch-to-autonomous="workMode = 'autonomous'"
+      />
+      <TranslationPacksManager :project="project" />
+    </template>
 
     <template v-else>
     <!-- 4 步横排流水线卡片 -->

@@ -152,6 +152,8 @@ class Project(ProjectInstallations, ProjectCache):
             "running": self._is_running(),
             "translation_mode": m.get("translation_mode") or ("official_zh" if m.get("engine") == "generic" else "auto"),
             "display_verified": bool(m.get("display_verified", False)),
+            "active_pack_id": m.get("active_pack_id", ""),
+            "active_pack_name": m.get("active_pack_name", ""),
             "play_status": m.get("play_status") or ("playing" if int(m.get("play_seconds") or 0) > 0 or int(m.get("launch_count") or 0) > 0 else "unplayed"),
         }
 

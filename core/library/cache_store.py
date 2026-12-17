@@ -186,6 +186,84 @@ class CacheStore:
                 [(row['src'], row['dst'], row['source'], row['status'], now) for row in entries],
             )
 
+    def apply_pack_entries(self, mapping, *, source="imported", context_entries=None):
+        """原子切换译文包：清除非人工/非OCR译文，写入目标包译文并严格保留用户个人修改。"""
+        self._ensure_init()
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute("DELETE FROM entries WHERE source != 'ocr' AND status != 'locked' AND source != 'manual'")
+            conn.execute("DELETE FROM context_entries WHERE status != 'locked' AND source != 'manual'")
+            locked = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT src FROM entries WHERE status = 'locked' OR source = 'manual'"
+                ).fetchall()
+            }
+            rows = [
+                (k, v, source, "auto", now)
+                for k, v in (mapping or {}).items()
+                if isinstance(k, str) and isinstance(v, str) and k and v and k not in locked
+            ]
+            if rows:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO entries (src, dst, source, status, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    rows,
+                )
+            if context_entries:
+                locked_ctx = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT context_hash FROM context_entries WHERE status = 'locked' OR source = 'manual'"
+                    ).fetchall()
+                }
+                ctx_rows = []
+                for it in context_entries:
+                    if not isinstance(it, dict):
+                        continue
+                    s, d = it.get("src"), it.get("dst")
+                    if not isinstance(s, str) or not isinstance(d, str) or not s or not d:
+                        continue
+                    chash = it.get("context_hash") or compute_context_hash(
+                        s,
+                        speaker=str(it.get("speaker") or ""),
+                        scene_id=str(it.get("scene_id") or ""),
+                        prev_src=str(it.get("prev_src") or ""),
+                        next_src=str(it.get("next_src") or ""),
+                        engine=str(it.get("engine") or ""),
+                        source_lang=str(it.get("source_lang") or ""),
+                        target_lang=str(it.get("target_lang") or "zh-CN"),
+                    )
+                    if chash in locked_ctx:
+                        continue
+                    ctx_rows.append((
+                        chash,
+                        str(it.get("engine") or ""),
+                        str(it.get("source_lang") or ""),
+                        str(it.get("target_lang") or "zh-CN"),
+                        s,
+                        str(it.get("speaker") or ""),
+                        str(it.get("scene_id") or ""),
+                        str(it.get("prev_src") or ""),
+                        str(it.get("next_src") or ""),
+                        d,
+                        source,
+                        "auto",
+                        now,
+                    ))
+                if ctx_rows:
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO context_entries
+                        (context_hash, engine, source_lang, target_lang, src, speaker, scene_id, prev_src, next_src, dst, source, status, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        ctx_rows,
+                    )
+            return {
+                "applied_entries": len(rows),
+                "preserved_manual": len(locked),
+            }
+
     def replace_all(self, mapping, default_source="imported"):
         """全量同步映射（兼容旧 save_cache），保留未变化条目的 source/status 元数据。"""
         self._ensure_init()

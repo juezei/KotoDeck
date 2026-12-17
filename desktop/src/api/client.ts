@@ -45,6 +45,8 @@ export interface ProjectSummary {
   play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
   translation_mode?: 'auto' | 'official_zh' | 'pack_only' | string
   display_verified?: boolean
+  active_pack_id?: string
+  active_pack_name?: string
   cache_size?: number
   total_unique?: number
   translated?: number

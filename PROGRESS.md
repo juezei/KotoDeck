@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0（含桌面交互弹窗）/ B1 / C1 / C2 全部完成**并通过本地全量回归；下一步可按需推进实机演示验收或进入第二批增强（A3/A4/B2 等）。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3（多套译文包管理）** 已完成并通过本地全量回归；下一步推进 A4（游戏更新与继承）或 B2（预算与队列）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，148 项 Python、8 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，151 项 Python、9 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -53,6 +53,9 @@
 - [x] **C1 · 批量刮削防止混淆续作**：新增 `core/library/scrape_matcher.py`（按作品编号、原名、续作/FD/重制标识与开发商校验同一作品再合并，禁止 `Moon 2` 错配 `Moon` 本篇封面）与 `core/library/batch_scrape.py`（只读预览、保留手工字段与 `_batch_scrape_history/` 批次撤销），接入 `/api/library/batch-scrape/{preview,apply,history,undo}` 路由与 `BatchScrapeModal.vue` 预览/冲突确认/撤销交互。
 - [x] **C2 · 存档恢复可回滚**：新增 `core/library/save_restore.py` 并接入 `core/library/saves.py` 与 `server/routes_saves.py`（`/api/saves/restore-preview` 与 `/api/saves/restore`）；先校验压缩包 CRC 与磁盘可用空间、在临时目录完整解压验证、预检目标文件占用与可写性，默认合并语义、完整替换前列明将删除文件并要求显式确认，中途失败自动回滚原存档且保留可追溯安全备份 ID；同步更新 `SavesView.vue`。
 
+### 产品增强第二批（后续增强池 P1）
+- [x] **A3 · 译文包管理**：新增 `core/library/translation_packs.py`、`CacheStore.apply_pack_entries`、`server/routes_packs.py`、`desktop/src/api/translationPacks.ts` 与 `TranslationPacksManager.vue`；支持每款游戏保存多套译文包（JSON/zlib、`.ntpack`、当前词库快照），记录作者、来源、适配版本、文件摘要与启用状态，切换包时彻底清除上一包独有译文并完整保留用户个人修改（全局与上下文锁定）及 OCR 词条。
+
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
 - [x] CI 流程增加静态检查（Python `ruff` + 前端 `vue-tsc` + Rust `cargo check`，已在专项 C 一期落地）
@@ -61,6 +64,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · A3 多套译文包管理
+- 新增 `core/library/translation_packs.py`、`CacheStore.apply_pack_entries`、`server/routes_packs.py`、`desktop/src/api/translationPacks.ts` 与 `TranslationPacksManager.vue`（挂入 `TabPipeline.vue`「使用已有翻译」区），支持保存多套外部精修包（JSON/zlib、`.ntpack`）与自翻快照，记录作者、来源、适配版本、SHA-256 摘要和启用状态；切换两个包时单事务清除上一包独有译文，完整保留用户个人修改（全局与上下文锁定）及 OCR 词条。
+- `tests/test_a3_translation_packs.py`（3 项）与 `desktop/tests/unit/translationPacks.test.ts`（1 项）及全量 151 项 Python 单测、9 项 Vitest、Ruff、文件规模（153 文件）、架构边界（105 文件）与前端构建全部通过。未在真实游戏内反复切换挂载实机验证。
 
 ### 2026-12-17 · B0 桌面端可视化弹窗 UI 补齐
 - 在 `TabPipeline.vue` 自主翻译区新增「保留旧人名重译」入口，并新增 `PreserveNamesModal.vue` 与 `NameLocksManageSection.vue`：支持选择旧 JSON 只读提取多译名冲突/待补录候选、来源例句查看、批量确认与单独修改、显式解锁更名、译后冲突展示、默认关闭“沿用旧文风”与增量重译开关以及旧包快照切回。
