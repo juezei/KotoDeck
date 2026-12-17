@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.10.0-beta.4`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)；本版暂未打 tag 发版）
+- **当前基线版本**：`v0.10.0-beta.4`（GitHub Pre-release 已正式发布，Tag `v0.10.0-beta.4` / Commit `a31ac36`；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
 - **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，175 项 Python、20 项组件与 2 项浏览器测试）。
@@ -71,6 +71,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · `v0.10.0-beta.4` 正式发布（GitHub Pre-release）
+- 修复 `scripts/verify_release.py` 中 `_assert_user_data_preserved()` 对 `meta.json` 的校验逻辑（兼容桌面端启动时正常的 schema v2 迁移与缩进重写，仍严格拦截文件丢失、非法 JSON 与字段篡改），补充单测至 `tests/test_release_verification.py`（Commit `a31ac36`）。
+- 推送 `v0.10.0-beta.4` 标签触发 `Release KotoDeck`（Run `50021276805`）全流程通过（含 Sidecar 校验与真实 NSIS `beta.3 -> beta.4` 覆盖升级/卸载保留用户数据门禁），已发布 GitHub Pre-release 并下载 `KotoDeck_0.10.0-beta.4_x64-setup.exe`（23.66 MB，SHA-256 校验一致）完成本机 `C:\software\KotoDeck` 安装。
 
 ### 2026-12-17 · 版本升级至 0.10.0-beta.4 与 CI Windows 短路径修复
 - 修复 `tests/test_engineering_governance.py` 中 `test_kotodeck_projects_dir_env_overrides_default_in_subprocess` 在 GitHub Actions `windows-latest` 上的 8.3 短路径断言不一致问题（统一 `.resolve()` 后比较）。
