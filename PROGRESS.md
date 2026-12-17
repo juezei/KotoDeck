@@ -7,6 +7,8 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
+- [x] A2 离线导入修复已通过回归。发布时需同步更新 Python Sidecar，旧后端未确认离线模式时桌面端停止自动挂载。
+
 - **当前基线版本**：`v0.10.0-beta.5`（GitHub Pre-release 已正式发布，Tag `v0.10.0-beta.5` / Commit `09af5b3`，含 Ren'Py 8.x `.rpa` Pickle v5 提取修复；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
@@ -71,6 +73,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · A2 精修包离线导入保护
+- `dict_import.py` 在导入日志中一并保护项目设置和词库，`ExistingTranslationPanel.vue` 收到 `pack_only` 确认后才自动挂载。
+- `check.ps1 -Full -SkipNpmCi` 通过（Python 179、前端 21、Vue 构建、Rust 检查），覆盖写入失败回滚及旧后端响应。真实游戏漏句仍待实测。
 
 ### 2026-12-17 · `v0.10.0-beta.5` 正式发布（GitHub Pre-release）与 D1 四引擎沙盒验收
 - 修复 `tests/test_a4_upgrade_diff_and_inheritance.py` 异步升级任务竞态并隔离 `SETTINGS_PATH`（Commit `09af5b3`），CI `50042517510` 全绿。

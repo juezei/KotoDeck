@@ -129,7 +129,7 @@ test('工作台并列展示使用已有翻译与自主翻译，无模型新项�
   mocks.previewDictImport.mockResolvedValue({ preview: makePreview() })
   mocks.applyDictImport.mockResolvedValue({
     result: { imported: 2, snapshot_id: 'snap_1' },
-    project: { ...project, cache_size: 2 },
+    project: { ...project, cache_size: 2, translation_mode: 'pack_only' },
   })
   mocks.updateProjectMeta.mockImplementation(async (_id, patch) => ({
     result: { ok: true },
@@ -167,10 +167,8 @@ test('工作台并列展示使用已有翻译与自主翻译，无模型新项�
   await wrapper.findAll('button').find((b) => b.text().includes('应用词典并挂载'))!.trigger('click')
   await flushPromises()
   expect(mocks.applyDictImport).toHaveBeenCalledTimes(1)
-  expect(mocks.updateProjectMeta).toHaveBeenCalledWith('p_new', {
-    translation_mode: 'pack_only',
-    display_verified: false,
-  })
+  expect(mocks.applyDictImport).toHaveBeenCalledWith('p_new', expect.objectContaining({ pack_only: true }))
+  expect(mocks.updateProjectMeta).not.toHaveBeenCalled()
   expect(mocks.mountProject).toHaveBeenCalledTimes(1)
 
   // 更新 prop 模拟挂载成功，随后卸载切回原版，再重新启用挂载
@@ -232,7 +230,7 @@ test('零匹配错包不提示挂载成功，挂载失败提供重试与回滚�
     .mockRejectedValueOnce(new ApiError('词典已变化', 409, { stale: true, preview: freshPreview }))
     .mockResolvedValueOnce({
       result: { imported: 2, snapshot_id: 'snap_old' },
-      project: { ...oldProj, cache_size: 12 },
+      project: { ...oldProj, cache_size: 12, translation_mode: 'pack_only' },
     })
   mocks.mountProject.mockRejectedValueOnce(new Error('权限不足')).mockResolvedValueOnce({
     result: { out: 'NextTrans.txt' },
@@ -268,4 +266,19 @@ test('零匹配错包不提示挂载成功，挂载失败提供重试与回滚�
   expect(w3.text()).toContain('Generic 通用模式')
   expect(w3.text()).toContain('OCR')
   w3.unmount()
+})
+
+test('后端未确认离线模式时停止自动挂载', async () => {
+  const project = { id: 'offline', name: 'VN', engine: 'renpy', game_dir: 'D:/VN', cache_size: 0, hook_installed: false }
+  mocks.previewDictImport.mockResolvedValueOnce({ preview: makePreview() })
+  mocks.applyDictImport.mockResolvedValueOnce({
+    result: { imported: 2 }, project: { ...project, translation_mode: 'auto' },
+  })
+  const wrapper = mount(ExistingTranslationPanel, { props: { project } })
+  await wrapper.findAll('button').find((b) => b.text().includes('选择词典文件'))!.trigger('click')
+  await flushPromises()
+  await wrapper.findAll('button').find((b) => b.text().includes('应用词典并挂载'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.applyDictImport).toHaveBeenCalledTimes(1)
+  expect(mocks.mountProject).not.toHaveBeenCalled()
 })

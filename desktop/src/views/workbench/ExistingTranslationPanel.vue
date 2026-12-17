@@ -177,6 +177,7 @@ async function handleApply(autoMount: boolean) {
       project_fingerprint: preview.value.project_fingerprint,
       sync_names: true,
       create_snapshot: true,
+      pack_only: true,
     })
     if (res.project) app.upsertProject(res.project)
     lastImportedCount.value = res.result.imported
@@ -187,15 +188,9 @@ async function handleApply(autoMount: boolean) {
       return
     }
 
-    // 切为精修包模式，确保运行期漏句不自动请求模型；新导入后重置“已验证显示”
-    try {
-      const metaRes = await updateProjectMeta(props.project.id, {
-        translation_mode: 'pack_only',
-        display_verified: false,
-      })
-      if (metaRes.project) app.upsertProject(metaRes.project)
-    } catch {
-      // ignore non-fatal meta sync
+    if (res.project?.translation_mode !== 'pack_only') {
+      toast.error('词典已入库，但未确认离线模式，已停止自动挂载。请检查后端版本。')
+      return
     }
 
     await refreshSnapshots()

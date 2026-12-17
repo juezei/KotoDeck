@@ -240,6 +240,7 @@ def handle_project_translate_post(
                 expected_project_fingerprint=(body.get("project_fingerprint") or "").strip(),
                 sync_names=bool(body.get("sync_names", True)),
                 create_snapshot=bool(body.get("create_snapshot", True)),
+                pack_only=body.get("pack_only") is True,
             )
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except StalePreviewError as e:

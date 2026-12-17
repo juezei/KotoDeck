@@ -326,9 +326,12 @@ class DictImportPreviewTests(unittest.TestCase):
         # 正常导入
         st_ok, adata = req("POST", f"/api/projects/{pid}/import-dict", {
             "path": str(pack), "mode": "fill_blank", "preview_token": token,
+            "pack_only": True,
         })
         self.assertEqual(st_ok, 200)
         self.assertEqual(adata["result"]["imported"], 1)
+        self.assertEqual(adata["project"]["translation_mode"], "pack_only")
+        self.assertFalse(adata["project"]["display_verified"])
         snap_id = adata["result"]["snapshot_id"]
 
         # 查询快照并回滚
@@ -340,6 +343,19 @@ class DictImportPreviewTests(unittest.TestCase):
         self.assertEqual(st_rb, 200)
         self.assertTrue(rb["result"]["ok"])
         self.assertIsNone(self.proj.get_cached("おはよう"))
+
+    def test_pack_only_import_rolls_back_on_write_failure(self):
+        self._seed_extracted(["おはよう"])
+        pack = self.tmp / "offline.json"
+        pack.write_text('{"おはよう":"早上好"}', encoding="utf-8")
+        self.proj.save_meta(translation_mode="auto", display_verified=True)
+        for method in ("save_meta", "update_cache"):
+            with self.subTest(method=method), patch.object(self.proj, method, side_effect=OSError("write failed")):
+                with self.assertRaisesRegex(OSError, "write failed"):
+                    apply_dict_import(self.proj, str(pack), pack_only=True)
+                self.assertIsNone(self.proj.get_cached("おはよう"))
+                self.assertEqual(self.proj.meta["translation_mode"], "auto")
+                self.assertTrue(self.proj.meta["display_verified"])
 
     def test_pack_only_runtime_never_calls_model_and_display_verified_persists(self):
         """A2：精修包模式（pack_only）运行期漏句绝不自动请求 LLM 或 Google，且 display_verified 可持久化。"""

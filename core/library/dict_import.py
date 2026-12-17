@@ -118,6 +118,7 @@ def apply_dict_import(
     expected_project_fingerprint: str = "",
     sync_names: bool = True,
     create_snapshot: bool = True,
+    pack_only: bool = False,
 ) -> dict:
     """安全导入现成词典：校验预览新鲜度、应用前保存完整快照、保护锁定项与上下文人工修改。"""
     norm_mode = normalize_safe_mode(mode)
@@ -153,11 +154,14 @@ def apply_dict_import(
             )
 
         if has_changes:
-            journal = CrossMediaJournal(proj.dir, "import_dict").begin(
-                [proj.cache_db_path, proj.glossary_path, proj.terms_path]
-            )
+            targets = [proj.cache_db_path, proj.glossary_path, proj.terms_path]
+            if pack_only and to_write:
+                targets.append(proj.meta_path)
+            journal = CrossMediaJournal(proj.dir, "import_dict").begin(targets)
             try:
                 if to_write:
+                    if pack_only:
+                        proj.save_meta(translation_mode="pack_only", display_verified=False)
                     proj.update_cache(
                         to_write,
                         source="imported",

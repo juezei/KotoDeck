@@ -125,6 +125,7 @@ export function applyDictImport(
     project_fingerprint?: string
     sync_names?: boolean
     create_snapshot?: boolean
+    pack_only?: boolean
   }
 ) {
   return apiRequest<{ result: DictImportResult; project: ProjectSummary }>(
