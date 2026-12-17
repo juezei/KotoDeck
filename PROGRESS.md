@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+- **当前基线版本**：`v0.10.0-beta.4`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)；本版暂未打 tag 发版）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
 - **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，175 项 Python、20 项组件与 2 项浏览器测试）。
@@ -71,6 +71,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · 版本升级至 0.10.0-beta.4 与 CI Windows 短路径修复
+- 修复 `tests/test_engineering_governance.py` 中 `test_kotodeck_projects_dir_env_overrides_default_in_subprocess` 在 GitHub Actions `windows-latest` 上的 8.3 短路径断言不一致问题（统一 `.resolve()` 后比较）。
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.4`（暂不创建或推送标签）。
 
 ### 2026-12-17 · D2 局内 OCR 增强（区域记忆、连续稳定帧、失焦暂停、缓存、双语历史与校对回写）
 - 新增 `core/ocr/live_ocr.py` 与 `server/routes_live_ocr.py`（`/api/projects/{id}/ocr-{regions,tick,history,correct}`），扩展 `core/ocr/screen_ocr.py`（`pick_screen_box`、`capture_screen_box`、`is_project_window_focused`）；实现按游戏持久化识别区域、dHash 稳定帧过滤打字机动画、静止画面与文本去重、缓存零模型命中、窗口失焦自动暂停、去重历史搜索及局内校对锁定回写。
