@@ -9,7 +9,7 @@
 
 - [x] A2 离线导入修复已通过回归。发布时需同步更新 Python Sidecar，旧后端未确认离线模式时桌面端停止自动挂载。
 
-- **当前基线版本**：`v0.10.0-beta.5`（GitHub Pre-release 已正式发布，Tag `v0.10.0-beta.5` / Commit `09af5b3`，含 Ren'Py 8.x `.rpa` Pickle v5 提取修复；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+- **当前基线版本**：`v0.10.0-beta.6`（待发布，含 A2 离线导入保护与 C2 存档完整替换防误删修复；上一已发布版本 `v0.10.0-beta.5` / Commit `09af5b3`，Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
 - **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，178 项 Python、20 项组件与 2 项浏览器测试）。
@@ -73,6 +73,9 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · 版本升级至 0.10.0-beta.6（纳入 A2 离线导入保护与 C2 存档完整替换修复）
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.6` 并完成发版前全量检查（暂未创建或推送标签）。
 
 ### 2026-12-17 · C2 存档完整替换防误删修复（P0-02 / P0-03）
 - 新增 `core/library/save_restore_plan.py` 统一按文件系统大小写规则（`os.path.normcase`）计算新增/覆盖/删除清单并生成完整替换 `preview_token`，修复 Windows 大小写差异（如 `Slot1.save` vs `slot1.save`）导致的恢复后误删，以及预览后或备份期间新增存档被未经确认删除的问题。
