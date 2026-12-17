@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -30,6 +31,7 @@ class A4UpgradeDiffAndInheritanceTests(unittest.TestCase):
         self.root = self.enterContext(tempfile.TemporaryDirectory())
         self.tmp = Path(self.root)
         self.enterContext(patch.object(project, "PROJECTS_DIR", str(self.tmp / "projects")))
+        self.enterContext(patch.object(server_app, "SETTINGS_PATH", str(self.tmp / "projects" / "_settings.json")))
 
         # 构造 v1 与 v2 两版 Ren'Py 游戏目录
         self.v1_dir = _make_renpy_game(
@@ -153,6 +155,18 @@ class A4UpgradeDiffAndInheritanceTests(unittest.TestCase):
             })
             self.assertEqual(st_up, 200)
             self.assertTrue(up_data["task_id"])
+
+            # 等待后台升级任务进入终态，避免与后续 /launch 并发读写 meta.json
+            task_id = up_data["task_id"]
+            deadline = time.monotonic() + 10.0
+            task_view = {}
+            while time.monotonic() < deadline:
+                st_t, task_view = req("GET", f"/api/tasks/{task_id}")
+                self.assertEqual(st_t, 200)
+                if task_view.get("status") in ("done", "error", "cancelled"):
+                    break
+                time.sleep(0.05)
+            self.assertEqual(task_view.get("status"), "done", task_view)
 
         # 直接按 old_inst_id 启动旧版本（验证传给 GAME_PROCESSES.launch 的是 DemoV1.exe）
         self.proj.add_or_update_installation(str(self.v2_dir), engine="renpy", activate=True)
