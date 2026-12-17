@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Check, Layers, Plus, Trash2 } from 'lucide-vue-next'
+import { Check, Layers, Play, Plus, Trash2 } from 'lucide-vue-next'
 import type { InstallationItem, ProjectSummary } from '@/api/client'
 import {
   browsePath,
   formatInstallLabel,
+  launchProject,
   manageProjectInstallations,
 } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
@@ -46,6 +47,20 @@ async function handleActivateInstall(inst: InstallationItem) {
     toast.success(`已切换至：${formatInstallLabel(inst)}`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '切换版本失败')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function handleLaunchInstall(inst: InstallationItem) {
+  busy.value = true
+  try {
+    const res = await launchProject(props.project.id, inst.id)
+    if (res.project) app.upsertProject(res.project)
+    toast.success(`已启动版本：${formatInstallLabel(inst)}`)
+    app.refreshStatus()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动该版本失败')
   } finally {
     busy.value = false
   }
@@ -125,6 +140,15 @@ async function handleRemoveInstall(inst: InstallationItem) {
         </div>
 
         <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            :disabled="busy"
+            class="inline-flex items-center gap-1 rounded border border-emerald-500/40 px-2 py-1 text-[11px] text-emerald-700 hover:bg-emerald-500/10 disabled:opacity-50 dark:text-emerald-300"
+            @click="handleLaunchInstall(inst)"
+          >
+            <Play class="h-3 w-3" />
+            <span>启动</span>
+          </button>
           <button
             v-if="inst.id !== project.active_installation_id"
             type="button"

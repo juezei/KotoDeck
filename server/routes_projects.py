@@ -422,27 +422,34 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
 
     if action == "launch":
         st = load_settings_fn()
-        is_no_tr = (proj.meta.get("translation_mode") == "official_zh") or (ad.name == "generic")
+        target_gdir, target_exe, target_ad = gdir, proj.meta.get("exe_path", ""), ad
+        install_id = (body.get("install_id") or "").strip()
+        if install_id:
+            inst = next((x for x in proj.get_installations() if x.get("id") == install_id), None)
+            if not inst:
+                handler._send_json(404, {"error": f"未找到指定版本：{install_id}"})
+                return True
+            target_gdir, target_exe = (inst.get("game_dir") or "").strip(), (inst.get("exe_path") or "").strip()
+            target_ad = get_adapter(inst.get("engine") or ad.name)
+        is_no_tr = (proj.meta.get("translation_mode") == "official_zh") or (target_ad.name == "generic")
         auto_mount = False if is_no_tr else body.get("auto_mount", st.get("auto_mount_on_launch", True))
         mounted_now = False
-        if auto_mount and not proj.meta.get("hook_installed") and proj.load_cache():
+        if auto_mount and not install_id and not proj.meta.get("hook_installed") and proj.load_cache():
             kw = {"capture_missed": bool(body.get("capture_missed", st.get("capture_missed", True)))}
-            if ad.name == "renpy":
+            if target_ad.name == "renpy":
                 kw["auto_font"] = bool(body.get("auto_font", st.get("auto_font", True)))
-            ad.install_hook(proj, gdir, **kw)
+            target_ad.install_hook(proj, target_gdir, **kw)
             mounted_now = True
         if (proj.meta.get("play_status") or "unplayed") == "unplayed":
             proj.save_meta(play_status="playing")
-        saved_exe = proj.meta.get("exe_path", "")
-        exe = saved_exe if (saved_exe and os.path.isfile(saved_exe)) else _find_game_exe(gdir)
+        exe = target_exe if (target_exe and os.path.isfile(target_exe)) else _find_game_exe(target_gdir)
         if not exe:
             handler._send_json(400, {"error": "未在游戏目录找到可启动的 .exe"})
             return True
         auto_backed = ""
         if bool(body.get("auto_backup", st.get("auto_backup_on_launch", False))):
             try:
-                bk = create_backup(proj, st.get("save_backup_dir"), note="启动前自动备份", auto=True)
-                auto_backed = bk["id"]
+                auto_backed = create_backup(proj, st.get("save_backup_dir"), note="启动前自动备份", auto=True)["id"]
             except Exception:
                 pass
 
@@ -456,12 +463,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         launch_info = GAME_PROCESSES.launch(proj, exe, on_exit=_on_exit)
         save_settings_fn({"last_project_id": proj.id})
         handler._send_json(200, {
-            "result": {
-                "launched": exe,
-                "pid": launch_info["pid"],
-                "auto_mounted": mounted_now,
-                "auto_backup": auto_backed,
-            },
+            "result": {"launched": exe, "pid": launch_info["pid"], "auto_mounted": mounted_now, "auto_backup": auto_backed},
             "project": proj.stats(),
         })
         return True

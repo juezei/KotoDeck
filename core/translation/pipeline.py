@@ -2,7 +2,9 @@
 import os
 
 from adapters import detect_adapter, get_adapter
-from core.common import load_json
+from core.common import load_json, unique_source_texts
+from core.library.dict_preview import read_cache_readonly, read_extracted_sources_readonly
+from core.library.upgrade_diff import compute_upgrade_diff
 from core.profiler import build_profiles
 from core.project import relocate_project
 from core.saves import _dir_stats, create_backup, detect_save_dirs, get_vault_dir, restore_backup
@@ -146,10 +148,11 @@ def upgrade_project_version(
     auto_mount=True,
     auto_font=True,
     capture_missed=True,
+    translate_only_added=False,
     progress_cb=None,
     stop_event=None,
 ):
-    """新版本一键升级一条龙：备份老存档 -> 迁移项目目录保留词库/人设/锁定译文 -> 迁移存档 -> 重新提取 -> 增量精翻新增句 -> 挂载。"""
+    """新版本一键升级一条龙：保留旧版本可启动记录 -> 备份老存档 -> 迁移并计算五类差异 -> 按需仅补译新增 -> 挂载。"""
     ndir = os.path.abspath((new_game_dir or "").strip())
     if not ndir or not os.path.isdir(ndir):
         raise ValueError("新版本游戏目录不存在")
@@ -157,6 +160,14 @@ def upgrade_project_version(
     ad = detect_adapter(ndir)
     if not ad:
         raise ValueError("未能识别新版本目录的游戏引擎")
+
+    old_meta = dict(proj.meta or {})
+    old_game_dir = (old_meta.get("game_dir") or "").strip()
+    old_engine = (old_meta.get("engine") or "").strip()
+    old_exe_path = (old_meta.get("exe_path") or "").strip()
+    has_real_storage = hasattr(proj, "cache_db_path") and hasattr(proj, "ui_path")
+    old_sources = read_extracted_sources_readonly(proj) if has_real_storage else []
+    old_cache_rows, old_ctx_rows = read_cache_readonly(proj) if has_real_storage else ({}, [])
 
     old_save_dir = ""
     backup_snap = None
@@ -173,7 +184,21 @@ def upgrade_project_version(
         except Exception as exc:
             raise RuntimeError(f"升级前存档备份失败：{exc}") from exc
 
+    # 保留旧版本在 installations 列表中，确保升级后旧版本仍可启动
+    preserved_old_install_id = ""
+    if hasattr(proj, "add_or_update_installation") and old_game_dir:
+        old_inst = proj.add_or_update_installation(
+            old_game_dir, exe_path=old_exe_path, engine=old_engine or ad.name, activate=False
+        )
+        preserved_old_install_id = old_inst.get("id", "")
+
     relocate_project(proj, ndir, new_engine=ad.name)
+
+    new_install_id = ""
+    if hasattr(proj, "add_or_update_installation"):
+        new_inst = proj.add_or_update_installation(ndir, engine=ad.name, activate=True)
+        new_install_id = new_inst.get("id", "")
+        proj.save_meta(hook_installed=False)
 
     migrated_saves = None
     if migrate_saves and backup_snap:
@@ -189,14 +214,29 @@ def upgrade_project_version(
         except Exception as e:
             migrated_saves = {"error": str(e)[:160]}
 
+    # 先提取新版文本并计算可复用/新增/变更/失效/冲突差异
+    extract_res = ad.extract(proj, ndir)
+    upgrade_diff = None
+    if has_real_storage:
+        new_dc = load_json(proj.contexts_path, {"scenes": []}) if os.path.isfile(proj.contexts_path) else {"scenes": []}
+        new_ui = load_json(proj.ui_path, {"items": []}) if os.path.isfile(proj.ui_path) else {"items": []}
+        new_sources = unique_source_texts(new_dc, new_ui)
+        upgrade_diff = compute_upgrade_diff(
+            old_sources, new_sources, old_cache_rows, old_ctx_rows,
+            engine=ad.name, source_lang=(old_meta.get("source_lang") or "auto"),
+        )
+
     pipe_res = {}
     if auto_translate:
+        run_cfg = dict(cfg or {})
+        if translate_only_added and upgrade_diff is not None:
+            run_cfg["scope_sources"] = upgrade_diff["added_sources"]
         pipe_res = run_auto_pipeline(
             proj,
-            cfg,
+            run_cfg,
             adapter=ad,
             game_dir=ndir,
-            force_extract=True,
+            force_extract=False,
             auto_profiles=True,
             auto_terms=False,
             auto_mount=auto_mount,
@@ -205,8 +245,9 @@ def upgrade_project_version(
             progress_cb=progress_cb,
             stop_event=stop_event,
         )
+        pipe_res.setdefault("stages", {})["extract"] = extract_res
     else:
-        pipe_res["stages"] = {"extract": ad.extract(proj, ndir)}
+        pipe_res["stages"] = {"extract": extract_res}
         if auto_mount and not (stop_event and stop_event.is_set()):
             try:
                 pipe_res["stages"]["mount"] = _mount_adapter(
@@ -220,6 +261,12 @@ def upgrade_project_version(
         'partial_failure': bool(pipe_res.get('partial_failure') or (migrated_saves or {}).get('error')),
         "new_game_dir": ndir,
         "engine": ad.name,
+        "old_installation_id": preserved_old_install_id,
+        "new_installation_id": new_install_id,
+        "upgrade_diff": {
+            "counts": upgrade_diff["counts"],
+            "reuse_rate": upgrade_diff["reuse_rate"],
+        } if upgrade_diff else None,
         "backup_snap": backup_snap["id"] if backup_snap else "",
         "migrated_saves": migrated_saves,
         "pipeline": pipe_res,

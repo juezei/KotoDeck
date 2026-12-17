@@ -24,6 +24,7 @@ import {
 } from '@/api/projects'
 import ProjectMetadataLookup from '@/components/ProjectMetadataLookup.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
+import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -403,6 +404,8 @@ async function handleImportMissed() {
               浏览目录
             </button>
           </div>
+
+          <UpgradeDiffPreview :project-id="project.id" :new-game-dir="newGameDir" />
 
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-600 dark:text-zinc-300">

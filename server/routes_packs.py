@@ -1,4 +1,4 @@
-"""A3 多套译文包管理 HTTP 路由模块。"""
+"""A3 多套译文包管理与 A4 跨版本升级差异预览 HTTP 路由模块。"""
 from core.library.translation_packs import (
     activate_translation_pack,
     deactivate_translation_pack,
@@ -8,6 +8,7 @@ from core.library.translation_packs import (
     save_current_as_pack,
     update_translation_pack,
 )
+from core.library.upgrade_diff import preview_upgrade_diff
 from core.project import Project
 
 
@@ -19,6 +20,15 @@ def handle_project_packs_get(handler, proj: Project, sub: str, _qs: str) -> bool
 
 
 def handle_project_packs_post(handler, proj: Project, action: str, body: dict) -> bool:
+    if action == "upgrade-preview":
+        new_dir = str(body.get("new_game_dir") or "").strip()
+        try:
+            res = preview_upgrade_diff(proj, new_dir, sample_limit=int(body.get("sample_limit") or 80))
+            handler._send_json(200, {"preview": res})
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
     if action == "packs-add":
         mode = str(body.get("mode") or ("workspace" if not (body.get("path") or "").strip() else "file")).strip().lower()
         try:

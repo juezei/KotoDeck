@@ -204,13 +204,13 @@ export function scanGamesRoot(rootDir: string, maxDepth = 3) {
   )
 }
 
-export function launchProject(projectId: string) {
+export function launchProject(projectId: string, installId = '') {
   return apiRequest<{
     result: { launched: string; pid: number; auto_mounted: boolean }
     project: ProjectSummary
   }>(`/api/projects/${encodeURIComponent(projectId)}/launch`, {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify(installId ? { install_id: installId } : {}),
   })
 }
 

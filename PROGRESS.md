@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3（多套译文包管理）** 已完成并通过本地全量回归；下一步推进 A4（游戏更新与继承）或 B2（预算与队列）。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4（游戏更新与继承）** 已完成并通过本地全量回归；下一步推进 B2（预算与队列）或 C3（游戏库与启动）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，151 项 Python、9 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，154 项 Python、11 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -55,6 +55,7 @@
 
 ### 产品增强第二批（后续增强池 P1）
 - [x] **A3 · 译文包管理**：新增 `core/library/translation_packs.py`、`CacheStore.apply_pack_entries`、`server/routes_packs.py`、`desktop/src/api/translationPacks.ts` 与 `TranslationPacksManager.vue`；支持每款游戏保存多套译文包（JSON/zlib、`.ntpack`、当前词库快照），记录作者、来源、适配版本、文件摘要与启用状态，切换包时彻底清除上一包独有译文并完整保留用户个人修改（全局与上下文锁定）及 OCR 词条。
+- [x] **A4 · 游戏更新与继承**：新增 `core/library/upgrade_diff.py`（只读沙盒提取新版原文并归类可复用/新增/变更/失效/冲突五类项），升级 `pipeline.upgrade_project_version()`（保留旧版至 `installations`、支持 `translate_only_added` 精准仅补译新增、无 API Key 关闭补译亦可升级），`routes_projects.py` `launch` 支持按 `install_id` 直接启动旧版本；前端新增 `UpgradeDiffPreview.vue` 并为 `ProjectVersionsSection.vue` 增加单版本启动入口。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -64,6 +65,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · A4 游戏更新与继承
+- 新增 `core/library/upgrade_diff.py` 与 `POST /api/projects/{id}/upgrade-preview`，在临时沙盒只读提取新版原文并展示可复用、新增、变更、失效、冲突五类差异及明细；改造 `upgrade_project_version()` 保留旧版本在 `installations` 列表且支持 `translate_only_added` 仅补译新增、关闭补译时免 API Key 升级；`launch` 路由支持按 `install_id` 直接启动旧版本。
+- 前端新增 `desktop/src/api/upgradeDiff.ts` 与 `UpgradeDiffPreview.vue`，并在 `ProjectInfoModal.vue` 与 `ProjectVersionsSection.vue` 接入差异预览和旧版本一键启动；通过 154 项 Python 单测、11 项 Vitest、Ruff、文件规模（156 文件）、架构边界（106 文件）与前端构建。未运行真实商业游戏双版本进程实测。
 
 ### 2026-12-17 · A3 多套译文包管理
 - 新增 `core/library/translation_packs.py`、`CacheStore.apply_pack_entries`、`server/routes_packs.py`、`desktop/src/api/translationPacks.ts` 与 `TranslationPacksManager.vue`（挂入 `TabPipeline.vue`「使用已有翻译」区），支持保存多套外部精修包（JSON/zlib、`.ntpack`）与自翻快照，记录作者、来源、适配版本、SHA-256 摘要和启用状态；切换两个包时单事务清除上一包独有译文，完整保留用户个人修改（全局与上下文锁定）及 OCR 词条。

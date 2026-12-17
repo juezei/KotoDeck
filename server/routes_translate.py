@@ -397,7 +397,8 @@ def handle_project_translate_post(
             fb_p = next((x for x in (st.get("llm_profiles") or []) if x.get("id") == fb_pid), None)
             if fb_p:
                 cfg["fallback_cfg"] = dict(fb_p)
-        if eng != "google" and proto != "ollama" and not cfg["api_key"]:
+        need_llm_key = not (action == "upgrade-version" and not bool(body.get("auto_translate", True)))
+        if need_llm_key and eng != "google" and proto != "ollama" and not cfg["api_key"]:
             handler._send_json(400, {"error": "请先在「大模型配置」中填写 API Key，或切换为本地 Ollama / 免费 Google 模式"})
             return True
 
@@ -449,6 +450,7 @@ def handle_project_translate_post(
                         migrate_saves=bool(body.get("migrate_saves", True)),
                         auto_translate=bool(body.get("auto_translate", True)),
                         auto_mount=bool(body.get("auto_mount", True)),
+                        translate_only_added=bool(body.get("translate_only_added", False)),
                         auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
                         capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
                         progress_cb=cb, stop_event=stop_ev,
