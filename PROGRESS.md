@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.10.0-beta.5`（含 Ren'Py 8.x `.rpa` Pickle v5 提取修复，暂未打 tag 发版；上一正式预发布 `v0.10.0-beta.4` / Commit `a31ac36`；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+- **当前基线版本**：`v0.10.0-beta.5`（GitHub Pre-release 已正式发布，Tag `v0.10.0-beta.5` / Commit `09af5b3`，含 Ren'Py 8.x `.rpa` Pickle v5 提取修复；Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
 - **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，178 项 Python、20 项组件与 2 项浏览器测试）。
@@ -71,6 +71,11 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · `v0.10.0-beta.5` 正式发布（GitHub Pre-release）与 D1 四引擎沙盒验收
+- 修复 `tests/test_a4_upgrade_diff_and_inheritance.py` 异步升级任务竞态并隔离 `SETTINGS_PATH`（Commit `09af5b3`），CI `50042517510` 全绿。
+- 推送 `v0.10.0-beta.5` 标签触发 `Release KotoDeck`（Run `50043394360`）全流程通过（含 `beta.4 -> beta.5` 真实 NSIS 覆盖升级/卸载数据保留门禁），已发布 GitHub Pre-release 并下载 `KotoDeck_0.10.0-beta.5_x64-setup.exe`（23.67 MB，SHA-256 校验一致）至 `D:\KotoDeck`。
+- 补充完成仓库外真实副本的 **RPG Maker MV** 与 **Unity IL2CPP** 沙盒卸载零残留验收并脱敏回填至 `docs/COMPATIBILITY_MATRIX.md`（Commit `df4bff7`）；至此 Ren'Py 8.x `.rpa`、RPG Maker MV、RPG Maker MZ、Unity IL2CPP 四个主力场景沙盒校验均已通过。
 
 ### 2026-12-17 · 版本升级至 0.10.0-beta.5（纳入 Ren'Py `.rpa` Pickle v5 修复）
 - 纳入 Commit `d5ae23d` 的 Ren'Py `rpyc_reader.py` 修复（支持 Pickle v5 `defaultdict`、`OrderedDict`、`RevertableDict/List/Set` 与 `PyExpr`，并完成外部 Ren'Py 8.x `.rpa` 与 RPG Maker MZ 真实副本沙盒卸载零残留校验）。
