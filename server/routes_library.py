@@ -1,7 +1,13 @@
-"""专项 E 路由模块：游戏库游玩统计看板（/api/library/analytics）与批量元数据刮削（/api/library/batch-scrape）。"""
+"""专项 E / C1 路由模块：游戏库游玩统计看板与批量元数据刮削（预览/确认/撤销）。"""
 import urllib.parse
 
 from core.library.analytics import batch_scrape_projects, compute_library_analytics
+from core.library.batch_scrape import (
+    apply_batch_scrape_plan,
+    list_batch_scrape_history,
+    preview_batch_scrape,
+    undo_batch_scrape,
+)
 from core.project import list_project_objects
 from server.tasks import TaskConflictError, start_bg_task
 
@@ -20,10 +26,49 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
         data = compute_library_analytics(list_project_objects(), year=year)
         handler._send_json(200, data)
         return True
+
+    if path == "/api/library/batch-scrape/history":
+        handler._send_json(200, {"history": list_batch_scrape_history()})
+        return True
     return False
 
 
 def handle_library_post(handler, path: str, body) -> bool:
+    if path == "/api/library/batch-scrape/preview":
+        only_missing = bool(body.get("only_missing", True))
+        apply_cover = bool(body.get("apply_cover", True))
+        sources = body.get("sources") if isinstance(body.get("sources"), list) else None
+        raw_ids = body.get("project_ids") if isinstance(body.get("project_ids"), list) else None
+        id_filter = {str(x).strip() for x in raw_ids if str(x).strip()} if raw_ids else None
+        projs = list_project_objects()
+        if id_filter is not None:
+            projs = [p for p in projs if p.id in id_filter]
+        preview = preview_batch_scrape(
+            projs,
+            only_missing=only_missing,
+            apply_cover=apply_cover,
+            sources=sources,
+        )
+        handler._send_json(200, {"preview": preview})
+        return True
+
+    if path == "/api/library/batch-scrape/apply":
+        selections = body.get("items") if isinstance(body.get("items"), list) else []
+        apply_cover = bool(body.get("apply_cover", True))
+        by_id = {p.id: p for p in list_project_objects()}
+        res = apply_batch_scrape_plan(by_id, selections, apply_cover=apply_cover)
+        handler._send_json(200, {"result": res})
+        return True
+
+    if path == "/api/library/batch-scrape/undo":
+        batch_id = str(body.get("batch_id") or "").strip()
+        try:
+            res = undo_batch_scrape(batch_id)
+            handler._send_json(200, {"result": res})
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
     if path == "/api/library/batch-scrape":
         only_missing = bool(body.get("only_missing", True))
         apply_cover = bool(body.get("apply_cover", True))

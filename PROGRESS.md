@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 已收口，产品增强第一批 **A1**、**A2**、**B0** 与 **B1（自主翻译完成报告与失败重试）** 已完成并回归通过；下一步推进 C1 / C2。
+- **当前阶段**：专项 F 已收口，产品增强第一批 **A1**、**A2**、**B0**、**B1** 与 **C1（批量刮削防止混淆续作）** 已完成并回归通过；下一步推进 C2（存档恢复可回滚）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，138 项 Python、6 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，142 项 Python、6 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -50,6 +50,7 @@
 - [x] **A2 · 桌面端“使用已有翻译”**：工作台 `TabPipeline.vue` 并列提供“使用已有翻译”与“自主翻译”，新增 `ExistingTranslationPanel.vue` / `ExistingStatusBanner.vue` / `DictPreviewDetails.vue`；支持 Tauri v2 选择与拖放、A1 预览、无 API Key 离线导入/挂载/启动/切回原版与回滚、`pack_only` 运行期零模型请求、独立展示“已入库 / 已生成挂载文件 / 已验证游戏内显示”及 Generic/Unity 专项提示。
 - [x] **B0 · 保留习惯译名，重新精翻全文**：复用 A1 只读解析底座，新增 `core/translation/{name_locks,name_enforcement,retranslate_preserve}.py`、`server/routes_name_locks.py` 与 `desktop/src/api/nameLocks.ts`；支持旧 JSON 译名候选与冲突提取、全名/简称/昵称/敬称独立锁定与显式解锁、译前锁名注入、译后一致性检出与定向重试（绝不静默通过）、同形普通词防误伤、默认不沿用旧文风、增量范围重译与旧方案快照切回。
 - [x] **B1 · 自主翻译完成报告与失败重试**：补齐 `translator.py`（`reused`/`translated`/`failed`/`skipped`/`all_failed`/`cancelled`）与 `pipeline.py`（`mount_on_partial_failure` 显式策略与取消拦截后续阶段）；新增 `desktop/src/api/taskReport.ts` 与 `TaskReportSummary.vue`，在 `TabPipeline.vue` 与 `TasksView.vue` 一致展示四项统计、挂载状态、仅重试失败项与继续/重试挂载操作。
+- [x] **C1 · 批量刮削防止混淆续作**：新增 `core/library/scrape_matcher.py`（按作品编号、原名、续作/FD/重制标识与开发商校验同一作品再合并，禁止 `Moon 2` 错配 `Moon` 本篇封面）与 `core/library/batch_scrape.py`（只读预览、保留手工字段与 `_batch_scrape_history/` 批次撤销），接入 `/api/library/batch-scrape/{preview,apply,history,undo}` 路由与 `BatchScrapeModal.vue` 预览/冲突确认/撤销交互。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -59,6 +60,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · C1 批量刮削防止混淆续作
+- 新增 `core/library/scrape_matcher.py` 与 `core/library/batch_scrape.py`，先按作品编号、原名、续作/FD/重制标识与开发商验证同一作品再补齐字段，疑似冲突标记 `needs_confirm` 交由用户确认，严格保留手工字段并记录批次快照支持一键撤销。
+- 接入 `server/routes_library.py`（`preview`/`apply`/`history`/`undo`）、`desktop/src/api/batchScrape.ts` 与 `BatchScrapeModal.vue`；通过 `tests/test_c1_batch_scrape_matching.py`（4 项）及全量 142 项 Python 单测、6 项 Vitest、Ruff、文件规模（146 文件）、架构边界（102 文件）与前端构建。未连接真实在线数据源实测。
 
 ### 2026-12-17 · B1 自主翻译完成报告与失败重试
 - `translator.py` 补齐 `reused`/`translated`/`failed`/`skipped`/`all_failed`/`cancelled` 统计，`pipeline.py` 与 `routes_translate.py` 增加 `mount_on_partial_failure` 显式开关并在取消后阻止后续阶段启动。

@@ -2,8 +2,14 @@
 from datetime import date, datetime, timedelta
 import time
 
+from core.library.batch_scrape import (
+    _save_batch_history,
+    _snapshot_project_meta,
+    compute_safe_meta_patch,
+)
 from core.library.catalog import get_default_catalog
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
+from core.library.scrape_matcher import evaluate_scrape_candidates
 
 _MAX_DAILY_DAYS = 400
 
@@ -176,30 +182,9 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
     }
 
 
-def _pick_best_candidate(results: list[dict], *, has_rj: bool) -> dict | None:
-    if not results:
-        return None
-    priority = {"local": 0, "dlsite": 1 if has_rj else 3, "bangumi": 2, "vndb": 3}
-
-    def _score(item: dict):
-        src = str(item.get("source") or "").lower()
-        has_zh = 1 if (item.get("title_zh") or "").strip() else 0
-        has_cov = 1 if (item.get("cover_url") or "").strip() else 0
-        return (-has_zh, priority.get(src, 9), -has_cov)
-
-    ordered = sorted(results, key=_score)
-    best = dict(ordered[0])
-    # 若首选缺少封面或缺少中文译名，从同批其余候选平滑补全
-    for cand in ordered[1:]:
-        if not best.get("title_zh") and cand.get("title_zh"):
-            best["title_zh"] = cand["title_zh"]
-        if not best.get("cover_url") and cand.get("cover_url"):
-            best["cover_url"] = cand["cover_url"]
-        if not best.get("developer") and cand.get("developer"):
-            best["developer"] = cand["developer"]
-        if not best.get("original_title") and cand.get("original_title"):
-            best["original_title"] = cand["original_title"]
-    return best
+def _pick_best_candidate(results: list[dict], *, has_rj: bool, target_meta: dict | None = None) -> dict | None:
+    ev = evaluate_scrape_candidates(target_meta, results, has_rj=has_rj)
+    return ev.get("best")
 
 
 def batch_scrape_projects(
@@ -212,7 +197,7 @@ def batch_scrape_projects(
     stop_event=None,
     timeout: float = 8.0,
 ) -> dict:
-    """批量为游戏库补全中文译名、原名、社团与高清封面，结果自动沉淀至本地名称库。"""
+    """批量为游戏库补全中文译名、原名、社团与高清封面，疑似冲突交由用户确认并记录可撤销批次。"""
     targets = []
     for p in projects:
         m = p.meta
@@ -222,8 +207,9 @@ def batch_scrape_projects(
             targets.append(p)
 
     total = len(targets)
-    updated = skipped = failed = 0
+    updated = skipped = failed = needs_confirm = 0
     details = []
+    undo_records = []
     catalog = get_default_catalog()
 
     if progress_cb:
@@ -235,6 +221,7 @@ def batch_scrape_projects(
             "updated": 0,
             "skipped": 0,
             "failed": 0,
+            "needs_confirm": 0,
         })
 
     for idx, proj in enumerate(targets, start=1):
@@ -247,44 +234,45 @@ def batch_scrape_projects(
 
         try:
             agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout)
-            best = _pick_best_candidate(agg.get("results") or [], has_rj=bool(rj))
-            if not best:
+            ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
+            if ev["status"] == "empty":
                 skipped += 1
                 details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "未找到候选"})
+            elif ev["status"] == "needs_confirm":
+                needs_confirm += 1
+                details.append({
+                    "project_id": proj.id,
+                    "name": pname,
+                    "status": "needs_confirm",
+                    "reason": "疑似续作/FD/重制版或开发商冲突，需人工确认",
+                    "candidates": ev["candidates"],
+                    "conflicts": ev["conflicts"],
+                })
             else:
-                upd = {}
-                if not (m.get("title_zh") or "").strip() and (best.get("title_zh") or "").strip():
-                    upd["title_zh"] = str(best["title_zh"]).strip()
-                if not (m.get("original_title") or "").strip() and (best.get("original_title") or "").strip():
-                    upd["original_title"] = str(best["original_title"]).strip()
-                if not (m.get("developer") or "").strip() and (best.get("developer") or "").strip():
-                    upd["developer"] = str(best["developer"]).strip()
-                if not rj and (best.get("rj_code") or "").strip():
-                    upd["rj_code"] = str(best["rj_code"]).strip().upper()
-
-                aliases = list(m.get("aliases") or [])
-                added_alias = False
-                for al in best.get("aliases") or []:
-                    s = str(al).strip()
-                    if s and s not in aliases:
-                        aliases.append(s)
-                        added_alias = True
-                if added_alias:
-                    upd["aliases"] = aliases
+                best = ev["best"]
+                patch = compute_safe_meta_patch(proj, best, apply_cover=apply_cover)
+                upd = patch["meta_updates"]
+                cov_url = patch["cover_url"]
+                before = _snapshot_project_meta(proj) if (upd or cov_url) else None
 
                 if upd:
                     proj.save_meta(**upd)
 
-                cover_ok = False
-                if apply_cover and not proj.cover_path() and (best.get("cover_url") or "").strip():
+                added_cover = ""
+                if cov_url:
                     try:
-                        download_cover_to_project(proj, best["cover_url"], timeout=timeout)
-                        cover_ok = True
+                        added_cover = str(download_cover_to_project(proj, cov_url, timeout=timeout) or "")
                     except Exception:
-                        cover_ok = False
+                        added_cover = ""
 
-                if upd or cover_ok:
+                if upd or added_cover:
                     updated += 1
+                    undo_records.append({
+                        "project_id": proj.id,
+                        "before": before,
+                        "added_cover": added_cover,
+                        "applied_fields": list(upd.keys()) + (["cover"] if added_cover else []),
+                    })
                     try:
                         catalog.record_from_project(proj)
                     except Exception:
@@ -293,7 +281,7 @@ def batch_scrape_projects(
                         "project_id": proj.id,
                         "name": proj.meta.get("title_zh") or pname,
                         "status": "updated",
-                        "fields": list(upd.keys()) + (["cover"] if cover_ok else []),
+                        "fields": list(upd.keys()) + (["cover"] if added_cover else []),
                     })
                 else:
                     skipped += 1
@@ -313,11 +301,15 @@ def batch_scrape_projects(
                 "updated": updated,
                 "skipped": skipped,
                 "failed": failed,
+                "needs_confirm": needs_confirm,
             })
 
+    batch_id = _save_batch_history(undo_records)
     return {
+        "batch_id": batch_id,
         "total": total,
         "updated": updated,
+        "needs_confirm": needs_confirm,
         "skipped": skipped,
         "failed": failed,
         "cancelled": bool(stop_event and stop_event.is_set()),
