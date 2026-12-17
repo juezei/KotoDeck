@@ -89,6 +89,7 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
                 safety_backup=bool(body.get("safety_backup", True)),
                 mode=(body.get("mode") or "merge").strip(),
                 confirm_replace=body.get("confirm_replace") is True,
+                preview_token=body.get("preview_token", ""),
             )
             handler._send_json(200, {"result": res})
         except SaveRestoreError as e:

@@ -152,6 +152,10 @@ async function handleRestore(snap: SaveBackupItem) {
   const mode = restoreMode.value
   try {
     const { preview } = await previewSaveRestore(snap.id, snap.project_id, mode, saveDirInput.value.trim())
+    if (mode === 'replace' && !preview.preview_token) {
+      toast.error('后端不支持存档预览校验，请更新后端后再完整替换。')
+      return
+    }
     const lines = [
       `快照：${snap.note || snap.id}`,
       `目标目录：${preview.target_dir}`,
@@ -176,6 +180,7 @@ async function handleRestore(snap: SaveBackupItem) {
     const res = await restoreSaveBackup(snap.id, snap.project_id, {
       mode,
       confirm_replace: mode === 'replace',
+      preview_token: preview.preview_token,
       target_dir: saveDirInput.value.trim(),
       safety_backup: true,
     })

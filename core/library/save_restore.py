@@ -5,6 +5,7 @@ import tempfile
 import zipfile
 
 from .save_detection import _dir_stats, detect_save_dirs
+from .save_restore_plan import check_replace_token, replace_token, restore_changes
 
 VALID_RESTORE_MODES = ("merge", "replace")
 MIN_FREE_BUFFER_BYTES = 4 * 1024 * 1024  # 4 MiB 安全余量
@@ -180,12 +181,7 @@ def preview_restore_plan(
         raise ValueError("未找到目标游戏存档目录，请先手动指定")
 
     existing = _list_existing_rel_files(dst)
-    incoming_rels = [e["rel"] for e in arc["entries"]]
-    incoming_set = set(incoming_rels)
-
-    will_add = sorted(r for r in incoming_rels if r not in existing)
-    will_overwrite = sorted(r for r in incoming_rels if r in existing)
-    will_delete = sorted(r for r in existing if r not in incoming_set) if norm_mode == "replace" else []
+    will_add, will_overwrite, will_delete = restore_changes(existing, arc["entries"], norm_mode)
 
     return {
         "mode": norm_mode,
@@ -197,7 +193,8 @@ def preview_restore_plan(
         "will_add": will_add,
         "will_overwrite": will_overwrite,
         "will_delete": will_delete,
-        "requires_confirm": norm_mode == "replace" and len(will_delete) > 0,
+        "requires_confirm": norm_mode == "replace",
+        "preview_token": replace_token(zip_path, dst, existing) if norm_mode == "replace" else "",
     }
 
 
@@ -227,6 +224,7 @@ def execute_safe_restore(
     safety_backup: bool = True,
     mode: str = "merge",
     confirm_replace: bool = False,
+    preview_token: str = "",
     create_backup_fn=None,
     disk_usage_fn=None,
     step_hook=None,
@@ -234,7 +232,7 @@ def execute_safe_restore(
     """安全可回滚的存档恢复：
     1. 校验压缩包 CRC 与结构；
     2. 校验临时目录与目标磁盘可用空间；
-    3. 若为 replace 且有待删除文件，要求显式 confirm_replace=True；
+    3. 完整替换要求有效预览及明确确认；
     4. 在临时目录完整解压并校验文件大小；
     5. 可选创建恢复前安全备份（记录可追溯 ID）；
     6. 预检目标文件占用与可写性；
@@ -250,12 +248,11 @@ def execute_safe_restore(
         raise ValueError("未找到目标游戏存档目录，请先手动指定")
 
     existing = _list_existing_rel_files(dst)
-    incoming_set = {e["rel"] for e in arc["entries"]}
-    will_delete = sorted(r for r in existing if r not in incoming_set) if norm_mode == "replace" else []
-    if norm_mode == "replace" and will_delete and not confirm_replace:
-        raise ValueError(
-            f"完整替换模式将删除 {len(will_delete)} 个现有存档文件（如：{', '.join(will_delete[:5])}），请先确认后再执行"
-        )
+    _, will_overwrite, will_delete = restore_changes(existing, arc["entries"], norm_mode)
+    if norm_mode == "replace":
+        if not confirm_replace:
+            raise ValueError("请先预览并确认完整替换存档")
+        check_replace_token(preview_token, zip_path, dst, existing)
 
     existing_cnt, existing_bytes = _dir_stats(dst) if os.path.isdir(dst) else (0, 0)
     stage_root = tempfile.mkdtemp(prefix="kotodeck_save_restore_")
@@ -278,7 +275,7 @@ def execute_safe_restore(
         dst_real = os.path.realpath(dst)
 
         # 确认目标文件占用与写权限（在写入任何目标文件之前）
-        to_touch = [existing[r] for r in incoming_set if r in existing] + [existing[r] for r in will_delete]
+        to_touch = [existing[r] for r in will_overwrite + will_delete]
         _check_target_writable(to_touch)
 
         if safety_backup and existing_cnt > 0 and create_backup_fn is not None:
@@ -290,6 +287,8 @@ def execute_safe_restore(
             if step_hook:
                 step_hook("safety_backup", {"safety_backup": safety_snap_id})
 
+        if norm_mode == "replace":
+            check_replace_token(preview_token, zip_path, dst, _list_existing_rel_files(dst))
         restored = 0
         for rel, staged_path in staged_files:
             parts = rel.split("/")
@@ -356,7 +355,7 @@ def execute_safe_restore(
                 exc.safety_backup = safety_snap_id
             exc.rolled_back = rolled_back or exc.rolled_back
             raise
-        if isinstance(exc, ValueError) and not applied_ops:
+        if isinstance(exc, ValueError) and not applied_ops and not safety_snap_id:
             raise
         note = f"（已自动回滚原存档；安全备份：{safety_snap_id}）" if (rolled_back and safety_snap_id) else (
             "（已自动回滚原存档）" if rolled_back else ""

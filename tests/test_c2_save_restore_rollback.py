@@ -172,12 +172,16 @@ class C2SaveRestoreRollbackTests(unittest.TestCase):
             target_dir=str(self.target_dir),
             mode="replace",
             confirm_replace=True,
+            preview_token=prev["preview_token"],
         )
         self.assertEqual(res_rep["deleted_files"], 1)
         self.assertEqual(res_rep["deleted_paths"], ["extra.save"])
         self.assertFalse((self.target_dir / "extra.save").exists())
 
         # 4) 使用刚生成的安全备份可完整还原回 extra.save 存在的状态
+        undo = saves_mod.preview_restore_backup(
+            self.vault, res_rep["safety_backup"], self.proj, str(self.target_dir), mode="replace"
+        )
         saves_mod.restore_backup(
             self.vault,
             res_rep["safety_backup"],
@@ -185,8 +189,47 @@ class C2SaveRestoreRollbackTests(unittest.TestCase):
             target_dir=str(self.target_dir),
             mode="replace",
             confirm_replace=True,
+            preview_token=undo["preview_token"],
         )
         self.assertEqual((self.target_dir / "extra.save").read_bytes(), b"CURRENT_EXTRA_ORIG")
+
+    def test_case_only_difference_preserves_restored_slot(self):
+        slot = self.target_dir / "slot1.save"
+        slot.rename(self.target_dir / "Slot1.save")
+        args = self.vault, self.snap["id"], self.proj, str(self.target_dir)
+        prev = saves_mod.preview_restore_backup(*args, mode="replace")
+        if slot.exists():
+            self.assertEqual(prev["will_overwrite"], ["Slot1.save"])
+            self.assertEqual(prev["will_delete"], ["extra.save"])
+        saves_mod.restore_backup(*args, mode="replace", confirm_replace=True, preview_token=prev["preview_token"])
+        self.assertEqual(slot.read_bytes(), b"SNAP_SLOT_1_DATA")
+
+    def test_replace_rejects_missing_or_stale_preview(self):
+        (self.target_dir / "extra.save").unlink()
+        args = self.vault, self.snap["id"], self.proj, str(self.target_dir)
+        prev = saves_mod.preview_restore_backup(*args, mode="replace")
+        self.assertEqual(prev["will_delete"], [])
+        with self.assertRaisesRegex(ValueError, "重新预览"):
+            saves_mod.restore_backup(*args, mode="replace", confirm_replace=True)
+        (self.target_dir / "autosave").write_bytes(b"late")
+        before = _snapshot_files(self.target_dir)
+        with self.assertRaisesRegex(ValueError, "重新预览"):
+            saves_mod.restore_backup(*args, mode="replace", confirm_replace=True, preview_token=prev["preview_token"])
+        self.assertEqual(_snapshot_files(self.target_dir), before)
+
+    def test_replace_rechecks_changes_during_backup(self):
+        args = self.vault, self.snap["id"], self.proj, str(self.target_dir)
+        prev = saves_mod.preview_restore_backup(*args, mode="replace")
+
+        def change(step, info):
+            if step == "safety_backup":
+                (self.target_dir / "extra.save").write_bytes(b"new game progress")
+
+        with self.assertRaisesRegex(SaveRestoreError, "重新预览"):
+            saves_mod.restore_backup(*args, mode="replace", confirm_replace=True,
+                                     preview_token=prev["preview_token"], step_hook=change)
+        self.assertEqual((self.target_dir / "extra.save").read_bytes(), b"new game progress")
+        self.assertEqual((self.target_dir / "slot1.save").read_bytes(), b"CURRENT_SLOT_1_ORIG")
 
     def test_http_restore_preview_and_replace_confirm_endpoints(self):
         """验证 HTTP 路由：/api/saves/restore-preview 与 /api/saves/restore。"""
@@ -229,6 +272,7 @@ class C2SaveRestoreRollbackTests(unittest.TestCase):
                 "target_dir": str(self.target_dir),
                 "mode": "replace",
                 "confirm_replace": True,
+                "preview_token": prev["preview"]["preview_token"],
             })
             self.assertEqual(st_ok, 200)
             self.assertEqual(res["result"]["deleted_files"], 1)

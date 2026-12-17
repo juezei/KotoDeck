@@ -74,6 +74,10 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-17 · C2 存档完整替换防误删修复（P0-02 / P0-03）
+- 新增 `core/library/save_restore_plan.py` 统一按文件系统大小写规则（`os.path.normcase`）计算新增/覆盖/删除清单并生成完整替换 `preview_token`，修复 Windows 大小写差异（如 `Slot1.save` vs `slot1.save`）导致的恢复后误删，以及预览后或备份期间新增存档被未经确认删除的问题。
+- 接入 `save_restore.py`（预览/执行/备份后写入前三次校验，备份后失效保留 `safety_backup` 抛出 `SaveRestoreError`）、`saves.py`、`routes_saves.py`、`desktop/src/api/system.ts` 与 `SavesView.vue`（旧后端缺 `preview_token` 时拦截完整替换），补充后端与前端回归测试。
+
 ### 2026-12-17 · A2 精修包离线导入保护
 - `dict_import.py` 在导入日志中一并保护项目设置和词库，`ExistingTranslationPanel.vue` 收到 `pack_only` 确认后才自动挂载。
 - `check.ps1 -Full -SkipNpmCi` 通过（Python 179、前端 21、Vue 构建、Rust 检查），覆盖写入失败回滚及旧后端响应。真实游戏漏句仍待实测。

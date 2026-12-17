@@ -111,6 +111,7 @@ export function createSaveBackup(projectId: string, note = '', saveDir = '') {
 }
 
 export interface SaveRestorePreview {
+  preview_token?: string
   mode: 'merge' | 'replace'
   target_dir: string
   total_files: number
@@ -143,7 +144,13 @@ export function previewSaveRestore(
 export function restoreSaveBackup(
   snapId: string,
   targetProjectId: string,
-  options: { mode?: 'merge' | 'replace'; confirm_replace?: boolean; target_dir?: string; safety_backup?: boolean } = {}
+  options: {
+    mode?: 'merge' | 'replace'
+    confirm_replace?: boolean
+    preview_token?: string
+    target_dir?: string
+    safety_backup?: boolean
+  } = {}
 ) {
   return apiRequest<{ result: Record<string, unknown> }>('/api/saves/restore', {
     method: 'POST',
@@ -154,6 +161,7 @@ export function restoreSaveBackup(
       safety_backup: options.safety_backup ?? true,
       mode: options.mode || 'merge',
       confirm_replace: options.confirm_replace === true,
+      preview_token: options.preview_token,
     }),
   })
 }

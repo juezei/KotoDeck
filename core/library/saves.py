@@ -130,6 +130,7 @@ def restore_backup(
     *,
     mode="merge",
     confirm_replace=False,
+    preview_token="",
     disk_usage_fn=None,
     step_hook=None,
 ):
@@ -145,6 +146,7 @@ def restore_backup(
         safety_backup=safety_backup,
         mode=mode,
         confirm_replace=confirm_replace,
+        preview_token=preview_token,
         create_backup_fn=create_backup,
         disk_usage_fn=disk_usage_fn,
         step_hook=step_hook,
