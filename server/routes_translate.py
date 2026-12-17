@@ -341,7 +341,18 @@ def handle_project_translate_post(
         if err:
             handler._send_json(400, {"error": err})
             return True
+        prev_dst = proj.get_cached(src)
+        prev_m = (proj.get_cache_meta() or {}).get(src) or {}
         proj.update_cache({src: dst}, source="manual", status="locked", respect_locked=False)
+        from core.library.version_history import record_batch_revisions
+        from core.library.translation_memory import record_to_translation_memory
+        record_batch_revisions(
+            proj,
+            [{"src": src, "old_dst": prev_dst, "new_dst": dst, "old_source": prev_m.get("source", ""),
+              "new_source": "manual", "old_status": prev_m.get("status", ""), "new_status": "locked"}],
+            action="manual_edit", label="人工校对单句", source="manual",
+        )
+        record_to_translation_memory(proj, {src: dst}, source="manual")
         _record_live_override(proj.id, src, dst, live_lock, live_recent, live_overrides)
         handler._send_json(200, {"ok": True, "src": src, "dst": dst, "locked": True})
         return True

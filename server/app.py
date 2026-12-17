@@ -14,6 +14,7 @@ from core.project import Project
 from core.runtime.diagnostics import configure_rotating_logging
 from server.routes_library import handle_library_get, handle_library_post
 from server.routes_llm import handle_llm_get, handle_llm_post
+from server.routes_memory import handle_project_memory_get, handle_project_memory_post
 from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
 from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
 from server.routes_packs import handle_project_packs_get, handle_project_packs_post
@@ -289,6 +290,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if handle_project_quality_get(self, proj, sub, qs):
                 return
+            if handle_project_memory_get(self, proj, sub, qs):
+                return
             if handle_project_translate_get(
                 self, proj, sub, qs,
                 load_settings_fn=_load_settings,
@@ -342,6 +345,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if handle_project_packs_post(self, proj, action, body):
                     return
                 if handle_project_quality_post(self, proj, action, body, load_settings_fn=_load_settings):
+                    return
+                if handle_project_memory_post(self, proj, action, body):
                     return
                 if handle_project_translate_post(
                     self, proj, ad, gdir, action, body,

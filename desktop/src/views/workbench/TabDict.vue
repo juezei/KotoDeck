@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import {
   Check,
   Download,
+  History,
   Loader2,
   Lock,
   RotateCw,
@@ -23,6 +24,7 @@ import {
   type DictEntry,
   type QaReport,
 } from '@/api/workbench'
+import MemoryHistoryPanel from '@/views/workbench/MemoryHistoryPanel.vue'
 import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
 import SceneProofreader from '@/views/workbench/SceneProofreader.vue'
 import { useAppStore } from '@/stores/app'
@@ -33,7 +35,8 @@ const props = defineProps<{ project: ProjectSummary }>()
 const app = useAppStore()
 const toast = useToastStore()
 
-const viewMode = ref<'dict' | 'scene'>('dict')
+const viewMode = ref<'dict' | 'scene' | 'history'>('dict')
+const historyInspectSrc = ref('')
 const searchQuery = ref('')
 const filterKey = ref('all')
 const page = ref(1)
@@ -209,6 +212,14 @@ onMounted(() => {
         >
           场景上下文
         </button>
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1 text-xs transition-colors"
+          :class="viewMode === 'history' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/5'"
+          @click="viewMode = 'history'"
+        >
+          记忆与历史
+        </button>
       </div>
 
       <div v-if="viewMode === 'dict'" class="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200 p-0.5 dark:border-white/10">
@@ -270,6 +281,13 @@ onMounted(() => {
 
     <!-- 场景上下文校对器 -->
     <SceneProofreader v-if="viewMode === 'scene'" :project="project" />
+
+    <!-- 翻译记忆与版本历史 -->
+    <MemoryHistoryPanel
+      v-else-if="viewMode === 'history'"
+      :project="project"
+      :initial-src="historyInspectSrc"
+    />
 
     <!-- 三列校对大表 -->
     <div v-else class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
@@ -342,6 +360,14 @@ onMounted(() => {
             >
               <Lock class="h-3.5 w-3.5" />
             </span>
+            <button
+              type="button"
+              class="rounded-md border border-zinc-200 px-1.5 py-1 text-[11px] text-zinc-500 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-400 dark:hover:bg-white/5"
+              title="查看该句来源与版本历史"
+              @click="historyInspectSrc = entry.src; viewMode = 'history'"
+            >
+              <History class="h-3 w-3" />
+            </button>
             <button
               type="button"
               :disabled="retranslatingSrc === entry.src"
