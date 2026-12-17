@@ -108,6 +108,31 @@ class TestReleaseVerification(unittest.TestCase):
             finally:
                 sock.close()
 
+    def test_user_data_preserved_allows_meta_schema_migration_and_rejects_corruption(self):
+        from core.library.storage_migration import migrate_project_meta_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = Path(tmp) / "KotoDeckApp"
+            sandbox.mkdir()
+            expected = verify_release._seed_user_data(sandbox)
+            meta_file = sandbox / "projects" / "demo_work_123456" / "meta.json"
+
+            # Normal schema v2 migration on startup reformats JSON and adds schema_version
+            migrate_project_meta_file(str(meta_file))
+            verify_release._assert_user_data_preserved(sandbox, expected)
+
+            # Altering a user field must still fail
+            bad = json.loads(meta_file.read_text(encoding="utf-8"))
+            bad["title_zh"] = "被篡改"
+            meta_file.write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "meta.json"):
+                verify_release._assert_user_data_preserved(sandbox, expected)
+
+            # Invalid JSON must also fail
+            meta_file.write_text("{broken", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "meta.json"):
+                verify_release._assert_user_data_preserved(sandbox, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

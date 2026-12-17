@@ -204,7 +204,14 @@ def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> 
 
     if not settings_file.is_file() or settings_file.read_text(encoding="utf-8") != expected["settings"]:
         raise RuntimeError("User _settings.json was lost or corrupted")
-    if not meta_file.is_file() or meta_file.read_text(encoding="utf-8") != expected["meta"]:
+    if not meta_file.is_file():
+        raise RuntimeError("User project meta.json was lost or corrupted")
+    try:
+        expected_meta = json.loads(expected["meta"])
+        actual_meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise RuntimeError("User project meta.json was lost or corrupted") from exc
+    if not isinstance(actual_meta, dict) or any(actual_meta.get(k) != v for k, v in expected_meta.items()):
         raise RuntimeError("User project meta.json was lost or corrupted")
     if not save_file.is_file() or save_file.read_bytes().hex() != expected["save_hex"]:
         raise RuntimeError("User save vault snapshot was lost or corrupted")
