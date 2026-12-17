@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square } from 'lucide-vue-next'
+import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
+import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import {
   cancelTask,
   getTaskFailureSummary,
@@ -35,6 +36,7 @@ const workMode = ref<'existing' | 'autonomous'>(
 )
 const busyStep = ref<string | null>(null)
 const mountOnPartialFailure = ref(false)
+const showPreserveNames = ref(false)
 const activeTask = ref<TaskItem | null>(null)
 const logs = ref<string[]>([])
 let unsub: (() => void) | null = null
@@ -361,6 +363,15 @@ onBeforeUnmount(() => {
           <button
             type="button"
             :disabled="busyStep !== null || activeTask?.status === 'running'"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 px-3.5 py-2 text-sm font-medium text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-50 dark:text-indigo-300"
+            @click="showPreserveNames = true"
+          >
+            <UserCheck class="h-4 w-4" />
+            <span>保留旧人名重译</span>
+          </button>
+          <button
+            type="button"
+            :disabled="busyStep !== null || activeTask?.status === 'running'"
             class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             @click="handleAutoPipeline"
           >
@@ -411,5 +422,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
     </template>
+
+    <PreserveNamesModal
+      v-if="showPreserveNames"
+      :project="project"
+      @close="showPreserveNames = false"
+      @started="(tid) => { showPreserveNames = false; watchTask(tid, '保留旧人名重译全文') }"
+    />
   </div>
 </template>

@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2 全部完成**并通过本地全量回归；下一步可按需推进 B0 桌面交互弹窗、实机验收或进入第二批增强（A3/A4/B2 等）。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0（含桌面交互弹窗）/ B1 / C1 / C2 全部完成**并通过本地全量回归；下一步可按需推进实机演示验收或进入第二批增强（A3/A4/B2 等）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，148 项 Python、6 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，148 项 Python、8 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -61,6 +61,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · B0 桌面端可视化弹窗 UI 补齐
+- 在 `TabPipeline.vue` 自主翻译区新增「保留旧人名重译」入口，并新增 `PreserveNamesModal.vue` 与 `NameLocksManageSection.vue`：支持选择旧 JSON 只读提取多译名冲突/待补录候选、来源例句查看、批量确认与单独修改、显式解锁更名、译后冲突展示、默认关闭“沿用旧文风”与增量重译开关以及旧包快照切回。
+- 新增 `desktop/tests/unit/preserveNamesModal.test.ts`（2 项），Vitest（8 项）、Playwright（2 项）、`vue-tsc` + `vite build` 及文件规模检查（149 文件）全部通过。未在真实游戏与付费模型下实机联调。
 
 ### 2026-12-17 · C2 存档恢复可回滚（第一批 P0 任务全部收口）
 - 新增 `core/library/save_restore.py` 并接入 `saves.py`、`routes_saves.py`、`desktop/src/api/system.ts` 与 `SavesView.vue`：校验压缩包结构/CRC 与临时/目标磁盘空间、在临时目录完整解压验证、预检目标文件占用与可写性，默认保留合并语义、完整替换前列明待删除文件并需确认，中途失败自动逆序回滚且保留可追溯安全备份。
