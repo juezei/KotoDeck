@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2 / B3 / B4 / C3（游戏库与启动）** 已完成并通过本地全量回归；下一步推进 C4（健康检查与修复入口）。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4（全部 P1 功能项）** 已完成并通过本地全量回归；下一步可推进 D1（实机兼容性验收）或按需进入 D2（局内 OCR 增强）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，169 项 Python、18 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，172 项 Python、19 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -60,6 +60,7 @@
 - [x] **B3 · 翻译质量**：新增 `core/translation/{quality_presets,scene_summary,proofreader,quality_eval}.py` 与 `server/routes_quality.py`；支持 6 套风格预设、角色语气/自称/口癖注入、章节摘要生成与上下文注入、多模型按角色分工（`translate`/`ui`/`summary`/`proofread`）、独立校对管线与固定样本质量/费用对比评估；前端新增 `QualityControlsCard.vue` 挂入 `TabPipeline.vue`。
 - [x] **B4 · 翻译记忆和版本历史**：新增 `core/library/translation_memory.py`（`_translation_memory.db` 项目/系列/全局三层复用、短句与多义词强制场景确认、来源追溯）与 `core/library/version_history.py`（独立 `history.db` 记录单句/整批修改、版本对比、单句与整批撤销）；接入 `server/routes_memory.py`、`live-override` 自动记账及 `TabDict.vue` / `MemoryHistoryPanel.vue`。
 - [x] **C3 · 游戏库和启动**：新增 `core/library/collections.py`（8 个内置 + 自定义智能集合、批量整理标签/收藏/游玩状态、安全目录迁移 `relocate`/`move`、按日期分组的存档时间线）与 `core/runtime/launch_service.py`（每游戏启动参数 `launch_args`、原版启动临时卸载并在退出后恢复挂载、单游戏退出自动备份）；接入 `LibraryCollectionsBar.vue`、`ProjectLaunchOptionsSection.vue`、`WorkbenchView.vue` 原版启动按钮与 `SaveTimelineList.vue`。
+- [x] **C4 · 游戏健康检查**：新增 `core/runtime/{health_check,health_repair}.py` 与 `server/routes_health.py`；支持 6 项只读体检（主程序与目录、版本记录、挂载依赖、挂载残留、中文字体、存档与备份），提供单项安全修复（重探主程序、切换有效版本、重新挂载、一键清理残留、开启自动中文字体、立即备份）与脱敏诊断报告 ZIP 导出（附 `project_health.json`，排除密钥/用户名路径/游戏正文）；前端新增 `ProjectHealthModal.vue` 挂入 `WorkbenchView.vue`。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -69,6 +70,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · C4 游戏健康检查、安全修复入口与脱敏诊断导出
+- 新增 `core/runtime/{health_check,health_repair}.py` 与 `server/routes_health.py`（`/api/projects/{id}/health`、`health-repair`、`health-export`），覆盖主程序、版本、挂载依赖、残留（对齐 `00_nexttrans_loader.rpy`）、字体与备份 6 项只读检查，支持 6 种自动修复动作、导航修复入口与脱敏诊断包导出。
+- 前端新增 `desktop/src/api/health.ts` 与 `ProjectHealthModal.vue` 并挂入 `WorkbenchView.vue`；通过 172 项 Python 单测、19 项 Vitest、Ruff、文件规模（184 文件）、架构边界（122 文件）与前端构建。未在真实多引擎商业游戏目录下实机执行修复与挂载校验。
 
 ### 2026-12-17 · C3 游戏库与启动（智能集合、批量整理、目录迁移、启动参数、原版启动与存档时间线）
 - 新增 `core/library/collections.py` 与 `core/runtime/launch_service.py`，实现内置+自定义智能集合、批量整理、运行中拦截的目录迁移（`relocate`/`move`）、每游戏启动参数、原版启动（临时卸载并在退出后自动恢复挂载）、单游戏退出自动备份与精确同秒排序的存档时间线；接入 `/api/library/{collections,batch-organize,migrate-dir}` 与 `/api/saves/timeline`。

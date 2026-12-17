@@ -8,6 +8,7 @@ import {
   Plug,
   Settings2,
   Star,
+  Stethoscope,
   Trash2,
   Unplug,
 } from 'lucide-vue-next'
@@ -23,6 +24,7 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
+import ProjectHealthModal from '@/components/ProjectHealthModal.vue'
 import ProjectInfoModal from '@/components/ProjectInfoModal.vue'
 import {
   PLAY_STATUS_LIST,
@@ -49,6 +51,7 @@ const togglingMount = ref(false)
 const updatingStatus = ref(false)
 const switchingVersion = ref(false)
 const showInfoModal = ref(false)
+const showHealthModal = ref(false)
 
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'pipeline', label: '翻译流水线' },
@@ -294,6 +297,16 @@ async function handleDeleteProject() {
 
           <button
             type="button"
+            title="游戏健康检查与修复（主程序、版本、依赖、残留、字体、备份与脱敏诊断报告）"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+            @click="showHealthModal = true"
+          >
+            <Stethoscope class="h-4 w-4 text-indigo-500" />
+            <span>健康检查</span>
+          </button>
+
+          <button
+            type="button"
             title="游戏信息、封面与跨版本升级"
             class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
             @click="showInfoModal = true"
@@ -343,6 +356,18 @@ async function handleDeleteProject() {
       v-if="showInfoModal"
       :project="project"
       @close="showInfoModal = false"
+    />
+
+    <ProjectHealthModal
+      v-if="showHealthModal"
+      :project="project"
+      @close="showHealthModal = false"
+      @navigate="(t) => {
+        showHealthModal = false
+        if (t === 'info') showInfoModal = true
+        else if (t === 'saves') app.navigate('saves')
+        else if (t === 'settings') app.openSettingsTab('ui')
+      }"
     />
   </div>
 </template>
