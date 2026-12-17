@@ -199,10 +199,10 @@ class TestDataDirIsolation(unittest.TestCase):
                 encoding="utf-8",
             )
             data = json.loads(out)
-            self.assertEqual(Path(data["projects"]), isolated.resolve())
-            self.assertEqual(Path(data["catalog"]).parent.parent, isolated.resolve())
-            self.assertEqual(Path(data["vault"]).parent, isolated.resolve())
-            self.assertEqual(Path(data["settings"]).parent, isolated.resolve())
+            self.assertEqual(Path(data["projects"]).resolve(), isolated.resolve())
+            self.assertEqual(Path(data["catalog"]).resolve().parent.parent, isolated.resolve())
+            self.assertEqual(Path(data["vault"]).resolve().parent, isolated.resolve())
+            self.assertEqual(Path(data["settings"]).resolve().parent, isolated.resolve())
 
 
 if __name__ == "__main__":
