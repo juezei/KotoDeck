@@ -154,6 +154,8 @@ class Project(ProjectInstallations, ProjectCache):
             "display_verified": bool(m.get("display_verified", False)),
             "active_pack_id": m.get("active_pack_id", ""),
             "active_pack_name": m.get("active_pack_name", ""),
+            "launch_args": str(m.get("launch_args") or ""),
+            "backup_on_exit": m.get("backup_on_exit") if isinstance(m.get("backup_on_exit"), bool) else None,
             "play_status": m.get("play_status") or ("playing" if int(m.get("play_seconds") or 0) > 0 or int(m.get("launch_count") or 0) > 0 else "unplayed"),
         }
 

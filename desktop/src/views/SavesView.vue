@@ -11,7 +11,9 @@ import {
   Save,
   Trash2,
 } from 'lucide-vue-next'
+import { fetchSaveTimeline, type SaveTimelineGroup } from '@/api/libraryOrg'
 import { browsePath } from '@/api/projects'
+import SaveTimelineList from '@/components/SaveTimelineList.vue'
 import {
   createSaveBackup,
   deleteSaveBackup,
@@ -36,6 +38,9 @@ const vaultDir = ref('')
 const saveDirInput = ref('')
 const noteInput = ref('')
 const restoreMode = ref<'merge' | 'replace'>('merge')
+const viewMode = ref<'list' | 'timeline'>('list')
+const timelineGroups = ref<SaveTimelineGroup[]>([])
+const loadingTimeline = ref(false)
 const loading = ref(false)
 const backingUp = ref(false)
 const syncing = ref(false)
@@ -75,6 +80,18 @@ async function loadAllBackups() {
     toast.error(err instanceof Error ? err.message : '加载存档快照失败')
   } finally {
     loading.value = false
+  }
+}
+
+async function loadTimeline() {
+  loadingTimeline.value = true
+  try {
+    const res = await fetchSaveTimeline(selectedPid.value)
+    timelineGroups.value = res.groups || []
+  } catch {
+    timelineGroups.value = []
+  } finally {
+    loadingTimeline.value = false
   }
 }
 
@@ -209,7 +226,13 @@ async function handleOpenVault() {
   }
 }
 
-watch(selectedPid, loadSaveDir)
+watch(selectedPid, () => {
+  void loadSaveDir()
+  if (viewMode.value === 'timeline') void loadTimeline()
+})
+watch(viewMode, (v) => {
+  if (v === 'timeline') void loadTimeline()
+})
 onMounted(async () => {
   await loadAllBackups()
   await loadSaveDir()
@@ -320,19 +343,49 @@ onMounted(async () => {
           </div>
         </div>
 
-        <!-- 本地快照表格 -->
+        <!-- 本地快照表格 / 时间线 -->
         <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/70 px-4 py-2 text-xs dark:border-white/10 dark:bg-zinc-900/50">
-            <span class="text-zinc-500">还原模式：</span>
-            <select
-              v-model="restoreMode"
-              aria-label="存档还原模式"
-              class="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
-            >
-              <option value="merge">合并还原（默认，保留未覆盖文件）</option>
-              <option value="replace">完整替换（先预览将删除文件）</option>
-            </select>
+            <div class="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5 dark:border-white/10 dark:bg-zinc-950">
+              <button
+                type="button"
+                class="rounded px-2 py-0.5 text-[11px]"
+                :class="viewMode === 'list' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-500'"
+                @click="viewMode = 'list'"
+              >
+                快照列表
+              </button>
+              <button
+                type="button"
+                class="rounded px-2 py-0.5 text-[11px]"
+                :class="viewMode === 'timeline' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-500'"
+                @click="viewMode = 'timeline'"
+              >
+                存档时间线
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-zinc-500">还原模式：</span>
+              <select
+                v-model="restoreMode"
+                aria-label="存档还原模式"
+                class="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+              >
+                <option value="merge">合并还原（默认，保留未覆盖文件）</option>
+                <option value="replace">完整替换（先预览将删除文件）</option>
+              </select>
+            </div>
           </div>
+
+          <SaveTimelineList
+            v-if="viewMode === 'timeline'"
+            :groups="timelineGroups"
+            :loading="loadingTimeline"
+            @restore="handleRestore"
+            @delete="handleDelete"
+          />
+
+          <template v-else>
           <div class="grid grid-cols-[150px_1fr_90px_130px] border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-400">
             <span>备份时间</span>
             <span>备注</span>
@@ -385,6 +438,7 @@ onMounted(async () => {
               </div>
             </div>
           </div>
+          </template>
         </div>
       </div>
     </div>

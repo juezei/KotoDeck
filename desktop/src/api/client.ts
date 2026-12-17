@@ -47,6 +47,8 @@ export interface ProjectSummary {
   display_verified?: boolean
   active_pack_id?: string
   active_pack_name?: string
+  launch_args?: string
+  backup_on_exit?: boolean | null
   cache_size?: number
   total_unique?: number
   translated?: number

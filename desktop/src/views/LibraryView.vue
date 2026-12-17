@@ -22,8 +22,10 @@ import {
   openProject,
 } from '@/api/projects'
 import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
+import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryStatsModal from '@/components/LibraryStatsModal.vue'
 import ScanModal from '@/components/ScanModal.vue'
+import type { SmartCollectionItem } from '@/api/libraryOrg'
 import {
   PLAY_STATUS_LIST,
   getPlayStatusMeta,
@@ -41,6 +43,9 @@ const toast = useToastStore()
 const searchQuery = ref('')
 const selectedEngine = ref('all')
 const selectedStatus = ref<StatusFilterKey>('all')
+const activeCollection = ref<SmartCollectionItem | null>(null)
+const batchMode = ref(false)
+const selectedBatchIds = ref<string[]>([])
 const portraitMode = ref(false)
 const showScanModal = ref(false)
 const showStatsModal = ref(false)
@@ -82,7 +87,9 @@ const statusFilters: { key: StatusFilterKey; label: string }[] = [
 
 const filteredProjects = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
+  const colIds = activeCollection.value ? new Set(activeCollection.value.project_ids) : null
   return app.projects.filter((p) => {
+    if (colIds && !colIds.has(p.id)) return false
     if (selectedStatus.value === 'favorite') {
       if (!p.favorite) return false
     } else if (selectedStatus.value !== 'all') {
@@ -153,6 +160,17 @@ async function handleAddSingleGame() {
   } finally {
     addingGame.value = false
   }
+}
+
+function handleCardClick(proj: ProjectSummary) {
+  if (!batchMode.value) {
+    app.openWorkbench(proj.id)
+    return
+  }
+  const exists = selectedBatchIds.value.includes(proj.id)
+  selectedBatchIds.value = exists
+    ? selectedBatchIds.value.filter((x) => x !== proj.id)
+    : [...selectedBatchIds.value, proj.id]
 }
 
 async function handleLaunch(p: ProjectSummary) {
@@ -294,6 +312,16 @@ async function handleLaunch(p: ProjectSummary) {
       </div>
     </div>
 
+    <!-- 智能集合与批量整理栏 -->
+    <LibraryCollectionsBar
+      :active-collection-id="activeCollection?.id || ''"
+      :batch-mode="batchMode"
+      :selected-ids="selectedBatchIds"
+      @select-collection="(c) => { activeCollection = c }"
+      @toggle-batch-mode="batchMode = !batchMode; if (!batchMode) selectedBatchIds = []"
+      @clear-selection="selectedBatchIds = []"
+    />
+
     <!-- 后端未连接提示 -->
     <div
       v-if="app.backendError"
@@ -342,8 +370,13 @@ async function handleLaunch(p: ProjectSummary) {
       <article
         v-for="proj in filteredProjects"
         :key="proj.id"
-        class="group cursor-pointer overflow-hidden rounded-xl border border-zinc-200 bg-white transition-colors hover:border-zinc-300 dark:border-white/10 dark:bg-zinc-900 dark:hover:border-white/20"
-        @click="app.openWorkbench(proj.id)"
+        class="group cursor-pointer overflow-hidden rounded-xl border bg-white transition-colors dark:bg-zinc-900"
+        :class="
+          batchMode && selectedBatchIds.includes(proj.id)
+            ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+            : 'border-zinc-200 hover:border-zinc-300 dark:border-white/10 dark:hover:border-white/20'
+        "
+        @click="handleCardClick(proj)"
       >
         <div
           class="relative overflow-hidden bg-zinc-100 dark:bg-zinc-800"

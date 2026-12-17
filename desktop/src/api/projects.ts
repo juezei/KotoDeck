@@ -204,13 +204,19 @@ export function scanGamesRoot(rootDir: string, maxDepth = 3) {
   )
 }
 
-export function launchProject(projectId: string, installId = '') {
+export function launchProject(
+  projectId: string,
+  installIdOrOpts: string | { install_id?: string; vanilla?: boolean; launch_args?: string; backup_on_exit?: boolean } = ''
+) {
+  const body = typeof installIdOrOpts === 'string'
+    ? (installIdOrOpts ? { install_id: installIdOrOpts } : {})
+    : installIdOrOpts
   return apiRequest<{
-    result: { launched: string; pid: number; auto_mounted: boolean }
+    result: { launched: string; pid: number; auto_mounted: boolean; vanilla?: boolean; args?: string[] }
     project: ProjectSummary
   }>(`/api/projects/${encodeURIComponent(projectId)}/launch`, {
     method: 'POST',
-    body: JSON.stringify(installId ? { install_id: installId } : {}),
+    body: JSON.stringify(body),
   })
 }
 
@@ -273,6 +279,8 @@ export function updateProjectMeta(
     favorite?: boolean
     translation_mode?: 'auto' | 'official_zh' | 'pack_only'
     display_verified?: boolean
+    launch_args?: string
+    backup_on_exit?: boolean | null
     play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped'
   }
 ) {

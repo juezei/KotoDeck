@@ -1,0 +1,161 @@
+"""C3 游戏启动编排：每游戏启动参数、原版启动（临时卸载并在退出后恢复挂载）与退出自动备份。"""
+from __future__ import annotations
+
+import os
+import shlex
+
+from adapters import get_adapter
+from core.process_manager import GAME_PROCESSES
+from core.saves import create_backup
+
+
+def parse_launch_args(raw_args) -> list[str]:
+    """解析启动参数（支持命令行字符串或参数列表，兼容 Windows 引号路径）。"""
+    if isinstance(raw_args, list):
+        return [str(x).strip() for x in raw_args if str(x).strip()]
+    txt = str(raw_args or "").strip()
+    if not txt:
+        return []
+    try:
+        tokens = shlex.split(txt, posix=False)
+    except ValueError:
+        tokens = txt.split()
+    out = []
+    for tok in tokens:
+        if len(tok) >= 2 and ((tok[0] == '"' and tok[-1] == '"') or (tok[0] == "'" and tok[-1] == "'")):
+            tok = tok[1:-1]
+        if tok:
+            out.append(tok)
+    return out
+
+
+def _find_exe_in_dir(game_dir: str) -> str | None:
+    root = os.path.abspath(game_dir)
+    if os.path.basename(root).lower() == "game":
+        root = os.path.dirname(root)
+    if not os.path.isdir(root):
+        return None
+    skip = ("unins", "crash", "python", "unitycrash", "dxsetup", "vcredist", "nwjc")
+    cands = [
+        fn for fn in sorted(os.listdir(root))
+        if fn.lower().endswith(".exe") and not any(s in fn.lower() for s in skip)
+    ]
+    return os.path.join(root, cands[0]) if cands else None
+
+
+def launch_game_project(
+    proj,
+    *,
+    settings: dict,
+    body: dict | None = None,
+    process_manager=None,
+    popen_fn=None,
+    min_exit_backup_sec: int = 10,
+) -> dict:
+    """启动指定游戏（支持多版本 install_id、每游戏启动参数、原版启动与退出自动备份）。"""
+    b = body or {}
+    st = settings or {}
+    pm = process_manager or GAME_PROCESSES
+    meta = proj.meta
+
+    target_gdir = (meta.get("game_dir") or "").strip()
+    target_exe = (meta.get("exe_path") or "").strip()
+    target_ad = get_adapter(meta.get("engine", "renpy"))
+
+    install_id = str(b.get("install_id") or "").strip()
+    if install_id:
+        inst = next((x for x in proj.get_installations() if x.get("id") == install_id), None)
+        if not inst:
+            raise LookupError(f"未找到指定版本：{install_id}")
+        target_gdir = str(inst.get("game_dir") or "").strip()
+        target_exe = str(inst.get("exe_path") or "").strip()
+        target_ad = get_adapter(inst.get("engine") or meta.get("engine", "renpy"))
+
+    vanilla = bool(b.get("vanilla", False))
+    capture_missed = bool(b.get("capture_missed", st.get("capture_missed", True)))
+    auto_font = bool(b.get("auto_font", st.get("auto_font", True)))
+    mount_kw = {"capture_missed": capture_missed}
+    if target_ad.name == "renpy":
+        mount_kw["auto_font"] = auto_font
+
+    mounted_now = False
+    temporarily_unmounted = False
+
+    if vanilla:
+        if not install_id and meta.get("hook_installed") and target_ad.name != "generic":
+            target_ad.uninstall_hook(proj, target_gdir)
+            temporarily_unmounted = True
+    else:
+        is_no_tr = (meta.get("translation_mode") == "official_zh") or (target_ad.name == "generic")
+        auto_mount = False if is_no_tr else b.get("auto_mount", st.get("auto_mount_on_launch", True))
+        if auto_mount and not install_id and not meta.get("hook_installed") and proj.load_cache():
+            target_ad.install_hook(proj, target_gdir, **mount_kw)
+            mounted_now = True
+
+    if (meta.get("play_status") or "unplayed") == "unplayed":
+        proj.save_meta(play_status="playing")
+
+    exe = target_exe if (target_exe and os.path.isfile(target_exe)) else _find_exe_in_dir(target_gdir)
+    if not exe:
+        if temporarily_unmounted:
+            try:
+                target_ad.install_hook(proj, target_gdir, **mount_kw)
+            except Exception:
+                pass
+        raise ValueError("未在游戏目录找到可启动的 .exe")
+
+    raw_args = b.get("launch_args") if "launch_args" in b else meta.get("launch_args", "")
+    args_list = parse_launch_args(raw_args)
+
+    auto_backed = ""
+    if bool(b.get("auto_backup", st.get("auto_backup_on_launch", False))):
+        try:
+            auto_backed = create_backup(proj, st.get("save_backup_dir"), note="启动前自动备份", auto=True)["id"]
+        except Exception:
+            pass
+
+    per_game_exit_backup = b.get("backup_on_exit") if "backup_on_exit" in b else meta.get("backup_on_exit")
+    should_backup_on_exit = (
+        bool(per_game_exit_backup)
+        if per_game_exit_backup is not None
+        else bool(st.get("auto_backup_on_launch", False))
+    )
+    explicit_exit_backup = per_game_exit_backup is True
+
+    def _on_exit(p_obj, elapsed_sec):
+        if temporarily_unmounted:
+            try:
+                target_ad.install_hook(p_obj, target_gdir, **mount_kw)
+            except Exception:
+                pass
+        if should_backup_on_exit and (explicit_exit_backup or elapsed_sec >= min_exit_backup_sec):
+            try:
+                create_backup(p_obj, st.get("save_backup_dir"), note="退出游戏后自动备份", auto=True)
+            except Exception:
+                pass
+
+    launch_kwargs: dict = {"on_exit": _on_exit}
+    if args_list:
+        launch_kwargs["args"] = args_list
+    if popen_fn is not None:
+        launch_kwargs["popen_fn"] = popen_fn
+    try:
+        launch_info = pm.launch(proj, exe, **launch_kwargs)
+    except Exception:
+        if temporarily_unmounted:
+            try:
+                target_ad.install_hook(proj, target_gdir, **mount_kw)
+            except Exception:
+                pass
+        raise
+
+    return {
+        "launched": exe,
+        "args": args_list,
+        "pid": launch_info["pid"],
+        "vanilla": vanilla,
+        "temporarily_unmounted": temporarily_unmounted,
+        "auto_mounted": mounted_now,
+        "auto_backup": auto_backed,
+        "backup_on_exit": should_backup_on_exit,
+    }

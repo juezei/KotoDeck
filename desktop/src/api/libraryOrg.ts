@@ -1,0 +1,76 @@
+import { apiRequest, type ProjectSummary } from './client'
+import type { SaveBackupItem } from './system'
+
+export interface SmartCollectionItem {
+  id: string
+  name: string
+  builtin: boolean
+  rules: Record<string, unknown>
+  count: number
+  project_ids: string[]
+}
+
+export interface SaveTimelineItem extends SaveBackupItem {
+  kind: 'manual' | 'auto_launch' | 'auto_exit' | 'safety' | 'upgrade' | 'auto' | string
+  date: string
+  time_str: string
+  delta_bytes: number
+}
+
+export interface SaveTimelineGroup {
+  date: string
+  count: number
+  items: SaveTimelineItem[]
+}
+
+export function fetchSmartCollections() {
+  return apiRequest<{ collections: SmartCollectionItem[] }>('/api/library/collections')
+}
+
+export function saveSmartCollection(name: string, rules: Record<string, unknown>, id = '') {
+  return apiRequest<{ collection: SmartCollectionItem; collections: SmartCollectionItem[] }>(
+    '/api/library/collections',
+    { method: 'POST', body: JSON.stringify({ action: 'save', id, name, rules }) }
+  )
+}
+
+export function deleteSmartCollection(id: string) {
+  return apiRequest<{ result: { ok: boolean; deleted: string }; collections: SmartCollectionItem[] }>(
+    '/api/library/collections',
+    { method: 'POST', body: JSON.stringify({ action: 'delete', id }) }
+  )
+}
+
+export function batchOrganizeLibrary(payload: {
+  project_ids: string[]
+  add_tags?: string[]
+  remove_tags?: string[]
+  favorite?: boolean
+  play_status?: string
+  translation_mode?: string
+}) {
+  return apiRequest<{ result: { ok: boolean; updated: number; projects: ProjectSummary[] } }>(
+    '/api/library/batch-organize',
+    { method: 'POST', body: JSON.stringify(payload) }
+  )
+}
+
+export function migrateProjectDir(payload: {
+  project_id: string
+  new_game_dir: string
+  mode: 'relocate' | 'move'
+  install_id?: string
+}) {
+  return apiRequest<{
+    result: { ok: boolean; mode: string; old_dir: string; new_dir: string; exe_path: string }
+    project: ProjectSummary
+  }>('/api/library/migrate-dir', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function fetchSaveTimeline(projectId = '') {
+  const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
+  return apiRequest<{ vault_dir: string; total: number; groups: SaveTimelineGroup[] }>(`/api/saves/timeline${qs}`)
+}

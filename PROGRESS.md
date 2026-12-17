@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2 / B3 / B4（翻译记忆和版本历史）** 已完成并通过本地全量回归；下一步可按需推进 C3 / C4。
+- **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2** 及第二批 **A3 / A4 / B2 / B3 / B4 / C3（游戏库与启动）** 已完成并通过本地全量回归；下一步推进 C4（健康检查与修复入口）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，165 项 Python、15 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，169 项 Python、18 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -59,6 +59,7 @@
 - [x] **B2 · 预算与队列**：新增 `core/translation/budget.py`（按模型配置单价、区分预估与实际累计用量账本 `usage_ledger.json`、`BudgetGuard` 预算暂停与 `RateLimitBackoff` 指数退避）及 `core/translation/task_queue.py`（`_task_queue.json` 脱敏持久化与重启中断恢复）；接入 `translator.py`、`pipeline.py`、`server/routes_queue.py`、`BudgetEstimateCard.vue` 与 `TasksView.vue` 可续传队列。
 - [x] **B3 · 翻译质量**：新增 `core/translation/{quality_presets,scene_summary,proofreader,quality_eval}.py` 与 `server/routes_quality.py`；支持 6 套风格预设、角色语气/自称/口癖注入、章节摘要生成与上下文注入、多模型按角色分工（`translate`/`ui`/`summary`/`proofread`）、独立校对管线与固定样本质量/费用对比评估；前端新增 `QualityControlsCard.vue` 挂入 `TabPipeline.vue`。
 - [x] **B4 · 翻译记忆和版本历史**：新增 `core/library/translation_memory.py`（`_translation_memory.db` 项目/系列/全局三层复用、短句与多义词强制场景确认、来源追溯）与 `core/library/version_history.py`（独立 `history.db` 记录单句/整批修改、版本对比、单句与整批撤销）；接入 `server/routes_memory.py`、`live-override` 自动记账及 `TabDict.vue` / `MemoryHistoryPanel.vue`。
+- [x] **C3 · 游戏库和启动**：新增 `core/library/collections.py`（8 个内置 + 自定义智能集合、批量整理标签/收藏/游玩状态、安全目录迁移 `relocate`/`move`、按日期分组的存档时间线）与 `core/runtime/launch_service.py`（每游戏启动参数 `launch_args`、原版启动临时卸载并在退出后恢复挂载、单游戏退出自动备份）；接入 `LibraryCollectionsBar.vue`、`ProjectLaunchOptionsSection.vue`、`WorkbenchView.vue` 原版启动按钮与 `SaveTimelineList.vue`。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -68,6 +69,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · C3 游戏库与启动（智能集合、批量整理、目录迁移、启动参数、原版启动与存档时间线）
+- 新增 `core/library/collections.py` 与 `core/runtime/launch_service.py`，实现内置+自定义智能集合、批量整理、运行中拦截的目录迁移（`relocate`/`move`）、每游戏启动参数、原版启动（临时卸载并在退出后自动恢复挂载）、单游戏退出自动备份与精确同秒排序的存档时间线；接入 `/api/library/{collections,batch-organize,migrate-dir}` 与 `/api/saves/timeline`。
+- 前端新增 `desktop/src/api/libraryOrg.ts`、`LibraryCollectionsBar.vue`、`ProjectLaunchOptionsSection.vue` 与 `SaveTimelineList.vue`，并挂入 `LibraryView.vue`、`ProjectInfoModal.vue`、`WorkbenchView.vue` 与 `SavesView.vue`；通过 169 项 Python 单测、18 项 Vitest、Ruff、文件规模（179 文件）、架构边界（119 文件）与前端构建。未在真实游戏进程中实测原版启动与退出自动恢复挂载。
 
 ### 2026-12-17 · B4 翻译记忆分层复用与版本历史
 - 新增 `core/library/translation_memory.py`（`project → series → global` 三层 SQLite 记忆库，短句与多义词强制返回场景/来源候选确认）与 `core/library/version_history.py`（项目独立 `history.db`，支持来源查询、版本差异对比、单句恢复/撤销与整批撤销），并在 `live-override` 自动记录历史与记忆。

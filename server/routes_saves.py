@@ -2,6 +2,7 @@
 import os
 import urllib.parse
 
+from core.library.collections import build_save_timeline
 from core.project import Project
 from core.saves import (
     SaveRestoreError,
@@ -24,6 +25,13 @@ def handle_saves_get(handler, path, qs, *, load_settings_fn) -> bool:
         st = load_settings_fn()
         vdir = get_vault_dir(st.get("save_backup_dir"))
         handler._send_json(200, {"vault_dir": vdir, "backups": list_backups(vdir, project_id=pid)})
+        return True
+    if path == "/api/saves/timeline":
+        params = urllib.parse.parse_qs(qs)
+        pid = (params.get("project_id") or [""])[0].strip()
+        st = load_settings_fn()
+        vdir = get_vault_dir(st.get("save_backup_dir"))
+        handler._send_json(200, {"vault_dir": vdir, **build_save_timeline(vdir, project_id=pid)})
         return True
     return False
 

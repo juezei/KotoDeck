@@ -22,6 +22,7 @@ import {
   updateProjectMeta,
   upgradeProjectVersion,
 } from '@/api/projects'
+import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
 import ProjectMetadataLookup from '@/components/ProjectMetadataLookup.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
@@ -318,6 +319,9 @@ async function handleImportMissed() {
 
         <!-- 3. 多版本安装管理 -->
         <ProjectVersionsSection :project="project" />
+
+        <!-- 3.5 启动参数、原版启动与目录迁移 -->
+        <ProjectLaunchOptionsSection :project="project" />
 
         <!-- 3. 封面管理 -->
         <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">

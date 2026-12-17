@@ -107,12 +107,12 @@ async function handleStatusChange(ev: Event) {
   }
 }
 
-async function handleLaunch() {
+async function handleLaunch(vanilla = false) {
   launching.value = true
   try {
-    const res = await launchProject(props.project.id)
+    const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
-    toast.success(`已启动：${props.project.name}`)
+    toast.success(vanilla ? `已原版启动：${props.project.name}` : `已启动：${props.project.name}`)
     app.refreshStatus()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动游戏失败')
@@ -258,11 +258,21 @@ async function handleDeleteProject() {
             type="button"
             :disabled="launching"
             class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-            @click="handleLaunch"
+            @click="handleLaunch(false)"
           >
             <Loader2 v-if="launching" class="h-4 w-4 animate-spin" />
             <Play v-else class="h-4 w-4" />
             <span>开始游戏</span>
+          </button>
+
+          <button
+            type="button"
+            :disabled="launching"
+            title="不挂载汉化补丁直接启动原版游戏（退出后自动恢复原挂载状态）"
+            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+            @click="handleLaunch(true)"
+          >
+            <span>原版启动</span>
           </button>
 
           <button

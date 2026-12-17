@@ -352,6 +352,11 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             upd["translation_mode"] = body["translation_mode"]
         if "display_verified" in body:
             upd["display_verified"] = bool(body["display_verified"])
+        if "launch_args" in body:
+            upd["launch_args"] = str(body.get("launch_args") or "").strip()[:500]
+        if "backup_on_exit" in body:
+            v_bk = body.get("backup_on_exit")
+            upd["backup_on_exit"] = None if v_bk is None else bool(v_bk)
         if "play_status" in body and body["play_status"] in ("unplayed", "playing", "completed", "dropped"):
             upd["play_status"] = body["play_status"]
         if upd:
@@ -421,51 +426,18 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         return True
 
     if action == "launch":
+        from core.runtime.launch_service import launch_game_project
         st = load_settings_fn()
-        target_gdir, target_exe, target_ad = gdir, proj.meta.get("exe_path", ""), ad
-        install_id = (body.get("install_id") or "").strip()
-        if install_id:
-            inst = next((x for x in proj.get_installations() if x.get("id") == install_id), None)
-            if not inst:
-                handler._send_json(404, {"error": f"未找到指定版本：{install_id}"})
-                return True
-            target_gdir, target_exe = (inst.get("game_dir") or "").strip(), (inst.get("exe_path") or "").strip()
-            target_ad = get_adapter(inst.get("engine") or ad.name)
-        is_no_tr = (proj.meta.get("translation_mode") == "official_zh") or (target_ad.name == "generic")
-        auto_mount = False if is_no_tr else body.get("auto_mount", st.get("auto_mount_on_launch", True))
-        mounted_now = False
-        if auto_mount and not install_id and not proj.meta.get("hook_installed") and proj.load_cache():
-            kw = {"capture_missed": bool(body.get("capture_missed", st.get("capture_missed", True)))}
-            if target_ad.name == "renpy":
-                kw["auto_font"] = bool(body.get("auto_font", st.get("auto_font", True)))
-            target_ad.install_hook(proj, target_gdir, **kw)
-            mounted_now = True
-        if (proj.meta.get("play_status") or "unplayed") == "unplayed":
-            proj.save_meta(play_status="playing")
-        exe = target_exe if (target_exe and os.path.isfile(target_exe)) else _find_game_exe(target_gdir)
-        if not exe:
-            handler._send_json(400, {"error": "未在游戏目录找到可启动的 .exe"})
+        try:
+            res = launch_game_project(proj, settings=st, body=body, process_manager=GAME_PROCESSES)
+        except LookupError as e:
+            handler._send_json(404, {"error": str(e)})
             return True
-        auto_backed = ""
-        if bool(body.get("auto_backup", st.get("auto_backup_on_launch", False))):
-            try:
-                auto_backed = create_backup(proj, st.get("save_backup_dir"), note="启动前自动备份", auto=True)["id"]
-            except Exception:
-                pass
-
-        def _on_exit(p_obj, elapsed_sec, _st=st):
-            if elapsed_sec >= 10 and bool(_st.get("auto_backup_on_launch", False)):
-                try:
-                    create_backup(p_obj, _st.get("save_backup_dir"), note="退出游戏后自动备份", auto=True)
-                except Exception:
-                    pass
-
-        launch_info = GAME_PROCESSES.launch(proj, exe, on_exit=_on_exit)
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+            return True
         save_settings_fn({"last_project_id": proj.id})
-        handler._send_json(200, {
-            "result": {"launched": exe, "pid": launch_info["pid"], "auto_mounted": mounted_now, "auto_backup": auto_backed},
-            "project": proj.stats(),
-        })
+        handler._send_json(200, {"result": res, "project": proj.stats()})
         return True
 
     if action == "save-dir":

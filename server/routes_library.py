@@ -8,7 +8,14 @@ from core.library.batch_scrape import (
     preview_batch_scrape,
     undo_batch_scrape,
 )
-from core.project import list_project_objects
+from core.library.collections import (
+    batch_organize_projects,
+    delete_custom_collection,
+    list_smart_collections,
+    migrate_project_directory,
+    save_custom_collection,
+)
+from core.project import Project, list_project_objects, list_projects
 from server.tasks import TaskConflictError, start_bg_task
 
 
@@ -30,10 +37,68 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
     if path == "/api/library/batch-scrape/history":
         handler._send_json(200, {"history": list_batch_scrape_history()})
         return True
+
+    if path == "/api/library/collections":
+        handler._send_json(200, {"collections": list_smart_collections(list_projects())})
+        return True
     return False
 
 
 def handle_library_post(handler, path: str, body) -> bool:
+    if path == "/api/library/collections":
+        act = str(body.get("action") or "save").strip().lower()
+        try:
+            if act == "delete":
+                res = delete_custom_collection(str(body.get("id") or ""))
+                handler._send_json(200, {"result": res, "collections": list_smart_collections(list_projects())})
+            else:
+                saved = save_custom_collection(
+                    str(body.get("name") or ""),
+                    body.get("rules") if isinstance(body.get("rules"), dict) else {},
+                    collection_id=str(body.get("id") or ""),
+                )
+                handler._send_json(200, {"collection": saved, "collections": list_smart_collections(list_projects())})
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
+    if path == "/api/library/batch-organize":
+        pids = body.get("project_ids") if isinstance(body.get("project_ids"), list) else []
+        by_id = {p.id: p for p in list_project_objects()}
+        try:
+            res = batch_organize_projects(
+                by_id,
+                pids,
+                add_tags=body.get("add_tags") if isinstance(body.get("add_tags"), list) else None,
+                remove_tags=body.get("remove_tags") if isinstance(body.get("remove_tags"), list) else None,
+                favorite=body.get("favorite") if "favorite" in body else None,
+                play_status=body.get("play_status") if "play_status" in body else None,
+                translation_mode=body.get("translation_mode") if "translation_mode" in body else None,
+            )
+            handler._send_json(200, {"result": res})
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
+    if path == "/api/library/migrate-dir":
+        pid = str(body.get("project_id") or "").strip()
+        new_dir = str(body.get("new_game_dir") or "").strip()
+        if not pid or not new_dir:
+            handler._send_json(400, {"error": "缺少 project_id 或目标目录"})
+            return True
+        try:
+            proj = Project(pid)
+            res = migrate_project_directory(
+                proj,
+                new_dir,
+                mode=str(body.get("mode") or "relocate"),
+                install_id=str(body.get("install_id") or ""),
+            )
+            handler._send_json(200, {"result": res, "project": proj.stats()})
+        except (ValueError, OSError) as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
     if path == "/api/library/batch-scrape/preview":
         only_missing = bool(body.get("only_missing", True))
         apply_cover = bool(body.get("apply_cover", True))

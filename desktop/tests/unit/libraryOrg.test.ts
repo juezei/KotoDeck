@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
+import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
+import SaveTimelineList from '@/components/SaveTimelineList.vue'
+import { useAppStore } from '@/stores/app'
+
+const mocks = vi.hoisted(() => ({
+  fetchSmartCollections: vi.fn(),
+  saveSmartCollection: vi.fn(),
+  deleteSmartCollection: vi.fn(),
+  batchOrganizeLibrary: vi.fn(),
+  migrateProjectDir: vi.fn(),
+  launchProject: vi.fn(),
+  updateProjectMeta: vi.fn(),
+  browsePath: vi.fn(),
+}))
+
+vi.mock('@/api/libraryOrg', async (original) => ({
+  ...(await original<typeof import('@/api/libraryOrg')>()),
+  fetchSmartCollections: mocks.fetchSmartCollections,
+  saveSmartCollection: mocks.saveSmartCollection,
+  deleteSmartCollection: mocks.deleteSmartCollection,
+  batchOrganizeLibrary: mocks.batchOrganizeLibrary,
+  migrateProjectDir: mocks.migrateProjectDir,
+}))
+vi.mock('@/api/projects', async (original) => ({
+  ...(await original<typeof import('@/api/projects')>()),
+  launchProject: mocks.launchProject,
+  updateProjectMeta: mocks.updateProjectMeta,
+  browsePath: mocks.browsePath,
+}))
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.clearAllMocks()
+})
+
+test('LibraryCollectionsBar 展示智能集合并支持新建集合与批量整理', async () => {
+  const cols = [
+    { id: 'builtin:all', name: '全部游戏', builtin: true, rules: {}, count: 2, project_ids: ['p1', 'p2'] },
+    { id: 'builtin:favorite', name: '我的收藏', builtin: true, rules: { favorite: true }, count: 1, project_ids: ['p1'] },
+  ]
+  mocks.fetchSmartCollections.mockResolvedValue({ collections: cols })
+  mocks.batchOrganizeLibrary.mockResolvedValue({
+    result: { ok: true, updated: 2, projects: [] },
+  })
+
+  const w = mount(LibraryCollectionsBar, {
+    props: { activeCollectionId: '', batchMode: true, selectedIds: ['p1', 'p2'] },
+  })
+  await flushPromises()
+
+  expect(w.text()).toContain('我的收藏')
+  expect(w.text()).toContain('已选 2 款')
+
+  await w.findAll('button').find((b) => b.text().includes('设为收藏'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.batchOrganizeLibrary).toHaveBeenCalledWith({
+    project_ids: ['p1', 'p2'],
+    favorite: true,
+  })
+  w.unmount()
+})
+
+test('ProjectLaunchOptionsSection 支持保存启动参数、退出备份、原版启动与目录迁移', async () => {
+  const app = useAppStore()
+  vi.spyOn(app, 'refreshStatus').mockResolvedValue()
+  mocks.updateProjectMeta.mockResolvedValue({
+    result: { ok: true },
+    project: { id: 'p1', name: 'Demo', engine: 'renpy', game_dir: 'D:/Demo', launch_args: '--windowed', backup_on_exit: true },
+  })
+  mocks.launchProject.mockResolvedValue({
+    result: { launched: 'D:/Demo/Game.exe', pid: 100, auto_mounted: false, vanilla: true },
+    project: { id: 'p1', name: 'Demo', engine: 'renpy', game_dir: 'D:/Demo' },
+  })
+  mocks.migrateProjectDir.mockResolvedValue({
+    result: { ok: true, mode: 'relocate', old_dir: 'D:/Demo', new_dir: 'E:/Demo', exe_path: 'E:/Demo/Game.exe' },
+    project: { id: 'p1', name: 'Demo', engine: 'renpy', game_dir: 'E:/Demo' },
+  })
+
+  const w = mount(ProjectLaunchOptionsSection, {
+    props: { project: { id: 'p1', name: 'Demo', engine: 'renpy', game_dir: 'D:/Demo' } },
+  })
+  await w.get('input[placeholder*="--windowed"]').setValue('--windowed')
+  await w.get('select[aria-label="退出备份策略"]').setValue('on')
+  await w.findAll('button').find((b) => b.text().includes('保存启动设置'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.updateProjectMeta).toHaveBeenCalledWith('p1', {
+    launch_args: '--windowed',
+    backup_on_exit: true,
+  })
+
+  await w.findAll('button').find((b) => b.text().includes('原版启动'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.launchProject).toHaveBeenCalledWith('p1', { vanilla: true })
+
+  await w.get('input[placeholder*="目标新目录"]').setValue('E:/Demo')
+  await w.findAll('button').find((b) => b.text().includes('执行迁移'))!.trigger('click')
+  await flushPromises()
+  expect(mocks.migrateProjectDir).toHaveBeenCalledWith({
+    project_id: 'p1',
+    new_game_dir: 'E:/Demo',
+    mode: 'relocate',
+  })
+  w.unmount()
+})
+
+test('SaveTimelineList 按日期分组展示存档时间线与大小变化', () => {
+  const w = mount(SaveTimelineList, {
+    props: {
+      loading: false,
+      groups: [
+        {
+          date: '2026-12-17',
+          count: 1,
+          items: [
+            {
+              id: 's1',
+              project_id: 'p1',
+              game_name: 'Demo',
+              note: '退出游戏后自动备份',
+              kind: 'auto_exit',
+              date: '2026-12-17',
+              time_str: '12:30:00',
+              raw_size: 2048,
+              delta_bytes: 512,
+            },
+          ],
+        },
+      ],
+    },
+  })
+  expect(w.text()).toContain('2026-12-17')
+  expect(w.text()).toContain('退出后自动')
+  expect(w.text()).toContain('+512 B')
+  w.unmount()
+})

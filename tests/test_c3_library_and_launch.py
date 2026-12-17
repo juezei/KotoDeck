@@ -1,0 +1,207 @@
+"""C3 游戏库与启动验收测试：智能集合、批量整理、目录迁移、每游戏启动参数、原版启动、退出备份与存档时间线。"""
+import http.client
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from adapters import get_adapter
+from core.library.collections import (
+    batch_organize_projects,
+    build_save_timeline,
+    delete_custom_collection,
+    list_smart_collections,
+    migrate_project_directory,
+    save_custom_collection,
+)
+import core.library.project as project_mod
+from core.library.saves import create_backup, list_backups
+from core.runtime.launch_service import launch_game_project, parse_launch_args
+from core.runtime.process_manager import GameProcessManager
+from server import app as server_app
+
+
+class _FakeProc:
+    def __init__(self, pid=9001):
+        self.pid = pid
+        self._done = threading.Event()
+
+    def poll(self):
+        return 0 if self._done.is_set() else None
+
+    def finish(self):
+        self._done.set()
+
+
+class C3LibraryAndLaunchTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(tempfile.TemporaryDirectory())
+        self.tmp = Path(self.root)
+        self.enterContext(patch.object(project_mod, "PROJECTS_DIR", str(self.tmp / "projects")))
+
+        self.game1_dir = self.tmp / "GameOne"
+        (self.game1_dir / "game").mkdir(parents=True)
+        (self.game1_dir / "GameOne.exe").write_bytes(b"MZ")
+        (self.game1_dir / "game" / "script.rpy").write_text('label start:\n    "Hello"\n', encoding="utf-8")
+
+        self.game2_dir = self.tmp / "GameTwo"
+        self.game2_dir.mkdir(parents=True)
+        (self.game2_dir / "GameTwo.exe").write_bytes(b"MZ")
+
+        self.p1 = project_mod.open_or_create_project(str(self.game1_dir), "renpy", exe_path=str(self.game1_dir / "GameOne.exe"))
+        self.p1.save_meta(favorite=True, tags=["纯爱", "校园"], play_status="playing", last_launched_at=int(time.time()))
+        self.p2 = project_mod.open_or_create_project(str(self.game2_dir), "unity", exe_path=str(self.game2_dir / "GameTwo.exe"))
+        self.p2.save_meta(favorite=False, tags=["悬疑"], play_status="unplayed")
+
+    def test_smart_collections_and_batch_organize(self):
+        """内置与自定义智能集合动态命中，批量整理可增删标签、设收藏与游玩状态。"""
+        cols = list_smart_collections([self.p1.stats(), self.p2.stats()])
+        by_id = {c["id"]: c for c in cols}
+        self.assertEqual(by_id["builtin:all"]["count"], 2)
+        self.assertEqual(by_id["builtin:favorite"]["project_ids"], [self.p1.id])
+        self.assertEqual(by_id["builtin:playing"]["project_ids"], [self.p1.id])
+
+        custom = save_custom_collection("校园纯爱", {"favorite": True, "tags": ["校园"]})
+        cols2 = list_smart_collections([self.p1.stats(), self.p2.stats()])
+        hit_custom = next(c for c in cols2 if c["id"] == custom["id"])
+        self.assertEqual(hit_custom["project_ids"], [self.p1.id])
+
+        # 批量整理 p2 加入「校园」标签并设为收藏 -> 自动命中自定义集合
+        org = batch_organize_projects(
+            {self.p1.id: self.p1, self.p2.id: self.p2},
+            [self.p2.id],
+            add_tags=["校园"],
+            remove_tags=["悬疑"],
+            favorite=True,
+            play_status="playing",
+        )
+        self.assertEqual(org["updated"], 1)
+        self.assertEqual(self.p2.meta["tags"], ["校园"])
+        self.assertTrue(self.p2.meta["favorite"])
+
+        cols3 = list_smart_collections([self.p1.stats(), self.p2.stats()])
+        hit_custom3 = next(c for c in cols3 if c["id"] == custom["id"])
+        self.assertEqual(set(hit_custom3["project_ids"]), {self.p1.id, self.p2.id})
+
+        delete_custom_collection(custom["id"])
+        self.assertFalse(any(c["id"] == custom["id"] for c in list_smart_collections([self.p1.stats()])))
+
+    def test_directory_migration_move_and_relocate(self):
+        """目录迁移：物理移动 move 迁移文件并同步 game_dir/exe_path；relocate 仅重绑路径。"""
+        moved_target = self.tmp / "MovedGames" / "GameTwo"
+        res_move = migrate_project_directory(self.p2, str(moved_target), mode="move")
+        self.assertTrue(res_move["ok"])
+        self.assertFalse(self.game2_dir.exists())
+        self.assertTrue((moved_target / "GameTwo.exe").is_file())
+        self.assertEqual(Path(self.p2.meta["game_dir"]).resolve(), moved_target.resolve())
+        self.assertEqual(Path(self.p2.meta["exe_path"]).resolve(), (moved_target / "GameTwo.exe").resolve())
+
+        # relocate 模式重绑到另一个已存在目录
+        reloc_dir = self.tmp / "RelocatedTwo"
+        reloc_dir.mkdir()
+        (reloc_dir / "GameTwo.exe").write_bytes(b"MZ")
+        res_rel = migrate_project_directory(self.p2, str(reloc_dir), mode="relocate")
+        self.assertEqual(Path(res_rel["new_dir"]).resolve(), reloc_dir.resolve())
+        self.assertEqual(Path(self.p2.meta["game_dir"]).resolve(), reloc_dir.resolve())
+
+    def test_launch_args_vanilla_temp_unmount_and_exit_backup_timeline(self):
+        """验证每游戏启动参数、原版启动临时卸载并在退出后恢复挂载、退出自动备份及存档时间线。"""
+        self.assertEqual(parse_launch_args('--windowed -lang "ja JP"'), ["--windowed", "-lang", "ja JP"])
+
+        # 准备存档目录、词库并挂载 Ren'Py 补丁
+        save_dir = self.tmp / "game1_saves"
+        save_dir.mkdir()
+        (save_dir / "slot1.save").write_bytes(b"SAVE_DATA_V1")
+        vault = str(self.tmp / "vault")
+
+        self.p1.update_cache({"Hello": "你好"}, source="manual", status="locked")
+        get_adapter("renpy").install_hook(self.p1, str(self.game1_dir))
+        self.assertTrue(self.p1.meta["hook_installed"])
+
+        self.p1.save_meta(
+            save_dir=str(save_dir),
+            launch_args='--windowed -title "My VN"',
+            backup_on_exit=True,
+        )
+
+        # 创建一条手动基线快照，便于后续对比时间线增量
+        create_backup(self.p1, vault, save_dir=str(save_dir), note="手动基线")
+        (save_dir / "slot2.save").write_bytes(b"SAVE_DATA_V2_EXTRA_BYTES")
+
+        pm = GameProcessManager(poll_interval=0.05)
+        spawned_cmds = []
+        fake_proc = _FakeProc(pid=5566)
+
+        def fake_popen(cmd, cwd=None):
+            spawned_cmds.append(cmd)
+            return fake_proc
+
+        # 原版启动：启动前应临时卸载挂载，传递每游戏 launch_args
+        res = launch_game_project(
+            self.p1,
+            settings={"save_backup_dir": vault, "auto_backup_on_launch": False},
+            body={"vanilla": True},
+            process_manager=pm,
+            popen_fn=fake_popen,
+            min_exit_backup_sec=0,
+        )
+        self.assertTrue(res["vanilla"])
+        self.assertTrue(res["temporarily_unmounted"])
+        self.assertEqual(res["args"], ["--windowed", "-title", "My VN"])
+        self.assertEqual(spawned_cmds[0][1:], ["--windowed", "-title", "My VN"])
+        self.assertFalse(self.p1.meta["hook_installed"])
+
+        # 模拟游戏退出 -> 自动恢复挂载 + 触发退出后自动备份
+        fake_proc.finish()
+        for _ in range(40):
+            if not pm.is_running(self.p1.id) and len(list_backups(vault, project_id=self.p1.id)) >= 2:
+                break
+            time.sleep(0.05)
+
+        self.assertTrue(self.p1.meta["hook_installed"])
+        snaps = list_backups(vault, project_id=self.p1.id)
+        self.assertEqual(len(snaps), 2)
+
+        # 验证存档时间线按日期分组、标注 auto_exit 与正向大小差
+        tl = build_save_timeline(vault, project_id=self.p1.id)
+        self.assertEqual(tl["total"], 2)
+        self.assertGreaterEqual(len(tl["groups"]), 1)
+        items = [it for g in tl["groups"] for it in g["items"]]
+        self.assertEqual(items[0]["kind"], "auto_exit")
+        self.assertGreater(items[0]["delta_bytes"], 0)
+
+    def test_http_c3_endpoints(self):
+        """验证 HTTP 路由：collections / batch-organize / migrate-dir / saves timeline。"""
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server_app.Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+
+        def req(method, path, body=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            headers = {"X-NT-Token": server_app.API_TOKEN, "Content-Type": "application/json"}
+            conn.request(method, path, json.dumps(body) if body is not None else None, headers)
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            conn.close()
+            return resp.status, data
+
+        st, cdata = req("GET", "/api/library/collections")
+        self.assertEqual(st, 200)
+        self.assertTrue(any(c["id"] == "builtin:favorite" for c in cdata["collections"]))
+
+        st, bdata = req("POST", "/api/library/batch-organize", {
+            "project_ids": [self.p2.id], "add_tags": ["已整理"], "favorite": True,
+        })
+        self.assertEqual(st, 200)
+        self.assertEqual(bdata["result"]["updated"], 1)
+
+        with patch.object(server_app, "_load_settings", return_value={"save_backup_dir": str(self.tmp / "vault")}):
+            st_tl, tl_data = req("GET", "/api/saves/timeline")
+            self.assertEqual(st_tl, 200)
+            self.assertEqual(tl_data["total"], 0)
