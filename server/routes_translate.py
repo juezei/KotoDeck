@@ -4,6 +4,13 @@ import time
 import urllib.parse
 
 from core.common import load_json, save_json, validate
+from core.library.dict_import import (
+    StalePreviewError,
+    apply_dict_import,
+    list_dict_snapshots,
+    preview_dict_import,
+    rollback_dict_import,
+)
 from core.packaging import export_ntpack, export_renpy_tl, export_standalone_patch, import_ntpack
 from core.pipeline import run_auto_pipeline, upgrade_project_version
 from core.profiler import build_profiles
@@ -86,6 +93,9 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
             handler._send_json(200, _get_scene_entries(proj, sidx, q=q, only_issues=only_issues))
         except ValueError as e:
             handler._send_json(404, {"error": str(e)})
+        return True
+    if sub == "dict-snapshots":
+        handler._send_json(200, {"snapshots": list_dict_snapshots(proj)})
         return True
     if sub == "qa-issues":
         params = urllib.parse.parse_qs(qs)
@@ -197,13 +207,59 @@ def handle_project_translate_post(
         handler._send_json(200, {"result": ad.export_mtool(proj, template_path=body.get("template_path") or None)})
         return True
 
+    if action == "import-dict-preview":
+        sp = (body.get("path") or "").strip()
+        try:
+            res = preview_dict_import(
+                proj, sp,
+                mode=(body.get("mode") or "fill_blank").strip(),
+                category=(body.get("category") or "").strip(),
+                offset=int(body.get("offset") or 0),
+                limit=int(body.get("limit")) if body.get("limit") is not None else 200,
+            )
+            handler._send_json(200, {"preview": res})
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
     if action == "import-dict":
         sp = (body.get("path") or "").strip()
         if not sp or not os.path.exists(sp):
             handler._send_json(400, {"error": f"词库文件不存在：{sp}"})
             return True
-        mode = (body.get("mode") or "merge").strip()
-        handler._send_json(200, {"result": _import_any_dict(proj, sp, mode=mode), "project": proj.stats()})
+        mode = (body.get("mode") or "fill_blank").strip()
+        if mode in ("names_only", "polish_base"):
+            handler._send_json(200, {"result": _import_any_dict(proj, sp, mode=mode), "project": proj.stats()})
+            return True
+        try:
+            res = apply_dict_import(
+                proj, sp, mode=mode,
+                preview_token=(body.get("preview_token") or "").strip(),
+                expected_file_fingerprint=(body.get("file_fingerprint") or "").strip(),
+                expected_project_fingerprint=(body.get("project_fingerprint") or "").strip(),
+                sync_names=bool(body.get("sync_names", True)),
+                create_snapshot=bool(body.get("create_snapshot", True)),
+            )
+            handler._send_json(200, {"result": res, "project": proj.stats()})
+        except StalePreviewError as e:
+            handler._send_json(409, {
+                "error": str(e), "stale": True,
+                "change_reasons": e.change_reasons, "preview": e.preview,
+            })
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
+    if action == "import-dict-rollback":
+        try:
+            res = rollback_dict_import(
+                proj,
+                snapshot_id=(body.get("snapshot_id") or "").strip(),
+                snapshot_path=(body.get("snapshot_path") or "").strip(),
+            )
+            handler._send_json(200, {"result": res, "project": proj.stats()})
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
         return True
 
     if action == "glossary":

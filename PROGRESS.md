@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 验收修复 R1～R9 已通过本地回归。F12 真实安装升级与 F13 授权游戏实测仍待验证。
+- **当前阶段**：专项 F 已收口，产品增强第一批 **A1（现成词典匹配预览与安全导入）** 已完成并回归通过；下一步推进 A2 / B0。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，121 项 Python、2 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，129 项 Python、2 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -45,6 +45,9 @@
 - [x] **F14 · 性能基准**：新增 `scripts/benchmark_performance.py`、`scripts/perf_baseline.json`、`docs/PERFORMANCE_BASELINE.md` 与 `tests/test_performance_benchmark.py`（测量 1 万/10 万条词库导入、按需查询、增量任务与项目列表加载耗时及峰值内存并设定回归阈值）。
 - [x] **F15 · 诊断恢复**：新增 `core/runtime/diagnostics.py`、`tests/test_diagnostics_and_recovery.py` 与 `/api/diagnostics/*` 路由（幂等按大小轮转日志、自动脱敏诊断 ZIP 导出排除密钥/用户名路径/游戏正文、空间统计、只读备份清理影响预览与隔离沙盒恢复演练）。
 
+### 产品增强第一批（见 [docs/KotoDeck产品增强与开发交接.md](docs/KotoDeck产品增强与开发交接.md)）
+- [x] **A1 · 现成词典匹配预览和安全导入**：拆分只读解析预览（`core/library/dict_preview.py`，供 A1/B0 共用）与安全导入回滚（`core/library/dict_import.py`），接入 `import-dict-preview` / `import-dict` / `dict-snapshots` / `import-dict-rollback` 路由与 `desktop/src/api/dictImport.ts`，保留 `names_only`/`polish_base` 与历史词库兼容。
+
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
 - [x] CI 流程增加静态检查（Python `ruff` + 前端 `vue-tsc` + Rust `cargo check`，已在专项 C 一期落地）
@@ -53,6 +56,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · A1 现成词典匹配预览与安全导入
+- 新增 `core/library/dict_preview.py`（只读解析与零写入比对，供 A1/B0 共用）与 `core/library/dict_import.py`（过期重比对拦截、锁定与上下文人工修改保护、应用前 `.ntpack` 快照与原子回滚）；接入 `server/routes_translate.py` 路由及 `desktop/src/api/dictImport.ts`，保留 `names_only`/`polish_base` 自主翻译兼容。
+- `tests/test_dict_import_preview.py`（8 项）覆盖 BOM、换行、多引擎占位符、未提取提示、双口径比率、空包/错包/不同版本/重复导入、预览取消零写入、过期 409 重比对与回滚还原；下一步推进 A2 桌面入口或 B0。
 
 ### 2026-12-16 · 早期工程治理复验 R1～R9
 - 导入与恢复按项目串行，先校验整组备份。补迁旧元数据，区分合并、覆盖合并和确认后完整恢复，恢复前生成可撤销备份。
