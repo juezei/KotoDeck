@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, CheckCircle2, Loader2, Play, Sparkles, Square } from 'lucide-vue-next'
+import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
+import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
 import {
   cancelTask,
   getTaskFailureSummary,
@@ -26,6 +27,9 @@ const props = defineProps<{ project: ProjectSummary }>()
 const app = useAppStore()
 const toast = useToastStore()
 
+const workMode = ref<'existing' | 'autonomous'>(
+  props.project.translation_mode === 'pack_only' ? 'existing' : 'autonomous'
+)
 const busyStep = ref<string | null>(null)
 const activeTask = ref<TaskItem | null>(null)
 const logs = ref<string[]>([])
@@ -157,6 +161,48 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-6">
+    <!-- 并列入口：使用已有翻译 / 自主翻译 -->
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-50 p-1.5 dark:border-white/10 dark:bg-zinc-950">
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors"
+          :class="
+            workMode === 'existing'
+              ? 'bg-white text-indigo-600 shadow-xs dark:bg-zinc-800 dark:text-indigo-300'
+              : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+          "
+          @click="workMode = 'existing'"
+        >
+          <FileJson class="h-3.5 w-3.5" />
+          <span>使用已有翻译</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors"
+          :class="
+            workMode === 'autonomous'
+              ? 'bg-white text-indigo-600 shadow-xs dark:bg-zinc-800 dark:text-indigo-300'
+              : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+          "
+          @click="workMode = 'autonomous'"
+        >
+          <Sparkles class="h-3.5 w-3.5" />
+          <span>自主翻译</span>
+        </button>
+      </div>
+      <span class="px-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+        {{ workMode === 'existing' ? '导入现成精修词典，无需配置 API Key' : '提取、调用模型翻译并挂载' }}
+      </span>
+    </div>
+
+    <ExistingTranslationPanel
+      v-if="workMode === 'existing'"
+      :project="project"
+      @switch-to-autonomous="workMode = 'autonomous'"
+    />
+
+    <template v-else>
     <!-- 4 步横排流水线卡片 -->
     <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
       <!-- 1. 识别 -->
@@ -316,5 +362,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    </template>
   </div>
 </template>

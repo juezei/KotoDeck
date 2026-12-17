@@ -43,7 +43,11 @@ export interface ProjectSummary {
   play_seconds?: number
   hook_installed?: boolean
   play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
-  translation_mode?: 'auto' | 'official_zh' | string
+  translation_mode?: 'auto' | 'official_zh' | 'pack_only' | string
+  display_verified?: boolean
+  cache_size?: number
+  total_unique?: number
+  translated?: number
   note?: string
   cover?: string
   favorite?: boolean
@@ -83,6 +87,18 @@ export async function waitForBackendReady(timeoutMs = 10000): Promise<HandshakeR
   )
 }
 
+export class ApiError extends Error {
+  status: number
+  data: Record<string, unknown>
+
+  constructor(message: string, status: number, data: Record<string, unknown> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.data = data
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!cachedToken) {
     await waitForBackendReady(4000)
@@ -99,7 +115,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(err.error || `HTTP ${res.status}`)
+    throw new ApiError(err.error || `HTTP ${res.status}`, res.status, err)
   }
   return (await res.json()) as T
 }

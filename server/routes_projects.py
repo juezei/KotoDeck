@@ -348,8 +348,10 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             upd["engine"] = body["engine"]
         if "favorite" in body:
             upd["favorite"] = bool(body["favorite"])
-        if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh"):
+        if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh", "pack_only"):
             upd["translation_mode"] = body["translation_mode"]
+        if "display_verified" in body:
+            upd["display_verified"] = bool(body["display_verified"])
         if "play_status" in body and body["play_status"] in ("unplayed", "playing", "completed", "dropped"):
             upd["play_status"] = body["play_status"]
         if upd:

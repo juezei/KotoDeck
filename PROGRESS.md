@@ -8,9 +8,9 @@
 ## 当前状态（每次迭代覆盖更新此区）
 
 - **当前基线版本**：`v0.10.0-beta.3`（Phase 0 ~ 4 + 专项 A ~ E 全部完成，归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
-- **当前阶段**：专项 F 已收口，产品增强第一批 **A1（现成词典匹配预览与安全导入）** 已完成并回归通过；下一步推进 A2 / B0。
+- **当前阶段**：专项 F 已收口，产品增强第一批 **A1（现成词典匹配预览与安全导入）** 与 **A2（桌面端“使用已有翻译”）** 已完成并回归通过；下一步推进 B0 / B1。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，129 项 Python、2 项组件与 2 项浏览器测试）。
+- **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，130 项 Python、4 项组件与 2 项浏览器测试）。
 - **当前已知约束 / 坑点**：
   - 跨端契约测试需本地 TypeScript。完整检查先准备依赖，已有 `desktop/node_modules` 时可加 `-SkipNpmCi`。
   - `server/app.py` 已瘦身至 ~11.8KB，业务路由拆至 `server/routes_*.py`；`core/` 拆为 `translation/`、`ocr/`、`library/`、`runtime/` 四子包并保留根目录兼容薄壳。
@@ -47,6 +47,7 @@
 
 ### 产品增强第一批（见 [docs/KotoDeck产品增强与开发交接.md](docs/KotoDeck产品增强与开发交接.md)）
 - [x] **A1 · 现成词典匹配预览和安全导入**：拆分只读解析预览（`core/library/dict_preview.py`，供 A1/B0 共用）与安全导入回滚（`core/library/dict_import.py`），接入 `import-dict-preview` / `import-dict` / `dict-snapshots` / `import-dict-rollback` 路由与 `desktop/src/api/dictImport.ts`，保留 `names_only`/`polish_base` 与历史词库兼容。
+- [x] **A2 · 桌面端“使用已有翻译”**：工作台 `TabPipeline.vue` 并列提供“使用已有翻译”与“自主翻译”，新增 `ExistingTranslationPanel.vue` / `ExistingStatusBanner.vue` / `DictPreviewDetails.vue`；支持 Tauri v2 选择与拖放、A1 预览、无 API Key 离线导入/挂载/启动/切回原版与回滚、`pack_only` 运行期零模型请求、独立展示“已入库 / 已生成挂载文件 / 已验证游戏内显示”及 Generic/Unity 专项提示。
 
 ### 远期功能增强池（Backlog，专项 F 第一、二批完成后恢复产品迭代）
 - [x] 多源元数据刮削增强（DLsite RJ 号 / VNDB / Bangumi 译名、社团与封面补全，已在专项 B 二期落地）
@@ -56,6 +57,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-17 · A2 桌面端“使用已有翻译”
+- 工作台 `TabPipeline.vue` 并列展示“使用已有翻译”与“自主翻译”，新增 `ExistingTranslationPanel.vue`、`ExistingStatusBanner.vue`、`DictPreviewDetails.vue`，接入 Tauri v2 文件选择/拖放、A1 预览、409 过期自动重比对、挂载失败重试与快照回滚、三段独立状态及 Generic/Unity 提示。
+- 后端 `runtime_translator.py` 与 `routes_projects.py` 支持 `pack_only`（运行期漏句绝不自动请求模型）与 `display_verified` 持久化；通过 Vitest（4 项）、`vue-tsc` + `vite build`、文件规模、架构边界与 130 项 Python 回归。未实机测试真实游戏渲染。
 
 ### 2026-12-17 · A1 现成词典匹配预览与安全导入
 - 新增 `core/library/dict_preview.py`（只读解析与零写入比对，供 A1/B0 共用）与 `core/library/dict_import.py`（过期重比对拦截、锁定与上下文人工修改保护、应用前 `.ntpack` 快照与原子回滚）；接入 `server/routes_translate.py` 路由及 `desktop/src/api/dictImport.ts`，保留 `names_only`/`polish_base` 自主翻译兼容。

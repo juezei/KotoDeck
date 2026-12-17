@@ -123,6 +123,9 @@ def translate_runtime_texts(
     if not missing:
         metrics.observe_latency_ms((time.monotonic() - t0) * 1000.0)
         return {"translations": result, "newly_translated": 0}
+    if proj.meta.get("translation_mode") == "pack_only":
+        metrics.observe_latency_ms((time.monotonic() - t0) * 1000.0)
+        return {"translations": result, "newly_translated": 0, "skipped_reason": "pack_only"}
 
     # singleflight：按 (project_id, src) 去重并发请求，同一文本只触发一次 LLM 调用
     own_missing, own_events, wait_events = [], {}, []

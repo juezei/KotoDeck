@@ -269,7 +269,8 @@ export function updateProjectMeta(
     tags?: string[]
     engine?: string
     favorite?: boolean
-    translation_mode?: 'auto' | 'official_zh'
+    translation_mode?: 'auto' | 'official_zh' | 'pack_only'
+    display_verified?: boolean
     play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped'
   }
 ) {

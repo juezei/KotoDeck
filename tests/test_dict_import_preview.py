@@ -340,3 +340,27 @@ class DictImportPreviewTests(unittest.TestCase):
         self.assertEqual(st_rb, 200)
         self.assertTrue(rb["result"]["ok"])
         self.assertIsNone(self.proj.get_cached("おはよう"))
+
+    def test_pack_only_runtime_never_calls_model_and_display_verified_persists(self):
+        """A2：精修包模式（pack_only）运行期漏句绝不自动请求 LLM 或 Google，且 display_verified 可持久化。"""
+        from core.runtime.runtime_translator import translate_runtime_texts
+
+        self.proj.save_meta(translation_mode="pack_only", display_verified=True)
+        self.proj.update_cache({"既知の文": "已知译文"}, source="imported", status="auto")
+        llm_called = []
+        google_called = []
+
+        res = translate_runtime_texts(
+            self.proj,
+            ["既知の文", "未登録の漏れ文"],
+            {"engine": "llm", "api_key": "sk-test", "google_fallback": True},
+            _call_llm=lambda *a, **kw: llm_called.append((a, kw)) or "[]",
+            _google_translate=lambda *a, **kw: google_called.append((a, kw)) or "谷歌译文",
+        )
+        self.assertEqual(res["translations"], {"既知の文": "已知译文"})
+        self.assertEqual(res["newly_translated"], 0)
+        self.assertEqual(res.get("skipped_reason"), "pack_only")
+        self.assertEqual(llm_called, [])
+        self.assertEqual(google_called, [])
+        self.assertTrue(self.proj.stats()["display_verified"])
+        self.assertEqual(self.proj.stats()["translation_mode"], "pack_only")
