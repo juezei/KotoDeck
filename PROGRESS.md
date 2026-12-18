@@ -9,7 +9,7 @@
 
 - [x] A2 离线导入修复已通过回归。发布时需同步更新 Python Sidecar，旧后端未确认离线模式时桌面端停止自动挂载。
 
-- **当前基线版本**：`v0.10.0-beta.6`（待发布，含 A2 离线导入保护与 C2 存档完整替换防误删修复；上一已发布版本 `v0.10.0-beta.5` / Commit `09af5b3`，Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+- **当前基线版本**：`v0.10.0-beta.7`（含中文/日文 `project_id` 路由解码修复、扫盘多版本自动归并修复与新版 `README.md`；上一已发布版本 `v0.10.0-beta.6`，Phase 0 ~ 4 + 专项 A ~ E 归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 - **当前阶段**：产品增强第一批 **A1 / A2 / B0 / B1 / C1 / C2**、第二批 **A3 / A4 / B2 / B3 / B4 / C3 / C4** 及 **D2（局内 OCR 增强）** 已完成并通过全量回归；下一步可按需推进 D1（实机兼容性验收）或 D3（新引擎评估）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS` + `Tauri 2 (Rust 薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
 - **回归测试命令**：`.\scripts\check.ps1`（完整检查加 `-Full`，178 项 Python、20 项组件与 2 项浏览器测试）。
@@ -73,6 +73,10 @@
 ---
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-18 · 更新 README.md 并升级版本至 0.10.0-beta.7
+- 重写根目录 `README.md`，对齐 Tauri v2 + Vue 3 + Python 纯 API 后端架构、5 类引擎/通用模式范围、A1~D2 完整功能与 `scripts/check.ps1` 验证/打包说明。
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 6 处版本号升级至 `0.10.0-beta.7`，准备推送标签触发 GitHub Actions 云端发版。
 
 ### 2026-12-18 · 修复中文 project_id 路由解码错误与扫盘多版本归并失效
 - `server/app.py` 与 `server/routes_system.py` 在拆分路径段后对 URL 百分号编码的 `project_id`/动作段执行 `urllib.parse.unquote`，修复含中文/日文 `project_id` 报 `非法的 project_id` 并保持 `validate_project_id` 目录穿越拦截。
