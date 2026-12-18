@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-18 · 修复中文 project_id 路由解码错误与扫盘多版本归并失效
+- `server/app.py` 与 `server/routes_system.py` 在拆分路径段后对 URL 百分号编码的 `project_id`/动作段执行 `urllib.parse.unquote`，修复含中文/日文 `project_id` 报 `非法的 project_id` 并保持 `validate_project_id` 目录穿越拦截。
+- `core/library/identity.py` `scan_games_root` 补齐 `matched` 布尔字段，`desktop/src/components/ScanModal.vue` 移除硬编码 `force_new: true`，默认跳过已入库项并支持自动归并同作品不同版本（可切换关闭）。
+- 新增 `tests/test_routes_projects.py` 与 `desktop/tests/unit/scanModal.test.ts`，`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 185、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-17 · 版本升级至 0.10.0-beta.6（纳入 A2 离线导入保护与 C2 存档完整替换修复）
 - 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.6` 并完成发版前全量检查（暂未创建或推送标签）。
 

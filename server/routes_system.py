@@ -83,11 +83,11 @@ def handle_system_get(handler, path, qs, *, on_ping_fn, load_settings_fn) -> boo
 
     if path.startswith("/api/tasks/"):
         parts = [p for p in path.split("/") if p]
-        if len(parts) == 4 and parts[3] == "stream":
-            _stream_task_sse(handler, parts[2])
+        if len(parts) == 4 and urllib.parse.unquote(parts[3]) == "stream":
+            _stream_task_sse(handler, urllib.parse.unquote(parts[2]))
             return True
         if len(parts) == 3:
-            view = get_task(parts[2])
+            view = get_task(urllib.parse.unquote(parts[2]))
             if view:
                 handler._send_json(200, view)
             else:
@@ -168,8 +168,8 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
         return True
 
     parts = [p for p in path.split("/") if p]
-    if len(parts) == 4 and parts[0] == "api" and parts[1] == "tasks" and parts[3] in ("stop", "cancel"):
-        ok = cancel_task(parts[2])
+    if len(parts) == 4 and parts[0] == "api" and parts[1] == "tasks" and urllib.parse.unquote(parts[3]) in ("stop", "cancel"):
+        ok = cancel_task(urllib.parse.unquote(parts[2]))
         handler._send_json(200, {"ok": ok})
         return True
 

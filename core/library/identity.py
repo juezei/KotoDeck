@@ -237,6 +237,7 @@ def scan_games_root(root_dir: str, existing_projects: list, max_depth: int = 3) 
                 "name": os.path.basename(cur_dir),
                 "engine": ad.name,
                 "engine_display": ad.display_name,
+                "matched": bool(m["matched"]),
                 "status": status,
                 "match_type": m["match_type"],
                 "confidence": m["confidence"],

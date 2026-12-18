@@ -26,7 +26,11 @@ export interface ScannedGameItem {
   engine: string
   engine_display?: string
   matched?: boolean
+  status?: 'new' | 'installed' | 'upgrade_candidate' | string
   match_type?: string
+  reason?: string
+  matched_project_id?: string
+  matched_project_name?: string
   matched_project?: ProjectSummary | null
   [key: string]: unknown
 }

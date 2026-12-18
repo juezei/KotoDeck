@@ -130,7 +130,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return True
         parts = [p for p in path.split("/") if p]
         if len(parts) >= 4 and parts[0] == "api" and parts[1] == "projects":
-            if parts[3] == "cover" or (parts[3] == "images" and len(parts) >= 5):
+            sub = urllib.parse.unquote(parts[3])
+            if sub == "cover" or (sub == "images" and len(parts) >= 5):
                 return True
         return False
 
@@ -279,11 +280,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         parts = [p for p in path.split("/") if p]
         if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
+            pid = urllib.parse.unquote(parts[2])
             try:
-                proj = Project(parts[2])
+                proj = Project(pid)
             except ValueError as e:
                 return self._send_json(400, {"error": str(e)})
-            sub = parts[3]
+            sub = urllib.parse.unquote(parts[3])
             if handle_project_meta_get(self, proj, sub, qs):
                 return
             if handle_project_name_locks_get(self, proj, sub, qs):
@@ -335,7 +337,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
             parts = [p for p in path.split("/") if p]
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
-                proj, action = Project(parts[2]), parts[3]
+                pid = urllib.parse.unquote(parts[2])
+                proj, action = Project(pid), urllib.parse.unquote(parts[3])
                 ad = get_adapter(proj.meta.get("engine", "renpy"))
                 gdir = proj.meta.get("game_dir", "")
                 if handle_project_meta_post(
