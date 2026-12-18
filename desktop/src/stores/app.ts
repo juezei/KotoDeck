@@ -14,14 +14,38 @@ import {
   type UpdateCheckResult,
 } from '@/api/system'
 import { registerGlobalOcrHotkey } from '@/api/overlay'
+import { autoFillLibraryCovers } from '@/api/libraryOrg'
 
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
 export type SettingsTabKey = 'llm' | 'ui' | 'general'
+export type WorkbenchSectionKey = 'detail' | 'translate'
+
+const PROJECTS_SNAPSHOT_KEY = 'kotodeck_projects_snapshot_v1'
+
+function loadProjectsSnapshot(): ProjectSummary[] {
+  try {
+    const raw = localStorage.getItem(PROJECTS_SNAPSHOT_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function saveProjectsSnapshot(list: ProjectSummary[]) {
+  try {
+    localStorage.setItem(PROJECTS_SNAPSHOT_KEY, JSON.stringify(list))
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export const useAppStore = defineStore('app', () => {
   const activeNav = ref<NavKey>('library')
   const settingsInitialTab = ref<SettingsTabKey>('llm')
   const selectedProjectId = ref<string | null>(null)
+  const workbenchSection = ref<WorkbenchSectionKey>('detail')
   const isDark = ref(true)
   const sidebarCollapsed = ref(false)
 
@@ -33,10 +57,13 @@ export const useAppStore = defineStore('app', () => {
   const loadingProjects = ref(false)
   const updateInfo = ref<UpdateCheckResult | null>(null)
 
-  const projects = ref<ProjectSummary[]>([])
+  const projects = ref<ProjectSummary[]>(
+    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? loadProjectsSnapshot() : []
+  )
   const runningGames = ref<RunningGameItem[]>([])
   const tasks = ref<TaskItem[]>([])
   const coverRev = ref(0)
+  let didAutoFillCovers = false
 
   function bumpCoverRev() {
     coverRev.value += 1
@@ -147,9 +174,10 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  function openWorkbench(projectId: string) {
+  function openWorkbench(projectId: string, section: WorkbenchSectionKey = 'detail') {
     activeNav.value = 'library'
     selectedProjectId.value = projectId
+    workbenchSection.value = section
   }
 
   function backToLibrary() {
@@ -161,6 +189,19 @@ export const useAppStore = defineStore('app', () => {
     try {
       const res = await fetchProjects()
       projects.value = res.projects || []
+      saveProjectsSnapshot(projects.value)
+      if (!didAutoFillCovers && projects.value.some((p) => !p.cover)) {
+        didAutoFillCovers = true
+        autoFillLibraryCovers()
+          .then((r) => {
+            if (r.result?.filled > 0 && Array.isArray(r.projects)) {
+              projects.value = r.projects
+              saveProjectsSnapshot(r.projects)
+              bumpCoverRev()
+            }
+          })
+          .catch(() => {})
+      }
     } finally {
       loadingProjects.value = false
     }
@@ -216,6 +257,7 @@ export const useAppStore = defineStore('app', () => {
     if (selectedProjectId.value === projectId) {
       selectedProjectId.value = null
     }
+    saveProjectsSnapshot(projects.value)
   }
 
   function startPolling() {
@@ -240,6 +282,7 @@ export const useAppStore = defineStore('app', () => {
     } else {
       projects.value.unshift(proj)
     }
+    saveProjectsSnapshot(projects.value)
   }
 
   return {
@@ -247,6 +290,7 @@ export const useAppStore = defineStore('app', () => {
     settingsInitialTab,
     selectedProjectId,
     selectedProject,
+    workbenchSection,
     isDark,
     sidebarCollapsed,
     appVersion,

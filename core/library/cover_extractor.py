@@ -75,7 +75,10 @@ def find_plain_cover_image(gdir: str, engine: str) -> str:
     try:
         for fn in os.listdir(gdir):
             low = fn.lower()
-            if any(k in low for k in ("cover", "title", "banner", "header", "capsule", "poster", "icon")):
+            if any(k in low for k in (
+                "cover", "title", "banner", "header", "capsule", "poster",
+                "img_main", "img_smp", "preview", "package", "jacket", "sample", "icon",
+            )):
                 add(os.path.join(gdir, fn), 2 if "icon" not in low else 4)
     except OSError:
         return ""
@@ -224,6 +227,16 @@ def extract_and_save_auto_cover(proj, gdir: str) -> str:
         fname = f"cover{ext}"
         with open(os.path.join(proj.dir, fname), "wb") as f:
             f.write(raw)
+        proj.save_meta(cover=fname)
+        return fname
+
+    # 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标（支持 Unity / RPGM / Ren'Py / 任意 Windows 游戏）
+    from core.library.pe_icon_extractor import extract_exe_icon_png
+    icon_png = extract_exe_icon_png(gdir, exe_path=str(proj.meta.get("exe_path") or ""))
+    if icon_png and len(icon_png) >= 256:
+        fname = "cover.png"
+        with open(os.path.join(proj.dir, fname), "wb") as f:
+            f.write(icon_png)
         proj.save_meta(cover=fname)
         return fname
 

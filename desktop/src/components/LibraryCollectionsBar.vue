@@ -17,12 +17,14 @@ const props = defineProps<{
   activeCollectionId: string
   batchMode: boolean
   selectedIds: string[]
+  visibleIds?: string[]
 }>()
 
 const emit = defineEmits<{
   (e: 'selectCollection', col: SmartCollectionItem | null): void
   (e: 'toggleBatchMode'): void
   (e: 'clearSelection'): void
+  (e: 'setSelection', ids: string[]): void
 }>()
 
 const app = useAppStore()
@@ -111,6 +113,22 @@ function handleAddTags() {
   const tags = batchTagInput.value.split(/[,，]+/).map((x) => x.trim()).filter(Boolean)
   if (!tags.length) return
   void runBatch({ add_tags: tags })
+}
+
+function handleSelectAllVisible() {
+  const vis = props.visibleIds || []
+  const merged = Array.from(new Set([...props.selectedIds, ...vis]))
+  emit('setSelection', merged)
+}
+
+function handleInvertVisible() {
+  const vis = props.visibleIds || []
+  const cur = new Set(props.selectedIds)
+  for (const id of vis) {
+    if (cur.has(id)) cur.delete(id)
+    else cur.add(id)
+  }
+  emit('setSelection', Array.from(cur))
 }
 
 async function handleBatchDelete() {
@@ -242,6 +260,22 @@ onMounted(loadCollections)
       class="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/8 p-2.5"
     >
       <span class="font-medium text-indigo-700 dark:text-indigo-300">已选 {{ selectedIds.length }} 款</span>
+      <button
+        type="button"
+        :disabled="busy || !(visibleIds && visibleIds.length)"
+        class="rounded border border-indigo-500/40 bg-white px-2.5 py-1 text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-40 dark:bg-zinc-950 dark:text-indigo-300"
+        @click="handleSelectAllVisible"
+      >
+        全选当前 ({{ visibleIds?.length || 0 }})
+      </button>
+      <button
+        type="button"
+        :disabled="busy || !(visibleIds && visibleIds.length)"
+        class="rounded border border-zinc-200 bg-white px-2.5 py-1 text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-300"
+        @click="handleInvertVisible"
+      >
+        反选
+      </button>
       <input
         v-model="batchTagInput"
         type="text"

@@ -182,6 +182,71 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(res["source_errors"].get("vndb"), "timed out")
         self.assertIn("vndb", res["items"][0]["reason"])
 
+    def test_paste_base64_cover_and_exe_pe_icon_fallback(self):
+        import base64
+        import struct
+        from core.library.cover_extractor import PNG_FIXED_HEADER_16
+
+        # 1. POST /cover 支持 data_b64（Ctrl+V 粘贴剪贴板图片）
+        p1 = Project("paste_cov_proj")
+        p1.save_meta(name="PasteCov", engine="unity", game_dir=self.tmp.name)
+        fake_png = PNG_FIXED_HEADER_16 + b"\x00" * 512
+        b64_url = "data:image/png;base64," + base64.b64encode(fake_png).decode("ascii")
+        code, body = self._request("POST", "/api/projects/paste_cov_proj/cover", {"data_b64": b64_url})
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(body.decode("utf-8"))["result"]["cover"], "cover.png")
+
+        # 2. 构造含 RT_ICON(3) + RT_GROUP_ICON(14) 的最小合法 PE .exe，验证 auto-fill-covers 自动提取图标
+        gdir = os.path.join(self.tmp.name, "unity_exe_only")
+        os.makedirs(gdir, exist_ok=True)
+        rsrc_rva = 0x1000
+        # root dir (2 entries: type 3 @ 0x20, type 14 @ 0x38)
+        # lvl2 dir for type 3 @ 0x20 (1 entry: id 1 -> lvl3 @ 0x50)
+        # lvl2 dir for type 14 @ 0x38 (1 entry: id 1 -> lvl3 @ 0x68)
+        # lvl3 dir for type 3 @ 0x50 (1 entry -> data entry @ 0x80)
+        # lvl3 dir for type 14 @ 0x68 (1 entry -> data entry @ 0x90)
+        icon_payload = PNG_FIXED_HEADER_16 + b"\x11" * 600
+        grp_payload = struct.pack("<HHHBBBBHHIH", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(icon_payload), 1)
+        rsrc = bytearray(0xA0 + len(icon_payload) + len(grp_payload))
+        struct.pack_into("<HH", rsrc, 12, 0, 2)
+        struct.pack_into("<IIII", rsrc, 16, 3, 0x80000020, 14, 0x80000038)
+        struct.pack_into("<HHII", rsrc, 0x20 + 12, 0, 1, 1, 0x80000050)
+        struct.pack_into("<HHII", rsrc, 0x38 + 12, 0, 1, 1, 0x80000068)
+        struct.pack_into("<HHII", rsrc, 0x50 + 12, 0, 1, 0, 0x80)
+        struct.pack_into("<HHII", rsrc, 0x68 + 12, 0, 1, 0, 0x90)
+        icon_off = 0xA0
+        grp_off = 0xA0 + len(icon_payload)
+        struct.pack_into("<IIII", rsrc, 0x80, rsrc_rva + icon_off, len(icon_payload), 0, 0)
+        struct.pack_into("<IIII", rsrc, 0x90, rsrc_rva + grp_off, len(grp_payload), 0, 0)
+        rsrc[icon_off:icon_off + len(icon_payload)] = icon_payload
+        rsrc[grp_off:grp_off + len(grp_payload)] = grp_payload
+
+        pe = bytearray(0x200 + len(rsrc))
+        pe[0:2] = b"MZ"
+        struct.pack_into("<I", pe, 0x3C, 0x40)
+        pe[0x40:0x44] = b"PE\x00\x00"
+        struct.pack_into("<HHIIIHH", pe, 0x44, 0x8664, 1, 0, 0, 0, 0xF0, 0x22)
+        opt_off = 0x58
+        struct.pack_into("<H", pe, opt_off, 0x20B)
+        struct.pack_into("<II", pe, opt_off + 112 + 16, rsrc_rva, len(rsrc))
+        sec_off = opt_off + 0xF0
+        pe[sec_off:sec_off + 5] = b".rsrc"
+        struct.pack_into("<IIII", pe, sec_off + 8, len(rsrc), rsrc_rva, len(rsrc), 0x200)
+        pe[0x200:0x200 + len(rsrc)] = rsrc
+
+        with open(os.path.join(gdir, "Fallen.exe"), "wb") as f:
+            f.write(pe)
+
+        p2 = Project("unity_no_cov")
+        p2.save_meta(name="Fallen", engine="unity", game_dir=gdir)
+        self.assertEqual(p2.cover_path(), "")
+
+        code2, body2 = self._request("POST", "/api/library/auto-fill-covers", {})
+        self.assertEqual(code2, 200)
+        res2 = json.loads(body2.decode("utf-8"))
+        self.assertGreaterEqual(res2["result"]["filled"], 1)
+        self.assertEqual(Project("unity_no_cov").meta.get("cover"), "cover.png")
+
 
 if __name__ == "__main__":
     unittest.main()

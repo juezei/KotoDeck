@@ -370,8 +370,8 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         return True
 
     if action == "cover":
+        old = proj.cover_path()
         if body.get("action") == "delete":
-            old = proj.cover_path()
             if old and os.path.isfile(old):
                 try:
                     os.remove(old)
@@ -379,6 +379,31 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
                     pass
             proj.save_meta(cover="")
             handler._send_json(200, {"result": {"deleted": True}, "project": proj.stats()})
+            return True
+        if body.get("cover_url"):
+            fname = download_cover_to_project(proj, str(body.get("cover_url")).strip())
+            handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
+            return True
+        if body.get("data_b64"):
+            import base64
+            raw_b64 = str(body.get("data_b64")).strip()
+            if "," in raw_b64:
+                raw_b64 = raw_b64.split(",", 1)[1]
+            raw = base64.b64decode(raw_b64)
+            if not raw or len(raw) > 10 * 1024 * 1024:
+                handler._send_json(400, {"error": "图片数据无效或超过 10MB"})
+                return True
+            if old and os.path.isfile(old):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+            ext = ".jpg" if raw.startswith(b"\xff\xd8\xff") else (".webp" if raw[:4] == b"RIFF" else ".png")
+            fname = f"cover{ext}"
+            with open(os.path.join(proj.dir, fname), "wb") as f:
+                f.write(raw)
+            proj.save_meta(cover=fname)
+            handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         src_img = (body.get("path") or "").strip().strip('"')
         if not src_img or not os.path.isfile(src_img):
@@ -388,7 +413,6 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         if ext not in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
             handler._send_json(400, {"error": "不支持的图片格式"})
             return True
-        old = proj.cover_path()
         if old and os.path.isfile(old):
             try:
                 os.remove(old)

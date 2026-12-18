@@ -187,6 +187,8 @@ export function openProject(payload: {
     relocated?: boolean
     need_confirm?: boolean
     matched_project?: ProjectSummary
+    match_type?: string
+    confidence?: number
     reason?: string
     parsed?: { canonical_name?: string; version?: string; edition?: string; platform?: string }
     new_game_dir?: string
@@ -275,6 +277,7 @@ export function updateProjectMeta(
     name?: string
     title_zh?: string
     original_title?: string
+    developer?: string
     aliases?: string[]
     rj_code?: string
     note?: string

@@ -45,6 +45,17 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
 
 
 def handle_library_post(handler, path: str, body) -> bool:
+    if path == "/api/library/auto-fill-covers":
+        from core.library.cover_extractor import extract_and_save_auto_cover
+        filled = 0
+        for p in list_project_objects():
+            if not p.cover_path():
+                gdir = p.meta.get("game_dir") or ""
+                if gdir and extract_and_save_auto_cover(p, gdir):
+                    filled += 1
+        handler._send_json(200, {"result": {"filled": filled}, "projects": list_projects()})
+        return True
+
     if path == "/api/library/collections":
         act = str(body.get("action") or "save").strip().lower()
         try:

@@ -49,13 +49,17 @@ test('LibraryCollectionsBar 展示智能集合并支持新建集合与批量整�
   })
 
   const w = mount(LibraryCollectionsBar, {
-    props: { activeCollectionId: '', batchMode: true, selectedIds: ['p1', 'p2'] },
+    props: { activeCollectionId: '', batchMode: true, selectedIds: ['p1'], visibleIds: ['p1', 'p2', 'p3'] },
   })
   await flushPromises()
 
   expect(w.text()).toContain('我的收藏')
-  expect(w.text()).toContain('已选 2 款')
+  expect(w.text()).toContain('已选 1 款')
 
+  await w.findAll('button').find((b) => b.text().includes('全选当前 (3)'))!.trigger('click')
+  expect(w.emitted('setSelection')?.[0]).toEqual([['p1', 'p2', 'p3']])
+
+  await w.setProps({ selectedIds: ['p1', 'p2'] })
   await w.findAll('button').find((b) => b.text().includes('设为收藏'))!.trigger('click')
   await flushPromises()
   expect(mocks.batchOrganizeLibrary).toHaveBeenCalledWith({

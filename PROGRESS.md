@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-18 · 游戏库秒开快照、双大菜单（游戏详情/翻译工作台）、PE 图标封面提取与可视化刮削画廊
+- 启动与整理体验：`app.ts` 持久化本地游戏库快照实现 0ms 秒开渲染并在连接后静默调用 `/api/library/auto-fill-covers` 为无封面老项目补提封面；`LibraryView.vue` 在批量整理模式下隐藏遮挡悬停按钮改为勾选角标，`LibraryCollectionsBar.vue` 新增全选当前与反选；新增带封面对比的 `VersionMatchModal.vue`。
+- 封面与刮削升级：新增 `core/library/pe_icon_extractor.py` 纯 Python 提取 Windows `.exe` 内嵌高清图标兜底，`metadata_scraper.py` 支持无 RJ 号时按游戏名关键词通过 DLsite 联想反查官方高清封面，`/cover` 路由支持 `Ctrl+V` 剪贴板 `data_b64` 与图片直链。
+- 详情与工作台双大菜单：重构 `WorkbenchView.vue` 为「游戏详情 / 翻译工作台」双一级大菜单，新增 `desktop/src/views/detail/{DetailOverviewTab,CoverScrapeGallery,DetailVersionsTab,DetailHealthTab}.vue`；`check.ps1 -Full -SkipNpmCi` 全绿（Python 188、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-18 · 修复启动假断连、游戏库移出入口、本地 .rpa/.rpgmvp 封面提取与批量刮削体验
 - `desktop/src/stores/app.ts` 与 `LibraryView.vue`：Tauri 桌面端首次连接等待从 6s 增至 25s，新增连接中提示、3s 后台静默自动重连与桌面端友好报错；卡片悬停层与 `LibraryCollectionsBar.vue` 批量整理栏新增「移出游戏库 / 批量移出」（仅删记录不删游戏文件）。
 - 新增 `core/library/cover_extractor.py` 并接入 `project_helpers.py` / `routes_projects.py`：本地自动封面支持 Ren'Py `.rpa` 只读提取、RPG Maker `.rpgmvp`/`.png_` 免密钥标题图还原、TyranoScript 与 Unity 目录扫描。

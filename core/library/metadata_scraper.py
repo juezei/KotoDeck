@@ -95,6 +95,42 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     ]
 
 
+def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -> list[dict]:
+    """按游戏名称关键词调用 DLsite 公开联想接口反查 RJ/VJ 号并拉取官方高清主封面。"""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    codes: list[str] = []
+    for site in ("adult-jp", "home"):
+        url = (
+            f"https://www.dlsite.com/suggest/?term={urllib.parse.quote(q)}"
+            f"&site={site}&time=1"
+        )
+        try:
+            res = _http_get_json(url, timeout=timeout, headers={"Referer": "https://www.dlsite.com/"})
+            works = res.get("work") if isinstance(res, dict) else []
+            for w in works or []:
+                if not isinstance(w, dict):
+                    continue
+                wno = str(w.get("workno") or "").strip().upper()
+                if wno and _RJ_RE.fullmatch(wno) and wno not in codes:
+                    codes.append(wno)
+                    if len(codes) >= limit:
+                        break
+            if len(codes) >= limit:
+                break
+        except Exception:
+            continue
+
+    out: list[dict] = []
+    for code in codes[:limit]:
+        try:
+            out.extend(scrape_dlsite(code, timeout=timeout))
+        except Exception:
+            continue
+    return out
+
+
 def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
     """调用 VNDB Kana 公开 API 按标题搜索视觉小说元数据（免 Key）。"""
     q = str(query or "").strip()
@@ -230,10 +266,13 @@ def search_metadata(
         except Exception as e:
             errors["local"] = str(e)
 
-    # 2. 并发拉取外部数据源
+    # 2. 并发拉取外部数据源（DLsite 无 RJ 号时自动按关键词联想反查）
     tasks = {}
-    if "dlsite" in wanted and rj:
-        tasks["dlsite"] = lambda: scrape_dlsite(rj, timeout=timeout)
+    if "dlsite" in wanted:
+        if rj:
+            tasks["dlsite"] = lambda: scrape_dlsite(rj, timeout=timeout)
+        elif q:
+            tasks["dlsite"] = lambda: search_dlsite_by_keyword(q, timeout=timeout)
     if "bangumi" in wanted and q:
         tasks["bangumi"] = lambda: scrape_bangumi(q, timeout=timeout)
     if "vndb" in wanted and q:

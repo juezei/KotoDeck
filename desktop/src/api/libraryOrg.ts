@@ -74,3 +74,24 @@ export function fetchSaveTimeline(projectId = '') {
   const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : ''
   return apiRequest<{ vault_dir: string; total: number; groups: SaveTimelineGroup[] }>(`/api/saves/timeline${qs}`)
 }
+
+export function autoFillLibraryCovers() {
+  return apiRequest<{ result: { filled: number }; projects: ProjectSummary[] }>(
+    '/api/library/auto-fill-covers',
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
+export function setProjectCoverData(projectId: string, payload: { data_b64?: string; cover_url?: string }) {
+  return apiRequest<{ result: { cover: string }; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/cover`,
+    { method: 'POST', body: JSON.stringify(payload) }
+  )
+}
+
+export function openProjectDirectory(projectId: string) {
+  return apiRequest<{ ok: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/open-dir`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}

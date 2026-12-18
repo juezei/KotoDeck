@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  BarChart3, FolderSearch, Gamepad2, Globe, LayoutGrid, Loader2, Play, Plus, RefreshCw, Search, SlidersHorizontal, Star, Trash2,
+  BarChart3, Check, FolderSearch, Gamepad2, Globe, LayoutGrid, Loader2, Play, Plus, RefreshCw, Search, SlidersHorizontal, Star, Trash2,
 } from 'lucide-vue-next'
 import { getCoverUrl, type ProjectSummary } from '@/api/client'
 import { browsePath, deleteProject, getProjectDisplayTitle, getProjectSubtitle, launchProject, openProject } from '@/api/projects'
@@ -9,6 +9,7 @@ import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryStatsModal from '@/components/LibraryStatsModal.vue'
 import ScanModal from '@/components/ScanModal.vue'
+import VersionMatchModal, { type VersionMatchContext } from '@/components/VersionMatchModal.vue'
 import type { SmartCollectionItem } from '@/api/libraryOrg'
 import {
   PLAY_STATUS_LIST,
@@ -34,6 +35,7 @@ const portraitMode = ref(false)
 const showScanModal = ref(false)
 const showStatsModal = ref(false)
 const showBatchScrapeModal = ref(false)
+const versionMatchCtx = ref<VersionMatchContext | null>(null)
 const addingGame = ref(false)
 const launchingId = ref<string | null>(null)
 
@@ -104,24 +106,14 @@ async function handleAddSingleGame() {
     if (!picked.path) return
     const res = await openProject({ game_dir: picked.path })
     if (res.need_confirm && res.matched_project) {
-      const matchedName = getProjectDisplayTitle(res.matched_project)
-      const verHint = res.parsed?.version ? `（检测到版本 v${res.parsed.version}）` : ''
-      const ok = await toast.confirm({
-        title: '检测到疑似同一作品的不同版本',
-        message: `${res.reason || '识别到已有作品'}${verHint}。\n是否作为新版本归入作品「${matchedName}」（保留旧版本并共享词库）？\n（点击取消将作为全新作品单独入库）`,
-        confirmText: '归入同作品',
-        cancelText: '单独入库',
-      })
-      const finalRes = ok
-        ? await openProject({ game_dir: picked.path, attach_to_project_id: res.matched_project.id })
-        : await openProject({ game_dir: picked.path, force_new: true })
-      if (finalRes.project) {
-        app.upsertProject(finalRes.project)
-        toast.success(
-          ok
-            ? `已作为新版本归入：${getProjectDisplayTitle(finalRes.project)}`
-            : `已入库：${getProjectDisplayTitle(finalRes.project)}`
-        )
+      versionMatchCtx.value = {
+        pickedPath: picked.path,
+        matchedProject: res.matched_project,
+        reason: res.reason,
+        matchType: res.match_type,
+        confidence: res.confidence,
+        version: res.parsed?.version,
+        engine: res.engine,
       }
       return
     }
@@ -138,7 +130,7 @@ async function handleAddSingleGame() {
 
 function handleCardClick(proj: ProjectSummary) {
   if (!batchMode.value) {
-    app.openWorkbench(proj.id)
+    app.openWorkbench(proj.id, 'detail')
     return
   }
   const exists = selectedBatchIds.value.includes(proj.id)
@@ -312,39 +304,37 @@ async function handleDeleteCard(p: ProjectSummary) {
       :active-collection-id="activeCollection?.id || ''"
       :batch-mode="batchMode"
       :selected-ids="selectedBatchIds"
+      :visible-ids="filteredProjects.map((p) => p.id)"
       @select-collection="(c) => { activeCollection = c }"
       @toggle-batch-mode="batchMode = !batchMode; if (!batchMode) selectedBatchIds = []"
       @clear-selection="selectedBatchIds = []"
+      @set-selection="(ids) => { selectedBatchIds = ids }"
     />
 
-    <!-- 后端启动连接中提示 -->
+    <!-- 后端启动连接中提示（有本地快照时不阻断下方游戏墙渲染） -->
     <div
       v-if="app.connecting && !app.backendReady && !app.backendError"
-      class="flex items-center gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-4 text-sm text-indigo-600 dark:text-indigo-300"
+      class="flex items-center gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/8 px-3.5 py-2 text-xs text-indigo-600 dark:text-indigo-300"
     >
-      <Loader2 class="h-4 w-4 animate-spin" />
-      <span>正在启动并连接本地后端服务，请稍候...</span>
+      <Loader2 class="h-3.5 w-3.5 animate-spin" />
+      <span>正在唤醒本地服务...（游戏库已从本地快照秒开）</span>
     </div>
 
     <!-- 后端未连接提示 -->
     <div
-      v-else-if="app.backendError"
+      v-if="app.backendError"
       class="flex items-center justify-between gap-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-400"
     >
       <span v-if="isDesktopApp">{{ app.backendError }}（后台正在自动重连，也可点击右侧立即重试）</span>
       <span v-else>{{ app.backendError }}（请先在根目录运行 <code class="font-mono">python run_server.py</code>）</span>
-      <button
-        type="button"
-        class="shrink-0 rounded-lg border border-rose-500/30 px-3 py-1 text-xs font-medium hover:bg-rose-500/10"
-        @click="app.connect()"
-      >
+      <button type="button" class="shrink-0 rounded-lg border border-rose-500/30 px-3 py-1 text-xs font-medium hover:bg-rose-500/10" @click="app.connect()">
         重试连接
       </button>
     </div>
 
     <!-- 空状态引导 -->
     <div
-      v-else-if="!app.loadingProjects && filteredProjects.length === 0"
+      v-if="!app.backendError && !app.loadingProjects && filteredProjects.length === 0"
       class="flex flex-col items-center justify-center rounded-xl border border-dashed border-zinc-300 py-16 text-center dark:border-white/10"
     >
       <Gamepad2 class="h-10 w-10 text-zinc-400 dark:text-zinc-600" :stroke-width="1.5" />
@@ -371,7 +361,7 @@ async function handleDeleteCard(p: ProjectSummary) {
     </div>
 
     <!-- 自适应封面海报墙 -->
-    <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-5">
+    <div v-else-if="filteredProjects.length > 0" class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-5">
       <article
         v-for="proj in filteredProjects"
         :key="proj.id"
@@ -423,8 +413,22 @@ async function handleDeleteCard(p: ProjectSummary) {
             </span>
           </div>
 
-          <!-- 悬停操作层 -->
+          <!-- 批量整理模式：仅显示清爽勾选角标，绝不弹出遮挡按钮 -->
           <div
+            v-if="batchMode"
+            class="absolute right-2.5 bottom-2.5 flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition-colors"
+            :class="
+              selectedBatchIds.includes(proj.id)
+                ? 'border-indigo-500 bg-indigo-600 text-white'
+                : 'border-white/60 bg-black/50 text-transparent'
+            "
+          >
+            <Check class="h-3.5 w-3.5" :stroke-width="2.75" />
+          </div>
+
+          <!-- 常规模式悬停操作层 -->
+          <div
+            v-else
             class="absolute inset-0 flex items-center justify-center gap-2 bg-black/55 opacity-0 transition-opacity group-hover:opacity-100"
           >
             <button
@@ -439,10 +443,10 @@ async function handleDeleteCard(p: ProjectSummary) {
             <button
               type="button"
               class="inline-flex items-center gap-1 rounded-lg bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-800"
-              @click.stop="app.openWorkbench(proj.id)"
+              @click.stop="app.openWorkbench(proj.id, 'translate')"
             >
               <SlidersHorizontal class="h-3.5 w-3.5" />
-              <span>工作台</span>
+              <span>翻译</span>
             </button>
             <button
               type="button"
@@ -485,5 +489,6 @@ async function handleDeleteCard(p: ProjectSummary) {
     <ScanModal v-if="showScanModal" @close="showScanModal = false" />
     <LibraryStatsModal v-if="showStatsModal" @close="showStatsModal = false" />
     <BatchScrapeModal v-if="showBatchScrapeModal" @close="showBatchScrapeModal = false" />
+    <VersionMatchModal v-if="versionMatchCtx" :context="versionMatchCtx" @close="versionMatchCtx = null" />
   </div>
 </template>
