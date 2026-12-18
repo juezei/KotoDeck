@@ -54,6 +54,9 @@ export interface ProjectSummary {
   translated?: number
   note?: string
   cover?: string
+  has_cover?: boolean
+  cover_is_icon?: boolean
+  updated_at?: number
   favorite?: boolean
   tags?: string[]
   [key: string]: unknown

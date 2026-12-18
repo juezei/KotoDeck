@@ -88,8 +88,8 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
           <div class="flex items-center gap-3.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
             <div class="h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200 dark:border-white/10 dark:bg-zinc-800">
               <img
-                v-if="context.matchedProject.cover"
-                :src="getCoverUrl(context.matchedProject.id, app.coverRev)"
+                v-if="context.matchedProject.cover || context.matchedProject.has_cover"
+                :src="getCoverUrl(context.matchedProject.id, `${context.matchedProject.updated_at || 0}_${app.coverRev}`)"
                 :alt="context.matchedProject.name"
                 class="h-full w-full object-cover"
               />

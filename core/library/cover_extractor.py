@@ -213,7 +213,7 @@ def extract_and_save_auto_cover(proj, gdir: str) -> str:
         ext = os.path.splitext(found)[1].lower() or ".png"
         fname = f"cover{ext}"
         shutil.copy2(found, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname)
+        proj.save_meta(cover=fname, cover_is_icon=False)
         return fname
 
     extracted = None
@@ -227,7 +227,7 @@ def extract_and_save_auto_cover(proj, gdir: str) -> str:
         fname = f"cover{ext}"
         with open(os.path.join(proj.dir, fname), "wb") as f:
             f.write(raw)
-        proj.save_meta(cover=fname)
+        proj.save_meta(cover=fname, cover_is_icon=False)
         return fname
 
     # 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标（支持 Unity / RPGM / Ren'Py / 任意 Windows 游戏）
@@ -237,7 +237,7 @@ def extract_and_save_auto_cover(proj, gdir: str) -> str:
         fname = "cover.png"
         with open(os.path.join(proj.dir, fname), "wb") as f:
             f.write(icon_png)
-        proj.save_meta(cover=fname)
+        proj.save_meta(cover=fname, cover_is_icon=True)
         return fname
 
     return ""

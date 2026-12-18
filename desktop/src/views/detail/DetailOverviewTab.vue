@@ -202,8 +202,8 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
       <section class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
         <div class="aspect-[4/3] w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
           <img
-            v-if="project.cover"
-            :src="getCoverUrl(project.id, app.coverRev)"
+            v-if="project.cover || project.has_cover"
+            :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
             :alt="project.name"
             class="h-full w-full object-cover"
           />
@@ -244,7 +244,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
           </button>
           <button
             type="button"
-            :disabled="coverBusy || !project.cover"
+            :disabled="coverBusy || !(project.cover || project.has_cover)"
             class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 dark:border-white/10"
             @click="handleClearCover"
           >

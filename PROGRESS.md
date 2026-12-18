@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-18 · 修复 Project.stats 缺失 cover 字段导致封面不显示，并支持候选按匹配度置顶与自动采用
+- `core/library/project.py` `stats()` 补齐 `cover` 与 `cover_is_icon` 字段（修复封面已下载入库但前端 `v-if="project.cover"` 恒为 `false` 无法渲染的 Bug），前端所有封面图片统一兼容 `cover || has_cover` 并附加 `updated_at` 防缓存。
+- `core/library/batch_scrape.py` 新增 `rank_metadata_results_for_project`（按同作品匹配分置顶精确命中并标记 `relation: same`）与 `auto_apply_best_online_match`（入库 `auto_scrape` 及无封面/仅 EXE 图标进入 `CoverScrapeGallery.vue` 时自动采用第一项最佳匹配封面与资料）。
+- `.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 189、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-18 · 游戏库秒开快照、双大菜单（游戏详情/翻译工作台）、PE 图标封面提取与可视化刮削画廊
 - 启动与整理体验：`app.ts` 持久化本地游戏库快照实现 0ms 秒开渲染并在连接后静默调用 `/api/library/auto-fill-covers` 为无封面老项目补提封面；`LibraryView.vue` 在批量整理模式下隐藏遮挡悬停按钮改为勾选角标，`LibraryCollectionsBar.vue` 新增全选当前与反选；新增带封面对比的 `VersionMatchModal.vue`。
 - 封面与刮削升级：新增 `core/library/pe_icon_extractor.py` 纯 Python 提取 Windows `.exe` 内嵌高清图标兜底，`metadata_scraper.py` 支持无 RJ 号时按游戏名关键词通过 DLsite 联想反查官方高清封面，`/cover` 路由支持 `Ctrl+V` 剪贴板 `data_b64` 与图片直链。

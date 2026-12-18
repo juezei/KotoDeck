@@ -299,11 +299,15 @@ def auto_find_cover_image(gdir, engine):
     return find_plain_cover_image(gdir, engine)
 
 
-def ensure_auto_cover(proj, gdir):
-    """若项目尚无封面，静默从游戏目录（含 .rpa / RPGM 加密标题图）自动抓取并保存，失败不报错。"""
+def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
+    """若项目尚无封面，静默从游戏目录（含 .rpa / RPGM 加密图 / EXE 图标）提取；可选后台自动匹配首个精确在线封面。"""
     try:
         from core.library.cover_extractor import extract_and_save_auto_cover
         extract_and_save_auto_cover(proj, gdir)
+        if auto_scrape and (not proj.cover_path() or proj.meta.get("cover_is_icon", False)):
+            import threading
+            from core.library.batch_scrape import auto_apply_best_online_match
+            threading.Thread(target=auto_apply_best_online_match, args=(proj,), daemon=True).start()
     except Exception:
         pass
 

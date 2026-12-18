@@ -341,5 +341,5 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0) -> st
     dst = os.path.join(proj.dir, fname)
     with open(dst, "wb") as f:
         f.write(raw)
-    proj.save_meta(cover=fname, cover_url_remote=url)
+    proj.save_meta(cover=fname, cover_is_icon=False, cover_url_remote=url)
     return fname

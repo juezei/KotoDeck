@@ -29,6 +29,7 @@ const applyingKey = ref('')
 const results = ref<MetadataCandidate[]>([])
 const errors = ref<Record<string, string>>({})
 const hasSearched = ref(false)
+let didAutoApply = false
 
 const sourceOptions = [
   { key: 'dlsite', label: 'DLsite (支持关键词 & RJ号)' },
@@ -68,6 +69,13 @@ async function handleSearch(silent = false) {
     if (!silent && results.value.length === 0) {
       toast.info('未找到匹配候选，可尝试缩短日文原名或填写 RJ 号')
     }
+    // 若当前无真实封面（无图或仅 EXE 图标兜底），且排在第一位的候选为高置信度同作品匹配，直接自动采用！
+    const needRealCover = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
+    const first = results.value[0]
+    if (silent && !didAutoApply && needRealCover && first && first.relation === 'same' && first.cover_url) {
+      didAutoApply = true
+      await handleApplyFull(first, true)
+    }
   } catch (err) {
     if (!silent) toast.error(err instanceof Error ? err.message : '搜索封面与资料失败')
   } finally {
@@ -75,7 +83,7 @@ async function handleSearch(silent = false) {
   }
 }
 
-async function handleApplyFull(item: MetadataCandidate) {
+async function handleApplyFull(item: MetadataCandidate, autoPicked = false) {
   const key = `full:${item.source}:${item.external_id}`
   applyingKey.value = key
   try {
@@ -84,8 +92,16 @@ async function handleApplyFull(item: MetadataCandidate) {
       app.upsertProject(res.project)
       emit('applied', res.project)
     }
-    if (item.cover_url && res.result?.cover) app.bumpCoverRev()
-    toast.success(item.cover_url ? '已更新封面与作品资料' : '已应用作品资料')
+    if (res.result?.cover) {
+      app.bumpCoverRev()
+    }
+    if (res.result?.cover_error) {
+      toast.error(`资料已写入，但远程封面下载失败：${res.result.cover_error}`)
+    } else if (autoPicked) {
+      toast.success(`已自动匹配并应用最佳封面：${item.title_zh || item.original_title}`)
+    } else {
+      toast.success(item.cover_url ? '已更新封面与作品资料' : '已应用作品资料')
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '应用资料失败')
   } finally {
@@ -112,16 +128,19 @@ async function handleApplyCoverOnly(item: MetadataCandidate) {
 watch(
   () => props.project.id,
   () => {
+    didAutoApply = false
     query.value = cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || '')
     rjCode.value = props.project.rj_code || ''
     results.value = []
     hasSearched.value = false
-    if (!props.project.cover && (query.value || rjCode.value)) void handleSearch(true)
+    const needSearch = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
+    if (needSearch && (query.value || rjCode.value)) void handleSearch(true)
   }
 )
 
 onMounted(() => {
-  if (!props.project.cover && (query.value || rjCode.value)) void handleSearch(true)
+  const needSearch = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
+  if (needSearch && (query.value || rjCode.value)) void handleSearch(true)
 })
 </script>
 
@@ -216,9 +235,14 @@ onMounted(() => {
           <div v-else class="flex h-full w-full items-center justify-center text-zinc-400">
             <ImageIcon class="h-7 w-7" />
           </div>
-          <span class="absolute top-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
-            {{ sourceLabel(item.source) }}
-          </span>
+          <div class="absolute top-2 left-2 flex items-center gap-1">
+            <span class="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
+              {{ sourceLabel(item.source) }}
+            </span>
+            <span v-if="item.relation === 'same'" class="rounded bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+              ★ 最佳匹配
+            </span>
+          </div>
           <span v-if="item.rj_code" class="absolute top-2 right-2 rounded bg-indigo-600/85 px-1.5 py-0.5 font-mono text-[10px] text-white">
             {{ item.rj_code }}
           </span>

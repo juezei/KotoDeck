@@ -97,11 +97,13 @@ test('ScanModal 默认跳过已入库项，并将同作品不同版本自动归�
     game_dir: 'D:\\Games\\Scarlet Law v1.0',
     engine: 'renpy',
     force_new: false,
+    auto_scrape: true,
   })
   expect(mocks.openProject).toHaveBeenNthCalledWith(2, {
     game_dir: 'D:\\Games\\Scarlet Law v2.0',
     engine: 'renpy',
     force_new: false,
+    auto_scrape: true,
   })
   expect(mocks.openProject).toHaveBeenNthCalledWith(3, {
     game_dir: 'D:\\Games\\Scarlet Law v2.0',

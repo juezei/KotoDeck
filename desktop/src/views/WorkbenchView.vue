@@ -200,8 +200,8 @@ async function handleToggleMount() {
         @click="app.workbenchSection = 'detail'; activeDetailTab = 'overview'"
       >
         <img
-          v-if="project.cover"
-          :src="getCoverUrl(project.id, app.coverRev)"
+          v-if="project.cover || project.has_cover"
+          :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
           :alt="project.name"
           class="h-full w-full object-cover"
         />

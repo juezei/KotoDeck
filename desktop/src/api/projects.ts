@@ -180,6 +180,7 @@ export function openProject(payload: {
   force_new?: boolean
   relocate_project_id?: string
   attach_to_project_id?: string
+  auto_scrape?: boolean
 }) {
   return apiRequest<{
     project?: ProjectSummary
@@ -384,6 +385,8 @@ export interface MetadataCandidate {
   developer?: string
   aliases?: string[]
   cover_url?: string
+  relation?: 'same' | 'uncertain' | 'conflict' | string
+  match_score?: number
 }
 
 export function searchProjectMetadata(

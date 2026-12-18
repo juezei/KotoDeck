@@ -46,10 +46,62 @@ def compute_safe_meta_patch(proj, candidate: dict, *, apply_cover: bool = True) 
         upd["aliases"] = new_aliases
 
     cover_url = ""
-    if apply_cover and not proj.cover_path() and (candidate.get("cover_url") or "").strip():
+    need_better_cover = not proj.cover_path() or bool(m.get("cover_is_icon", False))
+    if apply_cover and need_better_cover and (candidate.get("cover_url") or "").strip():
         cover_url = str(candidate["cover_url"]).strip()
 
     return {"meta_updates": upd, "cover_url": cover_url}
+
+
+def rank_metadata_results_for_project(meta: dict, results: list[dict]) -> list[dict]:
+    """按与当前项目的同一性得分对在线搜索候选重新排序，让精确匹配排在第一位。"""
+    from core.library.scrape_matcher import classify_work_relation, extract_work_identity
+    target_id = extract_work_identity(meta) if isinstance(meta, dict) else None
+    rel_order = {"same": 0, "uncertain": 1, "conflict": 2}
+    scored = []
+    for idx, raw in enumerate(results or []):
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        if target_id and target_id.get("bases"):
+            rel = classify_work_relation(target_id, extract_work_identity(item))
+            item["relation"] = rel["relation"]
+            item["match_score"] = rel["score"]
+        else:
+            item["relation"] = "uncertain"
+            item["match_score"] = 50
+        has_cov = 1 if (item.get("cover_url") or "").strip() else 0
+        has_zh = 1 if (item.get("title_zh") or "").strip() else 0
+        scored.append((rel_order.get(item["relation"], 9), -item["match_score"], -has_cov, -has_zh, idx, item))
+    scored.sort(key=lambda x: x[:5])
+    return [x[5] for x in scored]
+
+
+def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
+    """无真实封面（无图或仅 EXE 图标兜底）时，后台静默检索并自动应用唯一高置信度最佳匹配。"""
+    try:
+        if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
+            return False
+        if proj.cover_path() and not proj.meta.get("cover_is_icon", False):
+            return False
+        q, rj = _clean_scrape_query(proj.meta)
+        if not q and not rj:
+            return False
+        catalog = get_default_catalog()
+        agg = search_metadata(query=q, rj_code=rj, catalog=catalog, timeout=timeout)
+        ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
+        if ev.get("status") != "matched" or not ev.get("best"):
+            return False
+        best = ev["best"]
+        patch = compute_safe_meta_patch(proj, best, apply_cover=True)
+        if patch["meta_updates"]:
+            proj.save_meta(**patch["meta_updates"])
+        if patch["cover_url"]:
+            download_cover_to_project(proj, patch["cover_url"], timeout=8.0)
+        catalog.record_from_project(proj)
+        return bool(patch["meta_updates"] or patch["cover_url"])
+    except Exception:
+        return False
 
 
 def _snapshot_project_meta(proj) -> dict:

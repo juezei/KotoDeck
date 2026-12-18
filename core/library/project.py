@@ -105,7 +105,8 @@ class Project(ProjectInstallations, ProjectCache):
         ui = load_json(self.ui_path, {"items": []})
         srcs = unique_source_texts(dc, ui)
         covered = self.count_cached_sources(srcs) if srcs else 0
-        has_cov = bool(self.cover_path())
+        cov_path = self.cover_path()
+        has_cov = bool(cov_path)
         upd = int(m.get("updated_at") or 0)
         created = int(m.get("created_at") or upd or 0)
         first_l = int(m.get("first_launched_at") or 0)
@@ -141,6 +142,8 @@ class Project(ProjectInstallations, ProjectCache):
             "tags": m.get("tags") if isinstance(m.get("tags"), list) else [],
             "note": m.get("note", ""),
             "favorite": bool(m.get("favorite", False)),
+            "cover": os.path.basename(cov_path) if has_cov else "",
+            "cover_is_icon": bool(m.get("cover_is_icon", False)) if has_cov else False,
             "has_cover": has_cov,
             "cover_url": f"/api/projects/{self.id}/cover?t={upd}" if has_cov else "",
             "created_at": created,

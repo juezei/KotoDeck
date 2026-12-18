@@ -144,7 +144,7 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
                 })
                 return True
         proj = open_or_create_project(gdir, ad.name, exe_path=exe_path)
-        _ensure_auto_cover(proj, gdir)
+        _ensure_auto_cover(proj, gdir, auto_scrape=bool(body.get("auto_scrape", False)))
         save_settings_fn({"last_project_id": proj.id})
         handler._send_json(200, {"project": proj.stats()})
         return True
@@ -237,13 +237,13 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         return True
 
     if action == "metadata-search":
+        from core.library.batch_scrape import rank_metadata_results_for_project
         m = proj.meta
-        q = str(body.get("query") or "").strip()
-        if not q:
-            q = (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
+        q = str(body.get("query") or "").strip() or (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
         rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()
         sources = body.get("sources") if isinstance(body.get("sources"), list) else None
         res = search_metadata(query=q, rj_code=rj, sources=sources, catalog=get_default_catalog())
+        res["results"] = rank_metadata_results_for_project(m, res.get("results") or [])
         handler._send_json(200, res)
         return True
 
@@ -402,7 +402,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             fname = f"cover{ext}"
             with open(os.path.join(proj.dir, fname), "wb") as f:
                 f.write(raw)
-            proj.save_meta(cover=fname)
+            proj.save_meta(cover=fname, cover_is_icon=False)
             handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         src_img = (body.get("path") or "").strip().strip('"')
@@ -420,7 +420,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
                 pass
         fname = f"cover{ext}"
         shutil.copy2(src_img, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname)
+        proj.save_meta(cover=fname, cover_is_icon=False)
         handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
         return True
 

@@ -92,6 +92,7 @@ async function importSelected() {
         game_dir: dir,
         engine: item?.engine,
         force_new: !autoGroupVersions.value,
+        auto_scrape: true,
       })
       if (autoGroupVersions.value && res.need_confirm && res.matched_project) {
         const merged = await openProject({
@@ -114,6 +115,7 @@ async function importSelected() {
       toast.success(`已成功入库 ${newCount} 款游戏`)
     }
     await app.refreshProjects()
+    window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 4000)
     emit('close')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '批量入库失败')

@@ -245,7 +245,23 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(code2, 200)
         res2 = json.loads(body2.decode("utf-8"))
         self.assertGreaterEqual(res2["result"]["filled"], 1)
-        self.assertEqual(Project("unity_no_cov").meta.get("cover"), "cover.png")
+        p2_stats = Project("unity_no_cov").stats()
+        self.assertEqual(p2_stats.get("cover"), "cover.png")
+        self.assertTrue(p2_stats.get("has_cover"))
+        self.assertTrue(p2_stats.get("cover_is_icon"))
+
+    def test_rank_metadata_puts_exact_match_first(self):
+        from core.library.batch_scrape import rank_metadata_results_for_project
+
+        meta = {"name": "Fallen Brand New World", "original_title": "Fallen Brand New World"}
+        candidates = [
+            {"source": "bangumi", "external_id": "1", "title_zh": "堕落者", "original_title": "FALLEN", "cover_url": "https://a.jpg"},
+            {"source": "bangumi", "external_id": "2", "title_zh": "堕落女巫", "original_title": "Fallen Enchantress", "cover_url": "https://b.jpg"},
+            {"source": "vndb", "external_id": "v57358", "title_zh": "", "original_title": "Fallen / Brand New World", "developer": "Parthia Kyoudan", "cover_url": "https://c.jpg"},
+        ]
+        ranked = rank_metadata_results_for_project(meta, candidates)
+        self.assertEqual(ranked[0]["external_id"], "v57358")
+        self.assertEqual(ranked[0]["relation"], "same")
 
 
 if __name__ == "__main__":

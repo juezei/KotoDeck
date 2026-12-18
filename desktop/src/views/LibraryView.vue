@@ -104,7 +104,7 @@ async function handleAddSingleGame() {
   try {
     const picked = await browsePath('folder')
     if (!picked.path) return
-    const res = await openProject({ game_dir: picked.path })
+    const res = await openProject({ game_dir: picked.path, auto_scrape: true })
     if (res.need_confirm && res.matched_project) {
       versionMatchCtx.value = {
         pickedPath: picked.path,
@@ -120,6 +120,7 @@ async function handleAddSingleGame() {
     if (res.project) {
       app.upsertProject(res.project)
       toast.success(`已入库：${res.project.name}`)
+      if (!res.project.cover || res.project.cover_is_icon) window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 3500)
     }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '添加游戏失败')
@@ -377,7 +378,7 @@ async function handleDeleteCard(p: ProjectSummary) {
           class="relative overflow-hidden bg-zinc-100 dark:bg-zinc-800"
           :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[4/3]'"
         >
-          <img v-if="proj.cover" :src="getCoverUrl(proj.id, app.coverRev)" :alt="proj.name" class="h-full w-full object-cover" />
+          <img v-if="proj.cover || proj.has_cover" :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)" :alt="proj.name" class="h-full w-full object-cover" />
           <div v-else class="flex h-full w-full items-center justify-center text-zinc-400 dark:text-zinc-600">
             <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
           </div>
