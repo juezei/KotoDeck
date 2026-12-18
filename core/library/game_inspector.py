@@ -1,0 +1,392 @@
+"""代码级游戏特征探测器：
+1. 自动探测游戏是否自带官方中文 / 已内嵌汉化语言包；
+2. 从 PE 编译头 (COFF TimeDateStamp)、Unity/Ren'Py/RPGM 内部元数据提取真实构建时间与版本特征，区分同名多版本目录。
+"""
+import datetime
+import json
+import os
+import re
+import struct
+
+from core.library.name_parser import parse_release_name
+
+_ZH_DIR_RE = re.compile(
+    r"(?:官中|官方中文|简体|繁体|中文版|汉化|漢化|精翻|巴比伦|冷狐|桃子|schinese|tchinese|zh[-_]?(?:cn|hans|hant|tw)|chinese)",
+    re.I,
+)
+_ZH_ASSET_RE = re.compile(
+    r"(?:chinese\s*\((?:simplified|traditional)\)|zh[-_](?:hans|hant|cn|tw)|(?:^|[^a-z])(?:schinese|tchinese)(?:$|[^a-z]))",
+    re.I,
+)
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+# 日文汉字中极少高频成串出现、而在中文句子里高频出现的纯中文特征虚词/代词
+_ZH_EXCLUSIVE_CHARS = set("的了是在我你他她们这那不吗呢吧着过说看把给让很还就都也要会没被从向跟对")
+_SKIP_EXE_PREFIXES = (
+    "unins", "unitycrashhandler", "crashpad", "python", "pythonw",
+    "dxsetup", "vcredist", "notification_helper", "nwjc", "kotodeck",
+)
+
+
+def _looks_like_chinese_text(text: str, min_zh_markers: int = 4) -> bool:
+    if not text:
+        return False
+    kana_cnt = len(_KANA_RE.findall(text))
+    zh_marker_cnt = sum(1 for ch in text if ch in _ZH_EXCLUSIVE_CHARS)
+    if kana_cnt > max(2, zh_marker_cnt // 2):
+        return False
+    return zh_marker_cnt >= min_zh_markers
+
+
+def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
+    """静态检测游戏目录是否自带官方中文或已内嵌中文语言包（只读零写入）。"""
+    if not game_dir or not os.path.isdir(game_dir):
+        return {"has_chinese": False, "reason": ""}
+    norm_dir = os.path.abspath(game_dir)
+    eng = (engine or "").lower()
+
+    # 1. 检查当前目录及向上 1 层父目录名中的明确中文版标识
+    cur_name = os.path.basename(norm_dir)
+    parent_name = os.path.basename(os.path.dirname(norm_dir))
+    for folder_name in (cur_name, parent_name):
+        m = _ZH_DIR_RE.search(folder_name or "")
+        if m:
+            return {"has_chinese": True, "reason": f"目录名称含中文标识（{m.group(0)}）"}
+
+    # 2. 检查常见 Steam 模拟器语言配置
+    for ini_rel in (
+        "steam_emu.ini",
+        os.path.join("steam_settings", "force_language.txt"),
+        os.path.join("Engine", "Binaries", "ThirdParty", "Steamworks", "Steamv153", "Win64", "steam_emu.ini"),
+    ):
+        p = os.path.join(norm_dir, ini_rel)
+        if os.path.isfile(p):
+            try:
+                with open(p, "r", encoding="utf-8", errors="ignore") as f:
+                    txt = f.read(4096)
+                if re.search(r"(?:Language\s*=\s*|(?:^|\s))(?:schinese|tchinese|chinese)\b", txt, re.I):
+                    return {"has_chinese": True, "reason": "游戏启动配置默认启用中文（schinese）"}
+            except OSError:
+                pass
+
+    # 3. 按引擎深度探测内部语言包与代码
+    if eng == "unity" or not eng:
+        try:
+            for fn in os.listdir(norm_dir):
+                if fn.lower().endswith("_data") and os.path.isdir(os.path.join(norm_dir, fn)):
+                    sa = os.path.join(norm_dir, fn, "StreamingAssets")
+                    if os.path.isdir(sa):
+                        checked = 0
+                        for root, dirs, files in os.walk(sa):
+                            for entry in (*dirs, *files):
+                                checked += 1
+                                if _ZH_ASSET_RE.search(entry):
+                                    return {"has_chinese": True, "reason": f"内置官方中文语言包（{entry}）"}
+                                if checked > 600:
+                                    break
+                            if checked > 600:
+                                break
+        except OSError:
+            pass
+        # 检查非 KotoDeck 生成的现成 BepInEx/AutoTranslator 中文翻译库
+        for tr_root in (
+            os.path.join(norm_dir, "BepInEx", "Translation"),
+            os.path.join(norm_dir, "AutoTranslator", "Translation"),
+        ):
+            if os.path.isdir(tr_root):
+                for lang_dir in ("zh", "zh-CN", "zh-Hans", "chs"):
+                    tp = os.path.join(tr_root, lang_dir, "Text")
+                    if os.path.isdir(tp):
+                        try:
+                            other_txts = [
+                                x for x in os.listdir(tp)
+                                if x.lower().endswith(".txt") and x.lower() != "nexttrans.txt"
+                                and os.path.getsize(os.path.join(tp, x)) > 256
+                            ]
+                            if other_txts:
+                                return {"has_chinese": True, "reason": f"已内置第三方汉化词库（{other_txts[0]}）"}
+                        except OSError:
+                            pass
+
+    if eng == "renpy":
+        tl_root = os.path.join(norm_dir, "game", "tl")
+        if os.path.isdir(tl_root):
+            for sub in ("chinese", "schinese", "tchinese", "zh", "chs"):
+                sp = os.path.join(tl_root, sub)
+                if os.path.isdir(sp):
+                    for root, _, files in os.walk(sp):
+                        real_tl = [
+                            f for f in files
+                            if f.lower().endswith((".rpy", ".rpyc")) and not f.lower().startswith("00_nexttrans")
+                        ]
+                        if real_tl:
+                            return {"has_chinese": True, "reason": f"内置 Ren'Py 中文语言目录（tl/{sub}）"}
+        gdir = os.path.join(norm_dir, "game")
+        if os.path.isdir(gdir):
+            try:
+                for fn in sorted(os.listdir(gdir)):
+                    if fn.lower().endswith(".rpy") and not fn.lower().startswith("00_nexttrans"):
+                        with open(os.path.join(gdir, fn), "r", encoding="utf-8", errors="ignore") as f:
+                            sample = f.read(8192)
+                        if _looks_like_chinese_text(sample, min_zh_markers=10):
+                            return {"has_chinese": True, "reason": f"脚本正文已为中文（{fn}）"}
+                        break
+            except OSError:
+                pass
+
+    if eng.startswith("rpgmaker"):
+        for sys_rel in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
+            sp = os.path.join(norm_dir, sys_rel)
+            if os.path.isfile(sp):
+                try:
+                    with open(sp, "r", encoding="utf-8-sig", errors="ignore") as f:
+                        data = json.load(f)
+                    blob = json.dumps(
+                        {"t": data.get("gameTitle", ""), "m": (data.get("terms") or {}).get("messages", {})},
+                        ensure_ascii=False,
+                    )
+                    if _looks_like_chinese_text(blob, min_zh_markers=4):
+                        return {"has_chinese": True, "reason": "System.json 界面与系统消息已为中文"}
+                except Exception:
+                    pass
+
+    if eng == "tyrano":
+        sc_dir = os.path.join(norm_dir, "data", "scenario")
+        if os.path.isdir(sc_dir):
+            try:
+                for fn in ("first.ks", "scene1.ks", *sorted(os.listdir(sc_dir))[:3]):
+                    fp = os.path.join(sc_dir, fn)
+                    if os.path.isfile(fp) and fn.lower().endswith(".ks"):
+                        with open(fp, "r", encoding="utf-8", errors="ignore") as f:
+                            sample = f.read(8192)
+                        if _looks_like_chinese_text(sample, min_zh_markers=10):
+                            return {"has_chinese": True, "reason": f"剧本文件已为中文（{fn}）"}
+            except OSError:
+                pass
+
+    return {"has_chinese": False, "reason": ""}
+
+
+def read_pe_compile_timestamp(pe_path: str) -> int:
+    """读取 Windows PE (.exe / .dll) COFF 头中的真实编译时间戳（不受复制/解压时间影响）。"""
+    if not pe_path or not os.path.isfile(pe_path):
+        return 0
+    try:
+        with open(pe_path, "rb") as f:
+            hdr = f.read(1024)
+        if len(hdr) < 0x80 or hdr[:2] != b"MZ":
+            return 0
+        pe_off = struct.unpack_from("<I", hdr, 0x3C)[0]
+        if pe_off + 12 > len(hdr) or hdr[pe_off:pe_off + 4] != b"PE\x00\x00":
+            return 0
+        ts = struct.unpack_from("<I", hdr, pe_off + 8)[0]
+        # 过滤无效时间戳或确定性构建伪随机时间戳（合理区间：2005-01-01 ~ 当前时间 + 30天）
+        min_ts = 1104537600
+        max_ts = int(datetime.datetime.now().timestamp()) + 86400 * 30
+        if min_ts <= ts <= max_ts:
+            return ts
+    except OSError:
+        pass
+    return 0
+
+
+def _find_main_exe(gdir: str) -> str:
+    try:
+        cands = []
+        for fn in os.listdir(gdir):
+            if fn.lower().endswith(".exe") and not any(fn.lower().startswith(p) for p in _SKIP_EXE_PREFIXES):
+                fp = os.path.join(gdir, fn)
+                if os.path.isfile(fp):
+                    cands.append((-os.path.getsize(fp), fp))
+        cands.sort()
+        return cands[0][1] if cands else ""
+    except OSError:
+        return ""
+
+
+def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
+    """从代码/二进制与上级目录提取版本标识、真实编译日期与技术指纹。"""
+    res = {"detected_version": "", "build_ts": 0, "build_date": "", "tech_badge": ""}
+    if not game_dir or not os.path.isdir(game_dir):
+        return res
+    norm_dir = os.path.abspath(game_dir)
+    eng = (engine or "").lower()
+
+    # 1. 从自身与向上 2 层父目录名提取版本号（解决内层目录统一叫 GameName 的问题）
+    cur = norm_dir
+    for _ in range(3):
+        bname = os.path.basename(cur.rstrip("\\/"))
+        if not bname:
+            break
+        parsed = parse_release_name(bname)
+        if parsed.get("version"):
+            res["detected_version"] = str(parsed["version"])
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+
+    badges: list[str] = []
+
+    # 2. 按引擎读取代码内部版本号、编译时间戳与体积指纹
+    if eng == "unity":
+        ga = os.path.join(norm_dir, "GameAssembly.dll")
+        if os.path.isfile(ga):
+            ts = read_pe_compile_timestamp(ga)
+            if ts:
+                res["build_ts"] = ts
+            mb = os.path.getsize(ga) / (1024 * 1024)
+            badges.append(f"IL2CPP {mb:.1f}MB")
+        try:
+            for fn in os.listdir(norm_dir):
+                if fn.lower().endswith("_data") and os.path.isdir(os.path.join(norm_dir, fn)):
+                    ddir = os.path.join(norm_dir, fn)
+                    managed_dll = os.path.join(ddir, "Managed", "Assembly-CSharp.dll")
+                    if not res["build_ts"] and os.path.isfile(managed_dll):
+                        res["build_ts"] = read_pe_compile_timestamp(managed_dll)
+                    for ufile in ("globalgamemanagers", "data.unity3d"):
+                        up = os.path.join(ddir, ufile)
+                        if os.path.isfile(up):
+                            with open(up, "rb") as f:
+                                raw = f.read(512)
+                            m = re.search(rb"((?:20\d\d|6000)\.\d+\.\d+[a-z]\d+)", raw)
+                            if m:
+                                badges.insert(0, f"Unity {m.group(1).decode('ascii')}")
+                                break
+                    break
+        except OSError:
+            pass
+        if os.path.isdir(os.path.join(norm_dir, "BepInEx")):
+            badges.append("含BepInEx")
+
+    elif eng == "renpy":
+        gdir = os.path.join(norm_dir, "game")
+        opt = os.path.join(gdir, "options.rpy")
+        if os.path.isfile(opt):
+            try:
+                with open(opt, "r", encoding="utf-8", errors="ignore") as f:
+                    txt = f.read(16384)
+                m = re.search(r'config\.version\s*=\s*["\']([^"\']+)["\']', txt)
+                if m and not res["detected_version"]:
+                    res["detected_version"] = m.group(1).strip()
+            except OSError:
+                pass
+        if os.path.isdir(gdir):
+            rpa_size = 0
+            latest_mtime = 0
+            try:
+                for fn in os.listdir(gdir):
+                    fp = os.path.join(gdir, fn)
+                    if os.path.isfile(fp) and fn.lower().endswith((".rpa", ".rpyc", ".rpy")):
+                        if fn.lower().startswith("00_nexttrans"):
+                            continue
+                        latest_mtime = max(latest_mtime, int(os.path.getmtime(fp)))
+                        if fn.lower().endswith(".rpa"):
+                            rpa_size += os.path.getsize(fp)
+            except OSError:
+                pass
+            if latest_mtime:
+                res["build_ts"] = latest_mtime
+            if rpa_size > 0:
+                badges.append(f"RPA {rpa_size / (1024 * 1024):.0f}MB")
+
+    elif eng.startswith("rpgmaker"):
+        for pj in (os.path.join(norm_dir, "package.json"), os.path.join(norm_dir, "www", "package.json")):
+            if os.path.isfile(pj):
+                try:
+                    with open(pj, "r", encoding="utf-8-sig", errors="ignore") as f:
+                        pkg = json.load(f)
+                    v = str(pkg.get("version") or "").strip()
+                    if v and v not in ("0.0.0", "1.0.0") and not res["detected_version"]:
+                        res["detected_version"] = v
+                except Exception:
+                    pass
+                break
+        for sys_rel in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
+            sp = os.path.join(norm_dir, sys_rel)
+            if os.path.isfile(sp):
+                try:
+                    res["build_ts"] = int(os.path.getmtime(sp))
+                    with open(sp, "r", encoding="utf-8-sig", errors="ignore") as f:
+                        data = json.load(f)
+                    vid = data.get("versionId")
+                    if vid is not None:
+                        badges.append(f"versionId:{vid}")
+                except Exception:
+                    pass
+                break
+
+    elif eng == "tyrano":
+        pj = os.path.join(norm_dir, "package.json")
+        if os.path.isfile(pj):
+            try:
+                with open(pj, "r", encoding="utf-8-sig", errors="ignore") as f:
+                    pkg = json.load(f)
+                v = str(pkg.get("version") or "").strip()
+                if v and not res["detected_version"]:
+                    res["detected_version"] = v
+            except Exception:
+                pass
+
+    # 3. 通用兜底：读取主 .exe 编译时间戳或修改时间
+    if not res["build_ts"]:
+        main_exe = _find_main_exe(norm_dir)
+        if main_exe:
+            res["build_ts"] = read_pe_compile_timestamp(main_exe) or int(os.path.getmtime(main_exe))
+
+    if res["build_ts"] > 0:
+        res["build_date"] = datetime.datetime.fromtimestamp(res["build_ts"]).strftime("%Y-%m-%d")
+    res["tech_badge"] = " · ".join(badges)
+    return res
+
+
+def disambiguate_installations(installations: list[dict], default_engine: str = "") -> list[dict]:
+    """为同一作品的多个安装目录补充代码级版本差异、编译日期、上级来源目录提示与最新构建标记。"""
+    if not installations:
+        return []
+    enriched = [dict(x) for x in installations]
+    split_paths: list[list[str]] = []
+
+    for item in enriched:
+        gdir = item.get("game_dir") or ""
+        eng = item.get("engine") or default_engine
+        if gdir and os.path.isdir(gdir):
+            info = inspect_installation_details(gdir, eng)
+            if not item.get("version") and info["detected_version"]:
+                item["version"] = info["detected_version"]
+            item["build_ts"] = info["build_ts"]
+            item["build_date"] = info["build_date"]
+            item["tech_badge"] = info["tech_badge"]
+            item["dir_exists"] = True
+        else:
+            item.setdefault("build_ts", 0)
+            item.setdefault("build_date", "")
+            item.setdefault("tech_badge", "")
+            item["dir_exists"] = False
+
+        norm = os.path.abspath(gdir) if gdir else ""
+        parts = [p for p in re.split(r"[\\/]+", norm) if p and not p.endswith(":")]
+        split_paths.append(parts)
+
+    # 当存在多个目录时，自动找出能区分它们的上级文件夹名称（例如 Telegram Desktop vs Mygame/ending）
+    if len(enriched) > 1:
+        for idx, parts in enumerate(split_paths):
+            other_sets = [set(p.lower() for p in sp) for j, sp in enumerate(split_paths) if j != idx]
+            unique_segs = [
+                seg for seg in parts[:-1]
+                if not all(seg.lower() in oset for oset in other_sets)
+            ]
+            if not unique_segs and len(parts) >= 2:
+                unique_segs = [parts[-2]]
+            item = enriched[idx]
+            item["source_hint"] = "/".join(unique_segs[:2]) if unique_segs else ""
+    else:
+        enriched[0]["source_hint"] = ""
+
+    # 标记真实编译时间最新的构建（至少有两个不同 build_ts 时才有意义）
+    valid_ts = [int(x.get("build_ts") or 0) for x in enriched if int(x.get("build_ts") or 0) > 0]
+    max_ts = max(valid_ts) if len(set(valid_ts)) >= 2 else 0
+    for item in enriched:
+        item["is_newest_build"] = bool(max_ts and int(item.get("build_ts") or 0) == max_ts)
+
+    return enriched

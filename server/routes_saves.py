@@ -116,6 +116,25 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
         handler._send_json(200, {"result": {"opened": vdir}})
         return True
 
+    if path == "/api/saves/open-dir":
+        from core.saves import detect_save_dirs
+        pid = (body.get("project_id") or "").strip()
+        target = (body.get("path") or "").strip().strip('"')
+        if not target and pid:
+            det = detect_save_dirs(Project(pid))
+            target = det.get("primary") or ""
+        if not target:
+            handler._send_json(400, {"error": "未找到可打开的存档目录"})
+            return True
+        norm = os.path.abspath(target)
+        open_target = norm if os.path.isdir(norm) else os.path.dirname(norm)
+        if not os.path.isdir(open_target):
+            handler._send_json(400, {"error": f"存档目录尚未生成：{norm}"})
+            return True
+        os.startfile(open_target)
+        handler._send_json(200, {"result": {"opened": open_target, "exact": open_target == norm}})
+        return True
+
     if path == "/api/saves/cloud/test":
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}

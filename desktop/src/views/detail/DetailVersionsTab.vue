@@ -58,8 +58,11 @@ async function handleUpgradeVersion() {
       <ProjectVersionsSection :project="project" />
     </div>
 
-    <!-- 跨版本升级继承 -->
-    <section class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+    <!-- 跨版本升级继承（自带官中游戏无需翻译词库继承，自动隐藏） -->
+    <section
+      v-if="project.translation_mode !== 'official_zh'"
+      class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900"
+    >
       <div>
         <h3 class="text-sm font-semibold">跨版本升级与词库继承</h3>
         <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">

@@ -166,6 +166,31 @@ def detect_save_dirs(proj):
                             add(sp, f"游戏内存档 ({fn}/{sub})", "unity_data_save")
         except OSError:
             pass
+    elif eng == "tyrano" and gdir:
+        for sub in ("save", "saves", "userdata"):
+            sp = os.path.join(gdir, sub)
+            if os.path.isdir(sp):
+                add(sp, f"Tyrano 本地存档 ({sub})", "tyrano_local")
+        appdata = os.getenv("APPDATA", "")
+        pj = os.path.join(gdir, "package.json")
+        if appdata and os.path.isfile(pj):
+            try:
+                pkg = json.loads(open(pj, "r", encoding="utf-8-sig", errors="ignore").read())
+                pname = (pkg.get("name") or "").strip()
+                if pname:
+                    for sub in ("Local Storage", "IndexedDB", ""):
+                        sp = os.path.join(appdata, pname, sub) if sub else os.path.join(appdata, pname)
+                        if os.path.isdir(sp):
+                            add(sp, f"Tyrano Electron 存档 ({pname})", "tyrano_electron")
+                            break
+            except Exception:
+                pass
+    elif gdir:
+        for sub in ("save", "saves", "Save", "Saves", "SaveData", "userdata", "UserData"):
+            sp = os.path.join(gdir, sub)
+            if os.path.isdir(sp):
+                add(sp, f"游戏目录存档 ({sub})", "generic_local")
+
     # 选出最佳默认目录：优先自定义 > 存在且有文件的 > 第一个候选
     primary = ""
     if custom:

@@ -263,6 +263,67 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(ranked[0]["external_id"], "v57358")
         self.assertEqual(ranked[0]["relation"], "same")
 
+    def test_chinese_detection_and_multi_version_code_disambiguation(self):
+        import struct
+        from core.library.game_inspector import detect_bundled_chinese, disambiguate_installations
+        from core.project import open_or_create_project
+
+        # 1. Unity StreamingAssets 含 zh-hans 语言包 -> 入库自动识别为 official_zh
+        u_new = os.path.join(self.tmp.name, "Telegram Desktop", "Fallen", "Fallen")
+        sa_dir = os.path.join(u_new, "fallen_Data", "StreamingAssets", "aa")
+        os.makedirs(sa_dir, exist_ok=True)
+        with open(os.path.join(sa_dir, "localization-string-tables-chinese(simplified)(zh-hans).bundle"), "wb") as f:
+            f.write(b"bundle")
+
+        u_old = os.path.join(self.tmp.name, "Mygame", "ending", "Fallen", "Fallen")
+        os.makedirs(os.path.join(u_old, "fallen_Data"), exist_ok=True)
+
+        def write_fake_pe(path: str, ts: int):
+            buf = bytearray(256)
+            buf[0:2] = b"MZ"
+            struct.pack_into("<I", buf, 0x3C, 0x40)
+            buf[0x40:0x44] = b"PE\x00\x00"
+            struct.pack_into("<I", buf, 0x48, ts)
+            with open(path, "wb") as f:
+                f.write(buf)
+
+        write_fake_pe(os.path.join(u_new, "GameAssembly.dll"), 1765000000)  # 较新编译时间
+        write_fake_pe(os.path.join(u_old, "GameAssembly.dll"), 1730000000)  # 较旧编译时间
+
+        det = detect_bundled_chinese(u_new, "unity")
+        self.assertTrue(det["has_chinese"])
+        proj = open_or_create_project(u_new, "unity")
+        self.assertEqual(proj.meta.get("translation_mode"), "official_zh")
+
+        # 2. 纯日文 RPG Maker 不误判为自带中文
+        jp_dir = os.path.join(self.tmp.name, "jp_rpgm")
+        os.makedirs(os.path.join(jp_dir, "www", "data"), exist_ok=True)
+        with open(os.path.join(jp_dir, "www", "data", "System.json"), "w", encoding="utf-8") as f:
+            json.dump({"gameTitle": "魔法少女の冒険", "terms": {"messages": {"alwaysDash": "常時ダッシュ"}}}, f)
+        self.assertFalse(detect_bundled_chinese(jp_dir, "rpgmaker")["has_chinese"])
+
+        # 3. 同名目录多版本代码级区分 + HTTP rename 改自定义备注名
+        inst2 = proj.add_or_update_installation(u_old, engine="unity", activate=False)
+        enriched = disambiguate_installations(proj.get_installations(), "unity")
+        by_id = {x["id"]: x for x in enriched}
+        first_id = proj.get_installations()[0]["id"]
+        self.assertTrue(by_id[first_id]["is_newest_build"])
+        self.assertFalse(by_id[inst2["id"]]["is_newest_build"])
+        self.assertIn("Telegram Desktop", by_id[first_id]["source_hint"])
+        self.assertIn("Mygame", by_id[inst2["id"]]["source_hint"])
+
+        code, body = self._request(
+            "POST",
+            f"/api/projects/{urllib.parse.quote(proj.id, safe='')}/installations",
+            {"action": "rename", "install_id": inst2["id"], "custom_label": "旧版存档备份"},
+        )
+        self.assertEqual(code, 200)
+        renamed_insts = json.loads(body.decode("utf-8"))["project"]["installations"]
+        self.assertEqual(
+            next(x for x in renamed_insts if x["id"] == inst2["id"])["custom_label"],
+            "旧版存档备份",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

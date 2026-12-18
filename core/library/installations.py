@@ -147,6 +147,16 @@ class ProjectInstallations:
         )
         return target
 
+    def rename_installation(self, install_id: str, custom_label: str) -> dict:
+        """为指定版本目录设置用户自定义备注名（如“正式版 / 步兵补丁版”）。"""
+        insts = self.get_installations()
+        target = next((x for x in insts if x.get("id") == install_id), None)
+        if not target:
+            raise ValueError(f"未找到指定版本安装记录：{install_id}")
+        target["custom_label"] = str(custom_label or "").strip()[:60]
+        self.save_meta(installations=insts)
+        return target
+
     def remove_installation(self, install_id: str) -> dict:
         """移除指定版本安装记录（至少保留 1 个版本；若移除当前激活版本则自动切换至剩余首个）。"""
         insts = self.get_installations()

@@ -111,7 +111,8 @@ class Project(ProjectInstallations, ProjectCache):
         created = int(m.get("created_at") or upd or 0)
         first_l = int(m.get("first_launched_at") or 0)
         last_l = int(m.get("last_launched_at") or 0)
-        insts = self.get_installations()
+        from core.library.game_inspector import disambiguate_installations
+        insts = disambiguate_installations(self.get_installations(), m.get("engine", ""))
         active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
         return {
             "id": self.id,
@@ -154,6 +155,7 @@ class Project(ProjectInstallations, ProjectCache):
             "launch_count": int(m.get("launch_count") or 0),
             "running": self._is_running(),
             "translation_mode": m.get("translation_mode") or ("official_zh" if m.get("engine") == "generic" else "auto"),
+            "chinese_detect_reason": str(m.get("chinese_detect_reason") or ""),
             "display_verified": bool(m.get("display_verified", False)),
             "active_pack_id": m.get("active_pack_id", ""),
             "active_pack_name": m.get("active_pack_name", ""),
@@ -305,6 +307,9 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             "label": raw_base,
             "added_at": now,
         }
+        from core.library.game_inspector import detect_bundled_chinese
+        zh_det = detect_bundled_chinese(norm_dir, engine_name)
+        init_mode = "official_zh" if (engine_name == "generic" or zh_det["has_chinese"]) else "auto"
         proj.save_meta(
             name=canon,
             title_zh="",
@@ -328,7 +333,8 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             last_launched_at=0,
             play_seconds=0,
             launch_count=0,
-            translation_mode="official_zh" if engine_name == "generic" else "auto",
+            translation_mode=init_mode,
+            chinese_detect_reason=zh_det["reason"],
             play_status="unplayed",
         )
     else:

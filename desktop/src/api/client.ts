@@ -22,6 +22,13 @@ export interface InstallationItem {
   edition?: string
   platform?: string
   label?: string
+  custom_label?: string
+  build_ts?: number
+  build_date?: string
+  tech_badge?: string
+  source_hint?: string
+  is_newest_build?: boolean
+  dir_exists?: boolean
   added_at?: number
 }
 
@@ -44,6 +51,7 @@ export interface ProjectSummary {
   hook_installed?: boolean
   play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
   translation_mode?: 'auto' | 'official_zh' | 'pack_only' | string
+  chinese_detect_reason?: string
   display_verified?: boolean
   active_pack_id?: string
   active_pack_name?: string

@@ -217,12 +217,12 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             return True
         if sub_act == "activate":
             iid = (body.get("install_id") or "").strip()
-            try:
-                inst = proj.activate_installation(iid)
-            except ValueError as e:
-                handler._send_json(400, {"error": str(e)})
-                return True
+            inst = proj.activate_installation(iid)
             handler._send_json(200, {"result": {"activated": inst}, "project": proj.stats()})
+            return True
+        if sub_act == "rename":
+            inst = proj.rename_installation((body.get("install_id") or "").strip(), body.get("custom_label", ""))
+            handler._send_json(200, {"result": {"renamed": inst}, "project": proj.stats()})
             return True
         if sub_act == "remove":
             iid = (body.get("install_id") or "").strip()

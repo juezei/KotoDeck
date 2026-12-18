@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Archive, FilePlus2, FolderOpen, Loader2, Stethoscope, Trash2 } from 'lucide-vue-next'
+import { FilePlus2, Loader2, Stethoscope, Trash2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { deleteProject, getProjectDisplayTitle, importMissedTexts } from '@/api/projects'
-import { openProjectDirectory } from '@/api/libraryOrg'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+import ProjectSavesCard from './ProjectSavesCard.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const emit = defineEmits<{ openHealth: [] }>()
@@ -14,18 +14,6 @@ const app = useAppStore()
 const toast = useToastStore()
 
 const importingMissed = ref(false)
-const openingDir = ref(false)
-
-async function handleOpenDir() {
-  openingDir.value = true
-  try {
-    await openProjectDirectory(props.project.id)
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '打开目录失败')
-  } finally {
-    openingDir.value = false
-  }
-}
 
 async function handleImportMissed() {
   importingMissed.value = true
@@ -67,41 +55,15 @@ async function handleRemoveFromLibrary() {
 
 <template>
   <div class="grid gap-4 md:grid-cols-2">
-    <!-- 1. 本地目录与存档管理 -->
-    <section class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
-      <div class="space-y-1">
-        <h3 class="text-sm font-semibold">游戏目录与存档备份</h3>
-        <p class="font-mono text-xs break-all text-zinc-500 dark:text-zinc-400">
-          {{ project.game_dir }}
-        </p>
-      </div>
-      <div class="flex flex-wrap gap-2">
-        <button
-          type="button"
-          :disabled="openingDir"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
-          @click="handleOpenDir"
-        >
-          <FolderOpen class="h-3.5 w-3.5" />
-          <span>打开游戏文件夹</span>
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
-          @click="app.navigate('saves')"
-        >
-          <Archive class="h-3.5 w-3.5 text-indigo-500" />
-          <span>前往存档中心</span>
-        </button>
-      </div>
-    </section>
+    <!-- 1. 存档目录自动定位、一键备份与 WebDAV 云存档 -->
+    <ProjectSavesCard :project="project" />
 
     <!-- 2. 游戏健康检查 -->
     <section class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
       <div class="space-y-1">
         <h3 class="text-sm font-semibold">游戏环境健康体检</h3>
         <p class="text-xs text-zinc-500 dark:text-zinc-400">
-          6 项只读检查（主程序、版本记录、挂载依赖、残留文件、中文字体、存档备份），支持一键修复与脱敏诊断报告导出
+          只读检查主程序与目录、版本记录、存档备份完整性及环境健康状态，支持一键修复与导出脱敏诊断报告
         </p>
       </div>
       <div>
@@ -116,8 +78,11 @@ async function handleRemoveFromLibrary() {
       </div>
     </section>
 
-    <!-- 3. 运行期漏句回收 -->
-    <section class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+    <!-- 3. 运行期漏句回收（自带官中模式下自动隐藏） -->
+    <section
+      v-if="project.translation_mode !== 'official_zh'"
+      class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900"
+    >
       <div class="space-y-1">
         <h3 class="text-sm font-semibold">运行期漏翻文本回收</h3>
         <p class="text-xs text-zinc-500 dark:text-zinc-400">

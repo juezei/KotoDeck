@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-18 · 自带中文代码探测与极简界面、多版本底层编译指纹区分、详情页存档定位与 WebDAV 云设置直达
+- 新增 `core/library/game_inspector.py` 并接入 `project.py`/`installations.py`/`routes_library.py`：入库及老项目自动检测自带中文语言包（Unity `zh-hans`/`schinese`、Ren'Py `tl/`、RPGM `System.json`、Tyrano 脚本）默认设为 `official_zh`；从 PE COFF `TimeDateStamp`、引擎二进制头与差异上级目录提取真实编译日期、技术指纹与 `is_newest_build` 并支持自定义版本备注名。
+- 自带中文极简模式（`WorkbenchView.vue`/`DetailVersionsTab.vue`/`DetailHealthTab.vue`/`ProjectLaunchOptionsSection.vue`）：`official_zh` 下自动隐藏翻译工作台、翻译进度、挂载状态、原版启动、词库升级与漏翻回收等无关元素。
+- 存档自动定位与云存档设置：扩展 `save_detection.py`（补齐 Tyrano/Generic）与 `/api/saves/open-dir`，新增 `ProjectSavesCard.vue` 直接展示本游戏存档路径/文件数、打开存档文件夹、立即备份、WebDAV 同步及跳转云存档设置（`SavesView.vue` 顶栏同步补齐「云存档设置」按钮）；`check.ps1 -Full -SkipNpmCi` 全绿（Python 190、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-18 · 修复 Project.stats 缺失 cover 字段导致封面不显示，并支持候选按匹配度置顶与自动采用
 - `core/library/project.py` `stats()` 补齐 `cover` 与 `cover_is_icon` 字段（修复封面已下载入库但前端 `v-if="project.cover"` 恒为 `false` 无法渲染的 Bug），前端所有封面图片统一兼容 `cover || has_cover` 并附加 `updated_at` 防缓存。
 - `core/library/batch_scrape.py` 新增 `rank_metadata_results_for_project`（按同作品匹配分置顶精确命中并标记 `relation: same`）与 `auto_apply_best_online_match`（入库 `auto_scrape` 及无封面/仅 EXE 图标进入 `CoverScrapeGallery.vue` 时自动采用第一项最佳匹配封面与资料）。

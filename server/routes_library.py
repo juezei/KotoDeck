@@ -47,13 +47,21 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
 def handle_library_post(handler, path: str, body) -> bool:
     if path == "/api/library/auto-fill-covers":
         from core.library.cover_extractor import extract_and_save_auto_cover
+        from core.library.game_inspector import detect_bundled_chinese
         filled = 0
+        zh_detected = 0
         for p in list_project_objects():
-            if not p.cover_path():
-                gdir = p.meta.get("game_dir") or ""
-                if gdir and extract_and_save_auto_cover(p, gdir):
-                    filled += 1
-        handler._send_json(200, {"result": {"filled": filled}, "projects": list_projects()})
+            gdir = p.meta.get("game_dir") or ""
+            if not p.cover_path() and gdir and extract_and_save_auto_cover(p, gdir):
+                filled += 1
+            if gdir and not p.meta.get("chinese_checked"):
+                zh_info = detect_bundled_chinese(gdir, p.meta.get("engine", ""))
+                patch = {"chinese_checked": True, "chinese_detect_reason": zh_info["reason"]}
+                if zh_info["has_chinese"] and p.meta.get("translation_mode") == "auto" and not p.meta.get("hook_installed") and p.count_cache() == 0:
+                    patch["translation_mode"] = "official_zh"
+                    zh_detected += 1
+                p.save_meta(**patch)
+        handler._send_json(200, {"result": {"filled": filled, "zh_detected": zh_detected}, "projects": list_projects()})
         return True
 
     if path == "/api/library/collections":

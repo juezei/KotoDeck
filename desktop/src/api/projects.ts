@@ -13,11 +13,14 @@ export function getProjectSubtitle(p: ProjectSummary): string {
 }
 
 export function formatInstallLabel(inst: InstallationItem): string {
+  if (inst.custom_label && inst.custom_label.trim()) return inst.custom_label.trim()
   const parts: string[] = []
   if (inst.version) parts.push(`v${inst.version}`)
   if (inst.edition) parts.push(inst.edition)
+  if (inst.build_date) parts.push(`构建 ${inst.build_date}`)
+  if (inst.source_hint) parts.push(inst.source_hint)
   if (inst.platform) parts.push(inst.platform)
-  return parts.length > 0 ? parts.join(' · ') : inst.label || '未知版本'
+  return parts.length > 0 ? parts.join(' · ') : inst.label || '默认版本'
 }
 
 export interface ScannedGameItem {
@@ -306,6 +309,7 @@ export function manageProjectInstallations(
   payload:
     | { action: 'add'; game_dir: string; version?: string; edition?: string; platform?: string; activate?: boolean }
     | { action: 'activate'; install_id: string }
+    | { action: 'rename'; install_id: string; custom_label: string }
     | { action: 'remove'; install_id: string }
 ) {
   return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(

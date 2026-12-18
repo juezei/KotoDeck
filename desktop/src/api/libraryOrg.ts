@@ -95,3 +95,10 @@ export function openProjectDirectory(projectId: string) {
     body: JSON.stringify({}),
   })
 }
+
+export function openProjectSaveDir(projectId: string, path = '') {
+  return apiRequest<{ result: { opened: string; exact: boolean } }>('/api/saves/open-dir', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId, path }),
+  })
+}

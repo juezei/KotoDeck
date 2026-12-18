@@ -444,10 +444,10 @@ async function handleDeleteCard(p: ProjectSummary) {
             <button
               type="button"
               class="inline-flex items-center gap-1 rounded-lg bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-100 hover:bg-zinc-800"
-              @click.stop="app.openWorkbench(proj.id, 'translate')"
+              @click.stop="app.openWorkbench(proj.id, proj.translation_mode === 'official_zh' ? 'detail' : 'translate')"
             >
               <SlidersHorizontal class="h-3.5 w-3.5" />
-              <span>翻译</span>
+              <span>{{ proj.translation_mode === 'official_zh' ? '详情' : '翻译' }}</span>
             </button>
             <button
               type="button"

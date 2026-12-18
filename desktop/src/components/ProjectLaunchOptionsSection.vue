@@ -90,9 +90,10 @@ async function handleMigrateDir() {
     <div class="flex items-center justify-between gap-2">
       <h4 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
         <Terminal class="h-3.5 w-3.5" />
-        <span>启动参数、原版启动与目录迁移</span>
+        <span>{{ project.translation_mode === 'official_zh' ? '启动参数、退出备份与目录迁移' : '启动参数、原版启动与目录迁移' }}</span>
       </h4>
       <button
+        v-if="project.translation_mode !== 'official_zh'"
         type="button"
         :disabled="busy !== null"
         class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"

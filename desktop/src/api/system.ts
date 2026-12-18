@@ -12,9 +12,18 @@ export interface SaveBackupItem {
   [key: string]: unknown
 }
 
+export interface SaveDirCandidateItem {
+  path: string
+  label?: string
+  source?: string
+  exists?: boolean
+  file_count?: number
+  size?: number
+}
+
 export interface SaveDirsInfo {
   primary?: string
-  candidates?: string[]
+  candidates?: Array<SaveDirCandidateItem | string>
   custom?: string
   [key: string]: unknown
 }

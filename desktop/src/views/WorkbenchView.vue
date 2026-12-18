@@ -68,6 +68,8 @@ const translateTabs: { key: TranslateTabKey; label: string }[] = [
   { key: 'export', label: '导出工具' },
 ]
 
+const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
+
 const currentStatus = computed<PlayStatusKey>(() =>
   normalizePlayStatus(props.project.play_status)
 )
@@ -160,8 +162,11 @@ async function handleToggleMount() {
         <span>返回游戏库</span>
       </button>
 
-      <!-- 一级双大菜单：游戏详情 vs 翻译工作台 -->
-      <div class="inline-flex rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-white/10 dark:bg-zinc-900">
+      <!-- 一级双大菜单：自带中文游戏自动隐藏翻译工作台，保持极简纯粹 -->
+      <div
+        v-if="!isOfficialZh"
+        class="inline-flex rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-white/10 dark:bg-zinc-900"
+      >
         <button
           type="button"
           class="inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium transition-colors"
@@ -261,12 +266,20 @@ async function handleToggleMount() {
         </p>
         <p class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
           <span>游玩时长：{{ formatHours(project.play_seconds) }}</span>
-          <span>·</span>
-          <span>翻译进度：{{ progressPct }}%</span>
-          <span>·</span>
-          <span :class="project.hook_installed ? 'text-emerald-600 dark:text-emerald-400' : ''">
-            挂载：{{ project.hook_installed ? '已挂载' : '未挂载' }}
-          </span>
+          <template v-if="isOfficialZh">
+            <span v-if="project.chinese_detect_reason">·</span>
+            <span v-if="project.chinese_detect_reason" class="text-emerald-600 dark:text-emerald-400">
+              {{ project.chinese_detect_reason }}
+            </span>
+          </template>
+          <template v-else>
+            <span>·</span>
+            <span>翻译进度：{{ progressPct }}%</span>
+            <span>·</span>
+            <span :class="project.hook_installed ? 'text-emerald-600 dark:text-emerald-400' : ''">
+              挂载：{{ project.hook_installed ? '已挂载' : '未挂载' }}
+            </span>
+          </template>
         </p>
       </div>
 
@@ -284,6 +297,7 @@ async function handleToggleMount() {
         </button>
 
         <button
+          v-if="!isOfficialZh"
           type="button"
           :disabled="launching"
           title="不挂载汉化补丁直接启动原版游戏（退出后自动恢复原挂载状态）"
@@ -294,7 +308,7 @@ async function handleToggleMount() {
         </button>
 
         <button
-          v-if="project.engine !== 'generic' && project.translation_mode !== 'official_zh'"
+          v-if="project.engine !== 'generic' && !isOfficialZh"
           type="button"
           :disabled="togglingMount"
           class="inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium disabled:opacity-50"
@@ -313,8 +327,8 @@ async function handleToggleMount() {
       </div>
     </div>
 
-    <!-- 一级菜单 A：游戏详情及其 3 个细分页签 -->
-    <template v-if="app.workbenchSection === 'detail'">
+    <!-- 一级菜单 A：游戏详情（自带官中游戏始终处于此模式） -->
+    <template v-if="isOfficialZh || app.workbenchSection === 'detail'">
       <div class="flex items-center gap-1 border-b border-zinc-200 dark:border-white/10">
         <button
           v-for="tab in detailTabs"

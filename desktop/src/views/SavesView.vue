@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Settings,
   Trash2,
 } from 'lucide-vue-next'
 import { fetchSaveTimeline, type SaveTimelineGroup } from '@/api/libraryOrg'
@@ -266,6 +267,14 @@ onMounted(async () => {
           <Loader2 v-if="syncing" class="h-3.5 w-3.5 animate-spin" />
           <Cloud v-else class="h-3.5 w-3.5 text-indigo-500" />
           <span>WebDAV 同步</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          @click="app.openSettingsTab('general')"
+        >
+          <Settings class="h-3.5 w-3.5 text-indigo-500" />
+          <span>云存档设置</span>
         </button>
       </div>
     </div>
