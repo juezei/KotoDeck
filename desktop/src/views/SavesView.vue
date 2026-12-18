@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import { fetchSaveTimeline, type SaveTimelineGroup } from '@/api/libraryOrg'
-import { browsePath } from '@/api/projects'
+import { browsePath, getProjectDisplayTitle } from '@/api/projects'
 import SaveTimelineList from '@/components/SaveTimelineList.vue'
 import {
   createSaveBackup,
@@ -300,7 +300,7 @@ onMounted(async () => {
         >
           <div class="flex min-w-0 items-center gap-2">
             <Gamepad2 class="h-3.5 w-3.5 shrink-0 opacity-60" />
-            <span class="truncate">{{ p.name }}</span>
+            <span class="truncate">{{ getProjectDisplayTitle(p) }}</span>
           </div>
           <span class="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
             {{ backupCountByProject[p.id] || 0 }}

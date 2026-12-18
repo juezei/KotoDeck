@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-18 · 游戏中文名称与公认译名多级智能补全（Steam 简中源 + 真中文防污染 + AI 社区公认译名）
+- 真中文校验与多源公认译名：`game_inspector.py` 新增 `is_real_chinese_title` 与 `extract_local_chinese_title`（从 RPGM `System.json`、Ren'Py `tl/schinese` 及中文目录提取标题，拦截 VNDB 纯英文假 `zh-Hans` 污染并在 `auto-fill-covers` 中自动清洗）；`metadata_scraper.py` 新增 `scrape_steam`（`cc=US&l=schinese` 免 Key 拉取 Steam 官方简体中文名与横版封面）及 DLsite `locale=zh_CN/zh_TW` 中文标题查询。
+- 四级中文译名补全器：新增 `core/library/title_translator.py` 与 `/api/library/translate-titles`，按「本地配置 → 多源权威库（Steam/DLsite/Bangumi/VNDB）→ 大模型玩家社区公认译名 → 免 Key 在线翻译兜底」四层补全 `title_zh` 并完整保留日/英原名在副标题。
+- 桌面端交互与全局显示统一：游戏库首页（`LibraryCollectionsBar.vue`）、作品详情表单（`DetailOverviewTab.vue`）与批量刮削弹窗（`BatchScrapeModal.vue`）均支持「一键中文名 / 智能获取中文名」，`CoverScrapeGallery.vue` 与批量刮削同步开放 Steam 简中源，`SavesView.vue` 等视图统一展示中文标题；`check.ps1 -Full -SkipNpmCi` 全绿（Python 191、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-18 · 自带中文代码探测与极简界面、多版本底层编译指纹区分、详情页存档定位与 WebDAV 云设置直达
 - 新增 `core/library/game_inspector.py` 并接入 `project.py`/`installations.py`/`routes_library.py`：入库及老项目自动检测自带中文语言包（Unity `zh-hans`/`schinese`、Ren'Py `tl/`、RPGM `System.json`、Tyrano 脚本）默认设为 `official_zh`；从 PE COFF `TimeDateStamp`、引擎二进制头与差异上级目录提取真实编译日期、技术指纹与 `is_newest_build` 并支持自定义版本备注名。
 - 自带中文极简模式（`WorkbenchView.vue`/`DetailVersionsTab.vue`/`DetailHealthTab.vue`/`ProjectLaunchOptionsSection.vue`）：`official_zh` 下自动隐藏翻译工作台、翻译进度、挂载状态、原版启动、词库升级与漏翻回收等无关元素。

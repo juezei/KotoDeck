@@ -19,12 +19,98 @@ _ZH_ASSET_RE = re.compile(
     re.I,
 )
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_HANZI_RE = re.compile(r"[\u4e00-\u9fff]")
+_TITLE_NOISE_TAG_RE = re.compile(
+    r"[\[(（【][^\]\)）】]*(?:官中|中文|汉化|漢化|精翻|机翻|步兵|无修|無修|dl|pc|win|steam|ver\.?\s*\d|v\s*\d|rj\d+|vj\d+|bj\d+|巴比伦|冷狐|桃子)[^\]\)）】]*[\])）】]",
+    re.I,
+)
 # 日文汉字中极少高频成串出现、而在中文句子里高频出现的纯中文特征虚词/代词
 _ZH_EXCLUSIVE_CHARS = set("的了是在我你他她们这那不吗呢吧着过说看把给让很还就都也要会没被从向跟对")
 _SKIP_EXE_PREFIXES = (
     "unins", "unitycrashhandler", "crashpad", "python", "pythonw",
     "dxsetup", "vcredist", "notification_helper", "nwjc", "kotodeck",
 )
+
+
+def is_real_chinese_title(text: str) -> bool:
+    """判断标题是否为真正的中文标题（必须包含汉字，且不含日文平假名/片假名）。"""
+    s = str(text or "").strip()
+    if not s:
+        return False
+    if _KANA_RE.search(s):
+        return False
+    return bool(_HANZI_RE.search(s))
+
+
+def _has_simplified_only_hanzi(text: str) -> bool:
+    """检测是否包含日文 Shift-JIS (cp932) 字库无法编码的简体中文专有汉字。"""
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff":
+            try:
+                ch.encode("cp932")
+            except UnicodeEncodeError:
+                return True
+    return False
+
+
+def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
+    """从游戏内部配置（System.json / options.rpy）或目录名提取现成的中文游戏标题。"""
+    if not game_dir or not os.path.isdir(game_dir):
+        return ""
+    norm_dir = os.path.abspath(game_dir)
+    eng = (engine or "").lower()
+
+    # 1. RPG Maker MV/MZ System.json gameTitle
+    if eng.startswith("rpgmaker") or not eng:
+        for sys_rel in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
+            sp = os.path.join(norm_dir, sys_rel)
+            if os.path.isfile(sp):
+                try:
+                    with open(sp, "r", encoding="utf-8-sig", errors="ignore") as f:
+                        raw_sys = f.read(65536)
+                    gt = str((json.loads(raw_sys) or {}).get("gameTitle") or "").strip()
+                    if is_real_chinese_title(gt):
+                        is_zh_sys = (
+                            _has_simplified_only_hanzi(gt)
+                            or _looks_like_chinese_text(raw_sys, min_zh_markers=2)
+                            or not _KANA_RE.search(raw_sys)
+                        )
+                        if is_zh_sys:
+                            return gt
+                except Exception:
+                    pass
+
+    # 2. Ren'Py tl/schinese 或 options.rpy 中的 config.name
+    if eng == "renpy" or not eng:
+        cands = [
+            os.path.join(norm_dir, "game", "tl", "schinese", "options.rpy"),
+            os.path.join(norm_dir, "game", "tl", "chinese", "options.rpy"),
+            os.path.join(norm_dir, "game", "options.rpy"),
+        ]
+        for op in cands:
+            if os.path.isfile(op):
+                try:
+                    with open(op, "r", encoding="utf-8", errors="ignore") as f:
+                        txt = f.read(16384)
+                    for m in re.finditer(r'(?:config\.name\s*=\s*(?:_\()?|new\s+)["\']([^"\']{2,60})["\']', txt):
+                        val = m.group(1).strip()
+                        if is_real_chinese_title(val) and ("tl" in op or _has_simplified_only_hanzi(val) or _looks_like_chinese_text(txt, 2)):
+                            return val
+                except OSError:
+                    pass
+
+    # 3. 当前目录或父目录名本身已是干净的中文译名（无日文假名，且含简体特征或明确中文标识）
+    for folder in (os.path.basename(norm_dir), os.path.basename(os.path.dirname(norm_dir))):
+        if not folder or folder.lower() in ("games", "mygame", "game", "desktop", "downloads", "ending"):
+            continue
+        has_zh_tag = bool(_ZH_DIR_RE.search(folder))
+        cleaned = _TITLE_NOISE_TAG_RE.sub(" ", folder)
+        parsed = parse_release_name(cleaned).get("canonical_name") or cleaned
+        parsed = re.sub(r"\s+", " ", parsed).strip(" -_/")
+        if is_real_chinese_title(parsed) and (has_zh_tag or _has_simplified_only_hanzi(parsed) or _looks_like_chinese_text(parsed, 1)):
+            return parsed
+
+    return ""
 
 
 def _looks_like_chinese_text(text: str, min_zh_markers: int = 4) -> bool:

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { AlertTriangle, Check, Eye, Globe, Loader2, Play, RotateCcw, Square, X } from 'lucide-vue-next'
+import { AlertTriangle, Check, Eye, Globe, Languages, Loader2, Play, RotateCcw, Square, X } from 'lucide-vue-next'
 import {
   applyBatchScrape,
   fetchBatchScrapeHistory,
@@ -10,6 +10,7 @@ import {
   type BatchScrapePreviewResult,
   type ScrapeCandidate,
 } from '@/api/batchScrape'
+import { hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
 import { cancelTask, getTaskPercent, startBatchScrape, type TaskItem } from '@/api/projects'
 import { subscribeTaskStream } from '@/api/workbench'
 import { useAppStore } from '@/stores/app'
@@ -22,12 +23,13 @@ const toast = useToastStore()
 
 const onlyMissing = ref(true)
 const applyCover = ref(true)
-const selectedSources = ref<string[]>(['local', 'dlsite', 'bangumi', 'vndb'])
+const selectedSources = ref<string[]>(['local', 'steam', 'dlsite', 'bangumi', 'vndb'])
 
 const running = ref(false)
 const previewing = ref(false)
 const applying = ref(false)
 const undoing = ref(false)
+const translatingZh = ref(false)
 const taskId = ref('')
 const taskState = ref<TaskItem | null>(null)
 const preview = ref<BatchScrapePreviewResult | null>(null)
@@ -37,13 +39,17 @@ let unsub: (() => void) | null = null
 
 const sourceOptions = [
   { key: 'local', label: '本地名称库' },
+  { key: 'steam', label: 'Steam (官方简中)' },
   { key: 'dlsite', label: 'DLsite (RJ号)' },
   { key: 'bangumi', label: 'Bangumi (中文译名)' },
   { key: 'vndb', label: 'VNDB' },
 ]
 
 const missingCount = computed(() =>
-  app.projects.filter((p) => !(p.title_zh || '').trim() || !p.cover).length
+  app.projects.filter((p) => !hasRealChineseTitle(p.title_zh) || !(p.cover || p.has_cover)).length
+)
+const missingZhCount = computed(() =>
+  app.projects.filter((p) => !hasRealChineseTitle(p.title_zh)).length
 )
 const progressObj = computed(() => (taskState.value?.progress || {}) as Record<string, unknown>)
 const latestUndoable = computed(() => history.value.find((h) => !h.undone) || null)
@@ -117,6 +123,19 @@ async function handleApplyPreview() {
     toast.error(err instanceof Error ? err.message : '应用批量刮削失败')
   } finally {
     applying.value = false
+  }
+}
+
+async function handleBatchTranslateTitles() {
+  translatingZh.value = true
+  try {
+    const res = await translateLibraryTitles({ force: !onlyMissing.value, use_online_db: true })
+    if (res.projects) app.setProjects(res.projects)
+    toast.success(`中文译名补全完成：更新 ${res.result.updated} 款，跳过 ${res.result.skipped} 款`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '补全中文译名失败')
+  } finally {
+    translatingZh.value = false
   }
 }
 
@@ -217,6 +236,27 @@ onBeforeUnmount(() => {
           其中 <strong class="font-mono text-indigo-600 dark:text-indigo-400">{{ missingCount }}</strong> 款缺少中文译名或封面。
           系统会先按作品编号、原名、续作/FD/重制标识与开发商校验同一作品，疑似冲突交由你确认，并严格保留手工字段与支持撤销。
         </p>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/8 p-3">
+          <div class="space-y-0.5">
+            <div class="font-medium text-indigo-700 dark:text-indigo-300">
+              中文游戏名智能补全（当前缺中文名 {{ missingZhCount }} 款）
+            </div>
+            <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
+              优先匹配内置配置与 Steam/DLsite/Bangumi 玩家公认译名，冷门生肉自动调用 AI 译为中文，原名保留在副标题
+            </div>
+          </div>
+          <button
+            type="button"
+            :disabled="translatingZh || running || previewing || app.projects.length === 0"
+            class="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            @click="handleBatchTranslateTitles"
+          >
+            <Loader2 v-if="translatingZh" class="h-3.5 w-3.5 animate-spin" />
+            <Languages v-else class="h-3.5 w-3.5" />
+            <span>{{ translatingZh ? '正在获取中文名...' : '一键补全中文名' }}</span>
+          </button>
+        </div>
 
         <div class="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-white/10">
           <label class="flex cursor-pointer items-center gap-2">

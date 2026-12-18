@@ -44,24 +44,65 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
     return False
 
 
-def handle_library_post(handler, path: str, body) -> bool:
+def handle_library_post(handler, path: str, body, *, load_settings_fn=None) -> bool:
     if path == "/api/library/auto-fill-covers":
         from core.library.cover_extractor import extract_and_save_auto_cover
-        from core.library.game_inspector import detect_bundled_chinese
+        from core.library.game_inspector import (
+            detect_bundled_chinese,
+            extract_local_chinese_title,
+            is_real_chinese_title,
+        )
         filled = 0
         zh_detected = 0
+        titles_fixed = 0
         for p in list_project_objects():
             gdir = p.meta.get("game_dir") or ""
+            eng = p.meta.get("engine", "")
             if not p.cover_path() and gdir and extract_and_save_auto_cover(p, gdir):
                 filled += 1
+            cur_zh = str(p.meta.get("title_zh") or "").strip()
+            if not is_real_chinese_title(cur_zh):
+                local_zh = extract_local_chinese_title(gdir, eng) if gdir else ""
+                if is_real_chinese_title(local_zh):
+                    p.save_meta(title_zh=local_zh)
+                    titles_fixed += 1
+                elif cur_zh:
+                    # 清理历史刮削误写入的纯英文/日文假 title_zh
+                    p.save_meta(title_zh="")
+                    titles_fixed += 1
             if gdir and not p.meta.get("chinese_checked"):
-                zh_info = detect_bundled_chinese(gdir, p.meta.get("engine", ""))
+                zh_info = detect_bundled_chinese(gdir, eng)
                 patch = {"chinese_checked": True, "chinese_detect_reason": zh_info["reason"]}
                 if zh_info["has_chinese"] and p.meta.get("translation_mode") == "auto" and not p.meta.get("hook_installed") and p.count_cache() == 0:
                     patch["translation_mode"] = "official_zh"
                     zh_detected += 1
                 p.save_meta(**patch)
-        handler._send_json(200, {"result": {"filled": filled, "zh_detected": zh_detected}, "projects": list_projects()})
+        handler._send_json(
+            200,
+            {
+                "result": {"filled": filled, "zh_detected": zh_detected, "titles_fixed": titles_fixed},
+                "projects": list_projects(),
+            },
+        )
+        return True
+
+    if path == "/api/library/translate-titles":
+        from core.library.title_translator import resolve_chinese_titles
+        raw_ids = body.get("project_ids") if isinstance(body.get("project_ids"), list) else None
+        id_filter = {str(x).strip() for x in raw_ids if str(x).strip()} if raw_ids else None
+        force = bool(body.get("force", False))
+        use_online_db = bool(body.get("use_online_db", True))
+        projs = list_project_objects()
+        if id_filter is not None:
+            projs = [p for p in projs if p.id in id_filter]
+        st = load_settings_fn() if callable(load_settings_fn) else {}
+        res = resolve_chinese_titles(
+            projs,
+            settings_cfg=st,
+            force=force,
+            use_online_db=use_online_db,
+        )
+        handler._send_json(200, {"result": res, "projects": list_projects()})
         return True
 
     if path == "/api/library/collections":

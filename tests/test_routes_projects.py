@@ -324,6 +324,92 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
             "旧版存档备份",
         )
 
+    def test_real_chinese_title_validation_and_translate_titles_route(self):
+        from unittest.mock import patch
+        from core.library.game_inspector import is_real_chinese_title
+        from core.project import Project, open_or_create_project
+
+        # 1. 真中文译名判定：拒绝纯英文与含日文假名的原名
+        self.assertFalse(is_real_chinese_title("Fallen / Brand New World"))
+        self.assertFalse(is_real_chinese_title("存在感薄い妹との簡単生活"))
+        self.assertTrue(is_real_chinese_title("冬日狂想曲"))
+        self.assertTrue(is_real_chinese_title("堕落：崭新世界"))
+
+        # 2. 本地游戏配置自带中文标题时入库即自动提取
+        zh_rpgm = os.path.join(self.tmp.name, "SummerClover")
+        os.makedirs(os.path.join(zh_rpgm, "data"), exist_ok=True)
+        with open(os.path.join(zh_rpgm, "data", "System.json"), "w", encoding="utf-8") as f:
+            json.dump({"gameTitle": "夏色四叶草"}, f, ensure_ascii=False)
+        p_local = open_or_create_project(zh_rpgm, "rpgmaker")
+        self.assertEqual(p_local.meta.get("title_zh"), "夏色四叶草")
+
+        # 3. metadata-apply 拒绝把 VNDB 伪造的纯英文 zh-Hans 写入 title_zh；auto-fill-covers 自动清洗历史污染
+        p_en = Project("fallen_en_test")
+        p_en.save_meta(
+            name="Fallen Brand New World",
+            original_title="Fallen / Brand New World",
+            title_zh="Fallen / Brand New World",
+            engine="unity",
+        )
+        code_clean, _ = self._request("POST", "/api/library/auto-fill-covers", {})
+        self.assertEqual(code_clean, 200)
+        self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "")
+
+        code_apply, _ = self._request(
+            "POST",
+            "/api/projects/fallen_en_test/metadata-apply",
+            {
+                "source": "vndb",
+                "external_id": "v57358",
+                "title_zh": "Fallen / Brand New World",
+                "original_title": "Fallen / Brand New World",
+                "developer": "Parthia Kyoudan",
+                "apply_cover": False,
+            },
+        )
+        self.assertEqual(code_apply, 200)
+        self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "")
+
+        # 4. /api/library/translate-titles：优先命中权威库公认译名，未命中回退 LLM/在线翻译，保留 original_title
+        p_steam = Project("winter_mem_test")
+        p_steam.save_meta(name="Winter Memories", original_title="Winter Memories", engine="rpgmaker")
+
+        fake_steam_res = {
+            "results": [
+                {
+                    "source": "steam",
+                    "external_id": "2495450",
+                    "title_zh": "冬日狂想曲",
+                    "original_title": "Winter Memories",
+                    "aliases": ["Winter Memories", "冬日狂想曲"],
+                    "cover_url": "",
+                }
+            ],
+            "errors": {},
+        }
+
+        def fake_search(query="", rj_code="", sources=None, catalog=None, timeout=5.0):
+            if "Winter" in query:
+                return fake_steam_res
+            return {"results": [], "errors": {}}
+
+        with (
+            patch("core.library.title_translator.search_metadata", side_effect=fake_search),
+            patch("core.library.title_translator.google_translate", return_value="堕落：崭新世界"),
+        ):
+            code_tr, body_tr = self._request(
+                "POST",
+                "/api/library/translate-titles",
+                {"project_ids": ["winter_mem_test", "fallen_en_test"], "use_online_db": True},
+            )
+        self.assertEqual(code_tr, 200)
+        res_tr = json.loads(body_tr.decode("utf-8"))["result"]
+        self.assertEqual(res_tr["updated"], 2)
+        self.assertEqual(Project("winter_mem_test").meta.get("title_zh"), "冬日狂想曲")
+        self.assertEqual(Project("winter_mem_test").meta.get("original_title"), "Winter Memories")
+        self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "堕落：崭新世界")
+        self.assertEqual(Project("fallen_en_test").meta.get("original_title"), "Fallen / Brand New World")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -330,7 +330,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if handle_projects_collection_post(self, path, body, save_settings_fn=_save_settings):
                 return
-            if handle_library_post(self, path, body):
+            if handle_library_post(self, path, body, load_settings_fn=_load_settings):
                 return
             if handle_queue_post(self, path, body, load_settings_fn=_load_settings):
                 return

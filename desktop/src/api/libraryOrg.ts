@@ -76,10 +76,10 @@ export function fetchSaveTimeline(projectId = '') {
 }
 
 export function autoFillLibraryCovers() {
-  return apiRequest<{ result: { filled: number }; projects: ProjectSummary[] }>(
-    '/api/library/auto-fill-covers',
-    { method: 'POST', body: JSON.stringify({}) }
-  )
+  return apiRequest<{
+    result: { filled: number; zh_detected?: number; titles_fixed?: number }
+    projects: ProjectSummary[]
+  }>('/api/library/auto-fill-covers', { method: 'POST', body: JSON.stringify({}) })
 }
 
 export function setProjectCoverData(projectId: string, payload: { data_b64?: string; cover_url?: string }) {
@@ -101,4 +101,31 @@ export function openProjectSaveDir(projectId: string, path = '') {
     method: 'POST',
     body: JSON.stringify({ project_id: projectId, path }),
   })
+}
+
+export interface TranslateTitlesResult {
+  total: number
+  updated: number
+  skipped: number
+  failed: number
+  items: Array<{ project_id: string; title_zh: string; source: string }>
+}
+
+export function translateLibraryTitles(payload: {
+  project_ids?: string[]
+  force?: boolean
+  use_online_db?: boolean
+} = {}) {
+  return apiRequest<{ result: TranslateTitlesResult; projects: ProjectSummary[] }>(
+    '/api/library/translate-titles',
+    { method: 'POST', body: JSON.stringify(payload) }
+  )
+}
+
+const REAL_ZH_RE = /[\u4e00-\u9fff]/
+const KANA_RE = /[\u3040-\u30ff]/
+
+export function hasRealChineseTitle(title?: string | null): boolean {
+  const s = (title || '').trim()
+  return Boolean(s && REAL_ZH_RE.test(s) && !KANA_RE.test(s))
 }

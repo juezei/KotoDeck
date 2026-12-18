@@ -9,7 +9,7 @@ import {
   setProjectCover,
   updateProjectMeta,
 } from '@/api/projects'
-import { setProjectCoverData } from '@/api/libraryOrg'
+import { setProjectCoverData, translateLibraryTitles } from '@/api/libraryOrg'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -34,6 +34,43 @@ const favorite = ref(false)
 const coverUrlInput = ref('')
 const savingMeta = ref(false)
 const coverBusy = ref(false)
+const translatingTitle = ref(false)
+
+const SOURCE_NAMES: Record<string, string> = {
+  game_files: '游戏内置配置',
+  local_name: '目录中文名',
+  steam: 'Steam 官方简中',
+  dlsite: 'DLsite 官方中文',
+  bangumi: 'Bangumi 番组计划',
+  vndb: 'VNDB 中文条目',
+  local: '本地名称库',
+  llm: 'AI 玩家社区公认译名',
+  google_fallback: '在线译名补全',
+}
+
+async function handleAutoTranslateTitle() {
+  translatingTitle.value = true
+  try {
+    const res = await translateLibraryTitles({
+      project_ids: [props.project.id],
+      force: true,
+      use_online_db: true,
+    })
+    if (res.projects) app.setProjects(res.projects)
+    const hit = res.result.items?.[0]
+    if (hit?.title_zh) {
+      titleZhInput.value = hit.title_zh
+      const srcText = SOURCE_NAMES[hit.source] || hit.source
+      toast.success(`已获取中文译名「${hit.title_zh}」（来源：${srcText}）`)
+    } else {
+      toast.info('暂未获取到有效中文译名，可手动输入后保存')
+    }
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '获取中文译名失败')
+  } finally {
+    translatingTitle.value = false
+  }
+}
 
 function syncFromProject(p: ProjectSummary) {
   nameInput.value = p.name || ''
@@ -294,7 +331,20 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
 
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">中文译名（游戏库优先显示）</label>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <label class="text-xs text-zinc-500">中文译名（游戏库优先显示）</label>
+              <button
+                type="button"
+                :disabled="translatingTitle"
+                title="自动检索 Steam/DLsite/Bangumi 公认译名或调用 AI 生成自然中文名"
+                class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-50 dark:text-indigo-400"
+                @click="handleAutoTranslateTitle"
+              >
+                <Loader2 v-if="translatingTitle" class="h-3 w-3 animate-spin" />
+                <Sparkles v-else class="h-3 w-3" />
+                <span>{{ translatingTitle ? '获取中...' : '智能获取中文名' }}</span>
+              </button>
+            </div>
             <input v-model="titleZhInput" type="text" placeholder="例如：冬日狂想曲" class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10" />
           </div>
           <div>

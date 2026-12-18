@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 
 from core.common import APP_VERSION
+from core.library.game_inspector import is_real_chinese_title
 
 USER_AGENT = f"KotoDeck/{APP_VERSION} (https://github.com/juezei/KotoDeck)"
 MAX_COVER_BYTES = 10 * 1024 * 1024
@@ -57,12 +58,14 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     code = m.group(1).upper()
     last_err = None
     data = None
+    matched_area = "maniax"
     for area in ("maniax", "home", "pro"):
         url = f"https://www.dlsite.com/{area}/api/=/product.json?workno={urllib.parse.quote(code)}"
         try:
             res = _http_get_json(url, timeout=timeout)
             if isinstance(res, list) and res and isinstance(res[0], dict):
                 data = res[0]
+                matched_area = area
                 break
         except Exception as e:
             last_err = e
@@ -74,22 +77,39 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
 
     work_name = str(data.get("work_name") or "").strip()
     maker = str(data.get("maker_name") or "").strip()
+    title_zh = work_name if is_real_chinese_title(work_name) else ""
+    if not title_zh:
+        for loc in ("zh_CN", "zh_TW"):
+            try:
+                loc_url = (
+                    f"https://www.dlsite.com/{matched_area}/api/=/product.json"
+                    f"?workno={urllib.parse.quote(code)}&locale={loc}"
+                )
+                loc_res = _http_get_json(loc_url, timeout=min(timeout, 4.0))
+                if isinstance(loc_res, list) and loc_res and isinstance(loc_res[0], dict):
+                    cand_zh = str(loc_res[0].get("work_name") or "").strip()
+                    if is_real_chinese_title(cand_zh) and cand_zh != work_name:
+                        title_zh = cand_zh
+                        break
+            except Exception:
+                continue
     img_main = data.get("image_main") if isinstance(data.get("image_main"), dict) else {}
     cover = _normalize_url(img_main.get("url") or "")
     if not cover:
         img_thumb = str(data.get("image_thumb") or "")
         cover = _normalize_url(img_thumb)
 
+    aliases = [x for x in (code, work_name, title_zh) if x]
     return [
         {
             "source": "dlsite",
             "external_id": code,
             "rj_code": code,
-            "title_zh": "",
+            "title_zh": title_zh,
             "original_title": work_name,
             "canonical_title": work_name,
             "developer": maker,
-            "aliases": [code, work_name] if work_name else [code],
+            "aliases": list(dict.fromkeys(aliases)),
             "cover_url": cover,
         }
     ]
@@ -161,7 +181,7 @@ def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
                 continue
             if tt not in aliases:
                 aliases.append(tt)
-            if not title_zh and lang in ("zh-hans", "zh", "zh-hant"):
+            if not title_zh and lang in ("zh-hans", "zh", "zh-hant") and is_real_chinese_title(tt):
                 title_zh = tt
         if title_en and title_en not in aliases:
             aliases.append(title_en)
@@ -207,10 +227,11 @@ def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dic
             continue
         bid = str(it.get("id") or "").strip()
         name = str(it.get("name") or "").strip()
-        name_cn = str(it.get("name_cn") or "").strip()
+        raw_cn = str(it.get("name_cn") or "").strip()
+        name_cn = raw_cn if is_real_chinese_title(raw_cn) else (name if is_real_chinese_title(name) else "")
         imgs = it.get("images") if isinstance(it.get("images"), dict) else {}
         cover = _normalize_url(imgs.get("large") or imgs.get("common") or imgs.get("medium") or "")
-        aliases = [x for x in (name, name_cn) if x]
+        aliases = list(dict.fromkeys([x for x in (name, raw_cn) if x]))
         out.append(
             {
                 "source": "bangumi",
@@ -227,6 +248,55 @@ def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dic
     return out
 
 
+def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:
+    """调用 Steam Store 公开搜索接口（cc=US 规避国区锁区，l=schinese 拉取官方公认简体中文译名与横版封面）。"""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    enc_q = urllib.parse.quote(q)
+    zh_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l=schinese&cc=US"
+    res_zh = _http_get_json(zh_url, timeout=timeout)
+    zh_items = (res_zh.get("items") if isinstance(res_zh, dict) else []) or []
+    if not zh_items:
+        return []
+
+    orig_lang = "japanese" if re.search(r"[\u3040-\u30ff]", q) else "english"
+    orig_map: dict[str, str] = {}
+    try:
+        orig_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l={orig_lang}&cc=US"
+        res_orig = _http_get_json(orig_url, timeout=min(timeout, 4.0))
+        for it in (res_orig.get("items") if isinstance(res_orig, dict) else []) or []:
+            if isinstance(it, dict) and it.get("id"):
+                orig_map[str(it["id"])] = str(it.get("name") or "").strip()
+    except Exception:
+        pass
+
+    out: list[dict] = []
+    for it in zh_items[: max(1, min(10, int(limit)))]:
+        if not isinstance(it, dict) or not it.get("id"):
+            continue
+        aid = str(it["id"]).strip()
+        name_sch = str(it.get("name") or "").strip()
+        name_orig = orig_map.get(aid) or name_sch
+        title_zh = name_sch if is_real_chinese_title(name_sch) else ""
+        cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg"
+        aliases = list(dict.fromkeys([x for x in (name_orig, name_sch) if x]))
+        out.append(
+            {
+                "source": "steam",
+                "external_id": aid,
+                "rj_code": "",
+                "title_zh": title_zh,
+                "original_title": name_orig,
+                "canonical_title": name_orig or name_sch,
+                "developer": "",
+                "aliases": aliases,
+                "cover_url": cover,
+            }
+        )
+    return out
+
+
 def search_metadata(
     query: str = "",
     rj_code: str = "",
@@ -234,7 +304,7 @@ def search_metadata(
     catalog=None,
     timeout: float = 8.0,
 ) -> dict:
-    """聚合本地名称库与外部多源（DLsite / VNDB / Bangumi）候选元数据。"""
+    """聚合本地名称库与外部多源（Steam / DLsite / VNDB / Bangumi）候选元数据。"""
     q = str(query or "").strip()
     rj = str(rj_code or "").strip().upper()
     if not rj and q:
@@ -242,7 +312,7 @@ def search_metadata(
         if m:
             rj = m.group(1).upper()
 
-    wanted = [s.strip().lower() for s in (sources or ["local", "dlsite", "bangumi", "vndb"]) if s]
+    wanted = [s.strip().lower() for s in (sources or ["local", "steam", "dlsite", "bangumi", "vndb"]) if s]
     results = []
     errors = {}
 
@@ -250,12 +320,13 @@ def search_metadata(
     if "local" in wanted and catalog is not None:
         try:
             for item in catalog.search(query=q, rj_code=rj, limit=8):
+                raw_local_zh = str(item.get("title_zh", "") or "").strip()
                 results.append(
                     {
                         "source": "local",
                         "external_id": item["id"],
                         "rj_code": item.get("rj_code", ""),
-                        "title_zh": item.get("title_zh", ""),
+                        "title_zh": raw_local_zh if is_real_chinese_title(raw_local_zh) else "",
                         "original_title": item.get("original_title", ""),
                         "canonical_title": item.get("canonical_title", ""),
                         "developer": item.get("developer", ""),
@@ -268,6 +339,8 @@ def search_metadata(
 
     # 2. 并发拉取外部数据源（DLsite 无 RJ 号时自动按关键词联想反查）
     tasks = {}
+    if "steam" in wanted and q:
+        tasks["steam"] = lambda: scrape_steam(q, timeout=min(timeout, 6.0))
     if "dlsite" in wanted:
         if rj:
             tasks["dlsite"] = lambda: scrape_dlsite(rj, timeout=timeout)

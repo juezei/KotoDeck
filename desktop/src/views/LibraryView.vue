@@ -119,8 +119,8 @@ async function handleAddSingleGame() {
     }
     if (res.project) {
       app.upsertProject(res.project)
-      toast.success(`已入库：${res.project.name}`)
-      if (!res.project.cover || res.project.cover_is_icon) window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 3500)
+      toast.success(`已入库：${getProjectDisplayTitle(res.project)}`)
+      if (!res.project.cover || res.project.cover_is_icon || !res.project.title_zh) window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 3500)
     }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '添加游戏失败')
@@ -147,7 +147,7 @@ async function handleLaunch(p: ProjectSummary) {
   try {
     const res = await launchProject(p.id)
     if (res.project) app.upsertProject(res.project)
-    toast.success(`已启动：${p.name}`)
+    toast.success(`已启动：${getProjectDisplayTitle(p)}`)
     app.refreshStatus()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动游戏失败')

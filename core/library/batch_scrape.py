@@ -7,6 +7,7 @@ import uuid
 
 from core.common import load_json, save_json
 from core.library.catalog import get_default_catalog
+from core.library.game_inspector import is_real_chinese_title
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.name_parser import parse_release_name
 import core.library.project as project_mod
@@ -25,7 +26,7 @@ def compute_safe_meta_patch(proj, candidate: dict, *, apply_cover: bool = True) 
     """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段或已有封面。"""
     m = proj.meta
     upd: dict = {}
-    if not (m.get("title_zh") or "").strip() and (candidate.get("title_zh") or "").strip():
+    if not is_real_chinese_title(m.get("title_zh") or "") and is_real_chinese_title(candidate.get("title_zh") or ""):
         upd["title_zh"] = str(candidate["title_zh"]).strip()
     if not (m.get("original_title") or "").strip() and (candidate.get("original_title") or "").strip():
         upd["original_title"] = str(candidate["original_title"]).strip()
@@ -71,7 +72,7 @@ def rank_metadata_results_for_project(meta: dict, results: list[dict]) -> list[d
             item["relation"] = "uncertain"
             item["match_score"] = 50
         has_cov = 1 if (item.get("cover_url") or "").strip() else 0
-        has_zh = 1 if (item.get("title_zh") or "").strip() else 0
+        has_zh = 1 if is_real_chinese_title(item.get("title_zh") or "") else 0
         scored.append((rel_order.get(item["relation"], 9), -item["match_score"], -has_cov, -has_zh, idx, item))
     scored.sort(key=lambda x: x[:5])
     return [x[5] for x in scored]
@@ -82,7 +83,9 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
     try:
         if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
             return False
-        if proj.cover_path() and not proj.meta.get("cover_is_icon", False):
+        has_real_cover = bool(proj.cover_path()) and not bool(proj.meta.get("cover_is_icon", False))
+        has_real_zh = is_real_chinese_title(proj.meta.get("title_zh") or "")
+        if has_real_cover and has_real_zh:
             return False
         q, rj = _clean_scrape_query(proj.meta)
         if not q and not rj:
@@ -166,8 +169,8 @@ def preview_batch_scrape(
     targets = []
     for p in projects:
         m = p.meta
-        need_zh = not (m.get("title_zh") or "").strip()
-        need_cov = apply_cover and not bool(p.cover_path())
+        need_zh = not is_real_chinese_title(m.get("title_zh") or "")
+        need_cov = apply_cover and (not bool(p.cover_path()) or bool(m.get("cover_is_icon", False)))
         if not only_missing or need_zh or need_cov:
             targets.append(p)
 

@@ -124,7 +124,8 @@ async function handleLaunch(vanilla = false) {
   try {
     const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
-    toast.success(vanilla ? `已原版启动：${props.project.name}` : `已启动：${props.project.name}`)
+    const title = getProjectDisplayTitle(props.project)
+    toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
     app.refreshStatus()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动游戏失败')

@@ -190,14 +190,14 @@ export const useAppStore = defineStore('app', () => {
       const res = await fetchProjects()
       projects.value = res.projects || []
       saveProjectsSnapshot(projects.value)
-      if (!didAutoFillCovers && projects.value.some((p) => !p.cover)) {
+      if (!didAutoFillCovers && projects.value.length > 0) {
         didAutoFillCovers = true
         autoFillLibraryCovers()
           .then((r) => {
-            if (r.result?.filled > 0 && Array.isArray(r.projects)) {
-              projects.value = r.projects
-              saveProjectsSnapshot(r.projects)
-              bumpCoverRev()
+            const changed = (r.result?.filled || 0) + (r.result?.zh_detected || 0) + (r.result?.titles_fixed || 0)
+            if (changed > 0 && Array.isArray(r.projects)) {
+              setProjects(r.projects)
+              if ((r.result?.filled || 0) > 0) bumpCoverRev()
             }
           })
           .catch(() => {})
@@ -285,6 +285,11 @@ export const useAppStore = defineStore('app', () => {
     saveProjectsSnapshot(projects.value)
   }
 
+  function setProjects(list: ProjectSummary[]) {
+    projects.value = list
+    saveProjectsSnapshot(projects.value)
+  }
+
   return {
     activeNav,
     settingsInitialTab,
@@ -319,6 +324,7 @@ export const useAppStore = defineStore('app', () => {
     refreshStatus,
     stopPolling,
     upsertProject,
+    setProjects,
     removeProject,
   }
 })

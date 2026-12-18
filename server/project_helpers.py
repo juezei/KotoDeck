@@ -300,11 +300,17 @@ def auto_find_cover_image(gdir, engine):
 
 
 def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
-    """若项目尚无封面，静默从游戏目录（含 .rpa / RPGM 加密图 / EXE 图标）提取；可选后台自动匹配首个精确在线封面。"""
+    """若项目尚无封面，静默从游戏目录（含 .rpa / RPGM 加密图 / EXE 图标）提取；可选后台自动匹配在线封面与公认中文译名。"""
     try:
         from core.library.cover_extractor import extract_and_save_auto_cover
+        from core.library.game_inspector import is_real_chinese_title
         extract_and_save_auto_cover(proj, gdir)
-        if auto_scrape and (not proj.cover_path() or proj.meta.get("cover_is_icon", False)):
+        need_online = (
+            not proj.cover_path()
+            or bool(proj.meta.get("cover_is_icon", False))
+            or not is_real_chinese_title(proj.meta.get("title_zh") or "")
+        )
+        if auto_scrape and need_online:
             import threading
             from core.library.batch_scrape import auto_apply_best_online_match
             threading.Thread(target=auto_apply_best_online_match, args=(proj,), daemon=True).start()

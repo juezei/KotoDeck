@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { Check, Globe, Image as ImageIcon, Loader2, Search } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { applyProjectMetadata, searchProjectMetadata, type MetadataCandidate } from '@/api/projects'
-import { setProjectCoverData } from '@/api/libraryOrg'
+import { hasRealChineseTitle, setProjectCoverData } from '@/api/libraryOrg'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -23,7 +23,7 @@ function cleanQueryTitle(raw: string): string {
 
 const query = ref(cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || ''))
 const rjCode = ref(props.project.rj_code || '')
-const selectedSources = ref<string[]>(['dlsite', 'bangumi', 'vndb', 'local'])
+const selectedSources = ref<string[]>(['steam', 'dlsite', 'bangumi', 'vndb', 'local'])
 const searching = ref(false)
 const applyingKey = ref('')
 const results = ref<MetadataCandidate[]>([])
@@ -32,14 +32,15 @@ const hasSearched = ref(false)
 let didAutoApply = false
 
 const sourceOptions = [
-  { key: 'dlsite', label: 'DLsite (支持关键词 & RJ号)' },
+  { key: 'steam', label: 'Steam (官方简中)' },
+  { key: 'dlsite', label: 'DLsite (关键词 & RJ号)' },
   { key: 'bangumi', label: 'Bangumi (中文名)' },
   { key: 'vndb', label: 'VNDB' },
   { key: 'local', label: '本地名称库' },
 ]
 
 function sourceLabel(src: string): string {
-  const m: Record<string, string> = { local: '本地库', dlsite: 'DLsite', bangumi: 'Bangumi', vndb: 'VNDB' }
+  const m: Record<string, string> = { local: '本地库', steam: 'Steam', dlsite: 'DLsite', bangumi: 'Bangumi', vndb: 'VNDB' }
   return m[src] || src
 }
 
@@ -69,10 +70,12 @@ async function handleSearch(silent = false) {
     if (!silent && results.value.length === 0) {
       toast.info('未找到匹配候选，可尝试缩短日文原名或填写 RJ 号')
     }
-    // 若当前无真实封面（无图或仅 EXE 图标兜底），且排在第一位的候选为高置信度同作品匹配，直接自动采用！
+    // 若当前缺真实封面或缺真实中文译名，且排第一位的候选为高置信度同作品匹配，直接自动采用！
     const needRealCover = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
+    const needZh = !hasRealChineseTitle(props.project.title_zh)
     const first = results.value[0]
-    if (silent && !didAutoApply && needRealCover && first && first.relation === 'same' && first.cover_url) {
+    const canImprove = (needRealCover && Boolean(first?.cover_url)) || (needZh && hasRealChineseTitle(first?.title_zh))
+    if (silent && !didAutoApply && first && first.relation === 'same' && canImprove) {
       didAutoApply = true
       await handleApplyFull(first, true)
     }
@@ -133,13 +136,19 @@ watch(
     rjCode.value = props.project.rj_code || ''
     results.value = []
     hasSearched.value = false
-    const needSearch = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
+    const needSearch =
+      !(props.project.cover || props.project.has_cover) ||
+      Boolean(props.project.cover_is_icon) ||
+      !hasRealChineseTitle(props.project.title_zh)
     if (needSearch && (query.value || rjCode.value)) void handleSearch(true)
   }
 )
 
 onMounted(() => {
-  const needSearch = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
+  const needSearch =
+    !(props.project.cover || props.project.has_cover) ||
+    Boolean(props.project.cover_is_icon) ||
+    !hasRealChineseTitle(props.project.title_zh)
   if (needSearch && (query.value || rjCode.value)) void handleSearch(true)
 })
 </script>

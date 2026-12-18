@@ -5,6 +5,7 @@ import shutil
 from adapters import BY_NAME, detect_adapter, get_adapter
 from core.identity import match_existing_project, scan_games_root
 from core.library.catalog import get_default_catalog
+from core.library.game_inspector import is_real_chinese_title
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.process_manager import GAME_PROCESSES
 from core.project import (
@@ -254,7 +255,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         orig = str(body.get("original_title") or body.get("canonical_title") or "").strip()
         dev = str(body.get("developer") or "").strip()
         rj = str(body.get("rj_code") or "").strip().upper()
-        if tzh:
+        if tzh and is_real_chinese_title(tzh):
             upd["title_zh"] = tzh
         if orig:
             upd["original_title"] = orig

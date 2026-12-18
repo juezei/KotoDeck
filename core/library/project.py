@@ -307,12 +307,13 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             "label": raw_base,
             "added_at": now,
         }
-        from core.library.game_inspector import detect_bundled_chinese
+        from core.library.game_inspector import detect_bundled_chinese, extract_local_chinese_title
         zh_det = detect_bundled_chinese(norm_dir, engine_name)
         init_mode = "official_zh" if (engine_name == "generic" or zh_det["has_chinese"]) else "auto"
+        init_title_zh = extract_local_chinese_title(norm_dir, engine_name)
         proj.save_meta(
             name=canon,
-            title_zh="",
+            title_zh=init_title_zh,
             original_title=canon,
             aliases=aliases,
             rj_code=parsed.get("rj_code") or "",
