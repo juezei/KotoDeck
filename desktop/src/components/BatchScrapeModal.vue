@@ -43,7 +43,7 @@ const sourceOptions = [
 ]
 
 const missingCount = computed(() =>
-  app.projects.filter((p) => !(p.title_zh || '').trim() || !p.has_cover).length
+  app.projects.filter((p) => !(p.title_zh || '').trim() || !p.cover).length
 )
 const progressObj = computed(() => (taskState.value?.progress || {}) as Record<string, unknown>)
 const latestUndoable = computed(() => history.value.find((h) => !h.undone) || null)
@@ -258,6 +258,13 @@ onBeforeUnmount(() => {
             </span>
             <span class="text-indigo-600 dark:text-indigo-400">已选 {{ selectedApplyList.length }} 款</span>
           </div>
+          <div
+            v-if="preview.source_errors && Object.keys(preview.source_errors).length > 0"
+            class="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300"
+          >
+            部分数据源连接异常（可检查网络/代理或取消勾选对应源）：
+            {{ Object.entries(preview.source_errors).map(([k, v]) => `${k} (${v})`).join('；') }}
+          </div>
 
           <div class="max-h-60 space-y-2 overflow-y-auto">
             <div
@@ -332,6 +339,9 @@ onBeforeUnmount(() => {
                   </label>
                 </div>
               </div>
+              <p v-else-if="item.reason" class="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                {{ item.reason }}
+              </p>
             </div>
           </div>
         </div>

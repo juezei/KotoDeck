@@ -228,8 +228,8 @@ def batch_scrape_projects(
         if stop_event and stop_event.is_set():
             break
         m = proj.meta
-        q = (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
-        rj = (m.get("rj_code") or "").strip().upper()
+        from core.library.batch_scrape import _clean_scrape_query
+        q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
 
         try:

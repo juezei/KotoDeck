@@ -1,26 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
-  BarChart3,
-  FolderSearch,
-  Gamepad2,
-  Globe,
-  LayoutGrid,
-  Play,
-  Plus,
-  RefreshCw,
-  Search,
-  SlidersHorizontal,
-  Star,
+  BarChart3, FolderSearch, Gamepad2, Globe, LayoutGrid, Loader2, Play, Plus, RefreshCw, Search, SlidersHorizontal, Star, Trash2,
 } from 'lucide-vue-next'
 import { getCoverUrl, type ProjectSummary } from '@/api/client'
-import {
-  browsePath,
-  getProjectDisplayTitle,
-  getProjectSubtitle,
-  launchProject,
-  openProject,
-} from '@/api/projects'
+import { browsePath, deleteProject, getProjectDisplayTitle, getProjectSubtitle, launchProject, openProject } from '@/api/projects'
 import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryStatsModal from '@/components/LibraryStatsModal.vue'
@@ -54,26 +38,16 @@ const addingGame = ref(false)
 const launchingId = ref<string | null>(null)
 
 const engineFilters = [
-  { key: 'all', label: '全部引擎' },
-  { key: 'renpy', label: "Ren'Py" },
-  { key: 'rpgmaker', label: 'RPGM' },
-  { key: 'unity', label: 'Unity' },
-  { key: 'tyrano', label: 'Tyrano' },
-  { key: 'generic', label: '通用' },
+  { key: 'all', label: '全部引擎' }, { key: 'renpy', label: "Ren'Py" }, { key: 'rpgmaker', label: 'RPGM' },
+  { key: 'unity', label: 'Unity' }, { key: 'tyrano', label: 'Tyrano' }, { key: 'generic', label: '通用' },
 ]
 
 const statusCounts = computed(() => {
   const counts: Record<StatusFilterKey, number> = {
-    all: app.projects.length,
-    unplayed: 0,
-    playing: 0,
-    completed: 0,
-    dropped: 0,
-    favorite: 0,
+    all: app.projects.length, unplayed: 0, playing: 0, completed: 0, dropped: 0, favorite: 0,
   }
   for (const p of app.projects) {
-    const st = normalizePlayStatus(p.play_status)
-    counts[st] += 1
+    counts[normalizePlayStatus(p.play_status)] += 1
     if (p.favorite) counts.favorite += 1
   }
   return counts
@@ -173,6 +147,8 @@ function handleCardClick(proj: ProjectSummary) {
     : [...selectedBatchIds.value, proj.id]
 }
 
+const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
 async function handleLaunch(p: ProjectSummary) {
   launchingId.value = p.id
   try {
@@ -184,6 +160,25 @@ async function handleLaunch(p: ProjectSummary) {
     toast.error(err instanceof Error ? err.message : '启动游戏失败')
   } finally {
     launchingId.value = null
+  }
+}
+
+async function handleDeleteCard(p: ProjectSummary) {
+  const title = getProjectDisplayTitle(p)
+  const ok = await toast.confirm({
+    title: '移出游戏库',
+    message: `确定从 KotoDeck 中移出「${title}」吗？\n（仅删除 KotoDeck 记录与词库，不会删除游戏本体文件）`,
+    confirmText: '确认移出',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await deleteProject(p.id)
+    app.removeProject(p.id)
+    selectedBatchIds.value = selectedBatchIds.value.filter((id) => id !== p.id)
+    toast.success(`已移出：${title}`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '移出游戏失败')
   }
 }
 </script>
@@ -322,12 +317,22 @@ async function handleLaunch(p: ProjectSummary) {
       @clear-selection="selectedBatchIds = []"
     />
 
+    <!-- 后端启动连接中提示 -->
+    <div
+      v-if="app.connecting && !app.backendReady && !app.backendError"
+      class="flex items-center gap-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-4 text-sm text-indigo-600 dark:text-indigo-300"
+    >
+      <Loader2 class="h-4 w-4 animate-spin" />
+      <span>正在启动并连接本地后端服务，请稍候...</span>
+    </div>
+
     <!-- 后端未连接提示 -->
     <div
-      v-if="app.backendError"
+      v-else-if="app.backendError"
       class="flex items-center justify-between gap-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-600 dark:text-rose-400"
     >
-      <span>{{ app.backendError }}（请先在根目录运行 <code class="font-mono">python run_server.py</code>）</span>
+      <span v-if="isDesktopApp">{{ app.backendError }}（后台正在自动重连，也可点击右侧立即重试）</span>
+      <span v-else>{{ app.backendError }}（请先在根目录运行 <code class="font-mono">python run_server.py</code>）</span>
       <button
         type="button"
         class="shrink-0 rounded-lg border border-rose-500/30 px-3 py-1 text-xs font-medium hover:bg-rose-500/10"
@@ -382,16 +387,8 @@ async function handleLaunch(p: ProjectSummary) {
           class="relative overflow-hidden bg-zinc-100 dark:bg-zinc-800"
           :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[4/3]'"
         >
-          <img
-            v-if="proj.cover"
-            :src="getCoverUrl(proj.id, app.coverRev)"
-            :alt="proj.name"
-            class="h-full w-full object-cover"
-          />
-          <div
-            v-else
-            class="flex h-full w-full items-center justify-center text-zinc-400 dark:text-zinc-600"
-          >
+          <img v-if="proj.cover" :src="getCoverUrl(proj.id, app.coverRev)" :alt="proj.name" class="h-full w-full object-cover" />
+          <div v-else class="flex h-full w-full items-center justify-center text-zinc-400 dark:text-zinc-600">
             <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
           </div>
 
@@ -446,6 +443,14 @@ async function handleLaunch(p: ProjectSummary) {
             >
               <SlidersHorizontal class="h-3.5 w-3.5" />
               <span>工作台</span>
+            </button>
+            <button
+              type="button"
+              title="移出游戏库（不删游戏文件）"
+              class="inline-flex items-center justify-center rounded-lg bg-rose-600/90 p-1.5 text-white hover:bg-rose-500"
+              @click.stop="handleDeleteCard(proj)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

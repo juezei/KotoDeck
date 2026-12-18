@@ -115,6 +115,73 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(item2["status"], "upgrade_candidate")
         self.assertEqual(item2["matched_project_id"], "scarlet_v1")
 
+    def test_auto_cover_extracts_renpy_rpa_and_rpgmaker_encrypted_png(self):
+        import pickle
+        import zlib
+        from core.library.cover_extractor import (
+            PNG_FIXED_HEADER_16,
+            RPGM_ENC_MAGIC,
+            extract_and_save_auto_cover,
+        )
+
+        # 1. Ren'Py RPA-3.0 归档提取 gui/main_menu.png
+        renpy_dir = os.path.join(self.tmp.name, "renpy_rpa_game")
+        os.makedirs(os.path.join(renpy_dir, "game"), exist_ok=True)
+        fake_png = PNG_FIXED_HEADER_16 + b"\x00" * 1200
+        key = 0x12345678
+        header_stub = b"RPA-3.0 0000000000000000 12345678\n"
+        data_offset = len(header_stub)
+        idx_offset = data_offset + len(fake_png)
+        header_real = f"RPA-3.0 {idx_offset:016x} {key:08x}\n".encode("ascii")
+        index = {"gui/main_menu.png": [(data_offset ^ key, len(fake_png) ^ key, b"")]}
+        with open(os.path.join(renpy_dir, "game", "archive.rpa"), "wb") as f:
+            f.write(header_real + fake_png + zlib.compress(pickle.dumps(index)))
+
+        p_renpy = Project("renpy_rpa_cov")
+        p_renpy.save_meta(name="RenPyRPA", engine="renpy", game_dir=renpy_dir)
+        fname = extract_and_save_auto_cover(p_renpy, renpy_dir)
+        self.assertEqual(fname, "cover.png")
+        with open(os.path.join(p_renpy.dir, fname), "rb") as f:
+            self.assertEqual(f.read(), fake_png)
+
+        # 2. RPG Maker MV/MZ 加密 .rpgmvp 标题图免密钥还原
+        rpgm_dir = os.path.join(self.tmp.name, "rpgm_enc_game")
+        tdir = os.path.join(rpgm_dir, "www", "img", "titles1")
+        os.makedirs(tdir, exist_ok=True)
+        enc_blob = RPGM_ENC_MAGIC + b"\x00" * 8 + b"\xff" * 16 + b"REST_OF_PNG_DATA" * 80
+        with open(os.path.join(tdir, "Castle.rpgmvp"), "wb") as f:
+            f.write(enc_blob)
+
+        p_rpgm = Project("rpgm_enc_cov")
+        p_rpgm.save_meta(name="RpgmEnc", engine="rpgmaker", game_dir=rpgm_dir)
+        fname2 = extract_and_save_auto_cover(p_rpgm, rpgm_dir)
+        self.assertEqual(fname2, "cover.png")
+        with open(os.path.join(p_rpgm.dir, fname2), "rb") as f:
+            restored = f.read()
+        self.assertTrue(restored.startswith(PNG_FIXED_HEADER_16))
+        self.assertIn(b"REST_OF_PNG_DATA", restored)
+
+    def test_batch_scrape_preview_cleans_query_and_surfaces_source_errors(self):
+        from core.library.batch_scrape import preview_batch_scrape
+
+        p = Project("clean_query_test")
+        p.save_meta(
+            name="Scarlet Law [v1.2][DL版]",
+            original_title="Scarlet Law [v1.2][DL版]",
+            engine="renpy",
+            game_dir=self.tmp.name,
+        )
+        seen_queries = []
+
+        def fake_search(*, query, rj_code, sources, catalog, timeout):
+            seen_queries.append((query, rj_code))
+            return {"results": [], "errors": {"vndb": "timed out"}}
+
+        res = preview_batch_scrape([p], search_fn=fake_search)
+        self.assertEqual(seen_queries[0][0], "Scarlet Law")
+        self.assertEqual(res["source_errors"].get("vndb"), "timed out")
+        self.assertIn("vndb", res["items"][0]["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-18 · 修复启动假断连、游戏库移出入口、本地 .rpa/.rpgmvp 封面提取与批量刮削体验
+- `desktop/src/stores/app.ts` 与 `LibraryView.vue`：Tauri 桌面端首次连接等待从 6s 增至 25s，新增连接中提示、3s 后台静默自动重连与桌面端友好报错；卡片悬停层与 `LibraryCollectionsBar.vue` 批量整理栏新增「移出游戏库 / 批量移出」（仅删记录不删游戏文件）。
+- 新增 `core/library/cover_extractor.py` 并接入 `project_helpers.py` / `routes_projects.py`：本地自动封面支持 Ren'Py `.rpa` 只读提取、RPG Maker `.rpgmvp`/`.png_` 免密钥标题图还原、TyranoScript 与 Unity 目录扫描。
+- `core/library/batch_scrape.py`、`analytics.py` 与 `BatchScrapeModal.vue`：修复缺封面字段 `!p.has_cover -> !p.cover`，预览改为 4 并发并清洗 `[DL版]`/`[汉化]` 等括号杂音，透传展示 `source_errors` 与跳过原因；`check.ps1 -Full -SkipNpmCi` 全绿（Python 187、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-18 · 更新 README.md 并升级版本至 0.10.0-beta.7
 - 重写根目录 `README.md`，对齐 Tauri v2 + Vue 3 + Python 纯 API 后端架构、5 类引擎/通用模式范围、A1~D2 完整功能与 `scripts/check.ps1` 验证/打包说明。
 - 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 6 处版本号升级至 `0.10.0-beta.7`，准备推送标签触发 GitHub Actions 云端发版。

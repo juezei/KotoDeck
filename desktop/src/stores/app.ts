@@ -29,6 +29,7 @@ export const useAppStore = defineStore('app', () => {
   const backendReady = ref(false)
   const backendVersion = ref('')
   const backendError = ref('')
+  const connecting = ref(false)
   const loadingProjects = ref(false)
   const updateInfo = ref<UpdateCheckResult | null>(null)
 
@@ -42,8 +43,41 @@ export const useAppStore = defineStore('app', () => {
   }
 
   let pollTimer: number | null = null
+  let reconnectTimer: number | null = null
   let statusFailCount = 0
   let didAutoCheckUpdate = false
+
+  function isTauriDesktop(): boolean {
+    return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  }
+
+  function stopAutoReconnect() {
+    if (reconnectTimer !== null) {
+      window.clearInterval(reconnectTimer)
+      reconnectTimer = null
+    }
+  }
+
+  function startAutoReconnect() {
+    if (reconnectTimer !== null) return
+    reconnectTimer = window.setInterval(async () => {
+      if (backendReady.value || connecting.value) return
+      try {
+        const hs = await waitForBackendReady(1000)
+        stopAutoReconnect()
+        backendReady.value = true
+        backendVersion.value = hs.version
+        backendError.value = ''
+        await Promise.all([refreshProjects(), refreshStatus()])
+        startPolling()
+        window.setTimeout(() => {
+          checkUpdateSilent()
+        }, 2500)
+      } catch {
+        // 静默等待下次自动重连
+      }
+    }, 3000)
+  }
 
   function setUpdateInfo(info: UpdateCheckResult | null) {
     updateInfo.value = info
@@ -152,11 +186,14 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  async function connect() {
+  async function connect(timeoutMs?: number) {
+    stopAutoReconnect()
+    connecting.value = true
     backendError.value = ''
     loadingProjects.value = true
+    const waitMs = timeoutMs ?? (isTauriDesktop() ? 25000 : 6000)
     try {
-      const hs = await waitForBackendReady(6000)
+      const hs = await waitForBackendReady(waitMs)
       backendReady.value = true
       backendVersion.value = hs.version
       await Promise.all([refreshProjects(), refreshStatus()])
@@ -167,8 +204,17 @@ export const useAppStore = defineStore('app', () => {
     } catch (err) {
       backendReady.value = false
       backendError.value = err instanceof Error ? err.message : '连接后端失败'
+      startAutoReconnect()
     } finally {
+      connecting.value = false
       loadingProjects.value = false
+    }
+  }
+
+  function removeProject(projectId: string) {
+    projects.value = projects.value.filter((p) => p.id !== projectId)
+    if (selectedProjectId.value === projectId) {
+      selectedProjectId.value = null
     }
   }
 
@@ -184,6 +230,7 @@ export const useAppStore = defineStore('app', () => {
       window.clearInterval(pollTimer)
       pollTimer = null
     }
+    stopAutoReconnect()
   }
 
   function upsertProject(proj: ProjectSummary) {
@@ -206,6 +253,7 @@ export const useAppStore = defineStore('app', () => {
     backendReady,
     backendVersion,
     backendError,
+    connecting,
     loadingProjects,
     updateInfo,
     projects,
@@ -227,5 +275,6 @@ export const useAppStore = defineStore('app', () => {
     refreshStatus,
     stopPolling,
     upsertProject,
+    removeProject,
   }
 })

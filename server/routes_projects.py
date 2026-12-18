@@ -401,21 +401,19 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         return True
 
     if action == "auto-cover":
-        found = _auto_find_cover_image(gdir, proj.meta.get("engine", ""))
-        if not found:
-            handler._send_json(400, {"error": "未在游戏目录中自动找到合适的标题图或封面，请点击「选择封面图片」手动指定"})
-            return True
-        ext = os.path.splitext(found)[1].lower() or ".png"
+        from core.library.cover_extractor import extract_and_save_auto_cover
         old = proj.cover_path()
         if old and os.path.isfile(old):
             try:
                 os.remove(old)
             except OSError:
                 pass
-        fname = f"cover{ext}"
-        shutil.copy2(found, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname)
-        handler._send_json(200, {"result": {"cover": fname, "source": found}, "project": proj.stats()})
+            proj.save_meta(cover="")
+        fname = extract_and_save_auto_cover(proj, gdir)
+        if not fname:
+            handler._send_json(400, {"error": "未在游戏目录中自动找到合适的标题图或封面，请点击「选择封面图片」手动指定"})
+            return True
+        handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
         return True
 
     if action == "cloud-sync":

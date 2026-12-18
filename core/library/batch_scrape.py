@@ -1,11 +1,14 @@
 """C1 批量元数据刮削预览、选择性应用、保留手工字段与批量撤销。"""
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
+import re
 import time
 import uuid
 
 from core.common import load_json, save_json
 from core.library.catalog import get_default_catalog
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
+from core.library.name_parser import parse_release_name
 import core.library.project as project_mod
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
@@ -79,18 +82,35 @@ def _save_batch_history(records: list[dict], *, projects_dir: str | None = None)
     return batch_id
 
 
+_SCRAPE_BRACKET_NOISE_RE = re.compile(
+    r"[\[(（【][^\]\)）】]*(?:dl|汉化|漢化|中文|官中|机翻|精翻|无修|無修|步兵|修正|完整版|正式版|体験版|体验版|pc|win|steam|patch|ver\.?\d|v\d)[^\]\)）】]*[\])）】]",
+    re.I,
+)
+
+
+def _clean_scrape_query(meta: dict) -> tuple[str, str]:
+    raw_q = (meta.get("original_title") or meta.get("name") or meta.get("title_zh") or "").strip()
+    rj = (meta.get("rj_code") or "").strip().upper()
+    parsed = parse_release_name(raw_q) if raw_q else {}
+    if not rj and parsed.get("rj_code"):
+        rj = str(parsed["rj_code"]).upper()
+    clean_q = (parsed.get("canonical_name") or raw_q).strip()
+    stripped = re.sub(r"\s+", " ", _SCRAPE_BRACKET_NOISE_RE.sub(" ", clean_q)).strip()
+    return (stripped or clean_q or raw_q), rj
+
+
 def preview_batch_scrape(
     projects,
     *,
     only_missing: bool = True,
     apply_cover: bool = True,
     sources: list[str] | None = None,
-    timeout: float = 8.0,
+    timeout: float = 6.0,
     progress_cb=None,
     stop_event=None,
     search_fn=None,
 ) -> dict:
-    """只读预览批量刮削结果：绝不修改 meta.json、绝不下载封面。疑似冲突标为 needs_confirm。"""
+    """只读并发预览批量刮削结果：绝不修改 meta.json、绝不下载封面。疑似冲突标为 needs_confirm。"""
     targets = []
     for p in projects:
         m = p.meta
@@ -103,72 +123,92 @@ def preview_batch_scrape(
     catalog = get_default_catalog()
     total = len(targets)
     ready = needs_confirm = skipped = failed = 0
-    items = []
+    source_errors: dict[str, str] = {}
+    ordered_items: list[dict | None] = [None] * total
 
-    for idx, proj in enumerate(targets, start=1):
-        if stop_event and stop_event.is_set():
-            break
+    def _run_one(idx: int, proj):
         m = proj.meta
-        q = (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
-        rj = (m.get("rj_code") or "").strip().upper()
+        q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
-
         try:
             agg = do_search(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout)
+            errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
             ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
             if ev["status"] == "empty":
-                skipped += 1
-                items.append({
+                if errs:
+                    err_summary = "；".join(f"{k}: {v}" for k, v in errs.items())
+                    reason = f"未找到候选（数据源异常：{err_summary}）"
+                else:
+                    reason = f"未找到候选（搜索词：{q or rj or '空'}）"
+                return idx, pname, errs, {
                     "project_id": proj.id, "name": pname, "status": "skipped",
-                    "reason": "未找到候选", "proposed": {}, "cover_url": "",
+                    "reason": reason, "proposed": {}, "cover_url": "",
                     "candidates": [], "conflicts": [],
-                })
-            elif ev["status"] == "needs_confirm":
-                needs_confirm += 1
-                items.append({
+                }
+            if ev["status"] == "needs_confirm":
+                return idx, pname, errs, {
                     "project_id": proj.id, "name": pname, "status": "needs_confirm",
                     "reason": "疑似续作/FD/重制版或开发商冲突，请人工确认",
                     "proposed": {}, "cover_url": "",
                     "candidates": ev["candidates"], "conflicts": ev["conflicts"],
-                })
-            else:
-                best = ev["best"]
-                patch = compute_safe_meta_patch(proj, best, apply_cover=apply_cover)
-                if patch["meta_updates"] or patch["cover_url"]:
-                    ready += 1
-                    items.append({
-                        "project_id": proj.id, "name": pname, "status": "ready",
-                        "reason": "已验证为同一作品，可安全补齐缺失字段",
-                        "selected": best,
-                        "proposed": patch["meta_updates"],
-                        "cover_url": patch["cover_url"],
-                        "candidates": ev["candidates"],
-                        "conflicts": ev["conflicts"],
-                    })
-                else:
-                    skipped += 1
-                    items.append({
-                        "project_id": proj.id, "name": pname, "status": "skipped",
-                        "reason": "已有手工字段或封面，无需更新",
-                        "proposed": {}, "cover_url": "",
-                        "candidates": ev["candidates"], "conflicts": ev["conflicts"],
-                    })
+                }
+            best = ev["best"]
+            patch = compute_safe_meta_patch(proj, best, apply_cover=apply_cover)
+            if patch["meta_updates"] or patch["cover_url"]:
+                return idx, pname, errs, {
+                    "project_id": proj.id, "name": pname, "status": "ready",
+                    "reason": "已验证为同一作品，可安全补齐缺失字段",
+                    "selected": best,
+                    "proposed": patch["meta_updates"],
+                    "cover_url": patch["cover_url"],
+                    "candidates": ev["candidates"],
+                    "conflicts": ev["conflicts"],
+                }
+            return idx, pname, errs, {
+                "project_id": proj.id, "name": pname, "status": "skipped",
+                "reason": "已有手工字段或封面，无需更新",
+                "proposed": {}, "cover_url": "",
+                "candidates": ev["candidates"], "conflicts": ev["conflicts"],
+            }
         except Exception as e:
-            failed += 1
-            items.append({
+            return idx, pname, {}, {
                 "project_id": proj.id, "name": pname, "status": "failed",
                 "reason": str(e), "proposed": {}, "cover_url": "",
                 "candidates": [], "conflicts": [],
-            })
+            }
 
-        if progress_cb:
-            pct = int(round(idx / total * 100)) if total > 0 else 100
-            progress_cb({
-                "phase": "previewing", "done": idx, "total": total, "percent": pct,
-                "current_name": pname, "ready": ready, "needs_confirm": needs_confirm,
-                "skipped": skipped, "failed": failed,
-            })
+    workers = min(4, max(1, total))
+    done_cnt = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = []
+        for idx, proj in enumerate(targets):
+            if stop_event and stop_event.is_set():
+                break
+            futs.append(pool.submit(_run_one, idx, proj))
+        for fut in as_completed(futs):
+            idx, pname, errs, item = fut.result()
+            ordered_items[idx] = item
+            for sk, sv in (errs or {}).items():
+                source_errors.setdefault(sk, str(sv))
+            st = item["status"]
+            if st == "ready":
+                ready += 1
+            elif st == "needs_confirm":
+                needs_confirm += 1
+            elif st == "failed":
+                failed += 1
+            else:
+                skipped += 1
+            done_cnt += 1
+            if progress_cb:
+                pct = int(round(done_cnt / total * 100)) if total > 0 else 100
+                progress_cb({
+                    "phase": "previewing", "done": done_cnt, "total": total, "percent": pct,
+                    "current_name": pname, "ready": ready, "needs_confirm": needs_confirm,
+                    "skipped": skipped, "failed": failed,
+                })
 
+    items = [it for it in ordered_items if it is not None]
     return {
         "total": total,
         "ready": ready,
@@ -176,6 +216,7 @@ def preview_batch_scrape(
         "skipped": skipped,
         "failed": failed,
         "cancelled": bool(stop_event and stop_event.is_set()),
+        "source_errors": source_errors,
         "items": items,
     }
 

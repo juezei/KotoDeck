@@ -295,65 +295,15 @@ def import_any_dict(proj, src_path, mode="merge"):
 
 def auto_find_cover_image(gdir, engine):
     """从游戏目录自动寻找标题图/封面图（优先高清标题图，其次图标/根目录图片）。"""
-    if not gdir or not os.path.isdir(gdir):
-        return ""
-    img_exts = (".png", ".jpg", ".jpeg", ".webp")
-    cands = []
-
-    def add(p, prio):
-        if p and os.path.isfile(p) and p.lower().endswith(img_exts):
-            try:
-                sz = os.path.getsize(p)
-                if sz >= 1024:
-                    cands.append((prio, -sz, p))
-            except OSError:
-                pass
-
-    if engine == "renpy":
-        for rel in (
-            os.path.join("game", "gui", "main_menu.png"),
-            os.path.join("game", "gui", "main_menu.jpg"),
-            os.path.join("game", "gui", "main_menu.webp"),
-            os.path.join("game", "gui", "overlay", "main_menu.png"),
-            os.path.join("game", "gui", "window_icon.png"),
-        ):
-            add(os.path.join(gdir, rel), 1)
-        img_dir = os.path.join(gdir, "game", "images")
-        if os.path.isdir(img_dir):
-            for fn in os.listdir(img_dir):
-                low = fn.lower()
-                if any(k in low for k in ("title", "cover", "menu", "logo", "banner")):
-                    add(os.path.join(img_dir, fn), 2)
-    elif engine == "rpgmaker":
-        for tdir in (os.path.join(gdir, "www", "img", "titles1"), os.path.join(gdir, "img", "titles1")):
-            if os.path.isdir(tdir):
-                for fn in sorted(os.listdir(tdir)):
-                    add(os.path.join(tdir, fn), 1)
-        for rel in (os.path.join("www", "icon", "icon.png"), os.path.join("icon", "icon.png")):
-            add(os.path.join(gdir, rel), 3)
-
-    for fn in os.listdir(gdir):
-        low = fn.lower()
-        if any(k in low for k in ("cover", "title", "banner", "header", "capsule", "poster", "icon")):
-            add(os.path.join(gdir, fn), 2 if "icon" not in low else 4)
-    if not cands:
-        return ""
-    cands.sort()
-    return cands[0][2]
+    from core.library.cover_extractor import find_plain_cover_image
+    return find_plain_cover_image(gdir, engine)
 
 
 def ensure_auto_cover(proj, gdir):
-    """若项目尚无封面，静默从游戏目录自动抓取并保存，失败不报错。"""
+    """若项目尚无封面，静默从游戏目录（含 .rpa / RPGM 加密标题图）自动抓取并保存，失败不报错。"""
     try:
-        if proj.cover_path():
-            return
-        found = auto_find_cover_image(gdir, proj.meta.get("engine", ""))
-        if not found:
-            return
-        ext = os.path.splitext(found)[1].lower() or ".png"
-        fname = f"cover{ext}"
-        shutil.copy2(found, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname)
+        from core.library.cover_extractor import extract_and_save_auto_cover
+        extract_and_save_auto_cover(proj, gdir)
     except Exception:
         pass
 

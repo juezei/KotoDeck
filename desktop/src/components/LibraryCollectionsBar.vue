@@ -8,6 +8,7 @@ import {
   saveSmartCollection,
   type SmartCollectionItem,
 } from '@/api/libraryOrg'
+import { deleteProject } from '@/api/projects'
 import { PLAY_STATUS_LIST } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -110,6 +111,33 @@ function handleAddTags() {
   const tags = batchTagInput.value.split(/[,，]+/).map((x) => x.trim()).filter(Boolean)
   if (!tags.length) return
   void runBatch({ add_tags: tags })
+}
+
+async function handleBatchDelete() {
+  if (props.selectedIds.length === 0) return
+  const ok = await toast.confirm({
+    title: '批量移出游戏库',
+    message: `确定从 KotoDeck 中移出选中的 ${props.selectedIds.length} 款游戏吗？\n（仅删除 KotoDeck 记录与词库，不会删除磁盘上的游戏本体文件）`,
+    confirmText: '确认移出',
+    danger: true,
+  })
+  if (!ok) return
+  busy.value = true
+  let removed = 0
+  try {
+    for (const pid of [...props.selectedIds]) {
+      await deleteProject(pid)
+      app.removeProject(pid)
+      removed += 1
+    }
+    emit('clearSelection')
+    await loadCollections()
+    toast.success(`已从游戏库移出 ${removed} 款游戏`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '批量移出失败')
+  } finally {
+    busy.value = false
+  }
 }
 
 onMounted(loadCollections)
@@ -247,6 +275,15 @@ onMounted(loadCollections)
         <option value="">批量设游玩状态...</option>
         <option v-for="st in PLAY_STATUS_LIST" :key="st.key" :value="st.key">{{ st.label }}</option>
       </select>
+      <button
+        type="button"
+        :disabled="busy || selectedIds.length === 0"
+        class="inline-flex items-center gap-1 rounded border border-rose-500/40 px-2.5 py-1 text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 dark:text-rose-400"
+        @click="handleBatchDelete"
+      >
+        <Trash2 class="h-3 w-3" />
+        <span>批量移出</span>
+      </button>
       <button
         v-if="selectedIds.length > 0"
         type="button"

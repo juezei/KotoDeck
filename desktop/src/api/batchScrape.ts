@@ -33,6 +33,7 @@ export interface BatchScrapePreviewResult {
   skipped: number
   failed: number
   cancelled: boolean
+  source_errors?: Record<string, string>
   items: BatchScrapePreviewItem[]
 }
 
