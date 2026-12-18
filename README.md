@@ -1,32 +1,113 @@
-# KotoDeck（v0.9.5，原 NextTrans）
+# KotoDeck
 
-面向 Galgame、视觉小说与文字类游戏的**本地游戏启动器 + 双轨智能翻译管理器**：集游戏库、批量扫盘、跨版本三层身份识别（引擎硬指纹 + 剧情内容指纹）、进程游玩时长统计、统一任务中心、双轨上下文精翻、非侵入式运行期挂载、存档云同步与 OCR 于一体。
+> **v0.10.0-beta.7**（原 NextTrans） · 面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 译文包管理 + 双轨智能翻译工作台**。
 
-- 已支持引擎：**Ren'Py**、**RPG Maker MV / MZ**、**TyranoScript**、**Unity（BepInEx / XUnity CustomTranslate）**
-- 核心能力：三层游戏身份识别与一键跨版本升级继承、批量扫盘入库、进程与游玩时长监控、上下文双层 SQLite 缓存（同句异译 + 人工锁定）、条件词典（角色/场景/前后文）、多轮连续剧情会话、防风控双通道 + 失败根因分类与 XML 兜底、Runtime Singleflight 去重/熔断/数字模板、独立补丁 ZIP / Ren'Py `tl/schinese` / `.ntpack` 译文包、存档快照与 WebDAV 云同步、图片/截屏 OCR。
-- 桌面端可运行打包版 `KotoDeck.exe` 或 `python start_desktop.py` 启动（所有内部目录、旧词库及 `.ntpack` 完全兼容原 NextTrans）。
+采用 **Tauri v2（Rust 原生薄壳） + Vue 3 / TypeScript / Tailwind CSS + Python 3.11+ 本地纯 API 后端** 三端协同架构。所有游戏挂载均采用非侵入式 Loader / 词典方案，**不覆写游戏原始资源，卸载零残留还原**；历史 `projects/` 目录、SQLite 词库与 `.ntpack` 完全兼容。
 
-## 快速启动
+---
+
+## 支持的引擎与范围
+
+| 引擎 / 模式 | 能力范围 | 说明 |
+|---|---|---|
+| **Ren'Py** | 文本提取、翻译、非侵入式 Loader 挂载与卸载、图片 OCR | 支持 `.rpyc` / `.rpa`（含 Pickle v5） |
+| **RPG Maker MV / MZ** | 文本提取、翻译、JS 插件非侵入式挂载与卸载 | 兼容 `www/`（MV）与根目录（MZ）布局 |
+| **TyranoScript** | 文本提取、翻译、JS Loader 挂载与卸载 | 需可访问脚本与入口文件 |
+| **Unity** | 文本提取、翻译、生成 XUnity 译文/端点配置 | 需游戏目录已配置 BepInEx 与 XUnity.AutoTranslator |
+| **Generic（通用模式）** | 游戏入库、时长统计、存档备份、局内 OCR | 适用于无专用适配器的任意本地游戏，不执行脚本挂载 |
+
+> 注：MTool 词典兼容范围为常见扁平字符串映射 `ManualTransFile.json`（含 UTF-8 BOM 及单/双层 zlib 压缩字典），通过“导入词库 → 引擎适配器生成挂载文件”工作，不代表覆盖 MTool 的全部扩展规则或游戏范围。
+
+---
+
+## 核心功能
+
+### 1. 游戏库、多版本管理与元数据刮削
+- **扫盘入库与多版本归并**：四层作品身份识别（精确目录 / RJ 号 / 引擎内部硬指纹 / 剧情内容指纹 / 名称库），同一作品的不同版本自动归入同一张卡片并共享词库，支持按版本独立启动与游戏更新差异继承。
+- **多源批量刮削（DLsite / VNDB / Bangumi）**：只读预览缺失的中文译名、原名、社团/开发商与高清封面，自动校验续作/FD/重制版防错配，保留手工字段并支持整批撤销。
+- **智能集合、启动与健康检查**：内置与自定义智能集合、批量整理、安全目录迁移、游玩时长看板、每游戏启动参数、原版启动（退出后自动恢复挂载）、退出自动备份，以及 6 项只读体检与一键修复/脱敏诊断导出。
+
+### 2. 使用已有翻译（零 API Key 离线可用）
+- **安全匹配预览与导入**：支持拖放或选择 `ManualTransFile.json` / `.ntpack`，导入前只读展示命中率、覆盖率、冲突与锁定保护统计，导入前自动生成快照，支持原子回滚。
+- **多套译文包管理**：单游戏可保存与切换多套精修包或自翻快照，切换时彻底清理旧包独有译文，同时完整保留用户人工锁定修改与 OCR 词条；离线模式运行期零模型请求。
+
+### 3. 自主翻译与质量体系
+- **保留习惯人名重译全文**：从旧 JSON 提取译名候选与冲突，全名/简称/昵称/敬称独立锁定并跨版本沿用；默认不沿用旧文风按原文重译，译后自动一致性检出与定向重试。
+- **质量控制与上下文增强**：6 套风格预设、角色语气/自称/口癖注入、章节摘要生成与上下文注入、多模型按角色分工（剧情/UI/摘要/校对）、独立校对管线与控制符严格校验。
+- **预算、队列与历史记忆**：按模型计价与实际用量账本、预算上限暂停、限流指数退避、持久化可续传队列、仅重试失败项；支持项目/系列/全局三层翻译记忆与版本历史对比撤销。
+
+### 4. 存档安全管理与局内连续 OCR
+- **可回滚存档恢复**：存档时间线展示与 WebDAV 云同步；恢复前校验压缩包 CRC、磁盘空间与文件占用，支持合并与显式确认的完整替换（防止大小写误删），中途失败自动回滚并保留安全备份。
+- **悬浮窗连续 OCR**：按游戏记忆多个识别区域、无弹窗连续识别、dHash 稳定帧过滤打字机动画、项目词库/缓存优先、窗口失焦自动暂停、双语历史搜索与局内校对回写。
+
+---
+
+## 安装与使用
+
+### 直接安装（Windows 64 位）
+前往 [GitHub Releases](https://github.com/juezei/KotoDeck/releases) 下载最新的 `KotoDeck_*_x64-setup.exe` 安装包运行即可。原地覆盖升级与卸载均会保留 `projects/` 中的用户词库与项目数据。
+
+### 本地开发运行
+
+环境要求：Python 3.11+、Node.js 22+、Rust stable（带 Windows MSVC Build Tools）。
 
 ```powershell
-copy .env.example .env   # 填入你的 OPENAI_BASE_URL / OPENAI_API_KEY / OPENAI_MODEL
-python start_desktop.py  # 或直接双击 启动NextTrans.bat（自动打开桌面窗口）
+# 1. 安装 Python 开发依赖
+python -m pip install -r requirements-dev.txt
+
+# 2. 启动本地 Python API 后端（默认 127.0.0.1:8765）
+python run_server.py --port 8765
+
+# 3. 另开终端启动 Tauri 2 桌面端开发模式
+cd desktop
+npm ci
+npm run tauri dev
 ```
 
-## 测试与打包
+> 可选：复制 `.env.example` 为 `.env` 预设默认模型配置，也可以直接在桌面端「设置」页面配置。
 
+---
+
+## 验证、打包与 CLI
+
+### 统一检查入口（本地 & CI 共用）
 ```powershell
-python -m unittest discover -s tests -v   # 运行回归测试
-python build_exe.py                       # 打包绿色版 dist/KotoDeck/KotoDeck.exe + 发布 ZIP + SHA256SUMS.txt
+# 默认检查（Ruff 关键错误 + 文件规模 + 架构边界 + JS 语法 + Python 编译 + 全量 Python 单测）
+.\scripts\check.ps1
+
+# 完整检查（追加前端 Vitest + Playwright E2E + vue-tsc/vite 构建 + Rust cargo check）
+.\scripts\check.ps1 -Full
+
+# 已有 desktop/node_modules 时快速跑完整检查
+.\scripts\check.ps1 -Full -SkipNpmCi
 ```
 
+### 本地打包（Windows）
+```powershell
+python build_exe.py --sidecar-only   # 打包 Python 后端 Sidecar 至 desktop/src-tauri/binaries/
+cd desktop
+npm run tauri build                  # 构建 Tauri v2 NSIS 安装包
+```
+
+### 命令行工具（CLI）
 ```powershell
 python cli.py detect "D:\你的游戏目录"
 python cli.py extract "D:\你的游戏目录"
 python cli.py profiles "D:\你的游戏目录"
 python cli.py translate "D:\你的游戏目录"
-python cli.py mount "D:\你的游戏目录"      # 一键放入 00_nexttrans_loader.rpy + nexttrans_dict.zlib
-python cli.py unmount "D:\你的游戏目录"    # 一键卸载，零残留还原
+python cli.py mount "D:\你的游戏目录"      # 非侵入式挂载
+python cli.py unmount "D:\你的游戏目录"    # 零残留卸载还原
 python cli.py qa "D:\你的游戏目录"
 python cli.py export-mtool "D:\你的游戏目录" --template "ManualTransFile.json"
 ```
+
+---
+
+## 文档导航
+
+- [AGENTS.md](AGENTS.md) — 仓库总导航入口与模块边界约束
+- [CLAUDE.md](CLAUDE.md) — 开发规范与核心红线
+- [PROGRESS.md](PROGRESS.md) — 当前迭代进度与发布记录
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 系统分层架构与源码定位
+- [docs/DATA_MODEL.md](docs/DATA_MODEL.md) — 存储格式、数据归属与迁移规范
+- [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) — 引擎兼容性矩阵与沙盒验收标准
