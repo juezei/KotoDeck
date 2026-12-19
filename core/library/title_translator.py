@@ -44,14 +44,15 @@ def _llm_translate_titles_batch(items: list[dict], cfg: dict) -> dict[str, str]:
     sys_prompt = (
         "你是资深 Galgame、Steam 与 DLsite 游戏本地化命名顾问。\n"
         "请为输入的每款日文/英文游戏返回简体中文显示名称，严格遵守以下规则：\n"
-        "1. 若该作品在中文玩家社区、Steam、DLsite 或 Bangumi 已有公认通用中文译名（例如 Winter Memories -> 冬日狂想曲，Summer Clover -> 夏色四叶草），必须优先使用公认译名。\n"
-        "2. 若无现成公认译名，请将日文/英文原名准确、自然、信达雅地翻译为简洁的简体中文游戏标题（例如 Fallen / Brand New World -> 堕落：崭新世界，Self Defense Dojo -> 防身术道场）。\n"
+        "1. 若当前接口支持联网搜索（如 Google Search），请主动检索「<游戏原名> 中文译名」，优先采用豆瓣游戏、Steam、Bangumi 或国内玩家社区普遍认可的通用中文译名（例如 Fallen / Brand New World -> 堕落 / 崭新世界，Winter Memories -> 冬日狂想曲）。\n"
+        "2. 若无现成公认译名，请将日文/英文原名准确、自然、信达雅地翻译为简洁的简体中文游戏标题（例如 Self Defense Dojo -> 防身术道场）。\n"
         "3. 输出必须包含中文汉字，不得原样返回纯英文或带日文假名的字符串，不要加书名号《》，不要附加社团名或版本号。\n"
         "4. 仅输出严格的 JSON 对象，格式为 {\"<id>\": \"<中文译名>\"}，不要输出任何解释。"
     )
     user_prompt = json.dumps(payload_lines, ensure_ascii=False)
+    search_cfg = {**cfg, "enable_web_search": True}
     text = call_llm(
-        cfg,
+        search_cfg,
         [
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": user_prompt},

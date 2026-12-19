@@ -119,15 +119,39 @@ class OpenAIAdapter(LLMAdapter):
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
 
     def chat_with_usage(self, messages):
+        base = self._base()
         body = {"model": self.model, "messages": messages, "temperature": self.temperature}
-        data = _http_json(
-            self._base() + "/chat/completions",
-            method="POST",
-            body=body,
-            headers=self._headers(),
-            timeout=self.timeout,
-            retries=self.retries,
-        )
+        search_patched = False
+        if self.cfg.get("enable_web_search"):
+            low_base = base.lower()
+            if "openrouter.ai" in low_base and not self.model.endswith(":online"):
+                body["model"] = f"{self.model}:online"
+                search_patched = True
+            elif "dashscope" in low_base or "aliyuncs.com" in low_base:
+                body["enable_search"] = True
+                search_patched = True
+        try:
+            data = _http_json(
+                base + "/chat/completions",
+                method="POST",
+                body=body,
+                headers=self._headers(),
+                timeout=self.timeout,
+                retries=self.retries,
+            )
+        except NonRetryableHTTP as e:
+            if search_patched and "HTTP 400" in str(e):
+                plain_body = {"model": self.model, "messages": messages, "temperature": self.temperature}
+                data = _http_json(
+                    base + "/chat/completions",
+                    method="POST",
+                    body=plain_body,
+                    headers=self._headers(),
+                    timeout=self.timeout,
+                    retries=self.retries,
+                )
+            else:
+                raise
         text = data["choices"][0]["message"].get("content") or ""
         u = data.get("usage") or {}
         cached = int(u.get("prompt_cache_hit_tokens") or (u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
@@ -240,7 +264,17 @@ class GeminiAdapter(LLMAdapter):
         }
         if sys_parts:
             payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(sys_parts)}]}
-        data = _http_json(url, method="POST", body=payload, headers=self._headers(), timeout=self.timeout, retries=self.retries)
+        use_search = bool(self.cfg.get("enable_web_search"))
+        if use_search:
+            payload["tools"] = [{"google_search": {}}]
+        try:
+            data = _http_json(url, method="POST", body=payload, headers=self._headers(), timeout=self.timeout, retries=self.retries)
+        except NonRetryableHTTP as e:
+            if use_search and "HTTP 400" in str(e):
+                payload.pop("tools", None)
+                data = _http_json(url, method="POST", body=payload, headers=self._headers(), timeout=self.timeout, retries=self.retries)
+            else:
+                raise
         cands = data.get("candidates") or []
         text = ""
         if cands:

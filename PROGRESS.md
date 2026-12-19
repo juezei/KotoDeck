@@ -74,9 +74,9 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
-### 2026-12-19 · 底层二进制真实作品版本号提取（UnityFS LZ4 `data.unity3d` / `globalgamemanagers` / 多引擎）
+### 2026-12-19 · 底层二进制真实作品版本号提取与大模型联网搜索（Google Search Grounding）查公认译名
 - 新增 `core/library/version_detector.py` 并接入 `game_inspector.py` 与 `ProjectVersionsSection.vue`：纯 Python 解压 UnityFS `data.unity3d`（LZ4 块）及 `globalgamemanagers` 提取 `PlayerSettings.bundleVersion`（如 `v1.1.0` vs `v1.0.5b`），兼容 Ren'Py `.rpy`/`.rpyc`、RPGM/Tyrano 配置与通用 EXE `ProductVersion`；多版本列表新增醒目 `vX.Y.Z` 胶囊徽章。
-- 加固 `is_real_chinese_title` 过滤 `【中英日韩】` 等括号语言标签伪中文名；`check.ps1 -Full -SkipNpmCi` 全绿（Python 192、Vitest 24、Playwright 2、Vue 构建、Cargo 检查）。
+- 大模型联网搜译名：`core/translation/llm.py` 与 `title_translator.py` 在查询中文译名时自动启用官方联网搜索能力（Gemini 原生 `tools: [{"google_search": {}}]`、OpenRouter `:online`、通义百炼 `enable_search: true`，不支持的中转站遇 HTTP 400 自动无感降级普通对话）；加固 `is_real_chinese_title` 过滤 `【中英日韩】` 伪中文标签；`check.ps1` 全绿（Python 193 单测全过）。
 
 ### 2026-12-19 · 游戏中文译名默认静默全自动补全、详情页全名称展示与设置页名称显示模式
 - 默认静默自动补全：去除首页冗余手动按钮，启动（`app.ts` `autoResolveMissingTitles`）与新游戏入库（`project_helpers.py` `ensure_auto_cover`）默认在后台静默清洗假中文名并按「本地配置 → Steam/DLsite/Bangumi/VNDB 公认译名 → AI 译名 → 免 Key 直译」自动补全所有游戏中文译名。

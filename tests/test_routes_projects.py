@@ -469,6 +469,25 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
             f.write(bytes(hdr))
         self.assertEqual(inspect_installation_details(g_new, "unity")["detected_version"], "1.1.0")
 
+    def test_gemini_google_search_grounding_and_fallback_for_titles(self):
+        from unittest.mock import patch
+        from core.translation.llm import GeminiAdapter, NonRetryableHTTP
+
+        calls = []
+
+        def fake_http_json(url, method="GET", body=None, headers=None, timeout=90, retries=5):
+            calls.append(dict(body or {}))
+            if "tools" in (body or {}):
+                raise NonRetryableHTTP("HTTP 400: google_search not supported on proxy")
+            return {"candidates": [{"content": {"parts": [{"text": '{"g1": "堕落 / 崭新世界"}'}]}}]}
+
+        ad = GeminiAdapter({"protocol": "gemini", "api_key": "fake-key", "model": "gemini-2.0-flash", "enable_web_search": True})
+        with patch("core.translation.llm._http_json", side_effect=fake_http_json):
+            out = ad.chat([{"role": "user", "content": "Fallen / Brand New World"}])
+        self.assertEqual(calls[0].get("tools"), [{"google_search": {}}])
+        self.assertNotIn("tools", calls[1])
+        self.assertIn("堕落 / 崭新世界", out)
+
 
 if __name__ == "__main__":
     unittest.main()
