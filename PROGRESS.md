@@ -74,6 +74,10 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-19 · 底层二进制真实作品版本号提取（UnityFS LZ4 `data.unity3d` / `globalgamemanagers` / 多引擎）
+- 新增 `core/library/version_detector.py` 并接入 `game_inspector.py` 与 `ProjectVersionsSection.vue`：纯 Python 解压 UnityFS `data.unity3d`（LZ4 块）及 `globalgamemanagers` 提取 `PlayerSettings.bundleVersion`（如 `v1.1.0` vs `v1.0.5b`），兼容 Ren'Py `.rpy`/`.rpyc`、RPGM/Tyrano 配置与通用 EXE `ProductVersion`；多版本列表新增醒目 `vX.Y.Z` 胶囊徽章。
+- 加固 `is_real_chinese_title` 过滤 `【中英日韩】` 等括号语言标签伪中文名；`check.ps1 -Full -SkipNpmCi` 全绿（Python 192、Vitest 24、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-19 · 游戏中文译名默认静默全自动补全、详情页全名称展示与设置页名称显示模式
 - 默认静默自动补全：去除首页冗余手动按钮，启动（`app.ts` `autoResolveMissingTitles`）与新游戏入库（`project_helpers.py` `ensure_auto_cover`）默认在后台静默清洗假中文名并按「本地配置 → Steam/DLsite/Bangumi/VNDB 公认译名 → AI 译名 → 免 Key 直译」自动补全所有游戏中文译名。
 - 突出中文与详情页全显示：游戏库卡片主标题醒目突出中文译名；`WorkbenchView.vue` 详情页顶部横幅大字突出主标题并完整并列展示中文名、日/英原名、目录名与开发商/社团。

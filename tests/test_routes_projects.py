@@ -329,8 +329,9 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         from core.library.game_inspector import is_real_chinese_title
         from core.project import Project, open_or_create_project
 
-        # 1. 真中文译名判定：拒绝纯英文与含日文假名的原名
+        # 1. 真中文译名判定：拒绝纯英文、带【中英日韩】标签的纯英文名与含日文假名的原名
         self.assertFalse(is_real_chinese_title("Fallen / Brand New World"))
+        self.assertFalse(is_real_chinese_title("【中英日韩】Fallen / Brand New World"))
         self.assertFalse(is_real_chinese_title("存在感薄い妹との簡単生活"))
         self.assertTrue(is_real_chinese_title("冬日狂想曲"))
         self.assertTrue(is_real_chinese_title("堕落：崭新世界"))
@@ -409,6 +410,64 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(Project("winter_mem_test").meta.get("original_title"), "Winter Memories")
         self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "堕落：崭新世界")
         self.assertEqual(Project("fallen_en_test").meta.get("original_title"), "Fallen / Brand New World")
+
+    def test_unity_binary_bundle_version_from_ggm_and_unityfs_lz4(self):
+        import struct
+        from core.library.game_inspector import inspect_installation_details
+
+        def make_playersettings_payload(bundle_ver: str) -> bytes:
+            ver_b = bundle_ver.encode("ascii")
+            pad = b"\x00" * ((4 - (len(ver_b) % 4)) % 4)
+            return (
+                b"\x00" * 64
+                + b"public.app-category.games\x00\x00\x00"
+                + b"\x00" * 120
+                + struct.pack("<I", 3) + b"1.0\x00"
+                + struct.pack("<I", 3) + b"1.0\x00"
+                + struct.pack("<I", len(ver_b)) + ver_b + pad
+                + b"\x00" * 32
+            )
+
+        # 1. 未压缩 globalgamemanagers -> 提取 1.0.5b
+        g_old = os.path.join(self.tmp.name, "UnityOld")
+        d_old = os.path.join(g_old, "fallen_Data")
+        os.makedirs(d_old, exist_ok=True)
+        with open(os.path.join(d_old, "globalgamemanagers"), "wb") as f:
+            f.write(make_playersettings_payload("1.0.5b"))
+        self.assertEqual(inspect_installation_details(g_old, "unity")["detected_version"], "1.0.5b")
+
+        # 2. UnityFS LZ4 压缩 data.unity3d -> 纯 Python 解压提取 1.1.0
+        def lz4_literal_only(raw: bytes) -> bytes:
+            # 合法单块全字面量 LZ4 流（token 高 4 位=15 + 长度扩展字节 + 原始字节，无末尾 match）
+            n = len(raw)
+            out = bytearray([0xF0])
+            rem = n - 15
+            while rem >= 255:
+                out.append(255)
+                rem -= 255
+            out.append(rem)
+            out.extend(raw)
+            return bytes(out)
+
+        blk0_u = make_playersettings_payload("1.1.0")
+        blk0_c = lz4_literal_only(blk0_u)
+        info_u = b"\x00" * 16 + struct.pack(">I", 1) + struct.pack(">IIH", len(blk0_u), len(blk0_c), 0x03)
+        info_c = lz4_literal_only(info_u)
+        hdr = bytearray(b"UnityFS\x00" + struct.pack(">I", 9) + b"5.x.x\x006000.7.0f1\x00")
+        hdr.extend(struct.pack(">qIII", 0, len(info_c), len(info_u), 0x243))
+        while len(hdr) % 16 != 0:
+            hdr.append(0)
+        hdr.extend(info_c)
+        while len(hdr) % 16 != 0:
+            hdr.append(0)
+        hdr.extend(blk0_c)
+
+        g_new = os.path.join(self.tmp.name, "UnityNew")
+        d_new = os.path.join(g_new, "fallen_Data")
+        os.makedirs(d_new, exist_ok=True)
+        with open(os.path.join(d_new, "data.unity3d"), "wb") as f:
+            f.write(bytes(hdr))
+        self.assertEqual(inspect_installation_details(g_new, "unity")["detected_version"], "1.1.0")
 
 
 if __name__ == "__main__":

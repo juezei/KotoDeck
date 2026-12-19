@@ -19,6 +19,17 @@ const busy = ref(false)
 const editingId = ref('')
 const editingLabel = ref('')
 
+function formatInstallRestLabel(inst: InstallationItem): string {
+  if (inst.custom_label && inst.custom_label.trim()) return inst.custom_label.trim()
+  const parts: string[] = []
+  if (inst.edition) parts.push(inst.edition)
+  if (inst.build_date) parts.push(`构建 ${inst.build_date}`)
+  if (inst.source_hint) parts.push(inst.source_hint)
+  if (inst.platform) parts.push(inst.platform)
+  if (parts.length > 0) return parts.join(' · ')
+  return inst.version ? '' : inst.label || '默认版本'
+}
+
 function startEditLabel(inst: InstallationItem) {
   editingId.value = inst.id
   editingLabel.value = inst.custom_label || ''
@@ -173,8 +184,17 @@ async function handleRemoveInstall(inst: InstallationItem) {
           </div>
 
           <div v-else class="flex flex-wrap items-center gap-1.5">
-            <span class="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-              {{ formatInstallLabel(inst) }}
+            <span
+              v-if="inst.version"
+              class="rounded-md bg-indigo-500/15 px-2 py-0.5 font-mono text-xs font-bold text-indigo-600 dark:text-indigo-300"
+            >
+              v{{ inst.version.replace(/^v/i, '') }}
+            </span>
+            <span
+              v-if="formatInstallRestLabel(inst)"
+              class="text-xs font-semibold text-zinc-900 dark:text-zinc-100"
+            >
+              {{ formatInstallRestLabel(inst) }}
             </span>
             <span
               v-if="inst.id === project.active_installation_id"

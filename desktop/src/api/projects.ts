@@ -33,7 +33,7 @@ export function getProjectSubtitle(p: ProjectSummary, mode?: TitleDisplayMode): 
 export function formatInstallLabel(inst: InstallationItem): string {
   if (inst.custom_label && inst.custom_label.trim()) return inst.custom_label.trim()
   const parts: string[] = []
-  if (inst.version) parts.push(`v${inst.version}`)
+  if (inst.version) parts.push(`v${inst.version.replace(/^v/i, '')}`)
   if (inst.edition) parts.push(inst.edition)
   if (inst.build_date) parts.push(`构建 ${inst.build_date}`)
   if (inst.source_hint) parts.push(inst.source_hint)

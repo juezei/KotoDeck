@@ -9,6 +9,7 @@ import re
 import struct
 
 from core.library.name_parser import parse_release_name
+from core.library.version_detector import detect_binary_game_version
 
 _ZH_DIR_RE = re.compile(
     r"(?:官中|官方中文|简体|繁体|中文版|汉化|漢化|精翻|巴比伦|冷狐|桃子|schinese|tchinese|zh[-_]?(?:cn|hans|hant|tw)|chinese)",
@@ -21,7 +22,7 @@ _ZH_ASSET_RE = re.compile(
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")
 _HANZI_RE = re.compile(r"[\u4e00-\u9fff]")
 _TITLE_NOISE_TAG_RE = re.compile(
-    r"[\[(（【][^\]\)）】]*(?:官中|中文|汉化|漢化|精翻|机翻|步兵|无修|無修|dl|pc|win|steam|ver\.?\s*\d|v\s*\d|rj\d+|vj\d+|bj\d+|巴比伦|冷狐|桃子)[^\]\)）】]*[\])）】]",
+    r"[\[(（【][^\]\)）】]*(?:官中|中文|汉化|漢化|中英|中日|多语|精翻|机翻|步兵|无修|無修|dl|pc|win|steam|ver\.?\s*\d|v\s*\d|rj\d+|vj\d+|bj\d+|巴比伦|冷狐|桃子)[^\]\)）】]*[\])）】]",
     re.I,
 )
 # 日文汉字中极少高频成串出现、而在中文句子里高频出现的纯中文特征虚词/代词
@@ -33,11 +34,9 @@ _SKIP_EXE_PREFIXES = (
 
 
 def is_real_chinese_title(text: str) -> bool:
-    """判断标题是否为真正的中文标题（必须包含汉字，且不含日文平假名/片假名）。"""
-    s = str(text or "").strip()
-    if not s:
-        return False
-    if _KANA_RE.search(s):
+    """判断标题是否为真正的中文标题（剔除【中英日韩】/[官中]等标签后仍须包含汉字，且不含日文平假名/片假名）。"""
+    s = _TITLE_NOISE_TAG_RE.sub(" ", str(text or "")).strip()
+    if not s or _KANA_RE.search(s):
         return False
     return bool(_HANZI_RE.search(s))
 
@@ -313,8 +312,12 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
         cur = parent
 
     badges: list[str] = []
+    main_exe = _find_main_exe(norm_dir)
+    bin_ver = detect_binary_game_version(norm_dir, eng, main_exe=main_exe)
+    if bin_ver:
+        res["detected_version"] = bin_ver
 
-    # 2. 按引擎读取代码内部版本号、编译时间戳与体积指纹
+    # 2. 按引擎读取代码编译时间戳与体积指纹
     if eng == "unity":
         ga = os.path.join(norm_dir, "GameAssembly.dll")
         if os.path.isfile(ga):
@@ -347,16 +350,6 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
 
     elif eng == "renpy":
         gdir = os.path.join(norm_dir, "game")
-        opt = os.path.join(gdir, "options.rpy")
-        if os.path.isfile(opt):
-            try:
-                with open(opt, "r", encoding="utf-8", errors="ignore") as f:
-                    txt = f.read(16384)
-                m = re.search(r'config\.version\s*=\s*["\']([^"\']+)["\']', txt)
-                if m and not res["detected_version"]:
-                    res["detected_version"] = m.group(1).strip()
-            except OSError:
-                pass
         if os.path.isdir(gdir):
             rpa_size = 0
             latest_mtime = 0
@@ -377,17 +370,6 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
                 badges.append(f"RPA {rpa_size / (1024 * 1024):.0f}MB")
 
     elif eng.startswith("rpgmaker"):
-        for pj in (os.path.join(norm_dir, "package.json"), os.path.join(norm_dir, "www", "package.json")):
-            if os.path.isfile(pj):
-                try:
-                    with open(pj, "r", encoding="utf-8-sig", errors="ignore") as f:
-                        pkg = json.load(f)
-                    v = str(pkg.get("version") or "").strip()
-                    if v and v not in ("0.0.0", "1.0.0") and not res["detected_version"]:
-                        res["detected_version"] = v
-                except Exception:
-                    pass
-                break
         for sys_rel in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
             sp = os.path.join(norm_dir, sys_rel)
             if os.path.isfile(sp):
@@ -402,23 +384,9 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
                     pass
                 break
 
-    elif eng == "tyrano":
-        pj = os.path.join(norm_dir, "package.json")
-        if os.path.isfile(pj):
-            try:
-                with open(pj, "r", encoding="utf-8-sig", errors="ignore") as f:
-                    pkg = json.load(f)
-                v = str(pkg.get("version") or "").strip()
-                if v and not res["detected_version"]:
-                    res["detected_version"] = v
-            except Exception:
-                pass
-
     # 3. 通用兜底：读取主 .exe 编译时间戳或修改时间
-    if not res["build_ts"]:
-        main_exe = _find_main_exe(norm_dir)
-        if main_exe:
-            res["build_ts"] = read_pe_compile_timestamp(main_exe) or int(os.path.getmtime(main_exe))
+    if not res["build_ts"] and main_exe:
+        res["build_ts"] = read_pe_compile_timestamp(main_exe) or int(os.path.getmtime(main_exe))
 
     if res["build_ts"] > 0:
         res["build_date"] = datetime.datetime.fromtimestamp(res["build_ts"]).strftime("%Y-%m-%d")
