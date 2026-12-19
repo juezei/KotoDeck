@@ -1,8 +1,6 @@
-# 专项 F · KotoDeck 工程治理与长期维护
+# 专项 F · KotoDeck 工程治理与长期维护（立项计划归档）
 
-适用基线为 `v0.10.0-beta.3`、提交 `61a08c7`。本文是优先于下一批产品增强的开发计划，所有复选框均表示待验收。产品任务编号见[产品增强与开发交接](KotoDeck产品增强与开发交接.md)。
-
-> 本文保留立项时的基线和任务清单。实际实施进度与待实测项请以 [PROGRESS.md](../PROGRESS.md) 为准。
+> **【归档说明】** 本文档为专项 F（F1 ~ F15）立项时的原始任务书，**全部 15 项治理任务均已完成交付并纳入 `scripts/check.ps1` 日常门禁**。最新实施状态见 [PROGRESS.md](../../PROGRESS.md)。产品增强立项任务书见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](PLAN_PRODUCT_ENHANCEMENTS_ABC.md)。
 
 ## 1. 先从哪里开始
 
@@ -19,13 +17,13 @@
 
 ### 可直接交给第一个 Agent 的任务
 
-> 领取 F2。阅读 [CLAUDE.md](../CLAUDE.md)、[PROGRESS.md](../PROGRESS.md) 和 [CI 工作流](../.github/workflows/ci.yml)。先列出现有步骤与工具版本，再新增 `scripts/check.ps1` 并让 CI 复用。保留工具链安装、依赖准备和原有检查。用成功与故意失败的临时样本验证退出码。不要改业务逻辑、批量格式化源码或顺手拆文件。交付时列出命令、结果、未验证项及与原 CI 的差异。
+> 领取 F2。阅读 [CLAUDE.md](../../CLAUDE.md)、[PROGRESS.md](../../PROGRESS.md) 和 [CI 工作流](../../.github/workflows/ci.yml)。先列出现有步骤与工具版本，再新增 `scripts/check.ps1` 并让 CI 复用。保留工具链安装、依赖准备和原有检查。用成功与故意失败的临时样本验证退出码。不要改业务逻辑、批量格式化源码或顺手拆文件。交付时列出命令、结果、未验证项及与原 CI 的差异。
 
 ## 2. 已核对的仓库基线
 
-- 已有[架构决策](DECISIONS.md)、[界面蓝图](UI_DESIGN.md)、[项目规范](../CLAUDE.md)和进度表。根目录尚无已跟踪的 `AGENTS.md`。建议只维护一份规则正文，其他工具入口引用它。
-- [CI](../.github/workflows/ci.yml) 在 Windows 上运行 Ruff 关键错误检查、两份 JS Loader 语法检查、Python 编译与单测、Vue 类型检查与构建、Rust `cargo check`。当前用空 Sidecar 文件满足编译条件，真实后端启动需另测。
-- [发布流程](../.github/workflows/release.yml) 有 Python 测试。Node 与 Rust 已有锁文件，Python 的 Pillow、Ruff、PyInstaller 等仍按安装时版本解析。此前本地回归记录为 68 项通过，后续以当次结果为准。
+- 已有[架构决策](../DECISIONS.md)、[界面蓝图](../UI_DESIGN.md)、[项目规范](../../CLAUDE.md)和进度表。根目录尚无已跟踪的 `AGENTS.md`。建议只维护一份规则正文，其他工具入口引用它。
+- [CI](../../.github/workflows/ci.yml) 在 Windows 上运行 Ruff 关键错误检查、两份 JS Loader 语法检查、Python 编译与单测、Vue 类型检查与构建、Rust `cargo check`。当前用空 Sidecar 文件满足编译条件，真实后端启动需另测。
+- [发布流程](../../.github/workflows/release.yml) 有 Python 测试。Node 与 Rust 已有锁文件，Python 的 Pillow、Ruff、PyInstaller 等仍按安装时版本解析。此前本地回归记录为 68 项通过，后续以当次结果为准。
 - 基线统计覆盖 `core/`、`server/`、`adapters/`、`desktop/src/`、`desktop/src-tauri/src/` 下 Git 跟踪的 `.py`、`.ts`、`.vue`、`.rs` 源文件，共 115 个，5 个超过 500 行。数字用于规划，执行时重新生成。
 
 ## 3. P0 · 第一批，把规则变成可验证的工作流
@@ -75,7 +73,7 @@
 ### F6 · API 与任务契约
 
 - [ ] 从任务结果开始，在 `contracts/` 定义字段、嵌套、可选性、默认值、错误码、SSE 终态与兼容规则。用同一份样例验证 Python 响应与 Vue 读取结果，再逐步扩展项目、词库、存档和设置。优先复用现有 HTTP 架构。
-- [ ] 首个回归案例取自[自动流水线](../core/translation/pipeline.py)和[任务中心](../desktop/src/views/TasksView.vue)。`stages.translate.partial_failure` 为真时，两处界面均显示部分完成。覆盖取消、全失败、挂载失败与旧响应，新增破坏性字段变化须被检查发现。
+- [ ] 首个回归案例取自[自动流水线](../../core/translation/pipeline.py)和[任务中心](../../desktop/src/views/TasksView.vue)。`stages.translate.partial_failure` 为真时，两处界面均显示部分完成。覆盖取消、全失败、挂载失败与旧响应，新增破坏性字段变化须被检查发现。
 
 ### F7 · 引擎与翻译固定测试集
 
@@ -100,11 +98,11 @@
 
 | 基线文件 | 行数 | 可独立验证的职责 |
 |---|---:|---|
-| [saves.py](../core/library/saves.py) | 696 | 目录探测、快照、恢复、同步 |
-| [translator.py](../core/translation/translator.py) | 664 | 调度、上下文、批次执行、持久化 |
-| [image_ocr.py](../core/ocr/image_ocr.py) | 630 | 图片预处理、识别后端、结果处理 |
-| [project.py](../core/library/project.py) | 591 | 项目元数据、词库访问、统计 |
-| [identity.py](../core/library/identity.py) | 554 | 指纹、候选匹配、版本识别 |
+| [saves.py](../../core/library/saves.py) | 696 | 目录探测、快照、恢复、同步 |
+| [translator.py](../../core/translation/translator.py) | 664 | 调度、上下文、批次执行、持久化 |
+| [image_ocr.py](../../core/ocr/image_ocr.py) | 630 | 图片预处理、识别后端、结果处理 |
+| [project.py](../../core/library/project.py) | 591 | 项目元数据、词库访问、统计 |
+| [identity.py](../../core/library/identity.py) | 554 | 指纹、候选匹配、版本识别 |
 
 ## 6. 每项任务的交付记录
 

@@ -1,7 +1,7 @@
 # COMPATIBILITY_MATRIX.md — KotoDeck 引擎与真实游戏兼容性矩阵（F13）
 
 > 本文档维护各支持引擎与授权游戏副本的实测兼容性记录。
-> 遵循 [docs/KotoDeck工程治理与长期维护.md](KotoDeck工程治理与长期维护.md) F13 规范：**授权真实游戏副本必须存放在仓库外**（不入 Git）；尚未在真实桌面与游戏窗口中完成验收的维度统一填写 **`待验证`**，严禁杜撰结果。
+> 遵循 [docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md](archive/PLAN_ENGINEERING_GOVERNANCE_F.md) F13 规范：**授权真实游戏副本必须存放在仓库外**（不入 Git）；尚未在真实桌面与游戏窗口中完成验收的维度统一填写 **`待验证`**，严禁杜撰结果。
 
 ---
 

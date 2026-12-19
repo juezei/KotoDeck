@@ -1,6 +1,6 @@
-# PROGRESS_ARCHIVE.md — KotoDeck 历史阶段与早期迭代归档（v0.9.5 → v0.10.0-beta.3）
+# PROGRESS_ARCHIVE.md — KotoDeck 历史阶段与迭代归档（v0.9.5 → v0.10.0-beta.6）
 
-> 本文件归档已完成的历史开发阶段清单（Phase 0 ~ Phase 4、专项 A ~ E）及早期迭代日志，保持根目录 [PROGRESS.md](../PROGRESS.md) 精简聚焦。当前进行中的工程治理与后续计划请返回 [PROGRESS.md](../PROGRESS.md)。
+> 本文件归档已完成的历史开发阶段清单（Phase 0 ~ Phase 4、专项 A ~ E）及早期迭代日志，保持根目录 [PROGRESS.md](../../PROGRESS.md) 精简聚焦。当前进行中的工程治理与后续计划请返回 [PROGRESS.md](../../PROGRESS.md)。
 
 ---
 
@@ -13,7 +13,7 @@
 - [x] 建立 `docs/DECISIONS.md`（架构决策记录 ADR）
 - [x] 建立 `docs/UI_DESIGN.md`（桌面端界面布局与交互蓝图）
 - [x] 为当前代码打上 Git Tag `v0.9.5-legacy` 留档
-- [x] 更新 `BLUEPRINT.md` 中桌面端章节，与 Tauri 2 + Vue 3 架构对齐
+- [x] 更新 `[BLUEPRINT_INITIAL.md](BLUEPRINT_INITIAL.md)` 中桌面端章节，与 Tauri 2 + Vue 3 架构对齐
 - [ ] 准备独立测试沙盒目录（不入 Git），放入最小 RPG Maker 与 Unity 测试样本（已并入专项 F7 引擎与翻译固定测试集）
 
 ### Phase 1：清理旧前端 & Python 后端纯 API 化瘦身（已完成）
@@ -77,6 +77,173 @@
 
 ### 专项 E：批量库治理与数据看板（已完成）
 - [x] 游戏库一键批量刮削中文译名与封面（`core/library/analytics.py` + `server/routes_library.py` + `BatchScrapeModal.vue`，接入统一后台任务与 SSE 进度/取消，仅补全缺失字段不覆盖人工数据）+ 游玩时长排行榜、状态/引擎分布与年度游玩热力图（`process_manager.py` 按日记录 `play_daily` + `LibraryStatsModal.vue`，68/68 测试全通过）。
+
+---
+
+## 中期迭代日志（2026-12-16 ~ 2026-12-17，专项 F1~F15 & 产品增强 A1~D2）
+
+### 2026-12-17 · 版本升级至 0.10.0-beta.6（纳入 A2 离线导入保护与 C2 存档完整替换修复）
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.6` 并完成发版前全量检查（暂未创建或推送标签）。
+
+### 2026-12-17 · C2 存档完整替换防误删修复（P0-02 / P0-03）
+- 新增 `core/library/save_restore_plan.py` 统一按文件系统大小写规则（`os.path.normcase`）计算新增/覆盖/删除清单并生成完整替换 `preview_token`，修复 Windows 大小写差异（如 `Slot1.save` vs `slot1.save`）导致的恢复后误删，以及预览后或备份期间新增存档被未经确认删除的问题。
+- 接入 `save_restore.py`（预览/执行/备份后写入前三次校验，备份后失效保留 `safety_backup` 抛出 `SaveRestoreError`）、`saves.py`、`routes_saves.py`、`desktop/src/api/system.ts` 与 `SavesView.vue`（旧后端缺 `preview_token` 时拦截完整替换），补充后端与前端回归测试。
+
+### 2026-12-17 · A2 精修包离线导入保护
+- `dict_import.py` 在导入日志中一并保护项目设置和词库，`ExistingTranslationPanel.vue` 收到 `pack_only` 确认后才自动挂载。
+- `check.ps1 -Full -SkipNpmCi` 通过（Python 179、前端 21、Vue 构建、Rust 检查），覆盖写入失败回滚及旧后端响应。真实游戏漏句仍待实测。
+
+### 2026-12-17 · `v0.10.0-beta.5` 正式发布（GitHub Pre-release）与 D1 四引擎沙盒验收
+- 修复 `tests/test_a4_upgrade_diff_and_inheritance.py` 异步升级任务竞态并隔离 `SETTINGS_PATH`（Commit `09af5b3`），CI `50042517510` 全绿。
+- 推送 `v0.10.0-beta.5` 标签触发 `Release KotoDeck`（Run `50043394360`）全流程通过（含 `beta.4 -> beta.5` 真实 NSIS 覆盖升级/卸载数据保留门禁），已发布 GitHub Pre-release 并下载 `KotoDeck_0.10.0-beta.5_x64-setup.exe`（23.67 MB，SHA-256 校验一致）至 `D:\KotoDeck`。
+- 补充完成仓库外真实副本的 **RPG Maker MV** 与 **Unity IL2CPP** 沙盒卸载零残留验收并脱敏回填至 `docs/COMPATIBILITY_MATRIX.md`（Commit `df4bff7`）；至此 Ren'Py 8.x `.rpa`、RPG Maker MV、RPG Maker MZ、Unity IL2CPP 四个主力场景沙盒校验均已通过。
+
+### 2026-12-17 · 版本升级至 0.10.0-beta.5（纳入 Ren'Py `.rpa` Pickle v5 修复）
+- 纳入 Commit `d5ae23d` 的 Ren'Py `rpyc_reader.py` 修复（支持 Pickle v5 `defaultdict`、`OrderedDict`、`RevertableDict/List/Set` 与 `PyExpr`，并完成外部 Ren'Py 8.x `.rpa` 与 RPG Maker MZ 真实副本沙盒卸载零残留校验）。
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.5` 并完成发版前检查（暂未创建或推送标签）。
+
+### 2026-12-17 · `v0.10.0-beta.4` 正式发布（GitHub Pre-release）
+- 修复 `scripts/verify_release.py` 中 `_assert_user_data_preserved()` 对 `meta.json` 的校验逻辑（兼容桌面端启动时正常的 schema v2 迁移与缩进重写，仍严格拦截文件丢失、非法 JSON 与字段篡改），补充单测至 `tests/test_release_verification.py`（Commit `a31ac36`）。
+- 推送 `v0.10.0-beta.4` 标签触发 `Release KotoDeck`（Run `50021276805`）全流程通过（含 Sidecar 校验与真实 NSIS `beta.3 -> beta.4` 覆盖升级/卸载保留用户数据门禁），已发布 GitHub Pre-release 并下载 `KotoDeck_0.10.0-beta.4_x64-setup.exe`（23.66 MB，SHA-256 校验一致）完成本机 `C:\software\KotoDeck` 安装。
+
+### 2026-12-17 · 版本升级至 0.10.0-beta.4 与 CI Windows 短路径修复
+- 修复 `tests/test_engineering_governance.py` 中 `test_kotodeck_projects_dir_env_overrides_default_in_subprocess` 在 GitHub Actions `windows-latest` 上的 8.3 短路径断言不一致问题（统一 `.resolve()` 后比较）。
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 共 6 处版本号升级至 `0.10.0-beta.4`（暂不创建或推送标签）。
+
+### 2026-12-17 · D2 局内 OCR 增强（区域记忆、连续稳定帧、失焦暂停、缓存、双语历史与校对回写）
+- 新增 `core/ocr/live_ocr.py` 与 `server/routes_live_ocr.py`（`/api/projects/{id}/ocr-{regions,tick,history,correct}`），扩展 `core/ocr/screen_ocr.py`（`pick_screen_box`、`capture_screen_box`、`is_project_window_focused`）；实现按游戏持久化识别区域、dHash 稳定帧过滤打字机动画、静止画面与文本去重、缓存零模型命中、窗口失焦自动暂停、去重历史搜索及局内校对锁定回写。
+- 前端新增 `desktop/src/api/liveOcr.ts` 与 `LiveOcrOverlayPanel.vue` 并挂入 `OverlayApp.vue`「连续 OCR」页签；通过 175 项 Python 单测、20 项 Vitest、Ruff、文件规模（188 文件）、架构边界（124 文件）与前端构建。未在真实游戏窗口前台/后台切换与高帧率打字机动画下实机录屏验证。
+
+### 2026-12-17 · C4 游戏健康检查、安全修复入口与脱敏诊断导出
+- 新增 `core/runtime/{health_check,health_repair}.py` 与 `server/routes_health.py`（`/api/projects/{id}/health`、`health-repair`、`health-export`），覆盖主程序、版本、挂载依赖、残留（对齐 `00_nexttrans_loader.rpy`）、字体与备份 6 项只读检查，支持 6 种自动修复动作、导航修复入口与脱敏诊断包导出。
+- 前端新增 `desktop/src/api/health.ts` 与 `ProjectHealthModal.vue` 并挂入 `WorkbenchView.vue`；通过 172 项 Python 单测、19 项 Vitest、Ruff、文件规模（184 文件）、架构边界（122 文件）与前端构建。未在真实多引擎商业游戏目录下实机执行修复与挂载校验。
+
+### 2026-12-17 · C3 游戏库与启动（智能集合、批量整理、目录迁移、启动参数、原版启动与存档时间线）
+- 新增 `core/library/collections.py` 与 `core/runtime/launch_service.py`，实现内置+自定义智能集合、批量整理、运行中拦截的目录迁移（`relocate`/`move`）、每游戏启动参数、原版启动（临时卸载并在退出后自动恢复挂载）、单游戏退出自动备份与精确同秒排序的存档时间线；接入 `/api/library/{collections,batch-organize,migrate-dir}` 与 `/api/saves/timeline`。
+- 前端新增 `desktop/src/api/libraryOrg.ts`、`LibraryCollectionsBar.vue`、`ProjectLaunchOptionsSection.vue` 与 `SaveTimelineList.vue`，并挂入 `LibraryView.vue`、`ProjectInfoModal.vue`、`WorkbenchView.vue` 与 `SavesView.vue`；通过 169 项 Python 单测、18 项 Vitest、Ruff、文件规模（179 文件）、架构边界（119 文件）与前端构建。未在真实游戏进程中实测原版启动与退出自动恢复挂载。
+
+### 2026-12-17 · B4 翻译记忆分层复用与版本历史
+- 新增 `core/library/translation_memory.py`（`project → series → global` 三层 SQLite 记忆库，短句与多义词强制返回场景/来源候选确认）与 `core/library/version_history.py`（项目独立 `history.db`，支持来源查询、版本差异对比、单句恢复/撤销与整批撤销），并在 `live-override` 自动记录历史与记忆。
+- 接入 `server/routes_memory.py`、`desktop/src/api/memoryHistory.ts`、`MemoryHistoryPanel.vue` 与 `TabDict.vue`（新增「记忆与历史」视图及行级历史入口）；通过 165 项 Python 单测、15 项 Vitest、Ruff、文件规模（173 文件）、架构边界（117 文件）与前端构建。未在数万条真实跨系列大型记忆库下压测。
+
+### 2026-12-17 · B3 翻译质量（角色语气、章节摘要、风格预设、多模型分工与独立校对）
+- 新增 `core/translation/{quality_presets,scene_summary,proofreader,quality_eval}.py` 与 `server/routes_quality.py`：提供 6 套风格预设、角色 `tone`/`pronoun`/`catchphrase` 注入、章节摘要持久化与 `chapter_summary` 上下文注入、多模型分工（剧情/UI/摘要/校对）、保护人工锁定的独立校对管线及固定样本对比评估（术语一致性、控制符错误、返工率、费用）。
+- 前端新增 `desktop/src/api/quality.ts` 与 `QualityControlsCard.vue`（挂入 `TabPipeline.vue`）；通过 162 项 Python 单测、14 项 Vitest、Ruff、文件规模（168 文件）、架构边界（114 文件）与前端构建。未连接真实付费模型执行在线质量对比。
+
+### 2026-12-17 · B2 预算控制、按模型定价、限流退避与队列持久化续传
+- 新增 `core/translation/budget.py`（自定义模型单价、预估与项目 `usage_ledger.json` 实际用量分离、`BudgetGuard` 预算暂停与 `RateLimitBackoff` 限流指数退避）与 `core/translation/task_queue.py`（脱敏队列持久化与重启中断恢复），接入 `translator.py`、`pipeline.py`、`settings_store.py` 与 `server/routes_queue.py`（`/api/queue`、`/api/queue/resume`、`/api/queue/remove`）。
+- 前端新增 `desktop/src/api/budgetQueue.ts` 与 `BudgetEstimateCard.vue`（挂入 `TabPipeline.vue` 自主翻译区），`TasksView.vue` 新增可续传队列面板；通过 158 项 Python 单测、13 项 Vitest、Ruff、文件规模（161 文件）、架构边界（109 文件）与前端构建。未在真实付费 API 429 限流下实测。
+
+### 2026-12-17 · A4 游戏更新与继承
+- 新增 `core/library/upgrade_diff.py` 与 `POST /api/projects/{id}/upgrade-preview`，在临时沙盒只读提取新版原文并展示可复用、新增、变更、失效、冲突五类差异及明细；改造 `upgrade_project_version()` 保留旧版本在 `installations` 列表且支持 `translate_only_added` 仅补译新增、关闭补译时免 API Key 升级；`launch` 路由支持按 `install_id` 直接启动旧版本。
+- 前端新增 `desktop/src/api/upgradeDiff.ts` 与 `UpgradeDiffPreview.vue`，并在 `ProjectInfoModal.vue` 与 `ProjectVersionsSection.vue` 接入差异预览和旧版本一键启动；通过 154 项 Python 单测、11 项 Vitest、Ruff、文件规模（156 文件）、架构边界（106 文件）与前端构建。未运行真实商业游戏双版本进程实测。
+
+### 2026-12-17 · A3 多套译文包管理
+- 新增 `core/library/translation_packs.py`、`CacheStore.apply_pack_entries`、`server/routes_packs.py`、`desktop/src/api/translationPacks.ts` 与 `TranslationPacksManager.vue`（挂入 `TabPipeline.vue`「使用已有翻译」区），支持保存多套外部精修包（JSON/zlib、`.ntpack`）与自翻快照，记录作者、来源、适配版本、SHA-256 摘要和启用状态；切换两个包时单事务清除上一包独有译文，完整保留用户个人修改（全局与上下文锁定）及 OCR 词条。
+- `tests/test_a3_translation_packs.py`（3 项）与 `desktop/tests/unit/translationPacks.test.ts`（1 项）及全量 151 项 Python 单测、9 项 Vitest、Ruff、文件规模（153 文件）、架构边界（105 文件）与前端构建全部通过。未在真实游戏内反复切换挂载实机验证。
+
+### 2026-12-17 · B0 桌面端可视化弹窗 UI 补齐
+- 在 `TabPipeline.vue` 自主翻译区新增「保留旧人名重译」入口，并新增 `PreserveNamesModal.vue` 与 `NameLocksManageSection.vue`：支持选择旧 JSON 只读提取多译名冲突/待补录候选、来源例句查看、批量确认与单独修改、显式解锁更名、译后冲突展示、默认关闭“沿用旧文风”与增量重译开关以及旧包快照切回。
+- 新增 `desktop/tests/unit/preserveNamesModal.test.ts`（2 项），Vitest（8 项）、Playwright（2 项）、`vue-tsc` + `vite build` 及文件规模检查（149 文件）全部通过。未在真实游戏与付费模型下实机联调。
+
+### 2026-12-17 · C2 存档恢复可回滚（第一批 P0 任务全部收口）
+- 新增 `core/library/save_restore.py` 并接入 `saves.py`、`routes_saves.py`、`desktop/src/api/system.ts` 与 `SavesView.vue`：校验压缩包结构/CRC 与临时/目标磁盘空间、在临时目录完整解压验证、预检目标文件占用与可写性，默认保留合并语义、完整替换前列明待删除文件并需确认，中途失败自动逆序回滚且保留可追溯安全备份。
+- `tests/test_c2_save_restore_rollback.py`（6 项）覆盖损坏压缩包、磁盘不足、文件占用、中途失败自动回滚、合并/完整替换与 HTTP 端到端路由；全量 148 项 Python 单测、6 项 Vitest、Ruff、文件规模（147 文件）、架构边界（103 文件）与前端构建全部通过。未在真实游戏运行锁文件下实机压测。
+
+### 2026-12-17 · C1 批量刮削防止混淆续作
+- 新增 `core/library/scrape_matcher.py` 与 `core/library/batch_scrape.py`，先按作品编号、原名、续作/FD/重制标识与开发商验证同一作品再补齐字段，疑似冲突标记 `needs_confirm` 交由用户确认，严格保留手工字段并记录批次快照支持一键撤销。
+- 接入 `server/routes_library.py`（`preview`/`apply`/`history`/`undo`）、`desktop/src/api/batchScrape.ts` 与 `BatchScrapeModal.vue`；通过 `tests/test_c1_batch_scrape_matching.py`（4 项）及全量 142 项 Python 单测、6 项 Vitest、Ruff、文件规模（146 文件）、架构边界（102 文件）与前端构建。未连接真实在线数据源实测。
+
+### 2026-12-17 · B1 自主翻译完成报告与失败重试
+- `translator.py` 补齐 `reused`/`translated`/`failed`/`skipped`/`all_failed`/`cancelled` 统计，`pipeline.py` 与 `routes_translate.py` 增加 `mount_on_partial_failure` 显式开关并在取消后阻止后续阶段启动。
+- 新增 `desktop/src/api/taskReport.ts` 与 `TaskReportSummary.vue`，在 `TabPipeline.vue` 与 `TasksView.vue` 一致展示复用/新增/失败/跳过/挂载状态及「仅重试失败项」「继续/重试挂载」操作；通过 138 项 Python 单测、6 项 Vitest、2 项 Playwright、`vue-tsc` 构建及文件规模/架构边界检查。未连接真实付费模型在线验证。
+
+### 2026-12-17 · B0 保留习惯译名，重新精翻全文
+- 复用 A1 `parse_dict_file` 只读底座，新增 `core/translation/{name_locks,name_enforcement,retranslate_preserve}.py`、`server/routes_name_locks.py` 与 `desktop/src/api/nameLocks.ts`；支持旧 JSON 译名候选/冲突提取、独立锁名跨版本持久化、译前 `locked_names` 注入与译后三通道一致性检出/定向重试（冲突写入 `name_conflicts.json` 绝不静默通过）、默认不沿用旧文风、增量范围重译与旧方案 `.ntpack` 快照切回。
+- `tests/test_b0_preserve_names.py`（6 项）及全量 136 项 Python 单测、Ruff、文件规模（141 文件）、架构边界（100 文件）、Vitest（4 项）与前端构建全部通过。未补充 B0 桌面弹窗 UI 与真实付费模型在线验证。
+
+### 2026-12-17 · A2 桌面端“使用已有翻译”
+- 工作台 `TabPipeline.vue` 并列展示“使用已有翻译”与“自主翻译”，新增 `ExistingTranslationPanel.vue`、`ExistingStatusBanner.vue`、`DictPreviewDetails.vue`，接入 Tauri v2 文件选择/拖放、A1 预览、409 过期自动重比对、挂载失败重试与快照回滚、三段独立状态及 Generic/Unity 提示。
+- 后端 `runtime_translator.py` 与 `routes_projects.py` 支持 `pack_only`（运行期漏句绝不自动请求模型）与 `display_verified` 持久化；通过 Vitest（4 项）、`vue-tsc` + `vite build`、文件规模、架构边界与 130 项 Python 回归。未实机测试真实游戏渲染。
+
+### 2026-12-17 · A1 现成词典匹配预览与安全导入
+- 新增 `core/library/dict_preview.py`（只读解析与零写入比对，供 A1/B0 共用）与 `core/library/dict_import.py`（过期重比对拦截、锁定与上下文人工修改保护、应用前 `.ntpack` 快照与原子回滚）；接入 `server/routes_translate.py` 路由及 `desktop/src/api/dictImport.ts`，保留 `names_only`/`polish_base` 自主翻译兼容。
+- `tests/test_dict_import_preview.py`（8 项）覆盖 BOM、换行、多引擎占位符、未提取提示、双口径比率、空包/错包/不同版本/重复导入、预览取消零写入、过期 409 重比对与回滚还原；下一步推进 A2 桌面入口或 B0。
+
+### 2026-12-16 · 早期工程治理复验 R1～R9
+- 导入与恢复按项目串行，先校验整组备份。补迁旧元数据，区分合并、覆盖合并和确认后完整恢复，恢复前生成可撤销备份。
+- 升级结果覆盖嵌套失败，增加 v1 契约基线和架构子包导入检查。校正源码导航，纳入两份规划文档。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过 121 项 Python、2 项组件与 2 项浏览器测试、Vue 构建和 Cargo 检查。未操作真实游戏或用户数据。
+
+
+### 2026-12-16 · F10、F12～F15 验收修复
+- F15 演练独立目录、诊断白名单和自定义备份库。F12 要求旧版与新版安装、文件版本、正常退出和卸载检查，CI 缺旧版安装包时阻止发布。
+- F13 核实实际原文数、Generic 与卸载差异。F14 拒绝缺失或异常指标。F10 补齐调用记录，变化率与人工返工率分开，后者需提供 reviewed_cache。
+- `check.ps1 -Full -SkipNpmCi` 通过 113 项 Python 和 3 项前端测试、Vue 构建、Cargo 检查。1 万和 10 万合成基准通过。未运行真实 NSIS、授权游戏或付费模型。
+
+### 2026-12-16 · F15 诊断日志、脱敏导出、空间统计与备份恢复演练
+- 新增 `core/runtime/diagnostics.py` 并在 `server/app.py` 与 `server/routes_system.py` 接入日志轮转、空间统计、只读备份清理影响预览、自动脱敏诊断包导出（排除 API Key、个人用户名路径与游戏正文）及隔离沙盒恢复演练；首轮检查触发 `ARCH-001` 拦截 `core -> server` 导入后已改由 `core` 独立脱敏实现。
+- `scripts/check.ps1` 通过全部 106 项 Python 单测、文件规模（129 文件）与架构边界（93 文件）检查。未连接前端界面触发诊断导出/预览按钮或执行真实破坏性删盘操作（仅只读预览与临时沙盒演练）。
+
+### 2026-12-16 · F14 性能基准与回归阈值
+- 新增 `scripts/benchmark_performance.py`、`scripts/perf_baseline.json` 与 `docs/PERFORMANCE_BASELINE.md`（接入 `AGENTS.md`），实测 1 万条与 10 万条词库导入、按需查询、增量任务切分与冷启动耗时及 `tracemalloc` 峰值堆内存并锁定回归阈值。
+- `scripts/check.ps1` 通过 103 项 Python 单测（含 1 万规模阈值回归校验）。10 万规模完整压测已在独立命令实测通过，日常单测仅跑 1 万规模控制耗时。
+
+### 2026-12-16 · F13 兼容性矩阵与仓库外沙盒验收框架
+- 建立 `docs/COMPATIBILITY_MATRIX.md` 与 `scripts/compat_matrix.py`（接入 `AGENTS.md`），规范仓库外授权游戏副本的识别/提取/挂载/卸载哈希还原检查及兼容性台账校验，未实测项统一标注 `待验证`。
+- `scripts/check.ps1` 通过 101 项 Python 单测。真实商业/同人游戏窗口渲染与原生存档读写待仓库外授权副本逐步补测。
+
+### 2026-12-16 · F12 发布验收门禁与进程树清理
+- 新增 `scripts/verify_release.py` 并接入 `.github/workflows/release.yml`，校验真实 Sidecar 启动/心跳/鉴权、进程树退出与端口释放、安装/原地升级/卸载后 `projects/` 用户数据保留，失败时输出 JSON 诊断报告并阻止发布；加固 `desktop/src-tauri/src/lib.rs` 退出时 Windows 进程树清理。
+- 本机真实 `kotodeck-server` Sidecar（`20.9 MB`）、`scripts/check.ps1`（98 项单测）与 `cargo check --locked` 全部通过。未在无守护桌面会话下运行真实 NSIS `setup.exe` 安装包。
+
+### 2026-12-16 · F10 提示词版本化与离线质量评估
+- 新增 `core/translation/prompt_registry.py`，为翻译/人设/术语/精翻/校对提示词建立版本号与摘要，每次翻译记录模型、参数、提示词与术语表版本到 `prompt_runs.json`，并提供固定样本人名、控制符、返工率与估算费用对比评估。
+- `scripts/check.ps1` 通过 95 项 Python 单测、文件规模（128 文件）与架构边界（92 文件）检查。未连接真实付费模型执行在线基准。
+
+### 2026-12-16 · F11 历史模块拆分
+- 分离作品指纹、安装版本、词库、存档、OCR 和翻译调度等职责，保留原函数体与旧导入路径。127 个文件检查通过，架构历史豁免为零。
+- `check.ps1 -Full -SkipNpmCi` 通过 93 项 Python 测试、3 项前端测试、Vue 构建及 Cargo 检查。未验证真实游戏、原生交互及安装包。
+
+
+### 2026-12-16 · F9 依赖与版本一致性
+- 清洁 Python venv 安装 9 个固定版本，`pip check` 与 `check.ps1 -Full` 通过。统一后端与桌面预发布版本，新增两端清单与锁文件版本回归。未生成安装包。
+### 2026-12-16 · F8 桌面交互回归
+- `check.ps1 -Full -SkipNpmCi` 通过，覆盖升级失败重试、离线重连、扫盘入库预览、部分完成详情与取消。未覆盖原生对话框，MTool 导入预览待 A2 实现。
+
+### 2026-12-16 · F7 引擎与翻译固定测试集
+- 检验提取、JSON 导入、重复挂载、卸载文件哈希及通用模式。修复 RPG Maker、TyranoScript、Unity 测试样本卸载后入口或配置文件出现差异的问题。
+- 修复日文人名和术语遇助词时提示缺失，覆盖换模型补译、旧译名质检、控制符、异常响应与场景锁定。完整 B0 产品功能仍待开发。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过 89 项测试、Vue 构建与 Cargo 检查。未运行真实游戏、付费模型或安装包。
+
+### 2026-12-16 · F6 任务契约
+- 自动流水线与桌面端对齐部分失败、挂载失败和历史响应。修复 Node 加载 Vite 环境变量及 CI 安装依赖顺序。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过 83 项测试（含 7 个共享样例）、Vue 构建及 Cargo 检查。下一步 F7。
+
+### [2026-12-16] 完成专项 F5（存储盘点、数据归属、版本化迁移与历史样本兼容验证）
+- **做了什么**：编写 `docs/DATA_MODEL.md`（全量存储盘点、长期标识、五类数据归属与读写/删除矩阵）；新增 `core/library/storage_migration.py` 并接入 `cache_store.py`、`catalog.py`、`project.py`、`packaging.py`、`rules.py`（实现 SQLite `PRAGMA user_version` / JSON `schema_version` / `.ntpack` `format_version` 版本校验、高版本停写 `HigherVersionDataError`、升级前一致性备份、分步回滚与跨介质崩溃恢复 `CrossMediaJournal`）；沉淀 `tests/fixtures/legacy/`（`v095_project` 与 `v095_sample.ntpack`）与 `tests/test_storage_migration_and_ownership.py`（79/79 单测全绿，同步下调 `project.py` 基线 591→587）。
+- **核心改动文件**：`docs/DATA_MODEL.md`、`core/library/{storage_migration,cache_store,catalog,project,packaging}.py`、`core/translation/rules.py`、`scripts/file_size_baseline.json`、`AGENTS.md`、`tests/fixtures/legacy/*`、`tests/test_storage_migration_and_ownership.py`、`PROGRESS.md`。
+- **下一步**：实施 **F6（API 与任务契约）**。
+
+### [2026-12-16] 完成专项 F4（多 Agent 协作、环境隔离与五级验收规范）
+- **做了什么**：编写 `docs/COLLABORATION.md`（一任务一分支/worktree 规范、高冲突重叠文件单一整合者、环境与端口隔离矩阵、不可隔离串行实机场景、五级交付门禁与 Diff 审查清单）与 `docs/TASK_CARD_TEMPLATE.md`；在 `core/common.py` 与 `run_server.py` 新增 `KOTODECK_PROJECTS_DIR` / `--data-dir` 隔离支持并新增 `TestDataDirIsolation` 单测（74/74 通过），完成临时双 worktree 并行开发、审查、合并与回归演练。
+- **核心改动文件**：`docs/COLLABORATION.md`、`docs/TASK_CARD_TEMPLATE.md`、`core/common.py`、`run_server.py`、`AGENTS.md`、`tests/test_engineering_governance.py`、`PROGRESS.md`。
+- **下一步**：实施 **F5（数据归属与可恢复迁移）**。
+
+### [2026-12-16] 完成专项 F1（规范入口 `AGENTS.md`、架构边界 `docs/ARCHITECTURE.md` 与历史进度归档）
+- **做了什么**：建立根目录 `AGENTS.md`（唯一简短导航入口与各模块局部约束）、编写 `docs/ARCHITECTURE.md`（七层职责、依赖规则矩阵及“JSON 导入 → 词库 → 挂载”全链路源码与测试索引）、将 Phase 0 ~ 专项 E 历史清单及早期日志归档至 `docs/PROGRESS_ARCHIVE.md`；核验入口导航链路并跑通 `.\scripts\check.ps1`（73/73 单测全绿）。
+- **核心改动文件**：`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/PROGRESS_ARCHIVE.md`、`PROGRESS.md`。
+- **下一步**：实施 **F4（多 Agent 协作与验收）**。
+
+### [2026-12-16] 完成专项 F3（文件规模与依赖边界自动化检查）
+- **做了什么**：新增 `scripts/file_size_baseline.json`（锁定 5 个 F11 历史超限文件基线，无自动重写）、`scripts/check_file_sizes.py`（`SIZE-001~004` 新文件超 500 拦截、历史文件增长拦截、缩小手动下调棘轮、例外字段校验）、`scripts/check_architecture.py`（AST 校验绝对/相对导入 `ARCH-001~004` 边界及 4 处历史 `core -> adapters.<engine>` 例外与动态导入提示），接入 `scripts/check.ps1` 并新增 `tests/test_engineering_governance.py`（73/73 测试全绿，CLI 违规退出码实测通过）。
+- **核心改动文件**：`scripts/{file_size_baseline.json,check_file_sizes.py,check_architecture.py,check.ps1}`、`tests/test_engineering_governance.py`、`PROGRESS.md`。
+- **下一步**：实施 **F1（规范入口 `AGENTS.md` 与架构地图 `docs/ARCHITECTURE.md`）**。
+
+### [2026-12-16] 完成专项 F2（统一本地与 CI 检查入口 `scripts/check.ps1`）
+- **做了什么**：新增 `scripts/check.ps1`（支持任意工作目录定位仓库、PowerShell 5.1+/7+、缺失工具提示与非零退出、`-Full` 前端与 Cargo 检查、安全占位 Sidecar 仅清理自建文件）；`.github/workflows/ci.yml` 统一调用 `./scripts/check.ps1 -Full`；`.github/workflows/release.yml` 增加非空真实 Sidecar 门禁。完成缺工具、正常默认、`-Full -SkipNpmCi` 保留真实 Sidecar、模拟失败用例、缺失 Sidecar 占位与清理 5 项实测。
+- **核心改动文件**：`scripts/check.ps1`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`、`PROGRESS.md`。
+- **下一步**：实施 **F3（文件规模和依赖边界检查）**。
 
 ---
 

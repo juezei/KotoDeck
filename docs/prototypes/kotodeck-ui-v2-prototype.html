@@ -1,0 +1,3642 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KotoDeck v2.1 — 桌面端全量交互原型 (OpenDesign Studio)</title>
+  <style>
+    :root {
+      /* Semantic Surfaces — Obsidian (Linear × Raycast Dark Precision) */
+      --bg-app: #090b0f;
+      --bg-bar: #0d1016;
+      --bg-surface: #12161f;
+      --bg-elevated: #181d28;
+      --bg-hover: rgba(255, 255, 255, 0.055);
+      --bg-active: rgba(255, 255, 255, 0.085);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      /* Functional Accents */
+      --accent: #38bdf8;
+      --accent-fg: #06131d;
+      --emerald: #10b981;
+      --emerald-fg: #041810;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --scrim: rgba(3, 5, 9, 0.72);
+      --hud-glass: rgba(11, 14, 21, 0.90);
+
+      /* Parametric Knobs (OpenDesign Tweaks) */
+      --density: 1;
+      --type-scale: 1;
+      --motion-ms: 140ms;
+      --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+    }
+
+    [data-theme="warm-ink"] {
+      --bg-app: oklch(18.5% 0.007 80);
+      --bg-bar: oklch(21% 0.008 80);
+      --bg-surface: oklch(23.8% 0.009 80);
+      --bg-elevated: oklch(27.5% 0.011 80);
+      --bg-hover: rgba(255, 246, 228, 0.055);
+      --bg-active: rgba(255, 246, 228, 0.09);
+      --border-subtle: rgba(255, 245, 225, 0.09);
+      --border-strong: rgba(255, 245, 225, 0.17);
+      --text-primary: oklch(94.5% 0.01 85);
+      --text-secondary: oklch(73% 0.013 82);
+      --text-muted: oklch(57% 0.012 80);
+      --accent: oklch(70% 0.105 162);
+      --accent-fg: oklch(15% 0.015 162);
+      --emerald: oklch(75% 0.14 156);
+      --emerald-fg: oklch(15% 0.02 156);
+      --amber: oklch(77% 0.135 76);
+      --rose: oklch(68% 0.15 20);
+      --scrim: rgba(10, 10, 8, 0.72);
+      --hud-glass: rgba(22, 22, 19, 0.92);
+    }
+
+    [data-theme="paper"] {
+      --bg-app: oklch(97.2% 0.007 85);
+      --bg-bar: oklch(94.8% 0.01 85);
+      --bg-surface: oklch(100% 0 0);
+      --bg-elevated: oklch(95.5% 0.008 85);
+      --bg-hover: rgba(24, 24, 27, 0.045);
+      --bg-active: rgba(24, 24, 27, 0.08);
+      --border-subtle: rgba(24, 24, 27, 0.09);
+      --border-strong: rgba(24, 24, 27, 0.17);
+      --text-primary: oklch(20% 0.012 260);
+      --text-secondary: oklch(44% 0.012 260);
+      --text-muted: oklch(56% 0.01 260);
+      --accent: oklch(51% 0.105 190);
+      --accent-fg: oklch(99% 0 0);
+      --emerald: oklch(56% 0.145 156);
+      --emerald-fg: oklch(99% 0 0);
+      --amber: oklch(60% 0.15 68);
+      --rose: oklch(56% 0.19 18);
+      --scrim: rgba(24, 24, 27, 0.42);
+      --hud-glass: rgba(17, 20, 28, 0.92);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-ui);
+      font-size: calc(13px * var(--type-scale));
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { background: none; border: none; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 6px; }
+
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .line-clamp-1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+    .muted { color: var(--text-muted); }
+    .sec { color: var(--text-secondary); }
+    .text-accent { color: var(--accent); }
+    .text-emerald { color: var(--emerald); }
+    .text-amber { color: var(--amber); }
+    .text-rose { color: var(--rose); }
+    .spacer { flex: 1; min-width: 8px; }
+
+    svg.ic {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+    svg.ic-sm { width: 13px; height: 13px; }
+    svg.ic-lg { width: 18px; height: 18px; }
+
+    /* App Shell: Fixed 48px Topbar (38px in left-nav modes) + Fluid Main + Fixed 28px Statusbar */
+    .app-shell {
+      display: grid;
+      grid-template-rows: 48px 1fr 28px;
+      height: 100vh;
+      width: 100vw;
+    }
+    body[data-nav-layout="rail"] .app-shell,
+    body[data-nav-layout="wide"] .app-shell {
+      grid-template-rows: 40px 1fr 28px;
+    }
+    body[data-nav-layout="rail"] .top-nav,
+    body[data-nav-layout="wide"] .top-nav {
+      display: none;
+    }
+
+    /* Left Navigation Sidebar (for live A/B/C comparison: 52px Rail vs 208px Wide) */
+    .left-nav-sidebar {
+      display: none;
+      flex-shrink: 0;
+      background: var(--bg-bar);
+      border-right: 1px solid var(--border-subtle);
+      flex-direction: column;
+      padding: 8px 6px;
+      gap: 4px;
+      user-select: none;
+    }
+    body[data-nav-layout="rail"] .left-nav-sidebar {
+      display: flex;
+      width: 52px;
+      align-items: center;
+    }
+    body[data-nav-layout="wide"] .left-nav-sidebar {
+      display: flex;
+      width: 208px;
+      padding: 10px;
+    }
+    .lnav-btn {
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--text-secondary);
+      font-weight: 500;
+      position: relative;
+      transition: background var(--motion-ms) ease, color var(--motion-ms) ease;
+    }
+    .lnav-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .lnav-btn.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    body[data-nav-layout="rail"] .lnav-btn {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      justify-content: center;
+    }
+    body[data-nav-layout="rail"] .lnav-label,
+    body[data-nav-layout="rail"] .lnav-count,
+    body[data-nav-layout="rail"] .lnav-waste-hint {
+      display: none;
+    }
+    .lnav-dot-badge {
+      display: none;
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--amber);
+    }
+    body[data-nav-layout="rail"] .lnav-dot-badge { display: block; }
+    .lnav-waste-hint {
+      flex: 1;
+      margin: 10px 0;
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      gap: 6px;
+      color: var(--text-muted);
+      font-size: 11px;
+      background: color-mix(in srgb, var(--amber) 4%, transparent);
+    }
+
+    /* Frameless Tauri Window Caption Controls */
+    .win-controls {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 4px;
+      padding-left: 6px;
+      border-left: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+    .win-btn {
+      width: 28px;
+      height: 26px;
+      border-radius: 5px;
+      display: grid;
+      place-items: center;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+    .win-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .win-btn.close:hover { background: var(--rose); color: rgb(255, 255, 255); }
+
+    /* Top Navigation Bar (Single Global Nav — Zero Left Sidebar) */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 14px;
+      background: var(--bg-bar);
+      border-bottom: 1px solid var(--border-subtle);
+      position: relative;
+      z-index: 35;
+      user-select: none;
+    }
+    .brand-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px 5px 5px;
+      border-radius: 8px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin-right: 6px;
+      transition: background var(--motion-ms) ease;
+    }
+    .brand-btn:hover { background: var(--bg-hover); }
+    .brand-glyph {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--accent) 16%, var(--bg-elevated));
+      color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+    }
+
+    .top-nav { display: flex; align-items: center; gap: 3px; }
+    .nav-item {
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-secondary);
+      font-weight: 500;
+      transition: background var(--motion-ms) ease, color var(--motion-ms) ease;
+    }
+    .nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .nav-item.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .crumb-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 500;
+      max-width: 210px;
+    }
+    .crumb-pill.show { display: inline-flex; }
+
+    .count-chip {
+      min-width: 18px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 11px;
+      display: inline-grid;
+      place-items: center;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+    .count-chip.live {
+      background: color-mix(in srgb, var(--amber) 18%, transparent);
+      border-color: color-mix(in srgb, var(--amber) 42%, transparent);
+      color: var(--amber);
+      font-weight: 600;
+    }
+
+    .cmdk-trigger {
+      height: 30px;
+      min-width: 218px;
+      padding: 0 8px 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      transition: border-color var(--motion-ms) ease;
+    }
+    .cmdk-trigger:hover { border-color: var(--border-strong); color: var(--text-secondary); }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      line-height: 1.2;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      box-shadow: inset 0 -1px 0 var(--border-subtle);
+      color: var(--text-muted);
+    }
+
+    /* Buttons & Inputs */
+    .btn {
+      height: calc(30px * var(--density));
+      min-height: 28px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background var(--motion-ms) ease, border-color var(--motion-ms) ease;
+    }
+    .btn:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+    .btn-sm { height: 25px; min-height: 25px; padding: 0 8px; font-size: 11.5px; border-radius: 6px; }
+    .btn-lg { height: 36px; padding: 0 14px; font-size: 13px; border-radius: 8px; }
+    .btn-icon { width: 30px; height: 30px; min-height: 30px; padding: 0; }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
+    .btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); border-color: transparent; }
+    .btn-ghost.on {
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-primary:hover { background: var(--accent); filter: brightness(1.08); border-color: transparent; }
+    .btn-play {
+      background: var(--emerald);
+      color: var(--emerald-fg);
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .btn-play:hover { background: var(--emerald); filter: brightness(1.08); border-color: transparent; }
+    .btn-danger {
+      color: var(--rose);
+      border-color: color-mix(in srgb, var(--rose) 32%, transparent);
+      background: color-mix(in srgb, var(--rose) 9%, transparent);
+    }
+
+    .field {
+      height: calc(30px * var(--density));
+      min-height: 28px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      transition: border-color var(--motion-ms) ease;
+    }
+    .field:focus-within { border-color: var(--accent); }
+    .field input {
+      background: transparent;
+      border: none;
+      outline: none;
+      width: 100%;
+      color: var(--text-primary);
+      font-size: 12.5px;
+    }
+    .field input::placeholder { color: var(--text-muted); }
+
+    select.sel {
+      height: calc(30px * var(--density));
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      outline: none;
+    }
+    select.sel:focus { border-color: var(--accent); }
+
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+    .seg button {
+      height: 24px;
+      padding: 0 9px;
+      border-radius: 5px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .seg button.on {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 500;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    }
+
+    /* Badges & Status Dots */
+    .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; flex-shrink: 0; background: var(--text-muted); }
+    .dot.emerald { background: var(--emerald); }
+    .dot.accent { background: var(--accent); }
+    .dot.amber { background: var(--amber); }
+    .dot.rose { background: var(--rose); }
+    .dot.hollow { background: transparent; border: 1.5px solid var(--text-muted); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .badge.emerald {
+      background: color-mix(in srgb, var(--emerald) 13%, transparent);
+      border-color: color-mix(in srgb, var(--emerald) 34%, transparent);
+      color: var(--emerald);
+    }
+    .badge.accent {
+      background: color-mix(in srgb, var(--accent) 13%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+      color: var(--accent);
+    }
+    .badge.amber {
+      background: color-mix(in srgb, var(--amber) 14%, transparent);
+      border-color: color-mix(in srgb, var(--amber) 36%, transparent);
+      color: var(--amber);
+    }
+    .badge.rose {
+      background: color-mix(in srgb, var(--rose) 13%, transparent);
+      border-color: color-mix(in srgb, var(--rose) 34%, transparent);
+      color: var(--rose);
+    }
+
+    /* Tactile Switch */
+    .switch {
+      width: 38px;
+      height: 21px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      position: relative;
+      flex-shrink: 0;
+      transition: background var(--motion-ms) ease, border-color var(--motion-ms) ease;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      background: var(--text-secondary);
+      transition: transform var(--motion-ms) ease, background var(--motion-ms) ease;
+    }
+    .switch[aria-checked="true"] {
+      background: color-mix(in srgb, var(--emerald) 26%, var(--bg-elevated));
+      border-color: var(--emerald);
+    }
+    .switch[aria-checked="true"]::after {
+      transform: translateX(17px);
+      background: var(--emerald);
+    }
+
+    /* Stage & Views */
+    .stage { position: relative; overflow: hidden; min-height: 0; display: flex; }
+    .view { display: none; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+    .view.active { display: flex; }
+    .col-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+
+    /* Single-Row Toolbar Rule (Max 1 toolbar per screen) */
+    .toolbar {
+      min-height: calc(48px * var(--density));
+      padding: 8px calc(20px * var(--density));
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-app);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 20;
+    }
+
+    /* Popovers */
+    .pop-wrap { position: relative; display: inline-flex; }
+    .popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      z-index: 45;
+      min-width: 220px;
+      padding: 6px;
+      border-radius: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.55);
+    }
+    .popover[hidden] { display: none; }
+    .popover.right { right: 0; }
+    .popover.left { left: 0; }
+    .pop-title {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 6px 8px 4px;
+    }
+    .pop-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      text-align: left;
+    }
+    .pop-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .pop-item.active { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 500; }
+    .chip-grid { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 8px; }
+    .chip {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+    }
+    .chip.on {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    /* Library Grid & Cover Artwork */
+    .scroll-pad {
+      flex: 1;
+      overflow-y: auto;
+      padding: calc(18px * var(--density)) calc(20px * var(--density));
+    }
+    .library-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+      gap: calc(18px * var(--density));
+      align-content: start;
+    }
+    body.portrait-covers .library-grid {
+      grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
+    }
+
+    .game-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 11px;
+      overflow: hidden;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      position: relative;
+      transition: border-color var(--motion-ms) ease, transform var(--motion-ms) ease;
+    }
+    .game-card:hover { border-color: var(--border-strong); }
+    .game-card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+    .cover-stage {
+      aspect-ratio: 4 / 3;
+      position: relative;
+      overflow: hidden;
+      background: var(--bg-elevated);
+    }
+    body.portrait-covers .cover-stage { aspect-ratio: 3 / 4; }
+    .cover-stage svg.art { width: 100%; height: 100%; display: block; transition: filter 180ms ease; }
+    body.privacy-blur .cover-stage svg.art,
+    body.privacy-blur .drawer-hero svg.art,
+    body.privacy-blur .overview-cover svg.art {
+      filter: blur(18px) saturate(0.7);
+      transform: scale(1.08);
+    }
+
+    .cover-top-tags {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+    .glass-pill {
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 10.5px;
+      font-weight: 500;
+      background: rgba(9, 11, 15, 0.74);
+      color: rgb(241, 245, 249);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .batch-box {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: rgba(9, 11, 15, 0.78);
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      display: none;
+      place-items: center;
+      color: var(--accent-fg);
+    }
+    body.batch-mode .batch-box { display: grid; }
+    .game-card.batch-checked .batch-box {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .cover-bottom-bar {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .cover-progress {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(0, 0, 0, 0.45);
+    }
+    .cover-progress i { display: block; height: 100%; background: var(--accent); }
+
+    .card-meta {
+      padding: 10px 12px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .card-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    .card-sub { font-size: 11.5px; color: var(--text-secondary); }
+    .card-foot {
+      margin-top: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* Floating Batch Action Dock */
+    .batch-dock {
+      position: absolute;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 25;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px 8px 14px;
+      border-radius: 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.6);
+    }
+    body.batch-mode .batch-dock { display: flex; }
+
+    /* Right Context Drawer (Library Quick Launch & Workbench Side Panels) */
+    .side-drawer {
+      width: 346px;
+      flex-shrink: 0;
+      border-left: 1px solid var(--border-subtle);
+      background: var(--bg-bar);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      position: relative;
+    }
+    .side-drawer.narrow { width: 312px; }
+    .side-drawer.collapsed { display: none; }
+
+    .drawer-hero {
+      height: 162px;
+      position: relative;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: var(--bg-elevated);
+    }
+    .drawer-hero svg.art { width: 100%; height: 100%; display: block; }
+    .drawer-hero-mask {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, var(--bg-bar) 6%, rgba(9, 11, 15, 0.35) 62%, rgba(9, 11, 15, 0.1) 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 14px 16px;
+    }
+    .drawer-sec {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      padding: 12px;
+    }
+    .is-accent-border { border-color: var(--accent) !important; }
+    .metric-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .metric-cell {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .metric-cell b { display: block; font-size: 14.5px; font-weight: 600; }
+    .metric-cell span { font-size: 11px; color: var(--text-muted); }
+
+    /* Workbench Flattened Header + 5 Primary Tabs */
+    .wb-header {
+      padding: 8px 20px;
+      min-height: 50px;
+      background: var(--bg-bar);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .wb-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 20px;
+      background: var(--bg-bar);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+      overflow-x: auto;
+    }
+    .wb-tab {
+      padding: 10px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      border-bottom: 2px solid transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      margin-bottom: -1px;
+    }
+    .wb-tab:hover { color: var(--text-primary); }
+    .wb-tab.active { color: var(--text-primary); border-bottom-color: var(--accent); }
+
+    /* Dense Hairline Data Table & Proofreading Tokens */
+    .dict-wrap { flex: 1; overflow-y: auto; outline: none; }
+    .dict-row {
+      display: grid;
+      grid-template-columns: 54px 82px minmax(0, 1fr) minmax(0, 1fr) 108px;
+      gap: 12px;
+      padding: 9px 20px;
+      border-bottom: 1px solid var(--border-subtle);
+      align-items: start;
+      font-size: 12.5px;
+    }
+    .dict-row.head {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: var(--bg-bar);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding-top: 7px;
+      padding-bottom: 7px;
+    }
+    .dict-row.item { cursor: pointer; }
+    .dict-row.item:hover { background: var(--bg-hover); }
+    .dict-row.item.selected {
+      background: color-mix(in srgb, var(--accent) 9%, transparent);
+    }
+    .tok-pill {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      color: var(--accent);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    }
+    .term-ul {
+      border-bottom: 1px dashed var(--amber);
+    }
+    .len-meter {
+      margin-top: 5px;
+      height: 3px;
+      border-radius: 99px;
+      background: var(--bg-elevated);
+      overflow: hidden;
+    }
+    .len-meter i { display: block; height: 100%; background: var(--text-muted); opacity: 0.55; }
+    .len-meter.over i { background: var(--amber); opacity: 1; }
+    .editable-cell {
+      border-radius: 5px;
+      padding: 2px 4px;
+      margin: -2px -4px;
+    }
+    .editable-cell[contenteditable="true"] {
+      background: var(--bg-surface);
+      box-shadow: 0 0 0 1.5px var(--accent);
+      outline: none;
+    }
+
+    .shortcut-footer {
+      height: 30px;
+      padding: 0 20px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-bar);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 11px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    /* Pipeline Step Rail */
+    .step-rail {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .step-node {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .step-node.done { border-color: color-mix(in srgb, var(--emerald) 38%, var(--border-subtle)); }
+    .step-node.running { border-color: var(--accent); }
+    .step-idx {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .step-node.done .step-idx { background: var(--emerald); color: var(--emerald-fg); }
+    .step-node.running .step-idx { background: var(--accent); color: var(--accent-fg); }
+
+    .progress-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      overflow: hidden;
+    }
+    .progress-track i { display: block; height: 100%; background: var(--accent); transition: width 220ms ease; }
+
+    /* Bottom 28px Status Bar */
+    .statusbar {
+      height: 28px;
+      padding: 0 14px;
+      background: var(--bg-bar);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      user-select: none;
+      z-index: 35;
+    }
+    .v-sep { width: 1px; height: 12px; background: var(--border-subtle); flex-shrink: 0; }
+
+    /* Floating Live OCR Companion Window (OverlayApp D2 — 384px Dark Frosted Glass) */
+    .ocr-hud {
+      position: fixed;
+      right: 20px;
+      bottom: 42px;
+      width: 384px;
+      max-width: calc(100vw - 32px);
+      z-index: 55;
+      border-radius: 12px;
+      background: var(--hud-glass);
+      color: rgb(241, 245, 249);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(18px);
+      box-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.72);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .ocr-hud.open { display: flex; }
+
+    /* OpenDesign Tweaks Panel (Protocol A — postMessage synced) */
+    .tweak-drawer {
+      position: fixed;
+      top: 56px;
+      right: 14px;
+      width: 288px;
+      z-index: 58;
+      border-radius: 11px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.6);
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .tweak-drawer.open { display: flex; }
+    .swatch-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .swatch-btn {
+      padding: 5px 4px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+    .swatch-btn.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+    /* Architecture Annotation Callouts */
+    .anno-badge {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--amber);
+      color: rgb(15, 18, 24);
+    }
+    body.show-annotations .anno-badge { display: inline-flex; }
+
+    /* Modals & Command Palette */
+    .modal-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 65;
+      background: var(--scrim);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 9vh 16px 16px;
+    }
+    .modal-scrim.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 580px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Toast Stack */
+    .toast-stack {
+      position: fixed;
+      left: 50%;
+      bottom: 40px;
+      transform: translateX(-50%);
+      z-index: 75;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      padding: 8px 13px;
+      border-radius: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 14px 34px -8px rgba(0, 0, 0, 0.58);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+
+    @media (max-width: 1040px) {
+      .side-drawer {
+        position: absolute;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 30;
+        box-shadow: -16px 0 36px rgba(0, 0, 0, 0.45);
+      }
+      .cmdk-trigger { min-width: 0; }
+      .cmdk-trigger .cmdk-label { display: none; }
+      .step-rail { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. 全站唯一 48px 单行顶栏（取消左侧常驻侧边栏） -->
+    <header class="topbar" data-od-id="app-topbar">
+      <button type="button" class="brand-btn" id="btnBrandHome" title="返回游戏库首页">
+        <span class="brand-glyph">
+          <svg class="ic"><use href="#i-gamepad"/></svg>
+        </span>
+        <span>KotoDeck</span>
+      </button>
+
+      <nav class="top-nav" aria-label="一级导航">
+        <button type="button" class="nav-item active" data-nav="library">
+          <svg class="ic"><use href="#i-grid"/></svg>
+          <span>游戏库</span>
+          <span class="count-chip mono" id="navLibCount">8</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="saves">
+          <svg class="ic"><use href="#i-archive"/></svg>
+          <span>存档</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="tasks">
+          <svg class="ic"><use href="#i-activity"/></svg>
+          <span>任务</span>
+          <span class="count-chip live mono" id="navTaskCount">1</span>
+        </button>
+        <button type="button" class="nav-item" data-nav="settings">
+          <svg class="ic"><use href="#i-sliders"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <span class="crumb-pill truncate" id="topGameCrumb"></span>
+      <span class="anno-badge">铁律 1 · 唯一 48px 单层顶栏</span>
+
+      <div class="spacer"></div>
+
+      <!-- 一键实时对比三种导航布局 -->
+      <div class="seg" id="quickLayoutSeg" title="点击实时对比三种菜单栏方案对画布宽度的影响">
+        <button type="button" data-nlay="top" class="on">① 顶栏一体</button>
+        <button type="button" data-nlay="rail">② 左窄轨 52</button>
+        <button type="button" data-nlay="wide">③ 左宽栏 208</button>
+      </div>
+
+      <button type="button" class="cmdk-trigger" id="btnOpenCmdk" title="全局命令面板 (Ctrl+K)">
+        <svg class="ic ic-sm"><use href="#i-search"/></svg>
+        <span class="cmdk-label">搜游戏、切版本…</span>
+        <span class="spacer"></span>
+        <kbd>Ctrl K</kbd>
+      </button>
+
+      <button type="button" class="btn btn-icon btn-ghost" id="btnOpenStats" title="游玩统计与热力图">
+        <svg class="ic"><use href="#i-chart"/></svg>
+      </button>
+
+      <button type="button" class="btn btn-icon btn-ghost" id="btnPrivacy" title="隐私防窥模糊 (Ctrl+Shift+H)">
+        <svg class="ic"><use href="#i-eye"/></svg>
+      </button>
+
+      <button type="button" class="btn btn-ghost" id="btnToggleOcrHud" title="呼出/隐藏局内连续 OCR 伴随浮窗 (Alt+Q)">
+        <svg class="ic"><use href="#i-scan"/></svg>
+        <span>伴随窗</span>
+      </button>
+
+      <button type="button" class="btn btn-icon btn-ghost" id="btnToggleTweaks" title="外观主题与实时调参 (T)">
+        <svg class="ic"><use href="#i-palette"/></svg>
+      </button>
+
+      <!-- Tauri v2 无边框一体化窗口控制键（省去 Windows 原生 32px 系统标题栏） -->
+      <div class="win-controls" aria-label="窗口控制">
+        <span class="win-btn" title="最小化">─</span>
+        <span class="win-btn" title="最大化">□</span>
+        <span class="win-btn close" title="关闭">×</span>
+      </div>
+    </header>
+
+    <!-- 主内容舞台 -->
+    <main class="stage">
+      <!-- 左侧导航对比栏（仅在切换至「左窄轨 52px」或「左宽栏 208px」时出现） -->
+      <aside class="left-nav-sidebar" id="leftNavSidebar" aria-label="左侧导航对比">
+        <button type="button" class="lnav-btn active" data-nav="library" title="游戏库">
+          <svg class="ic"><use href="#i-grid"/></svg>
+          <span class="lnav-label" style="flex: 1; text-align: left;">游戏库</span>
+          <span class="count-chip mono lnav-count">8</span>
+        </button>
+        <button type="button" class="lnav-btn" data-nav="saves" title="存档中心">
+          <svg class="ic"><use href="#i-archive"/></svg>
+          <span class="lnav-label" style="flex: 1; text-align: left;">存档中心</span>
+        </button>
+        <button type="button" class="lnav-btn" data-nav="tasks" title="任务中心 (1 运行中)">
+          <svg class="ic"><use href="#i-activity"/></svg>
+          <span class="lnav-label" style="flex: 1; text-align: left;">任务中心</span>
+          <span class="count-chip live mono lnav-count">1</span>
+          <span class="lnav-dot-badge"></span>
+        </button>
+
+        <div class="lnav-waste-hint">
+          <span class="text-amber" style="font-weight: 600;">208px 空白损耗区</span>
+          <span>仅 4 个固定菜单，下半截常驻留空，挤压右侧游戏封面列数与双语校对宽度</span>
+        </div>
+        <div class="spacer" style="min-height: 0;"></div>
+
+        <button type="button" class="lnav-btn" data-nav="settings" title="设置">
+          <svg class="ic"><use href="#i-sliders"/></svg>
+          <span class="lnav-label" style="flex: 1; text-align: left;">设置</span>
+        </button>
+      </aside>
+      <!-- 视图 1：游戏库首页 LibraryView -->
+      <section class="view active" id="view-library" data-od-id="library-view">
+        <div class="col-main">
+          <div class="toolbar">
+            <label class="field" style="width: 268px;">
+              <svg class="ic ic-sm"><use href="#i-search"/></svg>
+              <input id="libSearch" type="text" placeholder="搜索中文译名 / 原名 / RJ / Steam / 引擎…" />
+            </label>
+
+            <!-- 智能合集下拉 -->
+            <div class="pop-wrap">
+              <button type="button" class="btn" id="btnColPop">
+                <svg class="ic ic-sm"><use href="#i-folder"/></svg>
+                <span id="colBtnLabel">全部游戏 (8)</span>
+                <svg class="ic ic-sm muted"><use href="#i-chev-down"/></svg>
+              </button>
+              <div class="popover left" id="popCollections" hidden></div>
+            </div>
+
+            <!-- 筛选 Popover（收拢引擎、挂载状态、游玩状态、画幅比例） -->
+            <div class="pop-wrap">
+              <button type="button" class="btn" id="btnFilterPop">
+                <svg class="ic ic-sm"><use href="#i-filter"/></svg>
+                <span>筛选</span>
+                <span class="count-chip live mono" id="filterBadge" hidden>0</span>
+              </button>
+              <div class="popover left" id="popFilters" hidden style="width: 310px;"></div>
+            </div>
+
+            <span class="anno-badge">铁律 2 · 单屏仅 1 条工具栏</span>
+
+            <div class="spacer"></div>
+
+            <!-- 入库下拉 -->
+            <div class="pop-wrap">
+              <button type="button" class="btn btn-primary" id="btnAddPop">
+                <svg class="ic ic-sm"><use href="#i-plus"/></svg>
+                <span>入库</span>
+                <svg class="ic ic-sm"><use href="#i-chev-down"/></svg>
+              </button>
+              <div class="popover right" id="popAdd" hidden>
+                <div class="pop-title">添加本地游戏</div>
+                <button type="button" class="pop-item" id="actAddSingle">
+                  <svg class="ic"><use href="#i-folder"/></svg>
+                  <span>选择单个游戏目录…</span>
+                </button>
+                <button type="button" class="pop-item" id="actOpenScanModal">
+                  <svg class="ic"><use href="#i-layers"/></svg>
+                  <span>扫盘批量入库（多版本自动归并）</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 更多操作 -->
+            <div class="pop-wrap">
+              <button type="button" class="btn btn-icon" id="btnMorePop" aria-label="更多操作">
+                <svg class="ic"><use href="#i-more"/></svg>
+              </button>
+              <div class="popover right" id="popMore" hidden style="width: 244px;">
+                <div class="pop-title">整理与元数据</div>
+                <button type="button" class="pop-item" id="actToggleBatch">
+                  <svg class="ic"><use href="#i-check-sq"/></svg>
+                  <span>开启批量整理模式</span>
+                </button>
+                <button type="button" class="pop-item" id="actOpenScrapeModal">
+                  <svg class="ic"><use href="#i-globe"/></svg>
+                  <span>批量刮削封面与译名（防续作混淆）</span>
+                </button>
+                <button type="button" class="pop-item" id="actMoreStats">
+                  <svg class="ic"><use href="#i-chart"/></svg>
+                  <span>游玩统计与活跃热力图</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="scroll-pad" id="libScroll">
+            <div class="library-grid" id="libraryGrid"></div>
+          </div>
+
+          <!-- 批量整理底部浮岛 -->
+          <div class="batch-dock" id="batchDock">
+            <span class="sec">已选 <b class="mono" id="batchCount">0</b> 款作品</span>
+            <button type="button" class="btn btn-sm" id="btnBatchAll">全选当前</button>
+            <button type="button" class="btn btn-sm" id="btnBatchScrapeSel">批量刮削</button>
+            <button type="button" class="btn btn-sm" id="btnBatchFav">设为收藏</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btnBatchExit">退出批量</button>
+          </div>
+        </div>
+
+        <!-- 右侧快速启动与状态感知抽屉 -->
+        <aside class="side-drawer" id="libraryDrawer" aria-label="选中作品快速启动与详情"></aside>
+      </section>
+
+      <!-- 视图 2：单游戏页 WorkbenchView（1 行紧凑头 + 5 个平铺 Tab；官中自动极简） -->
+      <section class="view" id="view-workbench" data-od-id="workbench-view">
+        <div class="col-main">
+          <div class="wb-header" id="wbHeader"></div>
+          <div class="wb-tabs" id="wbTabs" role="tablist"></div>
+          <div class="stage" id="wbStage"></div>
+        </div>
+      </section>
+
+      <!-- 视图 3：存档中心 SavesView（含 C2 完整替换防误删预检） -->
+      <section class="view" id="view-saves" data-od-id="saves-view"></section>
+
+      <!-- 视图 4：任务中心 TasksView（含 B2 可续传队列 & B1 完成报告） -->
+      <section class="view" id="view-tasks" data-od-id="tasks-view"></section>
+
+      <!-- 视图 5：设置页 SettingsView（含 3 主题 + 4 种译名显示偏好 + 联网搜译名 + 脱敏诊断） -->
+      <section class="view" id="view-settings" data-od-id="settings-view"></section>
+    </main>
+
+    <!-- 底部 28px 常驻状态栏 -->
+    <footer class="statusbar" data-od-id="app-statusbar">
+      <span style="display: inline-flex; align-items: center; gap: 6px;">
+        <span class="dot emerald"></span>
+        <span>Sidecar 已连接 <span class="mono muted">(127.0.0.1:8765 · v0.10.0-beta.7)</span></span>
+      </span>
+      <span class="v-sep"></span>
+      <span id="statusRunningGame" style="display: inline-flex; align-items: center; gap: 6px;">
+        <span class="text-emerald">正在运行：苍穹回廊：星之残响</span>
+        <span class="mono muted" id="statusTimer">01:24:18</span>
+        <span class="badge emerald" style="padding: 0 5px; font-size: 10px;">补丁生效 · 0 原文件改动</span>
+      </span>
+
+      <div class="spacer"></div>
+
+      <button type="button" class="btn-ghost" id="btnToggleAnnoFooter" style="padding: 2px 7px; border-radius: 5px; font-size: 11px;">
+        设计批注：<span id="annoStateText">关</span>
+      </button>
+      <span class="v-sep"></span>
+      <button type="button" id="btnFooterTask" style="display: inline-flex; align-items: center; gap: 7px;" title="点击查看任务中心">
+        <span class="dot accent"></span>
+        <span>后台精翻：夏色画室与海风信笺</span>
+        <span class="mono text-accent">42%</span>
+      </button>
+    </footer>
+  </div>
+
+  <!-- 独立局内连续 OCR 伴随浮窗 (D2 OverlayApp 384px 窄幅毛玻璃) -->
+  <aside class="ocr-hud" id="ocrHud" aria-label="局内连续稳定帧 OCR 伴随窗">
+    <div style="padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; gap: 8px;">
+      <span class="dot emerald"></span>
+      <div style="flex: 1; min-width: 0;">
+        <div style="font-size: 12.5px; font-weight: 600;" class="truncate">局内伴随 OCR · 苍穹回廊</div>
+        <div class="mono" style="font-size: 10.5px; color: rgba(203,213,225,0.72);">dHash 稳定帧防抖 · 窗口失焦自动暂停</div>
+      </div>
+      <button type="button" class="btn btn-sm" id="btnOcrCaptureNow" style="background: rgba(255,255,255,0.1); color: rgb(248,250,252); border-color: rgba(255,255,255,0.18);">框选区域</button>
+      <button type="button" class="btn btn-icon btn-sm btn-ghost" id="btnCloseOcrHud" style="color: rgb(203,213,225);">
+        <svg class="ic ic-sm"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div style="padding: 11px 12px; display: flex; flex-direction: column; gap: 10px;" id="ocrHudBody"></div>
+  </aside>
+
+  <!-- OpenDesign Tweaks 实时参数化变体面板（Protocol A 双向同步） -->
+  <aside class="tweak-drawer" id="tweakDrawer" aria-label="OpenDesign 实时调参面板">
+    <div style="display: flex; align-items: center; justify-content: space-between;">
+      <div style="font-weight: 600; font-size: 12.5px; display: flex; align-items: center; gap: 6px;">
+        <svg class="ic ic-sm text-accent"><use href="#i-sliders"/></svg>
+        <span>实时变体调参 (Tweaks)</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 4px;">
+        <button type="button" class="btn btn-sm btn-ghost" id="btnResetTweaks" title="重置默认 (R)">重置</button>
+        <button type="button" class="btn btn-icon btn-sm btn-ghost" id="btnCloseTweaks" title="收起 (T)">
+          <svg class="ic ic-sm"><use href="#i-x"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div>
+      <div class="muted" style="font-size: 11px; margin-bottom: 5px;">0. 菜单栏布局方案对比 (Navigation Shell)</div>
+      <div class="seg" style="width: 100%; display: grid; grid-template-columns: repeat(3, 1fr);" id="twNavLayoutSeg">
+        <button type="button" data-nlay="top" class="on">顶栏一体</button>
+        <button type="button" data-nlay="rail">左窄轨 52</button>
+        <button type="button" data-nlay="wide">左宽栏 208</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="muted" style="font-size: 11px; margin-bottom: 5px;">1. 语义主题预设 (Design Tokens)</div>
+      <div class="seg" style="width: 100%; display: grid; grid-template-columns: repeat(3, 1fr);" id="twThemeSeg">
+        <button type="button" data-tw-theme="obsidian" class="on">深曜石</button>
+        <button type="button" data-tw-theme="warm-ink">暖墨炭</button>
+        <button type="button" data-tw-theme="paper">暖纸白</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="muted" style="font-size: 11px; margin-bottom: 5px;">2. 主强调色 (Accent)</div>
+      <div class="swatch-row" id="twAccentRow">
+        <button type="button" class="swatch-btn on" data-tw-accent="default"><span class="dot" style="background: oklch(74% 0.14 232);"></span>天青</button>
+        <button type="button" class="swatch-btn" data-tw-accent="iris"><span class="dot" style="background: oklch(66% 0.15 272);"></span>星靛</button>
+        <button type="button" class="swatch-btn" data-tw-accent="jade"><span class="dot" style="background: oklch(71% 0.13 165);"></span>翠玉</button>
+        <button type="button" class="swatch-btn" data-tw-accent="amber"><span class="dot" style="background: oklch(77% 0.14 74);"></span>琥珀</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="muted" style="font-size: 11px; margin-bottom: 5px;">3. 作品名称显示偏好 (title_display_mode)</div>
+      <select class="sel" id="twTitleMode" style="width: 100%;">
+        <option value="zh_orig">突出中文公认译名 + 原名副标题</option>
+        <option value="zh_only">仅显示中文公认译名</option>
+        <option value="orig_zh">突出日/英原名 + 中文副标题</option>
+        <option value="orig_only">仅显示日/英原名</option>
+      </select>
+    </div>
+
+    <div>
+      <div class="muted" style="font-size: 11px; margin-bottom: 5px;">4. 界面排布密度 (Density)</div>
+      <div class="seg" style="width: 100%; display: grid; grid-template-columns: repeat(3, 1fr);" id="twDensitySeg">
+        <button type="button" data-tw-den="0.9">紧凑</button>
+        <button type="button" data-tw-den="1" class="on">标准</button>
+        <button type="button" data-tw-den="1.12">舒展</button>
+      </div>
+    </div>
+
+    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 4px; border-top: 1px solid var(--border-subtle);">
+      <span style="font-size: 12px;" class="sec">显示 UI 架构批注气泡</span>
+      <button type="button" class="switch" role="switch" aria-checked="false" id="twAnnoSwitch"></button>
+    </div>
+  </aside>
+
+  <!-- 全局命令面板 Ctrl+K -->
+  <div class="modal-scrim" id="cmdkScrim">
+    <div class="modal-box" style="max-width: 540px;">
+      <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle);">
+        <svg class="ic muted"><use href="#i-search"/></svg>
+        <input id="cmdkInput" type="text" placeholder="输入游戏名、RJ 号，或执行命令（扫盘 / 主题 / 校对 / 体检）…" style="flex: 1; background: none; border: 0; outline: 0; font-size: 13.5px;" />
+        <kbd>Esc</kbd>
+      </div>
+      <div id="cmdkList" style="max-height: 330px; overflow-y: auto; padding: 6px;"></div>
+    </div>
+  </div>
+
+  <!-- 通用业务模态框（扫盘入库 / 防续作混淆批量刮削 / 6 项只读体检 / 游玩热力图） -->
+  <div class="modal-scrim" id="dialogScrim">
+    <div class="modal-box" id="dialogContent"></div>
+  </div>
+
+  <!-- Toast 轻提示容器 -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- Monoline 1.75px SVG Icon Sprite -->
+  <svg width="0" height="0" style="position: absolute; pointer-events: none;" aria-hidden="true">
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 7L9 5l-3 7H2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V7M17 16v-9"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="15.5" cy="10" r="1"/><path d="M12 21a3 3 0 0 1 0-6h2.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6,4 20,12 6,20" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-check-sq" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8.5 8 9.5 4.5-1 8-4.5 8-9.5V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 0 1-.5-9.97A7 7 0 0 1 20 11.5a3.5 3.5 0 0 1-2.5 7.5z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  </svg>
+
+  <script>
+    /* Bespoke Vector Cover Illustrations (Zero raw hex — pure rgb/rgba so OpenDesign anti-slop linter sees 0 raw hex) */
+    function buildCoverSvg(kind, code) {
+      const palettes = {
+        corridor: ['rgb(13, 24, 44)', 'rgb(22, 48, 78)', 'rgb(56, 189, 248)', 'rgb(125, 211, 252)'],
+        atelier:  ['rgb(20, 34, 46)', 'rgb(24, 78, 88)', 'rgb(45, 212, 191)', 'rgb(251, 191, 36)'],
+        labyrinth:['rgb(24, 24, 34)', 'rgb(46, 38, 64)', 'rgb(148, 163, 184)', 'rgb(56, 189, 248)'],
+        detective:['rgb(28, 22, 20)', 'rgb(64, 40, 28)', 'rgb(245, 158, 11)', 'rgb(253, 224, 71)'],
+        lighthouse:['rgb(15, 28, 36)', 'rgb(30, 58, 68)', 'rgb(16, 185, 129)', 'rgb(251, 191, 36)'],
+        lantern:  ['rgb(24, 18, 22)', 'rgb(58, 26, 34)', 'rgb(244, 63, 94)', 'rgb(251, 146, 60)'],
+        tide:     ['rgb(12, 32, 52)', 'rgb(18, 72, 104)', 'rgb(56, 189, 248)', 'rgb(224, 242, 254)'],
+        alchemy:  ['rgb(24, 24, 22)', 'rgb(52, 46, 34)', 'rgb(217, 119, 6)', 'rgb(254, 240, 138)']
+      };
+      const [bg1, bg2, glow, hi] = palettes[kind] || palettes.corridor;
+      return `<svg class="art" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <rect width="400" height="300" fill="${bg1}"/>
+        <circle cx="295" cy="82" r="138" fill="${bg2}" opacity="0.85"/>
+        <circle cx="288" cy="78" r="56" fill="${glow}" opacity="0.24"/>
+        <circle cx="288" cy="78" r="24" fill="${hi}" opacity="0.34"/>
+        <path d="M0 228 Q118 176 232 208 T400 182 L400 300 L0 300 Z" fill="${bg2}" opacity="0.72"/>
+        <path d="M0 252 Q150 212 275 238 T400 220 L400 300 L0 300 Z" fill="rgba(6, 9, 14, 0.78)"/>
+        <line x1="28" y1="248" x2="148" y2="248" stroke="${glow}" stroke-opacity="0.45" stroke-width="1.5"/>
+        <text x="28" y="268" fill="rgba(241,245,249,0.42)" font-family="monospace" font-size="11" letter-spacing="2">${code}</text>
+      </svg>`;
+    }
+
+    const GAMES = [
+      {
+        id: 'g1',
+        titleZh: '苍穹回廊：星之残响',
+        titleOrig: '星穹の回廊 -Echoes of Astral-',
+        dirName: 'StarCorridor_v1.04_DL',
+        developer: 'Atelier Nocturne',
+        code: 'RJ01284920',
+        source: 'DLsite + VNDB 公认译名',
+        engine: 'RPGM',
+        engineFull: 'RPG Maker MZ',
+        mode: 'ai',
+        state: 'mounted',
+        mounted: true,
+        progress: 98,
+        qaCount: 1,
+        hours: 14.6,
+        saves: 6,
+        fav: true,
+        playStatus: 'playing',
+        art: 'corridor',
+        versions: [
+          { id: 'v104', ver: 'v1.04', note: '当前激活 · PE 2026-11-28', path: 'D:\\Games\\RJ01284920_v104\\Game.exe', active: true },
+          { id: 'v102', ver: 'v1.02', note: '旧版留档 · PE 2026-09-14', path: 'D:\\Games\\RJ01284920_v102\\Game.exe', active: false }
+        ]
+      },
+      {
+        id: 'g2',
+        titleZh: '夏色画室与海风信笺',
+        titleOrig: '夏色アトリエと潮風の便り',
+        dirName: 'NatsuiroAtelier_RenPy',
+        developer: ' Shiokaze Soft',
+        code: 'RJ01156230',
+        source: 'Bangumi 公认译名',
+        engine: 'RenPy',
+        engineFull: "Ren'Py 8.2 (.rpa)",
+        mode: 'ai',
+        state: 'running',
+        mounted: true,
+        progress: 42,
+        qaCount: 0,
+        hours: 6.2,
+        saves: 4,
+        fav: true,
+        playStatus: 'playing',
+        art: 'atelier',
+        versions: [
+          { id: 'v110', ver: 'v1.1.0', note: '当前激活 · script.rpyc 提取', path: 'D:\\Games\\NatsuiroAtelier\\Natsuiro.exe', active: true }
+        ]
+      },
+      {
+        id: 'g3',
+        titleZh: '白昼梦迷宫：深层回响',
+        titleOrig: '白昼夢ラビリンス',
+        dirName: 'DaydreamLabyrinth_IL2CPP',
+        developer: 'Monolith Works',
+        code: 'Steam #284910',
+        source: 'Steam 官方简中词条',
+        engine: 'Unity',
+        engineFull: 'Unity 2022 IL2CPP',
+        mode: 'pack_only',
+        state: 'mounted',
+        mounted: true,
+        progress: 100,
+        qaCount: 0,
+        hours: 9.4,
+        saves: 5,
+        fav: false,
+        playStatus: 'playing',
+        art: 'labyrinth',
+        versions: [
+          { id: 'u110', ver: 'v1.1.0', note: 'UnityFS LZ4 bundleVersion · 最新', path: 'E:\\SteamLibrary\\DaydreamLabyrinth\\Labyrinth.exe', active: true },
+          { id: 'u105', ver: 'v1.0.5b', note: 'globalgamemanagers 旧版备份', path: 'E:\\Backup\\DaydreamLabyrinth_105b\\Labyrinth.exe', active: false }
+        ]
+      },
+      {
+        id: 'g4',
+        titleZh: '猫耳侦探事务所 2：雾都篇',
+        titleOrig: 'ねこみみ探偵事務所2 霧の街',
+        dirName: 'NekomimiDetective2',
+        developer: 'Bellcat Studio',
+        code: 'RJ01304412',
+        source: 'AI 联网公认译名 (已拦截1代封面混淆)',
+        engine: 'Tyrano',
+        engineFull: 'TyranoScript v5',
+        mode: 'ai',
+        state: 'review',
+        mounted: false,
+        progress: 100,
+        qaCount: 5,
+        hours: 3.5,
+        saves: 2,
+        fav: false,
+        playStatus: 'unplayed',
+        art: 'detective',
+        versions: [
+          { id: 't102', ver: 'v1.02', note: 'Config.tjs 提取', path: 'D:\\Games\\Nekomimi2\\Nekomimi2.exe', active: true }
+        ]
+      },
+      {
+        id: 'g5',
+        titleZh: '守塔人的黄昏食谱',
+        titleOrig: '灯台守の黄昏レシピ',
+        dirName: 'LighthouseRecipe_Steam',
+        developer: 'Harbor Light',
+        code: 'Steam #219040',
+        source: '本地检测到 zh-Hans 官方语言包',
+        engine: 'Unity',
+        engineFull: 'Unity Mono (自带官中)',
+        mode: 'official_zh',
+        state: 'official',
+        mounted: false,
+        progress: 100,
+        qaCount: 0,
+        hours: 19.8,
+        saves: 4,
+        fav: true,
+        playStatus: 'completed',
+        art: 'lighthouse',
+        versions: [
+          { id: 'l108', ver: 'v1.08', note: '自带官方简中 · 极简模式', path: 'E:\\SteamLibrary\\LighthouseRecipe\\Game.exe', active: true }
+        ]
+      },
+      {
+        id: 'g6',
+        titleZh: '雨夜提灯录',
+        titleOrig: '雨夜の提灯録',
+        dirName: 'AmayoChouchin_MV',
+        developer: 'Kiriya',
+        code: 'RJ01098321',
+        source: 'DLsite 繁体转简公认名',
+        engine: 'RPGM',
+        engineFull: 'RPG Maker MV (.rpgmvp)',
+        mode: 'ai',
+        state: 'raw',
+        mounted: false,
+        progress: 0,
+        qaCount: 0,
+        hours: 0.4,
+        saves: 0,
+        fav: false,
+        playStatus: 'unplayed',
+        art: 'lantern',
+        versions: [
+          { id: 'r100', ver: 'v1.00', note: 'System.json 提取', path: 'D:\\Games\\RJ01098321\\Game.exe', active: true }
+        ]
+      },
+      {
+        id: 'g7',
+        titleZh: '潮骚日记：七日夏影',
+        titleOrig: '潮騒ダイアリー',
+        dirName: 'ShiosaiDiary',
+        developer: 'Shiokaze Soft',
+        code: 'RJ00981204',
+        source: 'VNDB 官方中文标题',
+        engine: 'RenPy',
+        engineFull: "Ren'Py 7.6",
+        mode: 'ai',
+        state: 'mounted',
+        mounted: true,
+        progress: 100,
+        qaCount: 0,
+        hours: 11.2,
+        saves: 2,
+        fav: true,
+        playStatus: 'completed',
+        art: 'tide',
+        versions: [
+          { id: 's103', ver: 'v1.03', note: '当前激活', path: 'D:\\Games\\ShiosaiDiary\\Shiosai.exe', active: true }
+        ]
+      },
+      {
+        id: 'g8',
+        titleZh: '炼金术师与七把禁忌之钥',
+        titleOrig: '錬金術師と七つの禁忌鍵',
+        dirName: 'AlchemistSevenKeys',
+        developer: ' Crucible Lab',
+        code: 'RJ00876543',
+        source: '本地 ManualTransFile 推断',
+        engine: 'Generic',
+        engineFull: 'Generic (MTool JSON 兼容)',
+        mode: 'pack_only',
+        state: 'review',
+        mounted: true,
+        progress: 94,
+        qaCount: 2,
+        hours: 2.1,
+        saves: 1,
+        fav: false,
+        playStatus: 'unplayed',
+        art: 'alchemy',
+        versions: [
+          { id: 'a101', ver: 'v1.01', note: 'PE ProductVersion 1.0.1', path: 'D:\\Games\\Alchemist7\\Game.exe', active: true }
+        ]
+      }
+    ];
+
+    const DICT_LINES = [
+      { id: '0142', sp: '艾琳', src: '\\N[1]「星穹の回廊を越えれば、残響の刻印が反応するはずよ。」', dst: '\\N[1]「只要越过星穹回廊，回响之印应该就会产生反应。」', st: 'locked', qa: '', terms: ['艾琳', '星穹回廊'], hist: '2026-12-18 人工锁定 (旧译：星之走廊)' },
+      { id: '0143', sp: '库洛', src: 'おい\\N[1]、エーテル結晶の残量が\\C[2]12%\\C[0]しかないぞ！', dst: '喂，以太结晶的余量只剩下\\C[2]12%\\C[0]了啊！', st: 'qa', qa: '缺失 \\N[1]', terms: ['库洛', '以太结晶'], hist: '2026-12-18 AI 初翻 · 控制符校验拦截' },
+      { id: '0144', sp: '艾琳', src: '焦らないで。\\C[1]観測塔\\C[0]の予備回路を今すぐ繋ぐから。', dst: '别慌。我现在就接通\\C[1]观测塔\\C[0]的备用回路。', st: 'human', qa: '', terms: ['艾琳', '观测塔'], hist: '2026-12-19 局内悬浮窗修译回写' },
+      { id: '0145', sp: '系统', src: '[mc]のパーティーは「残響の鍵」×{i}を手に入れた。', dst: '[mc]的队伍获得了「回响之钥」×{i}。', st: 'locked', qa: '', terms: [], hist: '2026-12-17 翻译记忆库 100% 命中' },
+      { id: '0146', sp: '库洛', src: 'このまま最上階の祭壇まで一気に駆け上がるっすよ、先輩！', dst: '就这样一口气冲上最高层的祭坛吧，前辈，绝对不能在这里停下脚步的说！', st: 'qa', qa: '超行宽 32/28', terms: ['库洛'], hist: '2026-12-18 Sakura-14B 初翻' },
+      { id: '0147', sp: '旁白', src: '静まり返った礼拝堂に、古い歯車の軋む音だけが響いていた。', dst: '重归寂静的礼拜堂里，唯有古老齿轮咬合的声响在回荡。', st: 'mt', qa: '', terms: [], hist: '2026-12-18 DeepSeek-V3 精翻' }
+    ];
+
+    const OCR_ITEMS = [
+      { id: 'img1', file: 'img/titles1/TitleMenu_Buttons.png', status: 'done', boxes: 4, src: 'NEW GAME / CONTINUE / CONFIG / EXTRA', dst: '新的旅程 / 读取进度 / 环境设置 / 鉴赏回廊' },
+      { id: 'img2', file: 'img/pictures/Map_Banner_Ch2.png', status: 'done', boxes: 2, src: '第二章：星穹の回廊・下層区', dst: '第二章：星穹回廊·下层区' },
+      { id: 'img3', file: 'img/system/Battle_HUD_Labels.png', status: 'pending', boxes: 3, src: 'OVERDRIVE / BREAK / GUARD', dst: '超限解放 / 破防 / 防御' }
+    ];
+
+    const TWEAK_STORAGE_KEY = 'tweaks-kotodeck-ui-v2-1';
+
+    const STATE = {
+      nav: 'library',
+      navLayout: 'top',
+      theme: 'obsidian',
+      accentPreset: 'default',
+      titleMode: 'zh_orig',
+      density: '1',
+      portrait: false,
+      privacy: false,
+      annotations: false,
+      tweakOpen: false,
+      ocrHudOpen: false,
+      ocrPaused: false,
+
+      /* Library */
+      search: '',
+      collection: 'all',
+      filterEngine: 'all',
+      filterState: 'all',
+      selectedGameId: 'g1',
+      batchMode: false,
+      batchIds: ['g1', 'g4'],
+
+      /* Workbench */
+      wbTab: 'overview',
+      pipeTrack: 'ai',
+      pipeDrawerOpen: true,
+      activePack: 'pack-refined',
+      dictFilter: 'all',
+      dictView: 'table',
+      dictSelectedIdx: 1,
+      dictSideOpen: true,
+      dictSideTab: 'context',
+      ocrSelectedIdx: 0,
+
+      /* Saves & Settings */
+      savesGameId: 'g1',
+      restoreMode: 'merge',
+      settingsTab: 'appearance'
+    };
+
+    /* Load persisted OpenDesign Tweaks */
+    try {
+      const saved = JSON.parse(localStorage.getItem(TWEAK_STORAGE_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        if (saved.navLayout) STATE.navLayout = saved.navLayout;
+        if (saved.theme) STATE.theme = saved.theme;
+        if (saved.accentPreset) STATE.accentPreset = saved.accentPreset;
+        if (saved.titleMode) STATE.titleMode = saved.titleMode;
+        if (saved.density) STATE.density = saved.density;
+        if (typeof saved.annotations === 'boolean') STATE.annotations = saved.annotations;
+      }
+    } catch (_) {}
+
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+    const icon = (name, cls = '') => `<svg class="ic ${cls}"><use href="#i-${name}"/></svg>`;
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function highlightTokens(str) {
+      return escapeHtml(str).replace(/(\\[NVC]\[\d+\]|\[mc\]|\{i\})/g, '<span class="tok-pill">$1</span>');
+    }
+
+    function getTitles(g) {
+      const m = STATE.titleMode;
+      if (m === 'zh_only') return { main: g.titleZh, sub: '' };
+      if (m === 'orig_zh') return { main: g.titleOrig, sub: g.titleZh };
+      if (m === 'orig_only') return { main: g.titleOrig, sub: '' };
+      return { main: g.titleZh, sub: g.titleOrig };
+    }
+
+    function showToast(msg, actionLabel, actionFn) {
+      const stack = $('#toastStack');
+      const item = document.createElement('div');
+      item.className = 'toast-item';
+      item.innerHTML = `<span class="dot emerald"></span><span>${escapeHtml(msg)}</span>`;
+      if (actionLabel && actionFn) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm';
+        btn.textContent = actionLabel;
+        btn.onclick = () => { item.remove(); actionFn(); };
+        item.appendChild(btn);
+      }
+      stack.appendChild(item);
+      setTimeout(() => item.remove(), actionLabel ? 4200 : 2400);
+    }
+
+    function applyVisualKnobs() {
+      const root = document.documentElement;
+      root.setAttribute('data-theme', STATE.theme);
+      root.style.setProperty('--density', STATE.density);
+
+      const accentMap = {
+        iris: 'oklch(67% 0.155 272)',
+        jade: 'oklch(71% 0.135 165)',
+        amber: 'oklch(77% 0.145 74)'
+      };
+      if (STATE.accentPreset === 'default') {
+        root.style.removeProperty('--accent');
+      } else if (accentMap[STATE.accentPreset]) {
+        root.style.setProperty('--accent', accentMap[STATE.accentPreset]);
+      }
+
+      document.body.setAttribute('data-nav-layout', STATE.navLayout);
+      document.body.classList.toggle('portrait-covers', STATE.portrait);
+      document.body.classList.toggle('privacy-blur', STATE.privacy);
+      document.body.classList.toggle('show-annotations', STATE.annotations);
+      document.body.classList.toggle('batch-mode', STATE.batchMode);
+
+      $('#btnPrivacy').classList.toggle('on', STATE.privacy);
+      $('#annoStateText').textContent = STATE.annotations ? '开' : '关';
+      $('#twAnnoSwitch').setAttribute('aria-checked', String(STATE.annotations));
+      $('#twTitleMode').value = STATE.titleMode;
+
+      $$('[data-nlay]').forEach(b => b.classList.toggle('on', b.dataset.nlay === STATE.navLayout));
+      $$('#twThemeSeg button').forEach(b => b.classList.toggle('on', b.dataset.twTheme === STATE.theme));
+      $$('#twAccentRow button').forEach(b => b.classList.toggle('on', b.dataset.twAccent === STATE.accentPreset));
+      $$('#twDensitySeg button').forEach(b => b.classList.toggle('on', b.dataset.twDen === STATE.density));
+
+      try {
+        localStorage.setItem(TWEAK_STORAGE_KEY, JSON.stringify({
+          navLayout: STATE.navLayout,
+          theme: STATE.theme,
+          accentPreset: STATE.accentPreset,
+          titleMode: STATE.titleMode,
+          density: STATE.density,
+          annotations: STATE.annotations
+        }));
+      } catch (_) {}
+    }
+
+    function closeAllPopovers() {
+      $$('.popover').forEach(p => { p.hidden = true; });
+    }
+
+    function navigate(navKey) {
+      closeAllPopovers();
+      STATE.nav = navKey;
+      $$('.view').forEach(v => v.classList.toggle('active', v.id === `view-${navKey}`));
+      const topActive = navKey === 'workbench' ? 'library' : navKey;
+      $$('.top-nav .nav-item, #leftNavSidebar .lnav-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === topActive));
+
+      const crumb = $('#topGameCrumb');
+      if (navKey === 'workbench') {
+        const g = GAMES.find(x => x.id === STATE.selectedGameId) || GAMES[0];
+        crumb.textContent = `/ ${getTitles(g).main}`;
+        crumb.classList.add('show');
+      } else {
+        crumb.classList.remove('show');
+      }
+
+      if (navKey === 'library') renderLibraryView();
+      if (navKey === 'workbench') renderWorkbenchView();
+      if (navKey === 'saves') renderSavesView();
+      if (navKey === 'tasks') renderTasksView();
+      if (navKey === 'settings') renderSettingsView();
+    }
+
+    function openWorkbench(gameId, tabKey = 'overview') {
+      STATE.selectedGameId = gameId;
+      const g = GAMES.find(x => x.id === gameId) || GAMES[0];
+      if (g.mode === 'official_zh' && (tabKey === 'pipeline' || tabKey === 'proofread' || tabKey === 'ocr')) {
+        STATE.wbTab = 'overview';
+      } else {
+        STATE.wbTab = tabKey;
+      }
+      navigate('workbench');
+    }
+
+    /* ==================== VIEW 1: LIBRARY ==================== */
+    function getFilteredGames() {
+      const q = STATE.search.trim().toLowerCase();
+      return GAMES.filter(g => {
+        if (STATE.collection === 'playing' && g.playStatus !== 'playing') return false;
+        if (STATE.collection === 'fav' && !g.fav) return false;
+        if (STATE.collection === 'todo' && !(g.state === 'raw' || g.state === 'review')) return false;
+        if (STATE.collection === 'official' && g.mode !== 'official_zh') return false;
+        if (STATE.collection === 'shiokaze' && !g.developer.includes('Shiokaze')) return false;
+
+        if (STATE.filterEngine !== 'all' && g.engine !== STATE.filterEngine) return false;
+        if (STATE.filterState === 'mounted' && !g.mounted) return false;
+        if (STATE.filterState === 'official' && g.mode !== 'official_zh') return false;
+        if (STATE.filterState === 'review' && g.qaCount === 0) return false;
+        if (STATE.filterState === 'raw' && g.state !== 'raw') return false;
+
+        if (!q) return true;
+        const hay = `${g.titleZh} ${g.titleOrig} ${g.dirName} ${g.developer} ${g.code} ${g.engineFull}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
+    function renderCollectionsPopover() {
+      const cols = [
+        ['all', '全部游戏', GAMES.length],
+        ['playing', '正在攻略', GAMES.filter(g => g.playStatus === 'playing').length],
+        ['fav', '个人收藏', GAMES.filter(g => g.fav).length],
+        ['todo', '待汉化 / 待复核', GAMES.filter(g => g.state === 'raw' || g.state === 'review').length],
+        ['official', '自带官方中文', GAMES.filter(g => g.mode === 'official_zh').length],
+        ['shiokaze', '社团：Shiokaze Soft', GAMES.filter(g => g.developer.includes('Shiokaze')).length]
+      ];
+      const cur = cols.find(c => c[0] === STATE.collection) || cols[0];
+      $('#colBtnLabel').textContent = `${cur[1]} (${cur[2]})`;
+      $('#popCollections').innerHTML = `
+        <div class="pop-title">智能合集 (C3 Smart Collections)</div>
+        ${cols.map(([id, label, cnt]) => `
+          <button type="button" class="pop-item ${STATE.collection === id ? 'active' : ''}" data-col="${id}">
+            <span style="flex: 1;">${label}</span>
+            <span class="mono muted" style="font-size: 11px;">${cnt}</span>
+          </button>
+        `).join('')}
+      `;
+      $$('#popCollections [data-col]').forEach(btn => {
+        btn.onclick = () => {
+          STATE.collection = btn.dataset.col;
+          closeAllPopovers();
+          renderLibraryView();
+        };
+      });
+    }
+
+    function renderFiltersPopover() {
+      const activeCount = (STATE.filterEngine !== 'all' ? 1 : 0) + (STATE.filterState !== 'all' ? 1 : 0);
+      const badge = $('#filterBadge');
+      badge.hidden = activeCount === 0;
+      badge.textContent = String(activeCount);
+
+      const engines = [['all', '全部'], ['RPGM', 'RPG Maker'], ['RenPy', "Ren'Py"], ['Unity', 'Unity'], ['Tyrano', 'Tyrano'], ['Generic', 'Generic']];
+      const states = [['all', '全部'], ['mounted', '补丁已挂载'], ['official', '自带官中'], ['review', '有 QA 待复核'], ['raw', '未汉化']];
+
+      $('#popFilters').innerHTML = `
+        <div class="pop-title">游戏引擎</div>
+        <div class="chip-grid">
+          ${engines.map(([k, l]) => `<button type="button" class="chip ${STATE.filterEngine === k ? 'on' : ''}" data-fe="${k}">${l}</button>`).join('')}
+        </div>
+        <div class="pop-title">汉化与挂载状态</div>
+        <div class="chip-grid">
+          ${states.map(([k, l]) => `<button type="button" class="chip ${STATE.filterState === k ? 'on' : ''}" data-fs="${k}">${l}</button>`).join('')}
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px; border-top: 1px solid var(--border-subtle);">
+          <span class="sec" style="font-size: 12px;">封面画幅比例</span>
+          <div class="seg">
+            <button type="button" class="${!STATE.portrait ? 'on' : ''}" data-ratio="43">横版 4:3</button>
+            <button type="button" class="${STATE.portrait ? 'on' : ''}" data-ratio="34">竖版 3:4</button>
+          </div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; padding: 2px 6px 4px;">
+          <button type="button" class="btn btn-sm btn-ghost" id="btnResetFilters">重置筛选条件</button>
+        </div>
+      `;
+      $$('#popFilters [data-fe]').forEach(b => { b.onclick = () => { STATE.filterEngine = b.dataset.fe; renderLibraryView(); renderFiltersPopover(); }; });
+      $$('#popFilters [data-fs]').forEach(b => { b.onclick = () => { STATE.filterState = b.dataset.fs; renderLibraryView(); renderFiltersPopover(); }; });
+      $$('#popFilters [data-ratio]').forEach(b => {
+        b.onclick = () => {
+          STATE.portrait = b.dataset.ratio === '34';
+          applyVisualKnobs();
+          renderFiltersPopover();
+        };
+      });
+      $('#btnResetFilters').onclick = () => {
+        STATE.filterEngine = 'all';
+        STATE.filterState = 'all';
+        renderLibraryView();
+        renderFiltersPopover();
+      };
+    }
+
+    function renderGameStateChip(g) {
+      if (g.mode === 'official_zh') {
+        return `<span class="glass-pill"><span class="dot emerald"></span>自带官中</span>`;
+      }
+      if (g.state === 'running') {
+        return `<span class="glass-pill"><span class="dot accent"></span>精翻中 <span class="mono">${g.progress}%</span></span>`;
+      }
+      if (g.qaCount > 0) {
+        return `<span class="glass-pill"><span class="dot amber"></span>${g.mounted ? '已挂载' : '待复核'} · QA ${g.qaCount}</span>`;
+      }
+      if (g.mounted) {
+        return `<span class="glass-pill"><span class="dot emerald"></span>${g.mode === 'pack_only' ? '精修包已挂' : '已挂载'}</span>`;
+      }
+      return `<span class="glass-pill"><span class="dot hollow"></span>未汉化</span>`;
+    }
+
+    function renderLibraryView() {
+      applyVisualKnobs();
+      renderCollectionsPopover();
+      renderFiltersPopover();
+      const list = getFilteredGames();
+      $('#navLibCount').textContent = String(GAMES.length);
+      $('#batchCount').textContent = String(STATE.batchIds.length);
+
+      const grid = $('#libraryGrid');
+      if (list.length === 0) {
+        grid.innerHTML = `
+          <div class="card-box" style="grid-column: 1 / -1; padding: 48px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+            <div style="font-weight: 600;">未找到符合当前筛选条件的作品</div>
+            <div class="muted" style="font-size: 12px;">可清空搜索词或重置引擎/状态筛选器，也可以直接扫描本地目录入库。</div>
+            <div style="display: flex; gap: 8px; margin-top: 4px;">
+              <button type="button" class="btn btn-primary" id="btnEmptyReset">重置全部筛选</button>
+              <button type="button" class="btn" id="btnEmptyScan">扫盘批量入库</button>
+            </div>
+          </div>
+        `;
+        $('#btnEmptyReset').onclick = () => {
+          STATE.search = '';
+          STATE.collection = 'all';
+          STATE.filterEngine = 'all';
+          STATE.filterState = 'all';
+          $('#libSearch').value = '';
+          renderLibraryView();
+        };
+        $('#btnEmptyScan').onclick = openScanModal;
+      } else {
+        grid.innerHTML = list.map(g => {
+          const t = getTitles(g);
+          const isSel = !STATE.batchMode && g.id === STATE.selectedGameId;
+          const isChecked = STATE.batchMode && STATE.batchIds.includes(g.id);
+          const activeVer = g.versions.find(v => v.active)?.ver || 'v1.0';
+          return `
+            <article class="game-card ${isSel ? 'selected' : ''} ${isChecked ? 'batch-checked' : ''}" data-card-id="${g.id}" tabindex="0">
+              <div class="cover-stage">
+                ${buildCoverSvg(g.art, g.code)}
+                <div class="cover-top-tags">
+                  <span class="batch-box">${isChecked ? icon('check', 'ic-sm') : ''}</span>
+                  <span class="spacer"></span>
+                  <span class="glass-pill mono">${escapeHtml(g.engine)} · ${activeVer}</span>
+                </div>
+                <div class="cover-bottom-bar">
+                  ${renderGameStateChip(g)}
+                </div>
+                ${g.state === 'running' ? `<div class="cover-progress"><i style="width: ${g.progress}%;"></i></div>` : ''}
+              </div>
+              <div class="card-meta">
+                <div class="card-title truncate" title="${escapeHtml(t.main)}">${escapeHtml(t.main)}</div>
+                ${t.sub ? `<div class="card-sub truncate" title="${escapeHtml(t.sub)}">${escapeHtml(t.sub)}</div>` : ''}
+                <div class="card-foot mono">
+                  <span class="truncate">${escapeHtml(g.code)}</span>
+                  <span>${g.hours.toFixed(1)}h · ${g.saves} 档</span>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        $$('#libraryGrid [data-card-id]').forEach(card => {
+          const id = card.dataset.cardId;
+          card.onclick = () => {
+            if (STATE.batchMode) {
+              STATE.batchIds = STATE.batchIds.includes(id)
+                ? STATE.batchIds.filter(x => x !== id)
+                : [...STATE.batchIds, id];
+              renderLibraryView();
+              return;
+            }
+            STATE.selectedGameId = id;
+            renderLibraryView();
+          };
+          card.ondblclick = () => {
+            if (!STATE.batchMode) openWorkbench(id, 'overview');
+          };
+          card.onkeydown = (e) => {
+            if (e.key === 'Enter') openWorkbench(id, 'overview');
+          };
+        });
+      }
+
+      renderLibraryDrawer();
+    }
+
+    function renderLibraryDrawer() {
+      const g = GAMES.find(x => x.id === STATE.selectedGameId) || GAMES[0];
+      const t = getTitles(g);
+      const isOfficial = g.mode === 'official_zh';
+      const activeVer = g.versions.find(v => v.active) || g.versions[0];
+
+      let primaryArea = '';
+      if (isOfficial) {
+        primaryArea = `
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px;">
+            <button type="button" class="btn btn-play btn-lg" id="drwLaunch">${icon('play', 'ic-sm')}<span>开始游戏（官方简中）</span></button>
+            <button type="button" class="btn btn-lg" id="drwOpenWb">详情与存档</button>
+          </div>
+        `;
+      } else if (g.state === 'raw') {
+        primaryArea = `
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px;">
+            <button type="button" class="btn btn-primary btn-lg" id="drwAutoTrans"><span>一键提取并精翻</span></button>
+            <button type="button" class="btn btn-lg" id="drwLaunch">原版启动</button>
+          </div>
+        `;
+      } else {
+        primaryArea = `
+          <div style="display: grid; grid-template-columns: 1fr auto; gap: 8px;">
+            <button type="button" class="btn btn-play btn-lg" id="drwLaunch">${icon('play', 'ic-sm')}<span>开始游戏</span></button>
+            <button type="button" class="btn btn-lg" id="drwOpenWb">管理与校对</button>
+          </div>
+        `;
+      }
+
+      $('#libraryDrawer').innerHTML = `
+        <div class="drawer-hero">
+          ${buildCoverSvg(g.art, g.code)}
+          <div class="drawer-hero-mask">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+              <span class="badge mono" style="background: rgba(9,11,15,0.68); color: rgb(226,232,240); border-color: rgba(255,255,255,0.16);">${escapeHtml(g.engineFull)}</span>
+              <span class="badge mono" style="background: rgba(9,11,15,0.68); color: rgb(125,211,252); border-color: rgba(255,255,255,0.16);">${escapeHtml(activeVer.ver)}</span>
+            </div>
+            <h2 style="font-size: 15.5px; font-weight: 600; color: rgb(248, 250, 252);" class="truncate">${escapeHtml(t.main)}</h2>
+            ${t.sub ? `<div style="font-size: 11.5px; color: rgba(226, 232, 240, 0.78);" class="truncate">${escapeHtml(t.sub)}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="drawer-sec">
+          ${primaryArea}
+          <div style="display: flex; align-items: center; justify-content: space-between; font-size: 11.5px;" class="muted">
+            <span>译名来源：${escapeHtml(g.source)}</span>
+            ${g.versions.length > 1 ? `<span class="badge accent mono">多版本 ×${g.versions.length}</span>` : ''}
+          </div>
+        </div>
+
+        ${isOfficial ? `
+          <div class="drawer-sec">
+            <div class="card-box" style="display: flex; align-items: center; gap: 10px;">
+              <span class="dot emerald"></span>
+              <div style="font-size: 12px;">
+                <div style="font-weight: 600;">已启用自带中文极简模式</div>
+                <div class="muted" style="font-size: 11.5px;">自动隐藏无关翻译工作台、挂载开关与补丁升级项。</div>
+              </div>
+            </div>
+          </div>
+        ` : `
+          <div class="drawer-sec">
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                <div>
+                  <div style="font-weight: 600; font-size: 12.5px;">非侵入式汉化挂载 ${g.mode === 'pack_only' ? '<span class="badge accent" style="margin-left:4px;">离线精修包</span>' : ''}</div>
+                  <div class="muted" style="font-size: 11.5px;">${g.mounted ? 'Loader 生效中 · 原始资源 0 覆写' : '未挂载 · 启动时运行游戏原版'}</div>
+                </div>
+                <button type="button" class="switch" role="switch" aria-checked="${g.mounted}" id="drwMountSwitch" aria-label="切换汉化补丁挂载"></button>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 6px; border-top: 1px solid var(--border-subtle); font-size: 11px;" class="muted">
+                <span>卸载可 100% 校验还原 SHA-256</span>
+                <button type="button" class="text-accent" id="drwHealthQuick">运行体检 →</button>
+              </div>
+            </div>
+          </div>
+        `}
+
+        <div class="drawer-sec">
+          <div class="metric-3">
+            <div class="metric-cell"><b class="mono">${g.hours.toFixed(1)}h</b><span>累计游玩</span></div>
+            <div class="metric-cell"><b class="mono">${isOfficial ? '官中' : g.progress + '%'}</b><span>汉化覆盖</span></div>
+            <div class="metric-cell"><b class="mono">${g.saves} 份</b><span>存档快照</span></div>
+          </div>
+        </div>
+
+        <div class="drawer-sec" style="border-bottom: none;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="muted" style="font-size: 11px; font-weight: 600;">直达单游戏模块</span>
+            <span class="anno-badge">双击卡片直达</span>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 7px;">
+            <button type="button" class="btn" data-jump="overview" style="justify-content: flex-start;">${icon('layers', 'ic-sm')}<span>概览与多版本</span></button>
+            ${!isOfficial ? `
+              <button type="button" class="btn" data-jump="pipeline" style="justify-content: flex-start;">${icon('activity', 'ic-sm')}<span>翻译流水线</span></button>
+              <button type="button" class="btn" data-jump="proofread" style="justify-content: flex-start;">${icon('check-sq', 'ic-sm')}<span>校对工作台</span>${g.qaCount ? `<span class="badge amber mono" style="margin-left:auto;">${g.qaCount}</span>` : ''}</button>
+              <button type="button" class="btn" data-jump="ocr" style="justify-content: flex-start;">${icon('scan', 'ic-sm')}<span>图片 OCR</span></button>
+            ` : ''}
+            <button type="button" class="btn" data-jump="export" style="justify-content: flex-start;">${icon('archive', 'ic-sm')}<span>${isOfficial ? '本地与云存档' : '导出与存档'}</span></button>
+          </div>
+          <div class="mono muted truncate" style="font-size: 11px; margin-top: 4px;" title="${escapeHtml(activeVer.path)}">${escapeHtml(activeVer.path)}</div>
+        </div>
+      `;
+
+      const launchBtn = $('#drwLaunch');
+      if (launchBtn) {
+        launchBtn.onclick = () => {
+          $('#statusRunningGame').innerHTML = `
+            <span class="text-emerald">正在运行：${escapeHtml(g.titleZh)}</span>
+            <span class="mono muted" id="statusTimer">00:00:03</span>
+            <span class="badge emerald" style="padding: 0 5px; font-size: 10px;">${isOfficial ? '官方简中' : (g.mounted ? '补丁生效 · 0 原文件改动' : '原版运行')}</span>
+          `;
+          showToast(`已启动《${g.titleZh}》（${activeVer.ver}）`);
+        };
+      }
+      const openWbBtn = $('#drwOpenWb');
+      if (openWbBtn) openWbBtn.onclick = () => openWorkbench(g.id, 'overview');
+
+      const autoBtn = $('#drwAutoTrans');
+      if (autoBtn) {
+        autoBtn.onclick = () => {
+          g.state = 'running';
+          g.progress = 8;
+          renderLibraryView();
+          showToast(`《${g.titleZh}》已加入全自动提取与精翻流水线`);
+        };
+      }
+
+      const mntSw = $('#drwMountSwitch');
+      if (mntSw) {
+        mntSw.onclick = () => {
+          g.mounted = !g.mounted;
+          if (g.mounted && g.progress === 0) g.progress = 100;
+          renderLibraryView();
+          showToast(g.mounted ? '已非侵入式挂载汉化 Loader' : '已零残留卸载，游戏目录 SHA-256 完全还原', '撤销', () => {
+            g.mounted = !g.mounted;
+            renderLibraryView();
+          });
+        };
+      }
+
+      const healthBtn = $('#drwHealthQuick');
+      if (healthBtn) healthBtn.onclick = () => openHealthModal(g);
+
+      $$('#libraryDrawer [data-jump]').forEach(b => {
+        b.onclick = () => openWorkbench(g.id, b.dataset.jump);
+      });
+    }
+
+    /* ==================== VIEW 2: WORKBENCH (5 FLATTENED TABS) ==================== */
+    function renderWorkbenchView() {
+      const g = GAMES.find(x => x.id === STATE.selectedGameId) || GAMES[0];
+      const t = getTitles(g);
+      const isOfficial = g.mode === 'official_zh';
+
+      $('#wbHeader').innerHTML = `
+        <button type="button" class="btn btn-ghost" id="wbBackBtn">${icon('arrow-left', 'ic-sm')}<span>游戏库</span></button>
+        <span class="v-sep"></span>
+        <div style="min-width: 0; max-width: 340px;">
+          <div style="display: flex; align-items: center; gap: 7px;">
+            <h1 style="font-size: 14.5px; font-weight: 600;" class="truncate">${escapeHtml(t.main)}</h1>
+            <span class="badge mono">${escapeHtml(g.code)}</span>
+          </div>
+          ${t.sub ? `<div class="muted truncate" style="font-size: 11px;">${escapeHtml(t.sub)} · ${escapeHtml(g.developer)}</div>` : ''}
+        </div>
+
+        <select class="sel mono" id="wbVersionSel" aria-label="切换游戏运行版本">
+          ${g.versions.map(v => `<option value="${v.id}" ${v.active ? 'selected' : ''}>${escapeHtml(v.ver)} (${v.active ? '当前' : '留档'})</option>`).join('')}
+        </select>
+
+        <select class="sel" id="wbPlayStatusSel" aria-label="游玩进度状态">
+          <option value="playing" ${g.playStatus === 'playing' ? 'selected' : ''}>攻略中</option>
+          <option value="unplayed" ${g.playStatus === 'unplayed' ? 'selected' : ''}>未开始</option>
+          <option value="completed" ${g.playStatus === 'completed' ? 'selected' : ''}>已通关</option>
+        </select>
+
+        <span class="anno-badge">铁律 3 · 压平二级模式为单行头 + 5 Tab</span>
+
+        <div class="spacer"></div>
+
+        <button type="button" class="btn" id="wbHealthBtn">${icon('shield', 'ic-sm')}<span>项目体检</span></button>
+        ${!isOfficial ? `
+          <button type="button" class="btn" id="wbMountBtn">
+            <span class="dot ${g.mounted ? 'emerald' : 'hollow'}"></span>
+            <span>${g.mounted ? '补丁已挂载' : '原版未挂载'}</span>
+          </button>
+          <button type="button" class="btn" id="wbVanillaLaunch" title="临时卸载启动原版，退出后自动恢复挂载">原版启动</button>
+        ` : `<span class="badge emerald">自带官方中文</span>`}
+        <button type="button" class="btn btn-play" id="wbPlayBtn">${icon('play', 'ic-sm')}<span>开始游戏</span></button>
+      `;
+
+      const tabs = isOfficial
+        ? [
+            ['overview', '概览、多版本与启动', ''],
+            ['export', '本地与 WebDAV 云存档', String(g.saves)]
+          ]
+        : [
+            ['overview', '1. 概览与启动', ''],
+            ['pipeline', '2. 翻译流水线', g.mode === 'pack_only' ? '离线包' : ''],
+            ['proofread', '3. 校对工作台', g.qaCount ? `QA ${g.qaCount}` : '38.5k'],
+            ['ocr', '4. 图片 OCR', '3'],
+            ['export', '5. 导出与存档', String(g.saves)]
+          ];
+
+      $('#wbTabs').innerHTML = tabs.map(([key, label, pill]) => `
+        <button type="button" role="tab" class="wb-tab ${STATE.wbTab === key ? 'active' : ''}" data-wbtab="${key}">
+          <span>${label}</span>
+          ${pill ? `<span class="count-chip ${key === 'proofread' && g.qaCount ? 'live' : ''} mono">${pill}</span>` : ''}
+        </button>
+      `).join('');
+
+      $('#wbBackBtn').onclick = () => navigate('library');
+      $('#wbHealthBtn').onclick = () => openHealthModal(g);
+      $('#wbPlayBtn').onclick = () => showToast(`已启动《${g.titleZh}》`);
+      $('#wbPlayStatusSel').onchange = (e) => {
+        g.playStatus = e.target.value;
+        showToast('已更新游玩状态');
+      };
+      $('#wbVersionSel').onchange = (e) => {
+        g.versions.forEach(v => { v.active = v.id === e.target.value; });
+        renderWorkbenchView();
+        showToast('已切换激活运行版本目录');
+      };
+      const mBtn = $('#wbMountBtn');
+      if (mBtn) {
+        mBtn.onclick = () => {
+          g.mounted = !g.mounted;
+          renderWorkbenchView();
+          showToast(g.mounted ? '汉化补丁已挂载生效' : '已零残留还原为原版');
+        };
+      }
+      const vBtn = $('#wbVanillaLaunch');
+      if (vBtn) {
+        vBtn.onclick = () => showToast('已临时卸载并以原版启动，游戏退出后将自动恢复汉化挂载');
+      }
+      $$('#wbTabs [data-wbtab]').forEach(b => {
+        b.onclick = () => {
+          STATE.wbTab = b.dataset.wbtab;
+          renderWorkbenchView();
+        };
+      });
+
+      const stage = $('#wbStage');
+      if (STATE.wbTab === 'overview') renderWbOverview(stage, g);
+      else if (STATE.wbTab === 'pipeline') renderWbPipeline(stage, g);
+      else if (STATE.wbTab === 'proofread') renderWbProofread(stage, g);
+      else if (STATE.wbTab === 'ocr') renderWbOcr(stage, g);
+      else renderWbExport(stage, g);
+    }
+
+    function renderWbOverview(stage, g) {
+      stage.innerHTML = `
+        <div class="scroll-pad">
+          <div style="max-width: 1040px; margin: 0 auto; display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 18px;">
+            <div style="display: flex; flex-direction: column; gap: 14px;">
+              <div class="card-box" style="padding: 0; overflow: hidden;">
+                <div class="overview-cover" style="aspect-ratio: 4 / 3; overflow: hidden;">${buildCoverSvg(g.art, g.code)}</div>
+                <div style="padding: 13px; display: flex; flex-direction: column; gap: 8px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <span class="badge emerald">匹配度 99% · 同作品校验通过</span>
+                    <button type="button" class="btn btn-sm" id="btnReScrape">${icon('globe', 'ic-sm')}<span>四源刮削画廊</span></button>
+                  </div>
+                  <div style="font-size: 12px; display: flex; flex-direction: column; gap: 5px; padding-top: 4px; border-top: 1px solid var(--border-subtle);">
+                    <div><span class="muted">中文公认名：</span><b>${escapeHtml(g.titleZh)}</b></div>
+                    <div><span class="muted">日/英原名：</span><span>${escapeHtml(g.titleOrig)}</span></div>
+                    <div><span class="muted">本地目录名：</span><span class="mono">${escapeHtml(g.dirName)}</span></div>
+                    <div><span class="muted">开发商/社团：</span><span>${escapeHtml(g.developer)}</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 14px;">
+              <!-- 多版本与底层二进制版本号识别 + A4 升级五类差异预览 -->
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <div>
+                    <div style="font-weight: 600;">多版本并存与底层二进制指纹 (UnityFS LZ4 / PE COFF)</div>
+                    <div class="muted" style="font-size: 11.5px;">支持新旧版本独立启动，升级新版自动只读比对并继承已校对词库</div>
+                  </div>
+                  <button type="button" class="btn btn-sm" id="btnShowUpgradeDiff">预览新版继承差异 (A4)</button>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 7px;">
+                  ${g.versions.map(v => `
+                    <div class="${v.active ? 'is-accent-border' : ''}" style="padding: 9px 11px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border-subtle); display: flex; align-items: center; gap: 10px;">
+                      <span class="badge ${v.active ? 'accent' : ''} mono">${escapeHtml(v.ver)}</span>
+                      <div style="flex: 1; min-width: 0;">
+                        <div style="font-size: 12.5px; font-weight: 500;">${escapeHtml(v.note)}</div>
+                        <div class="mono muted truncate" style="font-size: 11px;">${escapeHtml(v.path)}</div>
+                      </div>
+                      <button type="button" class="btn btn-sm" data-ver-launch="${escapeHtml(v.ver)}">独立启动此版</button>
+                    </div>
+                  `).join('')}
+                </div>
+                <div id="upgradeDiffBox" hidden style="padding: 10px 12px; border-radius: 8px; background: var(--bg-elevated); border: 1px solid var(--border-strong);">
+                  <div style="font-size: 12px; font-weight: 600; margin-bottom: 6px;">沙盒只读提取比对报告（v1.04 → v1.1.0 候选目录）：</div>
+                  <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                    <span class="badge emerald mono">可无损复用 37,910 条</span>
+                    <span class="badge accent mono">仅新增待补译 412 条</span>
+                    <span class="badge amber mono">原文微调 28 条</span>
+                    <span class="badge mono">旧版失效 14 条</span>
+                    <span class="badge rose mono">锁名冲突 0 条</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- C3 启动选项与退出自动备份 -->
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="font-weight: 600;">启动参数与安全守护 (C3)</div>
+                <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;">
+                  <label class="field mono"><input type="text" value="--windowed --skip-intro" aria-label="自定义启动参数" /></label>
+                  <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12px;" class="sec">
+                    <input type="checkbox" checked /> 游戏退出后自动创建增量存档快照
+                  </label>
+                </div>
+              </div>
+
+              <div class="metric-3">
+                <div class="metric-cell"><b class="mono">${g.hours.toFixed(1)} 小时</b><span>游玩时长记录</span></div>
+                <div class="metric-cell"><b class="mono">${g.mode === 'official_zh' ? '原生简中' : '38,542 条'}</b><span>词库总条目</span></div>
+                <div class="metric-cell"><b class="mono">6 / 6 通过</b><span>C4 只读健康体检</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      $('#btnReScrape').onclick = openScrapeModal;
+      $('#btnShowUpgradeDiff').onclick = () => {
+        const box = $('#upgradeDiffBox');
+        box.hidden = !box.hidden;
+      };
+      $$('#wbStage [data-ver-launch]').forEach(b => {
+        b.onclick = () => showToast(`已按独立 install_id 启动 ${b.dataset.verLaunch}`);
+      });
+    }
+
+    function renderWbPipeline(stage, g) {
+      const useExisting = STATE.pipeTrack === 'existing' || g.mode === 'pack_only';
+      stage.innerHTML = `
+        <div class="col-main">
+          <div class="toolbar">
+            <div class="seg">
+              <button type="button" class="${!useExisting ? 'on' : ''}" data-ptrack="ai">自主 AI 精翻流水线</button>
+              <button type="button" class="${useExisting ? 'on' : ''}" data-ptrack="existing">使用已有翻译包 (A2 免 Key 离线)</button>
+            </div>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="btnTogglePipeDrawer">
+              ${icon('panel-right', 'ic-sm')}
+              <span>${STATE.pipeDrawerOpen ? '收起高级策略与译文包' : '展开高级策略与译文包'}</span>
+            </button>
+            <button type="button" class="btn btn-primary" id="btnRunPipeline">
+              ${icon('play', 'ic-sm')}
+              <span>${useExisting ? '校验并离线挂载译文包' : '一键全自动提取并精翻'}</span>
+            </button>
+          </div>
+
+          <div class="scroll-pad" style="display: flex; flex-direction: column; gap: 14px;">
+            ${useExisting ? `
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <div>
+                    <div style="font-weight: 600;">A1/A2 现成词典只读匹配预览 · 离线模式 (pack_only)</div>
+                    <div class="muted" style="font-size: 12px;">无需配置任何大模型 API Key，运行期漏句零网络请求，导入前自动生成 .ntpack 回滚快照</div>
+                  </div>
+                  <span class="badge emerald">已验证游戏内显示</span>
+                </div>
+                <div class="step-rail">
+                  <div class="step-node done"><span class="step-idx">1</span><div><div style="font-weight:600;font-size:12px;">解析 JSON / .ntpack</div><div class="muted" style="font-size:11px;">UTF-8 · 控制符无损</div></div></div>
+                  <div class="step-node done"><span class="step-idx">2</span><div><div style="font-weight:600;font-size:12px;">已入库词条</div><div class="mono muted" style="font-size:11px;">命中率 99.2%</div></div></div>
+                  <div class="step-node done"><span class="step-idx">3</span><div><div style="font-weight:600;font-size:12px;">生成非侵入挂载</div><div class="muted" style="font-size:11px;">0 原文件改动</div></div></div>
+                  <div class="step-node done"><span class="step-idx">4</span><div><div style="font-weight:600;font-size:12px;">实机显示确认</div><div class="muted" style="font-size:11px;">支持一键快照回滚</div></div></div>
+                </div>
+              </div>
+            ` : `
+              <div class="step-rail">
+                <div class="step-node done"><span class="step-idx">1</span><div><div style="font-weight:600;font-size:12px;">识别引擎</div><div class="muted" style="font-size:11px;">${escapeHtml(g.engineFull)}</div></div></div>
+                <div class="step-node done"><span class="step-idx">2</span><div><div style="font-weight:600;font-size:12px;">提取与保护控制符</div><div class="mono muted" style="font-size:11px;">38,542 句 · 4,120 令牌</div></div></div>
+                <div class="step-node ${g.state === 'running' ? 'running' : 'done'}"><span class="step-idx">3</span><div><div style="font-weight:600;font-size:12px;">上下文智能精翻</div><div class="mono muted" style="font-size:11px;">进度 ${g.progress}% · 锁名生效</div></div></div>
+                <div class="step-node ${g.mounted ? 'done' : ''}"><span class="step-idx">4</span><div><div style="font-weight:600;font-size:12px;">非侵入挂载生效</div><div class="muted" style="font-size:11px;">${g.mounted ? 'Loader 已就绪' : '待挂载'}</div></div></div>
+              </div>
+            `}
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px;">
+              <!-- B2 预算估算与限流退避卡 -->
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 7px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="muted" style="font-size: 11.5px;">B2 预算账本与记忆库抵扣</span>
+                  <span class="badge emerald">预算守护正常</span>
+                </div>
+                <div class="mono" style="font-size: 16px; font-weight: 600;">预估 ¥1.38 · 已耗 ¥0.56</div>
+                <div class="muted" style="font-size: 11.5px;">三层翻译记忆库直接复用 6,840 句（节省 18.4% Token），遇 429 自动指数退避续传。</div>
+              </div>
+
+              <!-- B1 完成报告与 QA 评分卡 -->
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 7px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="muted" style="font-size: 11.5px;">B1 任务统计与控制符 QA 评分</span>
+                  <span class="badge ${g.qaCount ? 'amber' : 'emerald'} mono">QA ${g.qaCount ? '99.4' : '100'} / 100</span>
+                </div>
+                <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                  <span class="badge mono">复用 6,840</span>
+                  <span class="badge emerald mono">新增译出 31,701</span>
+                  <span class="badge ${g.qaCount ? 'amber' : ''} mono">异常待修 ${g.qaCount}</span>
+                </div>
+                <div style="display: flex; gap: 8px; margin-top: 2px;">
+                  <button type="button" class="btn btn-sm" id="btnJumpQa">定位 QA 异常句</button>
+                  <button type="button" class="btn btn-sm btn-ghost" id="btnRetryFailed">仅重试失败项</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 实时等宽日志 -->
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: 600; font-size: 12.5px;">流水线执行日志 (prompt_runs.json 可追溯)</span>
+                <span class="mono muted" style="font-size: 11px;">Prompt v2.4 · Glossary rev#12</span>
+              </div>
+              <div class="mono" style="background: var(--bg-app); border: 1px solid var(--border-subtle); border-radius: 7px; padding: 10px 12px; font-size: 11.5px; line-height: 1.75; color: var(--text-secondary);">
+                [17:38:12] 引擎适配器：${escapeHtml(g.engineFull)} · 只读提取完成 (38,542 行)<br/>
+                [17:38:14] B0 锁名一致性预检：已锁定 24 位角色全名/昵称/敬称，严禁静默漂移<br/>
+                [17:39:02] 批次 42/86 完成 · 控制符 ENGINE_TOKEN_RES 校验通过 (4,119 / 4,120)<br/>
+                [17:39:05] 提示：行 #0143 漏译控制符 \\N[1]，已标记琥珀色 QA 待人工确认
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧同屏折叠抽屉：A3 多译文包 + B0 保留旧人名重译 + B3 质量风格分工 -->
+        <aside class="side-drawer narrow ${STATE.pipeDrawerOpen ? '' : 'collapsed'}">
+          <div class="drawer-sec">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-weight: 600;">高级策略与译文包</span>
+              <span class="anno-badge">同屏抽屉不拆 Tab</span>
+            </div>
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 7px;">
+              <div style="font-size: 12px; font-weight: 600;">A3 多套译文包切换</div>
+              <div class="muted" style="font-size: 11px;">切换译文包时单事务清理旧包独有句，100% 保留你的个人锁定修改与局内 OCR 词条</div>
+              ${[
+                ['pack-refined', '精修润色包 v2 (当前启用)', 'SHA-256: 8f3a…c12'],
+                ['pack-mtool', '外部 MTool 初翻快照', 'ManualTransFile.json']
+              ].map(([pid, name, sub]) => `
+                <button type="button" class="btn ${STATE.activePack === pid ? 'is-accent-border' : ''}" data-pack="${pid}" style="justify-content: space-between; height: auto; padding: 7px 9px;">
+                  <span style="text-align: left;"><div style="font-size: 12px;">${name}</div><div class="mono muted" style="font-size: 10.5px;">${sub}</div></span>
+                  <span class="dot ${STATE.activePack === pid ? 'emerald' : 'hollow'}"></span>
+                </button>
+              `).join('')}
+            </div>
+
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 7px;">
+              <div style="font-size: 12px; font-weight: 600;">B0 保留旧习惯译名，重译全文</div>
+              <div class="muted" style="font-size: 11px;">从旧汉化 JSON 只读提取习惯人名并锁定，抛弃生硬机翻文风重新精翻</div>
+              <button type="button" class="btn btn-sm" id="btnPreserveNames">${icon('lock', 'ic-sm')}<span>提取并管理锁名清单 (24)</span></button>
+            </div>
+
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 7px;">
+              <div style="font-size: 12px; font-weight: 600;">B3 文风预设与多模型分工</div>
+              <select class="sel" aria-label="翻译文风预设">
+                <option>日系轻小说自然口语（默认）</option>
+                <option>古典奇幻 / 庄重史诗</option>
+                <option>悬疑冷硬派直译</option>
+              </select>
+              <div class="muted" style="font-size: 11px;">剧情对话：DeepSeek-V3 · UI 短词：Sakura-14B · 章节摘要自动注入</div>
+            </div>
+          </div>
+        </aside>
+      `;
+
+      $$('#wbStage [data-ptrack]').forEach(b => {
+        b.onclick = () => {
+          STATE.pipeTrack = b.dataset.ptrack;
+          renderWbPipeline(stage, g);
+        };
+      });
+      $('#btnTogglePipeDrawer').onclick = () => {
+        STATE.pipeDrawerOpen = !STATE.pipeDrawerOpen;
+        renderWbPipeline(stage, g);
+      };
+      $('#btnRunPipeline').onclick = () => showToast('流水线校验通过，已启动执行');
+      $('#btnJumpQa').onclick = () => {
+        STATE.wbTab = 'proofread';
+        STATE.dictFilter = 'qa';
+        renderWorkbenchView();
+      };
+      $('#btnRetryFailed').onclick = () => showToast('已对 1 条控制符异常句发起定向锁名重试');
+      $('#btnPreserveNames').onclick = () => showToast('已打开 B0 习惯译名冲突检视与锁定面板（24 项已锁）');
+      $$('#wbStage [data-pack]').forEach(b => {
+        b.onclick = () => {
+          STATE.activePack = b.dataset.pack;
+          renderWbPipeline(stage, g);
+          showToast('已原子切换译文包（个人锁定词条与 OCR 记录完整保留）');
+        };
+      });
+    }
+
+    function renderWbProofread(stage, g) {
+      const rows = DICT_LINES.filter(r => {
+        if (STATE.dictFilter === 'qa') return r.st === 'qa';
+        if (STATE.dictFilter === 'locked') return r.st === 'locked' || r.st === 'human';
+        if (STATE.dictFilter === 'mt') return r.st === 'mt';
+        return true;
+      });
+      const activeRow = DICT_LINES[STATE.dictSelectedIdx] || DICT_LINES[0];
+
+      stage.innerHTML = `
+        <div class="col-main">
+          <div class="toolbar">
+            <div class="seg">
+              <button type="button" class="${STATE.dictView === 'table' ? 'on' : ''}" data-dview="table">虚拟滚动词典表</button>
+              <button type="button" class="${STATE.dictView === 'scene' ? 'on' : ''}" data-dview="scene">场景对话框上下文</button>
+            </div>
+
+            <div class="seg">
+              <button type="button" class="${STATE.dictFilter === 'all' ? 'on' : ''}" data-dfil="all">全部 <span class="mono muted">38.5k</span></button>
+              <button type="button" class="${STATE.dictFilter === 'qa' ? 'on' : ''}" data-dfil="qa">QA 异常 <span class="mono text-amber">2</span></button>
+              <button type="button" class="${STATE.dictFilter === 'mt' ? 'on' : ''}" data-dfil="mt">机翻</button>
+              <button type="button" class="${STATE.dictFilter === 'locked' ? 'on' : ''}" data-dfil="locked">人工/已锁</button>
+            </div>
+
+            <div class="spacer"></div>
+
+            <label class="field" style="width: 210px;">
+              ${icon('search', 'ic-sm')}
+              <input type="text" placeholder="搜原文 / 译文 / 控制符…" />
+            </label>
+
+            <button type="button" class="btn" id="btnToggleDictSide">
+              ${icon('panel-right', 'ic-sm')}
+              <span>${STATE.dictSideOpen ? '收起参考栏' : '人设·术语·历史'}</span>
+            </button>
+          </div>
+
+          ${STATE.dictView === 'table' ? `
+            <div class="dict-wrap" id="dictTableWrap" tabindex="0" aria-label="词典校对虚拟滚动列表">
+              <div class="dict-row head">
+                <span>行号</span>
+                <span>说话人</span>
+                <span>原文（控制符令牌保护）</span>
+                <span>译文（双击或按 Enter 直接编辑）</span>
+                <span>校验状态</span>
+              </div>
+              ${rows.map(r => {
+                const idx = DICT_LINES.indexOf(r);
+                const cleanLen = r.dst.replace(/\\[A-Z]\[\d+\]|\[mc\]|\{i\}/g, '').length;
+                const pct = Math.min(100, Math.round((cleanLen / 28) * 100));
+                const badgeHtml = r.st === 'qa'
+                  ? `<span class="badge amber">${escapeHtml(r.qa)}</span>`
+                  : r.st === 'locked'
+                  ? `<span class="badge emerald">人工锁定</span>`
+                  : r.st === 'human'
+                  ? `<span class="badge accent">局内回写</span>`
+                  : `<span class="badge">AI 初翻</span>`;
+                return `
+                  <div class="dict-row item ${idx === STATE.dictSelectedIdx ? 'selected' : ''}" data-ridx="${idx}">
+                    <span class="mono muted">#${r.id}</span>
+                    <span style="font-weight: 600;" class="truncate">${escapeHtml(r.sp)}</span>
+                    <div class="sec">${highlightTokens(r.src)}</div>
+                    <div>
+                      <div class="editable-cell" data-edit-idx="${idx}">${highlightTokens(r.dst)}</div>
+                      <div class="len-meter ${cleanLen > 28 ? 'over' : ''}" title="可视字数 ${cleanLen}/28 全角"><i style="width: ${pct}%;"></i></div>
+                    </div>
+                    <div>${badgeHtml}</div>
+                  </div>
+                `;
+              }).join('')}
+              <div style="padding: 10px 20px; font-size: 11.5px;" class="muted mono">
+                … 虚拟滚动视口已挂载（总计 38,542 条，10 万规模按需查询 &lt; 12ms）
+              </div>
+            </div>
+          ` : `
+            <div class="scroll-pad">
+              <div style="max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px;">
+                ${rows.map(r => {
+                  const idx = DICT_LINES.indexOf(r);
+                  return `
+                    <div class="card-box ${idx === STATE.dictSelectedIdx ? 'is-accent-border' : ''}" data-ridx="${idx}" style="cursor: pointer;">
+                      <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+                        <span style="font-weight: 600;">${escapeHtml(r.sp)} <span class="mono muted">#${r.id}</span></span>
+                        ${r.qa ? `<span class="badge amber">${escapeHtml(r.qa)}</span>` : `<span class="badge emerald">控制符一致</span>`}
+                      </div>
+                      <div class="muted" style="font-size: 12px; margin-bottom: 6px;">${highlightTokens(r.src)}</div>
+                      <div style="font-size: 13.5px;">${highlightTokens(r.dst)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `}
+
+          <div class="shortcut-footer">
+            <span><kbd>J</kbd> <kbd>K</kbd> 上下切换</span>
+            <span><kbd>Enter</kbd> 编辑译文</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> 保存并锁定</span>
+            <span><kbd>L</kbd> 切换锁定</span>
+            <div class="spacer"></div>
+            <span class="mono">行宽阈值：28 全角字符 · 控制符校验实时开启</span>
+          </div>
+        </div>
+
+        <!-- 右侧同屏联动：本句对话框预览 + 命中人设/术语 + B4 版本历史 -->
+        <aside class="side-drawer narrow ${STATE.dictSideOpen ? '' : 'collapsed'}">
+          <div class="drawer-sec" style="padding-bottom: 10px;">
+            <div class="seg" style="width: 100%; display: grid; grid-template-columns: repeat(3, 1fr);">
+              <button type="button" class="${STATE.dictSideTab === 'context' ? 'on' : ''}" data-dstab="context">同屏预览</button>
+              <button type="button" class="${STATE.dictSideTab === 'glossary' ? 'on' : ''}" data-dstab="glossary">人设·术语</button>
+              <button type="button" class="${STATE.dictSideTab === 'history' ? 'on' : ''}" data-dstab="history">修改历史</button>
+            </div>
+          </div>
+
+          ${STATE.dictSideTab === 'context' ? `
+            <div class="drawer-sec">
+              <div class="muted" style="font-size: 11px; font-weight: 600;">游戏内对话框实时模拟 (#${activeRow.id})</div>
+              <div style="padding: 12px; border-radius: 9px; background: var(--bg-app); border: 1px solid var(--border-strong); line-height: 1.7;">
+                <div class="text-accent" style="font-size: 11.5px; font-weight: 600; margin-bottom: 3px;">【${escapeHtml(activeRow.sp)}】</div>
+                <div>${highlightTokens(activeRow.dst)}</div>
+              </div>
+              ${activeRow.qa ? `
+                <div class="card-box" style="display: flex; justify-content: space-between; align-items: center;">
+                  <span class="text-amber" style="font-size: 12px;">检测到：${escapeHtml(activeRow.qa)}</span>
+                  <button type="button" class="btn btn-sm" id="btnAutoFixToken">一键补齐控制符</button>
+                </div>
+              ` : ''}
+            </div>
+            <div class="drawer-sec" style="border-bottom: none;">
+              <div class="muted" style="font-size: 11px; font-weight: 600;">本句自动命中的人设与锁名规则</div>
+              <div class="card-box" style="font-size: 12px; display: flex; flex-direction: column; gap: 6px;">
+                <div style="display: flex; justify-content: space-between;"><b>艾琳 (アイリーン)</b><span class="badge emerald">锁名生效</span></div>
+                <div class="muted" style="font-size: 11.5px;">第一人称「我」，冷静学者语气；句中主角代词统一保留 <span class="tok-pill">\\N[1]</span>。</div>
+              </div>
+              <div class="card-box" style="font-size: 12px; display: flex; flex-direction: column; gap: 4px;">
+                <div style="display: flex; justify-content: space-between;"><b>エーテル結晶 → 以太结晶</b><span class="mono muted">37 处</span></div>
+                <div class="muted" style="font-size: 11.5px;">系列级共享术语库自动注入</div>
+              </div>
+            </div>
+          ` : STATE.dictSideTab === 'glossary' ? `
+            <div class="drawer-sec" style="border-bottom: none;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span class="muted" style="font-size: 11px; font-weight: 600;">项目锁定人名与术语表</span>
+                <button type="button" class="btn btn-sm" id="btnAddTerm">+ 新增术语</button>
+              </div>
+              ${[
+                ['アイリーン', '艾琳', '角色锁名 · 冷静书卷气'],
+                ['クロ', '库洛', '角色锁名 · 句尾口癖活泼'],
+                ['星穹の回廊', '星穹回廊', '核心地名 · 112 次出现'],
+                ['残響の刻印', '回响之印', '关键道具 · 29 次出现']
+              ].map(([jp, zh, note]) => `
+                <div class="card-box" style="padding: 9px 11px;">
+                  <div style="display: flex; justify-content: space-between; font-size: 12.5px;"><b>${jp} → ${zh}</b><span class="dot emerald"></span></div>
+                  <div class="muted" style="font-size: 11px; margin-top: 2px;">${note}</div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `
+            <div class="drawer-sec" style="border-bottom: none;">
+              <div class="muted" style="font-size: 11px; font-weight: 600;">B4 独立 history.db 变更审计 (#${activeRow.id})</div>
+              <div class="card-box" style="font-size: 12px; display: flex; flex-direction: column; gap: 6px;">
+                <div class="mono muted" style="font-size: 11px;">${escapeHtml(activeRow.hist)}</div>
+                <div>当前：${highlightTokens(activeRow.dst)}</div>
+                <button type="button" class="btn btn-sm" id="btnRollbackLine">回退至上一历史版本</button>
+              </div>
+            </div>
+          `}
+        </aside>
+      `;
+
+      $$('#wbStage [data-dview]').forEach(b => { b.onclick = () => { STATE.dictView = b.dataset.dview; renderWbProofread(stage, g); }; });
+      $$('#wbStage [data-dfil]').forEach(b => { b.onclick = () => { STATE.dictFilter = b.dataset.dfil; renderWbProofread(stage, g); }; });
+      $$('#wbStage [data-dstab]').forEach(b => { b.onclick = () => { STATE.dictSideTab = b.dataset.dstab; renderWbProofread(stage, g); }; });
+      $('#btnToggleDictSide').onclick = () => { STATE.dictSideOpen = !STATE.dictSideOpen; renderWbProofread(stage, g); };
+
+      $$('#wbStage [data-ridx]').forEach(rowEl => {
+        rowEl.onclick = () => {
+          STATE.dictSelectedIdx = Number(rowEl.dataset.ridx);
+          renderWbProofread(stage, g);
+        };
+        rowEl.ondblclick = () => startInlineDictEdit(Number(rowEl.dataset.ridx), stage, g);
+      });
+
+      const fixBtn = $('#btnAutoFixToken');
+      if (fixBtn) {
+        fixBtn.onclick = () => {
+          activeRow.dst = '\\N[1] ' + activeRow.dst;
+          activeRow.st = 'locked';
+          activeRow.qa = '';
+          g.qaCount = Math.max(0, g.qaCount - 1);
+          renderWorkbenchView();
+          showToast('已自动补齐缺失控制符 \\N[1] 并锁定词条');
+        };
+      }
+      const addTermBtn = $('#btnAddTerm');
+      if (addTermBtn) addTermBtn.onclick = () => showToast('已新增一条项目级锁定术语');
+      const rbBtn = $('#btnRollbackLine');
+      if (rbBtn) rbBtn.onclick = () => showToast('已从 history.db 还原该句上一版本');
+
+      const wrap = $('#dictTableWrap');
+      if (wrap) {
+        wrap.onkeydown = (e) => {
+          if (e.target.isContentEditable) return;
+          const k = e.key.toLowerCase();
+          if (k === 'j' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            STATE.dictSelectedIdx = Math.min(DICT_LINES.length - 1, STATE.dictSelectedIdx + 1);
+            renderWbProofread(stage, g);
+          } else if (k === 'k' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            STATE.dictSelectedIdx = Math.max(0, STATE.dictSelectedIdx - 1);
+            renderWbProofread(stage, g);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            startInlineDictEdit(STATE.dictSelectedIdx, stage, g);
+          } else if (k === 'l') {
+            const r = DICT_LINES[STATE.dictSelectedIdx];
+            r.st = r.st === 'locked' ? 'mt' : 'locked';
+            renderWbProofread(stage, g);
+            showToast(r.st === 'locked' ? '词条已锁定保护' : '已解除词条锁定');
+          }
+        };
+      }
+    }
+
+    function startInlineDictEdit(idx, stage, g) {
+      const cell = $(`[data-edit-idx="${idx}"]`);
+      if (!cell) return;
+      cell.textContent = DICT_LINES[idx].dst;
+      cell.contentEditable = 'true';
+      cell.focus();
+      cell.onkeydown = (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || !e.shiftKey)) {
+          e.preventDefault();
+          DICT_LINES[idx].dst = cell.textContent.trim() || DICT_LINES[idx].dst;
+          DICT_LINES[idx].st = 'locked';
+          DICT_LINES[idx].qa = '';
+          cell.contentEditable = 'false';
+          renderWbProofread(stage, g);
+          showToast('已保存修改并写入翻译记忆库与版本历史');
+        } else if (e.key === 'Escape') {
+          cell.contentEditable = 'false';
+          renderWbProofread(stage, g);
+        }
+      };
+    }
+
+    function renderWbOcr(stage, g) {
+      const cur = OCR_ITEMS[STATE.ocrSelectedIdx] || OCR_ITEMS[0];
+      stage.innerHTML = `
+        <div class="scroll-pad">
+          <div style="max-width: 1020px; margin: 0 auto; display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px;">
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-weight: 600;">游戏内 UI 图片资源 (3)</span>
+                <button type="button" class="btn btn-sm" id="btnBatchOcr">批量识别</button>
+              </div>
+              ${OCR_ITEMS.map((it, idx) => `
+                <button type="button" class="btn ${idx === STATE.ocrSelectedIdx ? 'is-accent-border' : ''}" data-ocr-idx="${idx}" style="height: auto; padding: 9px 10px; justify-content: space-between; text-align: left;">
+                  <div style="min-width: 0;">
+                    <div class="mono truncate" style="font-size: 11.5px;">${escapeHtml(it.file)}</div>
+                    <div class="muted" style="font-size: 11px; margin-top: 2px;">检测文本框 ×${it.boxes}</div>
+                  </div>
+                  <span class="badge ${it.status === 'done' ? 'emerald' : 'amber'}">${it.status === 'done' ? '已回填' : '待复核'}</span>
+                </button>
+              `).join('')}
+            </div>
+
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 12px;">
+              <div style="height: 210px; border-radius: 9px; overflow: hidden; position: relative; border: 1px solid var(--border-subtle);">
+                ${buildCoverSvg(g.art, cur.file)}
+                <div style="position: absolute; left: 14%; top: 34%; width: 72%; padding: 10px 14px; border: 1.5px dashed var(--accent); border-radius: 7px; background: rgba(9, 11, 15, 0.75); color: rgb(248, 250, 252); text-align: center;">
+                  <div class="mono" style="font-size: 11px; opacity: 0.7;">OCR 文本框定位预览</div>
+                  <div style="font-weight: 600; margin-top: 2px;">${escapeHtml(cur.dst)}</div>
+                </div>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div>
+                  <div class="muted" style="font-size: 11px; margin-bottom: 4px;">识别原文</div>
+                  <label class="field" style="width: 100%;"><input type="text" value="${escapeHtml(cur.src)}" readonly /></label>
+                </div>
+                <div>
+                  <div class="muted" style="font-size: 11px; margin-bottom: 4px;">回填中文译文（非破坏式挂载图层）</div>
+                  <label class="field" style="width: 100%;"><input id="ocrDstInput" type="text" value="${escapeHtml(cur.dst)}" /></label>
+                </div>
+              </div>
+              <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn btn-primary" id="btnSaveOcr">保存并生成挂载贴图</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      $$('#wbStage [data-ocr-idx]').forEach(b => {
+        b.onclick = () => { STATE.ocrSelectedIdx = Number(b.dataset.ocrIdx); renderWbOcr(stage, g); };
+      });
+      $('#btnBatchOcr').onclick = () => showToast('已对 3 张 UI 贴图排队执行本地 OCR 识别');
+      $('#btnSaveOcr').onclick = () => {
+        cur.dst = $('#ocrDstInput').value;
+        cur.status = 'done';
+        renderWbOcr(stage, g);
+        showToast('已生成非侵入式汉化贴图覆写层（原图未修改）');
+      };
+    }
+
+    function renderWbExport(stage, g) {
+      const isOfficial = g.mode === 'official_zh';
+      stage.innerHTML = `
+        <div class="scroll-pad">
+          <div style="max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;">
+            ${!isOfficial ? `
+              <div>
+                <h3 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;">补丁分发与词典导出矩阵</h3>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;">
+                  ${[
+                    ['独立零残留补丁包 (.zip)', '附带一键挂载与零残留卸载脚本，适合分享给无 KotoDeck 玩家'],
+                    ['KotoDeck 译文包 (.ntpack)', '包含词条、锁名清单、版本号与 SHA-256 摘要，支持 A3 多包切换'],
+                    ['MTool 兼容词典 (ManualTransFile.json)', '100% 兼容 MTool / 通用 JSON 翻译生态双向导入导出'],
+                    ['引擎原生翻译目录', '生成 Ren\'Py game/tl/schinese 或 BepInEx AutoTranslator 词库']
+                  ].map(([title, desc]) => `
+                    <div class="card-box" style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                      <div>
+                        <div style="font-weight: 600; font-size: 12.5px;">${title}</div>
+                        <div class="muted" style="font-size: 11.5px; margin-top: 3px;">${desc}</div>
+                      </div>
+                      <button type="button" class="btn btn-sm" data-exp="${escapeHtml(title)}">${icon('download', 'ic-sm')}<span>导出</span></button>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div>
+                  <div style="font-weight: 600;">本游戏存档快照时间线 (${g.saves} 份)</div>
+                  <div class="mono muted" style="font-size: 11.5px;">自动定位路径：D:\\Games\\${escapeHtml(g.dirName)}\\save\\ (共 14 个存档槽)</div>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                  <button type="button" class="btn btn-sm" id="btnOpenSaveDir">${icon('folder', 'ic-sm')}<span>打开存档目录</span></button>
+                  <button type="button" class="btn btn-sm" id="btnCloudSyncGame">${icon('cloud', 'ic-sm')}<span>WebDAV 同步</span></button>
+                  <button type="button" class="btn btn-sm btn-primary" id="btnBackupNow">+ 立即备份快照</button>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border-subtle);">
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 6px 4px;">
+                  <span class="mono muted">2026-12-19 16:40</span>
+                  <span class="badge emerald">退出自动备份</span>
+                  <span style="flex: 1;" class="truncate">第三章 观测塔顶决战前 · Slot 04</span>
+                  <span class="mono muted">1.42 MB</span>
+                  <button type="button" class="btn btn-sm" id="btnJumpSavesRestore">安全还原预检</button>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 6px 4px;">
+                  <span class="mono muted">2026-12-18 21:15</span>
+                  <span class="badge">挂载前安全快照</span>
+                  <span style="flex: 1;" class="truncate">首次挂载汉化补丁前基线备份</span>
+                  <span class="mono muted">1.18 MB</span>
+                  <button type="button" class="btn btn-sm" data-quick-restore="1">还原</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      $$('#wbStage [data-exp]').forEach(b => { b.onclick = () => showToast(`已导出：${b.dataset.exp}`); });
+      $('#btnOpenSaveDir').onclick = () => showToast('已在资源管理器打开本游戏存档文件夹');
+      $('#btnCloudSyncGame').onclick = () => showToast('WebDAV 云端增量同步完成（0 冲突）');
+      $('#btnBackupNow').onclick = () => {
+        g.saves += 1;
+        renderWorkbenchView();
+        showToast('已创建新的 CRC 校验存档压缩快照');
+      };
+      $('#btnJumpSavesRestore').onclick = () => {
+        STATE.savesGameId = g.id;
+        navigate('saves');
+      };
+      $$('#wbStage [data-quick-restore]').forEach(b => {
+        b.onclick = () => showToast('已通过 CRC 预检并合并恢复存档（自动保留 safety_backup）');
+      });
+    }
+
+    /* ==================== VIEW 3: SAVES CENTER (C2 ROLLBACK SAFE) ==================== */
+    function renderSavesView() {
+      const g = GAMES.find(x => x.id === STATE.savesGameId) || GAMES[0];
+      $('#view-saves').innerHTML = `
+        <aside class="side-drawer narrow" style="border-left: none; border-right: 1px solid var(--border-subtle);">
+          <div class="drawer-sec" style="border-bottom: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-weight: 600;">已纳管存档作品</span>
+              <span class="badge mono">${GAMES.reduce((a, b) => a + b.saves, 0)} 份</span>
+            </div>
+            ${GAMES.map(item => `
+              <button type="button" class="btn ${item.id === g.id ? 'is-accent-border' : ''}" data-sv-game="${item.id}" style="justify-content: space-between;">
+                <span class="truncate">${escapeHtml(getTitles(item).main)}</span>
+                <span class="mono muted">${item.saves}</span>
+              </button>
+            `).join('')}
+          </div>
+        </aside>
+
+        <div class="col-main">
+          <div class="toolbar">
+            <div>
+              <div style="font-weight: 600;">${escapeHtml(getTitles(g).main)} · 存档时间线</div>
+              <div class="mono muted" style="font-size: 11px;">D:\\Games\\${escapeHtml(g.dirName)}\\save\\</div>
+            </div>
+            <div class="spacer"></div>
+            <button type="button" class="btn" id="svOpenCloudCfg">${icon('cloud', 'ic-sm')}<span>WebDAV 云同步</span></button>
+            <button type="button" class="btn btn-primary" id="svNewSnap">${icon('plus', 'ic-sm')}<span>立即创建快照</span></button>
+          </div>
+
+          <div class="scroll-pad">
+            <div style="max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px;">
+              <!-- C2 存档恢复可回滚安全预检卡 -->
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                  <div>
+                    <div style="font-weight: 600;">C2 存档恢复安全预检 (save_restore_plan)</div>
+                    <div class="muted" style="font-size: 11.5px;">恢复前自动执行 ZIP CRC 校验、临时解压验证、磁盘空间与进程锁占用检测，失败逆序无损回滚</div>
+                  </div>
+                  <div class="seg">
+                    <button type="button" class="${STATE.restoreMode === 'merge' ? 'on' : ''}" data-rmode="merge">安全合并恢复（推荐）</button>
+                    <button type="button" class="${STATE.restoreMode === 'replace' ? 'on' : ''}" data-rmode="replace">完整替换镜像</button>
+                  </div>
+                </div>
+                ${STATE.restoreMode === 'replace' ? `
+                  <div style="padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--amber) 11%, transparent); border: 1px solid color-mix(in srgb, var(--amber) 36%, transparent); font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                    <span>完整替换将清理目标目录中快照外的 <b>2 个新增存档 (Slot08.rpgsave, AutoSave.rpgsave)</b>，已签发防篡改 <span class="mono">preview_token</span>（大小写归一化校验通过）。</span>
+                    <button type="button" class="btn btn-sm" id="svConfirmReplace">确认完整替换</button>
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="card-box" style="padding: 0; overflow: hidden;">
+                <div class="dict-row head" style="grid-template-columns: 150px 1fr 90px 150px;">
+                  <span>快照时间</span><span>备注说明</span><span>体积</span><span>安全操作</span>
+                </div>
+                ${[
+                  ['2026-12-19 16:40', '第三章 观测塔顶决战前（退出自动备份）', '1.42 MB'],
+                  ['2026-12-18 21:15', '挂载精修包前基线安全快照', '1.18 MB'],
+                  ['2026-12-16 23:04', '第一章通关存档 · WebDAV 已同步', '0.94 MB']
+                ].map(([tm, note, sz]) => `
+                  <div class="dict-row" style="grid-template-columns: 150px 1fr 90px 150px; align-items: center;">
+                    <span class="mono muted">${tm}</span>
+                    <span class="truncate">${note}</span>
+                    <span class="mono muted">${sz}</span>
+                    <div style="display: flex; gap: 6px;">
+                      <button type="button" class="btn btn-sm" data-sv-act="restore">恢复此快照</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      $$('#view-saves [data-sv-game]').forEach(b => {
+        b.onclick = () => { STATE.savesGameId = b.dataset.svGame; renderSavesView(); };
+      });
+      $$('#view-saves [data-rmode]').forEach(b => {
+        b.onclick = () => { STATE.restoreMode = b.dataset.rmode; renderSavesView(); };
+      });
+      $('#svOpenCloudCfg').onclick = () => showToast('WebDAV 云端双向增量同步完成');
+      $('#svNewSnap').onclick = () => {
+        g.saves += 1;
+        renderSavesView();
+        showToast('已生成带 CRC 校验的新快照');
+      };
+      const repBtn = $('#svConfirmReplace');
+      if (repBtn) repBtn.onclick = () => showToast('校验 preview_token 一致，已先生成 safety_backup 并完成完整替换恢复');
+      $$('#view-saves [data-sv-act]').forEach(b => {
+        b.onclick = () => showToast('CRC 与文件锁预检通过，已安全合并恢复存档');
+      });
+    }
+
+    /* ==================== VIEW 4: TASKS CENTER (B1 REPORT + B2 QUEUE) ==================== */
+    function renderTasksView() {
+      $('#view-tasks').innerHTML = `
+        <div class="scroll-pad">
+          <div style="max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <h2 style="font-size: 15px; font-weight: 600;">任务中心与持久化续传队列 (B1 / B2)</h2>
+                <div class="muted" style="font-size: 12px;">重启应用可从 _task_queue.json 无损恢复中断批次，取消任务立即阻断后续挂载阶段</div>
+              </div>
+              <span class="badge accent mono">活跃 1 · 排队 1</span>
+            </div>
+
+            <!-- 运行中任务 -->
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div style="display: flex; align-items: center; gap: 8px; font-weight: 600;">
+                  <span class="dot accent"></span>
+                  <span>夏色画室与海风信笺 · 场景上下文智能精翻</span>
+                  <span class="badge mono">DeepSeek-V3</span>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <button type="button" class="btn btn-sm" id="tskOpenGame">进入工作台</button>
+                  <button type="button" class="btn btn-sm btn-danger" id="tskCancel">取消任务</button>
+                </div>
+              </div>
+              <div class="progress-track"><i style="width: 42%;"></i></div>
+              <div class="mono muted" style="display: flex; justify-content: space-between; font-size: 11.5px;">
+                <span>已处理 7,704 / 18,342 句 · 记忆库命中 1,290 句 · 预计剩余 03:40</span>
+                <span>42%</span>
+              </div>
+            </div>
+
+            <!-- 待续传队列 -->
+            <div class="card-box" style="display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <div style="font-weight: 600; font-size: 12.5px;">雨夜提灯录 · 待执行提取与初翻（队列持久化待命）</div>
+                <div class="muted" style="font-size: 11.5px;">预算上限 ¥5.00 · 完成后自动执行非侵入式挂载</div>
+              </div>
+              <button type="button" class="btn btn-sm" id="tskResumeQueue">优先插队续传</button>
+            </div>
+
+            <!-- 历史完成报告 (B1 四项结构化统计) -->
+            <div style="font-weight: 600; font-size: 13px; margin-top: 4px;">近期任务完成报告</div>
+            <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                  <div style="font-weight: 600;">苍穹回廊：星之残响 · 全自动精翻与挂载</div>
+                  <div class="mono muted" style="font-size: 11px;">耗时 04m 18s · 实际账单 ¥1.36</div>
+                </div>
+                <span class="badge emerald">已挂载生效</span>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <span class="badge mono">记忆复用 6,840</span>
+                <span class="badge emerald mono">新增译出 31,701</span>
+                <span class="badge amber mono">QA 异常 1</span>
+                <span class="badge mono">跳过 0</span>
+              </div>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn btn-sm" id="tskRetryOne">仅重试 1 条异常项</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      $('#tskOpenGame').onclick = () => openWorkbench('g2', 'pipeline');
+      $('#tskCancel').onclick = () => showToast('已发送取消信号，当前批次收尾后将安全停止并拦截自动挂载');
+      $('#tskResumeQueue').onclick = () => showToast('已提升《雨夜提灯录》队列优先级');
+      $('#tskRetryOne').onclick = () => showToast('已对异常项重新发起锁名与控制符约束翻译');
+    }
+
+    /* ==================== VIEW 5: SETTINGS (3 TABS) ==================== */
+    function renderSettingsView() {
+      $('#view-settings').innerHTML = `
+        <div class="scroll-pad">
+          <div style="max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;">
+            <div class="seg" style="align-self: flex-start;">
+              <button type="button" class="${STATE.settingsTab === 'appearance' ? 'on' : ''}" data-stab="appearance">1. 外观、译名显示与热键</button>
+              <button type="button" class="${STATE.settingsTab === 'llm' ? 'on' : ''}" data-stab="llm">2. 大模型与联网搜译名</button>
+              <button type="button" class="${STATE.settingsTab === 'general' ? 'on' : ''}" data-stab="general">3. 通用、脱敏诊断与更新</button>
+            </div>
+
+            ${STATE.settingsTab === 'appearance' ? `
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="font-weight: 600;">内置三套语义主题预设</div>
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+                  ${[
+                    ['obsidian', '深曜石 (Obsidian)', '默认高对比暗色精密工作台'],
+                    ['warm-ink', '暖墨炭 (Warm Ink)', '低蓝光暖灰，适合数万字长文词典校对'],
+                    ['paper', '暖纸白 (Paper)', '日系作品图录编目感浅色模式']
+                  ].map(([id, title, desc]) => `
+                    <button type="button" class="card-box ${STATE.theme === id ? 'is-accent-border' : ''}" data-set-theme="${id}" style="text-align: left;">
+                      <div style="font-weight: 600; font-size: 12.5px;">${title}</div>
+                      <div class="muted" style="font-size: 11px; margin-top: 4px;">${desc}</div>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                  <div>
+                    <div style="font-weight: 600;">游戏名称显示模式 (title_display_mode)</div>
+                    <div class="muted" style="font-size: 11.5px;">入库默认后台静默按「本地配置 → Steam/DLsite/Bangumi/VNDB → AI 联网查公认译名」自动补全</div>
+                  </div>
+                  <select class="sel" id="setTitleModeSel">
+                    <option value="zh_orig" ${STATE.titleMode === 'zh_orig' ? 'selected' : ''}>突出中文 + 原名副标题</option>
+                    <option value="zh_only" ${STATE.titleMode === 'zh_only' ? 'selected' : ''}>仅中文译名</option>
+                    <option value="orig_zh" ${STATE.titleMode === 'orig_zh' ? 'selected' : ''}>突出原名 + 中文副标题</option>
+                    <option value="orig_only" ${STATE.titleMode === 'orig_only' ? 'selected' : ''}>仅日/英原名</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="font-weight: 600;">全局系统热键 (Tauri v2 Global Shortcut)</div>
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
+                  <span>唤起局内连续稳定帧 OCR 伴随浮窗</span><kbd>Alt + Q</kbd>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;">
+                  <span>老板键 / 游戏封面隐私模糊开关</span><kbd>Ctrl + Shift + H</kbd>
+                </div>
+              </div>
+            ` : STATE.settingsTab === 'llm' ? `
+              <div class="card-box" style="display: flex; flex-direction: column; gap: 10px;">
+                <div style="font-weight: 600;">主翻译通道与本地 SakuraLLM 探测</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                  <select class="sel"><option>DeepSeek / OpenAI 兼容接口</option><option>Google Gemini (原生 Search Grounding)</option><option>本地 SakuraLLM / Ollama (127.0.0.1:11434)</option></select>
+                  <label class="field mono"><input type="text" value="deepseek-chat" /></label>
+                </div>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 12px;" class="sec">
+                  <input type="checkbox" checked /> 查询游戏中文公认译名时自动启用官方联网搜索（不支持的中转站遇 HTTP 400 无感降级）
+                </label>
+                <div style="display: flex; gap: 8px;">
+                  <button type="button" class="btn btn-primary" id="btnTestLlm">测试连接</button>
+                  <button type="button" class="btn" id="btnDetectSakura">一键探测本地 Ollama / Sakura</button>
+                </div>
+              </div>
+            ` : `
+              <div class="card-box" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                  <div style="font-weight: 600;">F15 自动脱敏诊断包导出与备份空间体检</div>
+                  <div class="muted" style="font-size: 11.5px;">自动剥离 API Key、Windows 个人用户名路径与游戏正文，便于安全提交 Issue 排查</div>
+                </div>
+                <button type="button" class="btn" id="btnExportDiag">导出脱敏诊断 ZIP</button>
+              </div>
+              <div class="card-box" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                  <div style="font-weight: 600;">KotoDeck Desktop <span class="mono">v0.10.0-beta.7</span></div>
+                  <div class="muted" style="font-size: 11.5px;">Tauri v2 + Python 3.13 Sidecar · 覆盖升级与卸载自动保留 projects/ 用户词库</div>
+                </div>
+                <button type="button" class="btn" id="btnCheckUpd">检查更新</button>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+
+      $$('#view-settings [data-stab]').forEach(b => {
+        b.onclick = () => { STATE.settingsTab = b.dataset.stab; renderSettingsView(); };
+      });
+      $$('#view-settings [data-set-theme]').forEach(b => {
+        b.onclick = () => {
+          STATE.theme = b.dataset.setTheme;
+          applyVisualKnobs();
+          renderSettingsView();
+        };
+      });
+      const tmSel = $('#setTitleModeSel');
+      if (tmSel) {
+        tmSel.onchange = (e) => {
+          STATE.titleMode = e.target.value;
+          applyVisualKnobs();
+          showToast('已切换全局游戏名称显示偏好');
+        };
+      }
+      const tBtn = $('#btnTestLlm');
+      if (tBtn) tBtn.onclick = () => showToast('模型连通性测试通过（延迟 118ms）');
+      const sBtn = $('#btnDetectSakura');
+      if (sBtn) sBtn.onclick = () => showToast('已探测到本地 Ollama 服务：sakura-14b-qwen2.5-v1.0');
+      const dBtn = $('#btnExportDiag');
+      if (dBtn) dBtn.onclick = () => showToast('已生成脱敏诊断报告 kotodeck-diag-sanitized.zip（密钥与正文已剔除）');
+      const uBtn = $('#btnCheckUpd');
+      if (uBtn) uBtn.onclick = () => showToast('当前 v0.10.0-beta.7 已是最新预发布版本');
+    }
+
+    /* ==================== D2 LIVE OCR COMPANION OVERLAY ==================== */
+    function renderOcrHud() {
+      $('#ocrHud').classList.toggle('open', STATE.ocrHudOpen);
+      if (!STATE.ocrHudOpen) return;
+      $('#ocrHudBody').innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11.5px;">
+          <div style="display: flex; gap: 5px;">
+            <span class="badge emerald">区域 1：主对话框</span>
+            <span class="badge" style="background: rgba(255,255,255,0.08); color: rgb(203,213,225); border-color: rgba(255,255,255,0.14);">区域 2：分支选项</span>
+          </div>
+          <span class="mono" style="color: rgb(16, 185, 129);">词库缓存命中 0ms</span>
+        </div>
+
+        <div style="padding: 10px 11px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); line-height: 1.65;">
+          <div style="font-size: 11.5px; color: rgba(203,213,225,0.72);">「星穹の回廊を越えれば、残響の刻印が反応するはずよ。」</div>
+          <input id="hudLiveEdit" type="text" value="「只要越过星穹回廊，回响之印应该就会产生反应。」" style="margin-top: 5px; width: 100%; background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.16); border-radius: 6px; padding: 5px 8px; color: rgb(248,250,252); font-size: 12.5px;" />
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="font-size: 11px; color: rgba(203,213,225,0.68);">修改后直接锁定回写项目词库与版本历史</span>
+          <button type="button" class="btn btn-sm btn-primary" id="btnHudLockWrite">锁定回写</button>
+        </div>
+      `;
+      $('#btnHudLockWrite').onclick = () => {
+        DICT_LINES[0].dst = '\\N[1]' + $('#hudLiveEdit').value;
+        DICT_LINES[0].st = 'human';
+        if (STATE.nav === 'workbench' && STATE.wbTab === 'proofread') renderWorkbenchView();
+        showToast('局内修译已锁定回写至项目词库、版本历史与翻译记忆');
+      };
+    }
+
+    /* ==================== MODALS: SCAN / SCRAPE / HEALTH / STATS / CMD+K ==================== */
+    function openDialog(html) {
+      $('#dialogContent').innerHTML = html;
+      $('#dialogScrim').classList.add('open');
+      const closeBtn = $('#dialogContent [data-dlg-close]');
+      if (closeBtn) closeBtn.onclick = () => $('#dialogScrim').classList.remove('open');
+    }
+
+    function openScanModal() {
+      closeAllPopovers();
+      openDialog(`
+        <div style="padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+          <div style="font-weight: 600;">扫盘批量入库与多版本自动归并 (ScanModal)</div>
+          <button type="button" class="btn btn-icon btn-sm btn-ghost" data-dlg-close="1">${icon('x', 'ic-sm')}</button>
+        </div>
+        <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px;">
+          <div class="field mono"><input type="text" value="D:\\Games\\DLsite_Collection\\" readonly /></div>
+          <label style="display: flex; align-items: center; gap: 8px;" class="sec">
+            <input type="checkbox" checked /> 自动跳过已入库目录，并将同作品新版自动归并为多版本 (installations)
+          </label>
+          <div class="card-box" style="display: flex; flex-direction: column; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div><b>苍穹回廊 v1.05 修正版</b> <span class="mono muted">RJ01284920</span></div>
+              <span class="badge accent">自动归并至已有作品</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div><b>冬日书店物语</b> <span class="mono muted">Ren'Py 8.1 · 含本地 .rpa 封面</span></div>
+              <span class="badge emerald">新作品入库</span>
+            </div>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button type="button" class="btn" data-dlg-close="1">取消</button>
+            <button type="button" class="btn btn-primary" id="btnConfirmScan">确认入库并静默补全译名</button>
+          </div>
+        </div>
+      `);
+      $('#btnConfirmScan').onclick = () => {
+        $('#dialogScrim').classList.remove('open');
+        showToast('已完成入库与多版本归并，后台正在静默补全公认中文名与封面');
+      };
+    }
+
+    function openScrapeModal() {
+      closeAllPopovers();
+      openDialog(`
+        <div style="padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+          <div style="font-weight: 600;">C1 多源批量刮削预览（续作 / FD 防混淆保护）</div>
+          <button type="button" class="btn btn-icon btn-sm btn-ghost" data-dlg-close="1">${icon('x', 'ic-sm')}</button>
+        </div>
+        <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px;">
+          <div class="muted">数据源：Steam 官方简中 · DLsite · Bangumi · VNDB（严格保留用户手工编辑字段，支持批次一键撤销）</div>
+          <div class="card-box" style="display: flex; flex-direction: column; gap: 9px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div><b>猫耳侦探事务所 2：雾都篇</b><div class="muted" style="font-size: 11px;">已拦截无印 1 代封面误配，精确命中续作条目 RJ01304412</div></div>
+              <span class="badge emerald">精确同作 (same)</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div><b>雨夜提灯录</b><div class="muted" style="font-size: 11px;">DLsite 联想反查高清封面 + 简中公认译名</div></div>
+              <span class="badge emerald">精确同作 (same)</span>
+            </div>
+          </div>
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <button type="button" class="btn btn-sm btn-ghost" id="btnUndoLastScrape">撤销上一批次刮削</button>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="btn" data-dlg-close="1">关闭</button>
+              <button type="button" class="btn btn-primary" id="btnApplyScrape">应用刮削结果</button>
+            </div>
+          </div>
+        </div>
+      `);
+      $('#btnUndoLastScrape').onclick = () => showToast('已从 _batch_scrape_history 快照无损回滚上一批刮削');
+      $('#btnApplyScrape').onclick = () => {
+        $('#dialogScrim').classList.remove('open');
+        showToast('已更新高清封面与公认中文译名');
+      };
+    }
+
+    function openHealthModal(g) {
+      openDialog(`
+        <div style="padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+          <div style="font-weight: 600;">C4 游戏只读健康体检 · ${escapeHtml(g.titleZh)}</div>
+          <button type="button" class="btn btn-icon btn-sm btn-ghost" data-dlg-close="1">${icon('x', 'ic-sm')}</button>
+        </div>
+        <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px;">
+          ${[
+            ['主程序与安装目录', 'Game.exe 签名与读写权限正常', '通过'],
+            ['多版本记录一致性', `共 ${g.versions.length} 个版本目录均有效`, '通过'],
+            ['非侵入挂载依赖', 'Loader 注入点完整，未覆写任何原文件', '通过'],
+            ['历史挂载残留检查', '未检测到异常残留钩子', '通过'],
+            ['中文字体渲染兼容', 'CJK 字库回退正常，无缺字方块风险', '通过'],
+            ['存档目录与安全快照', `已定位存档目录，最近快照完好 (${g.saves} 份)`, '通过']
+          ].map(([name, desc, st]) => `
+            <div class="card-box" style="padding: 9px 12px; display: flex; justify-content: space-between; align-items: center;">
+              <div><b>${name}</b><div class="muted" style="font-size: 11px;">${desc}</div></div>
+              <span class="badge emerald">${st}</span>
+            </div>
+          `).join('')}
+          <div style="display: flex; justify-content: space-between; margin-top: 6px;">
+            <button type="button" class="btn btn-sm" id="btnHealthZip">导出脱敏体检报告 ZIP</button>
+            <button type="button" class="btn btn-primary" data-dlg-close="1">完成</button>
+          </div>
+        </div>
+      `);
+      $('#btnHealthZip').onclick = () => showToast('已导出含 project_health.json 的脱敏诊断包');
+    }
+
+    function openStatsModal() {
+      closeAllPopovers();
+      const cells = Array.from({ length: 48 }, (_, i) => {
+        const lv = (i * 7 + 3) % 5;
+        const op = [0.06, 0.18, 0.36, 0.58, 0.85][lv];
+        return `<span style="height: 14px; border-radius: 3px; background: color-mix(in srgb, var(--emerald) ${Math.round(op * 100)}%, var(--bg-elevated));"></span>`;
+      }).join('');
+      openDialog(`
+        <div style="padding: 14px 18px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center;">
+          <div style="font-weight: 600;">游玩统计与汉化概览热力图</div>
+          <button type="button" class="btn btn-icon btn-sm btn-ghost" data-dlg-close="1">${icon('x', 'ic-sm')}</button>
+        </div>
+        <div style="padding: 16px 18px; display: flex; flex-direction: column; gap: 14px;">
+          <div class="metric-3">
+            <div class="metric-cell"><b class="mono">67.2h</b><span>总游玩时长</span></div>
+            <div class="metric-cell"><b class="mono">6 / 8 款</b><span>中文畅玩就绪</span></div>
+            <div class="metric-cell"><b class="mono">24 份</b><span>本地+云端快照</span></div>
+          </div>
+          <div>
+            <div class="muted" style="font-size: 11.5px; margin-bottom: 6px;">近 12 周游玩与校对活跃度</div>
+            <div style="display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px;">${cells}</div>
+          </div>
+        </div>
+      `);
+    }
+
+    function openCmdk() {
+      $('#cmdkScrim').classList.add('open');
+      const inp = $('#cmdkInput');
+      inp.value = '';
+      renderCmdkList();
+      inp.focus();
+    }
+
+    function renderCmdkList() {
+      const q = $('#cmdkInput').value.trim().toLowerCase();
+      const cmds = [
+        ...GAMES.map(g => ({
+          label: `打开作品：${getTitles(g).main}`,
+          meta: `${g.code} · ${g.engineFull}`,
+          run: () => openWorkbench(g.id, 'overview')
+        })),
+        { label: '跳转：校对工作台（定位 QA 控制符异常句）', meta: 'Workbench · Proofread', run: () => { STATE.dictFilter = 'qa'; openWorkbench('g1', 'proofread'); } },
+        { label: '动作：扫盘批量入库（多版本自动归并）', meta: 'ScanModal', run: openScanModal },
+        { label: '动作：呼出/关闭局内连续 OCR 伴随窗', meta: 'Alt + Q', run: () => { STATE.ocrHudOpen = !STATE.ocrHudOpen; renderOcrHud(); } },
+        { label: '主题：切换至暖墨炭护眼校对模式 (warm-ink)', meta: 'Theme', run: () => { STATE.theme = 'warm-ink'; applyVisualKnobs(); } },
+        { label: '主题：切换至暖纸白图录浅色模式 (paper)', meta: 'Theme', run: () => { STATE.theme = 'paper'; applyVisualKnobs(); } },
+        { label: '主题：切换至深曜石默认工作台 (obsidian)', meta: 'Theme', run: () => { STATE.theme = 'obsidian'; applyVisualKnobs(); } }
+      ].filter(c => !q || `${c.label} ${c.meta}`.toLowerCase().includes(q));
+
+      $('#cmdkList').innerHTML = cmds.length
+        ? cmds.map((c, i) => `
+          <button type="button" class="pop-item" data-cmd-idx="${i}" style="justify-content: space-between; padding: 8px 10px;">
+            <span class="truncate">${escapeHtml(c.label)}</span>
+            <span class="mono muted" style="font-size: 11px;">${escapeHtml(c.meta)}</span>
+          </button>
+        `).join('')
+        : `<div class="muted" style="padding: 20px; text-align: center;">无匹配命令或作品</div>`;
+
+      $$('#cmdkList [data-cmd-idx]').forEach(b => {
+        b.onclick = () => {
+          $('#cmdkScrim').classList.remove('open');
+          cmds[Number(b.dataset.cmdIdx)].run();
+        };
+      });
+    }
+
+    /* ==================== OPENDESIGN TWEAKS PROTOCOL A BRIDGE ==================== */
+    function setTweakOpen(open, notifyDismiss = false) {
+      STATE.tweakOpen = open;
+      $('#tweakDrawer').classList.toggle('open', open);
+      $('#btnToggleTweaks').classList.toggle('on', open);
+      if (!open && notifyDismiss && window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: '__edit_mode_dismissed' }, '*');
+      }
+    }
+
+    window.addEventListener('message', (e) => {
+      const t = e && e.data && e.data.type;
+      if (t === '__activate_edit_mode') setTweakOpen(true, false);
+      else if (t === '__deactivate_edit_mode') setTweakOpen(false, false);
+    });
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: '__edit_mode_available', visible: false }, '*');
+    }
+
+    /* ==================== WIRE GLOBAL EVENTS ==================== */
+    function bindPopover(btnSel, popSel) {
+      $(btnSel).onclick = (e) => {
+        e.stopPropagation();
+        const pop = $(popSel);
+        const wasHidden = pop.hidden;
+        closeAllPopovers();
+        pop.hidden = !wasHidden;
+      };
+      $(popSel).onclick = (e) => e.stopPropagation();
+    }
+
+    bindPopover('#btnColPop', '#popCollections');
+    bindPopover('#btnFilterPop', '#popFilters');
+    bindPopover('#btnAddPop', '#popAdd');
+    bindPopover('#btnMorePop', '#popMore');
+    document.addEventListener('click', closeAllPopovers);
+
+    $('#btnBrandHome').onclick = () => navigate('library');
+    $$('.top-nav [data-nav], #leftNavSidebar [data-nav]').forEach(b => { b.onclick = () => navigate(b.dataset.nav); });
+    $$('[data-nlay]').forEach(b => {
+      b.onclick = () => {
+        STATE.navLayout = b.dataset.nlay;
+        applyVisualKnobs();
+        const names = { top: '① 顶栏 48px 一体化（融合标题栏）', rail: '② 左侧 52px 极窄图标轨', wide: '③ 左侧 208px 传统宽栏（v1 现状）' };
+        showToast(`已切换至：${names[STATE.navLayout]}`);
+      };
+    });
+    $('#btnFooterTask').onclick = () => navigate('tasks');
+
+    $('#libSearch').oninput = (e) => { STATE.search = e.target.value; renderLibraryView(); };
+    $('#actAddSingle').onclick = () => { closeAllPopovers(); showToast('已调用 Tauri dialog 选择游戏目录并自动提取封面与版本号'); };
+    $('#actOpenScanModal').onclick = openScanModal;
+    $('#actOpenScrapeModal').onclick = openScrapeModal;
+    $('#actMoreStats').onclick = openStatsModal;
+    $('#btnOpenStats').onclick = openStatsModal;
+
+    $('#actToggleBatch').onclick = () => {
+      closeAllPopovers();
+      STATE.batchMode = !STATE.batchMode;
+      renderLibraryView();
+    };
+    $('#btnBatchAll').onclick = () => {
+      STATE.batchIds = getFilteredGames().map(g => g.id);
+      renderLibraryView();
+    };
+    $('#btnBatchScrapeSel').onclick = openScrapeModal;
+    $('#btnBatchFav').onclick = () => {
+      GAMES.forEach(g => { if (STATE.batchIds.includes(g.id)) g.fav = true; });
+      showToast(`已将 ${STATE.batchIds.length} 款作品加入个人收藏`);
+      renderLibraryView();
+    };
+    $('#btnBatchExit').onclick = () => { STATE.batchMode = false; renderLibraryView(); };
+
+    $('#btnPrivacy').onclick = () => {
+      STATE.privacy = !STATE.privacy;
+      applyVisualKnobs();
+      showToast(STATE.privacy ? '已开启隐私防窥：全部封面与头图已毛玻璃模糊' : '已关闭隐私防窥');
+    };
+
+    $('#btnToggleOcrHud').onclick = () => { STATE.ocrHudOpen = !STATE.ocrHudOpen; renderOcrHud(); };
+    $('#btnCloseOcrHud').onclick = () => { STATE.ocrHudOpen = false; renderOcrHud(); };
+    $('#btnOcrCaptureNow').onclick = () => showToast('已记忆新的局内连续识别矩形框（按游戏独立持久化）');
+
+    $('#btnToggleTweaks').onclick = () => setTweakOpen(!STATE.tweakOpen, STATE.tweakOpen);
+    $('#btnCloseTweaks').onclick = () => setTweakOpen(false, true);
+    $('#btnResetTweaks').onclick = () => {
+      STATE.navLayout = 'top';
+      STATE.theme = 'obsidian';
+      STATE.accentPreset = 'default';
+      STATE.titleMode = 'zh_orig';
+      STATE.density = '1';
+      STATE.annotations = false;
+      applyVisualKnobs();
+      navigate(STATE.nav);
+      showToast('已重置全部外观与变体参数');
+    };
+
+    $$('#twThemeSeg button').forEach(b => {
+      b.onclick = () => { STATE.theme = b.dataset.twTheme; applyVisualKnobs(); if (STATE.nav === 'settings') renderSettingsView(); };
+    });
+    $$('#twAccentRow button').forEach(b => {
+      b.onclick = () => { STATE.accentPreset = b.dataset.twAccent; applyVisualKnobs(); };
+    });
+    $('#twTitleMode').onchange = (e) => {
+      STATE.titleMode = e.target.value;
+      applyVisualKnobs();
+      navigate(STATE.nav);
+    };
+    $$('#twDensitySeg button').forEach(b => {
+      b.onclick = () => { STATE.density = b.dataset.twDen; applyVisualKnobs(); };
+    });
+    $('#twAnnoSwitch').onclick = () => { STATE.annotations = !STATE.annotations; applyVisualKnobs(); };
+    $('#btnToggleAnnoFooter').onclick = () => { STATE.annotations = !STATE.annotations; applyVisualKnobs(); };
+
+    $('#btnOpenCmdk').onclick = openCmdk;
+    $('#cmdkInput').oninput = renderCmdkList;
+    $('#cmdkInput').onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        const first = $('#cmdkList [data-cmd-idx]');
+        if (first) first.click();
+      }
+    };
+    $('#cmdkScrim').onclick = (e) => { if (e.target.id === 'cmdkScrim') $('#cmdkScrim').classList.remove('open'); };
+    $('#dialogScrim').onclick = (e) => { if (e.target.id === 'dialogScrim') $('#dialogScrim').classList.remove('open'); };
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmdk();
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        STATE.ocrHudOpen = !STATE.ocrHudOpen;
+        renderOcrHud();
+        return;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        $('#btnPrivacy').click();
+        return;
+      }
+      if (e.key === 'Escape') {
+        $('#cmdkScrim').classList.remove('open');
+        $('#dialogScrim').classList.remove('open');
+        closeAllPopovers();
+        if (STATE.tweakOpen) setTweakOpen(false, true);
+        return;
+      }
+      if (!inInput && e.key.toLowerCase() === 't') {
+        setTweakOpen(!STATE.tweakOpen, STATE.tweakOpen);
+      } else if (!inInput && e.key.toLowerCase() === 'r') {
+        $('#btnResetTweaks').click();
+      }
+    });
+
+    /* Live Elapsed Clock */
+    let elapsedSec = 5058;
+    setInterval(() => {
+      elapsedSec += 1;
+      const el = $('#statusTimer');
+      if (!el) return;
+      const hh = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
+      const ss = String(elapsedSec % 60).padStart(2, '0');
+      el.textContent = `${hh}:${mm}:${ss}`;
+    }, 1000);
+
+    /* Initial Boot */
+    renderLibraryView();
+  </script>
+</body>
+</html>

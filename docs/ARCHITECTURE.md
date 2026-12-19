@@ -106,11 +106,12 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 
 | 阶段 | 模块 / 文件 | 关键符号 | 职责说明 |
 |---|---|---|---|
-| **1. 桌面入口** | `desktop/src/views/workbench/TabDict.vue` | `importReviewCsv()` | 当前提供 CSV 校对导入。MTool JSON 的桌面导入入口计划见 A2 |
-| | `desktop/src/views/workbench/TabExport.vue` → `desktop/src/api/workbench.ts` | `importNtpack()` | `.ntpack` 走 `import-ntpack`，支持合并、覆盖合并、完整恢复。MTool 卡片目前仅导出 |
-| **2. 挂载请求** | `desktop/src/views/workbench/TabPipeline.vue` → `desktop/src/api/projects.ts` | `mountProject()` | 调用 `POST /api/projects/<id>/mount` |
-| **3. HTTP 路由** | `server/app.py` → `server/routes_translate.py` | `handle_project_translate_post()` | JSON 调用 `POST /api/projects/<id>/import-dict`，传 `path` 和 `mode`。导入后另行挂载 |
-| **4. JSON 解析聚合** | `server/project_helpers.py` | `import_any_dict()` | 解析 MTool 扁平字符串映射或 zlib 压缩字典，校验控制符与原文匹配 |
+| **1. 桌面入口** | `desktop/src/views/workbench/ExistingTranslationPanel.vue` → `desktop/src/api/dictImport.ts` | `previewDictImport()`、`applyDictImport()` | MTool JSON / 压缩字典只读匹配预览与离线安全导入（A1/A2） |
+| | `desktop/src/views/workbench/TranslationPacksManager.vue` → `desktop/src/api/translationPacks.ts` | `activateTranslationPack()` | 多套译文包保存与单事务原子切换（A3） |
+| | `desktop/src/views/workbench/TabDict.vue`、`TabExport.vue` → `desktop/src/api/workbench.ts` | `importReviewCsv()`、`importNtpack()` | CSV 校对表导入导出与 `.ntpack` 备份包导入恢复 |
+| **2. 挂载请求** | `desktop/src/components/LibraryQuickDrawer.vue` / `WorkbenchView.vue` / `TabPipeline.vue` → `desktop/src/api/projects.ts` | `mountProject()` | 调用 `POST /api/projects/<id>/mount` |
+| **3. HTTP 路由** | `server/app.py` → `server/routes_translate.py`、`server/routes_packs.py` | `handle_project_translate_post()` | 分别处理 `import-dict-preview`、`import-dict`、`dict-snapshots`、`import-dict-rollback` 与多译文包切换 |
+| **4. JSON 解析聚合** | `core/library/dict_preview.py` + `core/library/dict_import.py`（兼容入口 `server/project_helpers.py` `import_any_dict()`） | `parse_dict_file()`、`execute_dict_import()` | 只读解析 UTF-8 BOM / zlib 压缩字典，生成应用前快照，保护人工锁定与上下文覆盖层 |
 | **5. 词库持久化** | `core/library/project_cache.py` → `core/library/cache_store.py` | `save_cache()` → `replace_all()` | JSON 导入合并后写入 SQLite。普通批量更新使用 `update_cache()` → `update_many()`，锁定保护取决于写入方式 |
 | **6. 适配器注册** | `adapters/__init__.py` → `adapters/base.py` | `get_adapter()`、`EngineAdapter.install_hook()` | 按项目引擎分发到对应适配器实现 |
 | **7. 引擎挂载执行** | `adapters/renpy/adapter.py` + `loader_template.rpy` | `RenPyAdapter.install_hook()` | 注入运行期翻译钩子与字体配置 |
@@ -123,6 +124,8 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 
 | 验证环节 | 测试文件 | 关键测试用例 |
 |---|---|---|
+| JSON 只读匹配预览、安全导入与快照回滚 | `tests/test_dict_import_preview.py` | `test_preview_is_zero_write`、`test_apply_creates_snapshot_and_rollback_restores` |
+| 多套译文包单事务切换与个人锁定保留 | `tests/test_a3_translation_packs.py` | `test_switch_packs_clears_previous_unique_and_keeps_locks` |
 | JSON 导入与挂载文件回读 | `tests/test_engine_matrix.py` | `test_roundtrip` |
 | 并发导入、备份预检、快照恢复 | `tests/test_import_recovery.py` | `test_refresh_cannot_recover_active_import`、`test_restore_requires_confirmation_and_supports_undo` |
 | SQLite 词库迁移、锁保护与按需查询 | `tests/regression/test_p1_features.py` | `test_sqlite_cache_migration_lock_and_ocr_isolation` |

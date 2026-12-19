@@ -1,6 +1,6 @@
-# KotoDeck 产品增强与开发交接
+# KotoDeck 产品增强与开发交接（立项计划归档）
 
-基线 `v0.10.0-beta.3` · `61a08c7`。本文供后续开发者按任务领取。第 2 节记录现状，其余章节为建议，优先级可随实测调整。现有项目进度见 [PROGRESS.md](../PROGRESS.md)。
+> **【归档说明】** 本文档为 `v0.10.0-beta.3` 时的产品增强立项书。其中第一批（**A1 / A2 / B0 / B1 / C1 / C2**）、第二批（**A3 / A4 / B2 / B3 / B4 / C3 / C4**）及 **D2（局内连续 OCR）** 均已开发完成并合入主干；剩余远期项（D1 实机扩充、D3 新引擎评估）统一由根目录 [PROGRESS.md](../../PROGRESS.md) 跟踪。
 
 ## 1. 产品方向与用户路径
 
@@ -24,24 +24,24 @@
 
 后端可读取常见 `ManualTransFile.json` 的扁平字符串映射，例如 `{"こんにちは":"你好"}`。目前流程为**读取词典 → 写入项目缓存 → 各引擎生成自己的挂载文件**。原始 JSON 后续修改不会自动同步。未验证 MTool 的全部扩展格式、规则和游戏，不能按 MTool 支持的游戏范围宣传 KotoDeck。
 
-- [导入接口](../server/routes_translate.py#L200) 为 `POST /api/projects/{id}/import-dict`，请求体包含本地文件 `path` 和 `mode`。导入与挂载是两个操作。
-- [导入实现](../server/project_helpers.py#L244) 支持 UTF-8 含 BOM、普通 JSON、单层或双层 zlib 压缩字典。跳过 `MTool_Meta_DO_NOT_REMOVE` 前缀及非字符串值，检查控制符，部分兼容转义换行。会尝试补全已有角色的中文名和术语。
+- [导入接口](../../server/routes_translate.py#L200) 为 `POST /api/projects/{id}/import-dict`，请求体包含本地文件 `path` 和 `mode`。导入与挂载是两个操作。
+- [导入实现](../../server/project_helpers.py#L244) 支持 UTF-8 含 BOM、普通 JSON、单层或双层 zlib 压缩字典。跳过 `MTool_Meta_DO_NOT_REMOVE` 前缀及非字符串值，检查控制符，部分兼容转义换行。会尝试补全已有角色的中文名和术语。
 - 有提取文本时只接受能匹配的键。没有原文集合时也可能写入缓存，无法据此判断游戏覆盖率。当前 `skipped` 只记录校验失败，未匹配与已有冲突等没有完整计数。
 - 默认 `merge` 填空，`names_only` 仅同步名字和术语，`polish_base` 允许覆盖并清理精修进度标记。新界面默认使用非覆盖模式，覆盖前需另做锁定保护和快照。
-- [桌面导出卡片](../desktop/src/views/workbench/TabExport.vue#L184) 有 MTool 导出，未找到调用 `import-dict` 的桌面入口。`.ntpack` 导入、CSV 校对导入与 MTool JSON 导入应清晰区分。
+- [桌面导出卡片](../../desktop/src/views/workbench/TabExport.vue#L184) 有 MTool 导出，未找到调用 `import-dict` 的桌面入口。`.ntpack` 导入、CSV 校对导入与 MTool JSON 导入应清晰区分。
 
 ### 2.2 引擎支持范围
 
-[注册表](../adapters/__init__.py) 有 **4 类专用适配器**。将 RPG Maker MV、MZ 分开计为 **5 种引擎或版本**。另有 Generic 通用模式。
+[注册表](../../adapters/__init__.py) 有 **4 类专用适配器**。将 RPG Maker MV、MZ 分开计为 **5 种引擎或版本**。另有 Generic 通用模式。
 
 | 引擎或版本 | 当前挂载方式 | 重要限制 |
 |---|---|---|
-| [Ren’Py](../adapters/renpy/adapter.py#L119) | Loader 和压缩词典 | 注意富文本、变量、分行渲染 |
-| [RPG Maker MV](../adapters/rpgmaker/adapter.py#L239) | JS 插件和词典，支持 `www` 目录 | 验证控制符及原有插件共存 |
-| [RPG Maker MZ](../adapters/rpgmaker/adapter.py#L239) | 与 MV 共用适配器，支持根目录布局 | 应单独验证 MZ 样本 |
-| [TyranoScript](../adapters/tyrano/adapter.py#L216) | JS Loader 和词典 | 需可访问的脚本及入口文件 |
-| [Unity](../adapters/unity/adapter.py#L131) | 输出 XUnity 格式 `NextTrans.txt` | 依赖可用的 BepInEx 与 XUnity.AutoTranslator。根目录扫描 JSON 仅提取键，使用已有译文需执行导入 |
-| [Generic](../adapters/generic/adapter.py#L24) | 游戏管理、时长、存档及 OCR | 挂载和 MTool 导出返回 `skipped`，不计入专用引擎 |
+| [Ren’Py](../../adapters/renpy/adapter.py#L119) | Loader 和压缩词典 | 注意富文本、变量、分行渲染 |
+| [RPG Maker MV](../../adapters/rpgmaker/adapter.py#L239) | JS 插件和词典，支持 `www` 目录 | 验证控制符及原有插件共存 |
+| [RPG Maker MZ](../../adapters/rpgmaker/adapter.py#L239) | 与 MV 共用适配器，支持根目录布局 | 应单独验证 MZ 样本 |
+| [TyranoScript](../../adapters/tyrano/adapter.py#L216) | JS Loader 和词典 | 需可访问的脚本及入口文件 |
+| [Unity](../../adapters/unity/adapter.py#L131) | 输出 XUnity 格式 `NextTrans.txt` | 依赖可用的 BepInEx 与 XUnity.AutoTranslator。根目录扫描 JSON 仅提取键，使用已有译文需执行导入 |
+| [Generic](../../adapters/generic/adapter.py#L24) | 游戏管理、时长、存档及 OCR | 挂载和 MTool 导出返回 `skipped`，不计入专用引擎 |
 
 **验证记录**：使用临时项目及含一条日中映射和一条元数据的 UTF-8 BOM 文件，调用 `import_any_dict` 和各适配器 `install_hook`，回读生成文件。上述五种专用场景均包含正确译文，元数据未进入缓存。此实验手动指定适配器，未覆盖自动识别、真实游戏显示、第三方插件环境或桌面端全流程。
 
@@ -58,7 +58,7 @@
 3. 默认只继承已确认的名字，按日文原文与剧情上下文重译对白和界面。保留人工锁定整句。旧正文不作为风格范例，不因旧缓存命中而跳过。另存新版译文，保留原 JSON 与原方案。沿用旧文风是独立选项，默认关闭。
 4. 翻译前按说话人、文本中的名字及别名提供固定映射。译后检查姓名栏和对白中明确提及的人名，冲突时定向重试，仍不一致的列出原文、期望译名和实际译文供确认。避免全局替换同形普通词，也不要把说话人的名字塞进没有提名的对白。
 
-现有[名字同步](../server/project_helpers.py#L206)主要匹配已识别角色的独立姓名键。`names_only` 不会启动精翻，`polish_all` 会携带旧译，不能直接组合后视为满足需求。[角色和术语匹配](../core/translation/translation_protocol.py#L121)已在 F7 修正日文助词匹配。B0 仍需实现译名确认、独立锁名和冲突处理。
+现有[名字同步](../../server/project_helpers.py#L206)主要匹配已识别角色的独立姓名键。`names_only` 不会启动精翻，`polish_all` 会携带旧译，不能直接组合后视为满足需求。[角色和术语匹配](../../core/translation/translation_protocol.py#L121)已在 F7 修正日文助词匹配。B0 仍需实现译名确认、独立锁名和冲突处理。
 
 **验收样例**
 
@@ -77,7 +77,7 @@
 
 ### A2 · P0 · 桌面端“使用已有翻译”
 
-在现有工作台内并列提供“使用已有翻译”和“自主翻译”。复用 [工作台 API](../desktop/src/api/workbench.ts) 和 Tauri v2 文件选择器，支持选择文件，随后补充拖放。显示当前目标游戏及版本，应用前展示 A1 结果。
+在现有工作台内并列提供“使用已有翻译”和“自主翻译”。复用 [工作台 API](../../desktop/src/api/workbench.ts) 和 Tauri v2 文件选择器，支持选择文件，随后补充拖放。显示当前目标游戏及版本，应用前展示 A1 结果。
 
 - 未配置 API Key 的用户可导入、挂载、启动和撤销。只用精修包时不自动请求模型，包括运行期漏句。补译需用户主动开启。
 - 单独显示“已入库”“已生成挂载文件”“已验证游戏内显示”。挂载失败可重试或回滚。Generic 提示管理和 OCR 可用，Unity 提示检查插件环境。
@@ -85,17 +85,17 @@
 
 ### B1 · P0 · 自主翻译完成报告与失败重试
 
-[自动流水线](../core/translation/pipeline.py#L89) 已汇总 `stages.translate` 的部分失败状态。 [流水线界面](../desktop/src/views/workbench/TabPipeline.vue#L69) 和 [任务中心](../desktop/src/views/TasksView.vue#L192) 共用状态判断，支持升级结果嵌套的 `pipeline` 和旧版响应。后续补齐完成报告和失败重试。
+[自动流水线](../../core/translation/pipeline.py#L89) 已汇总 `stages.translate` 的部分失败状态。 [流水线界面](../../desktop/src/views/workbench/TabPipeline.vue#L69) 和 [任务中心](../../desktop/src/views/TasksView.vue#L192) 共用状态判断，支持升级结果嵌套的 `pipeline` 和旧版响应。后续补齐完成报告和失败重试。
 
 验收覆盖独立翻译与全自动翻译的全部成功、部分失败、全部失败、取消、挂载失败。两处界面应一致显示复用、新增、失败、跳过和挂载状态。可只重试失败项，失败后是否继续挂载应有明确选择，取消后不再启动后续阶段。
 
 ### C1 · P0 · 批量刮削防止混淆续作
 
-[候选合并逻辑](../core/library/analytics.py#L179) 的离线样例已复现 `Moon 2` 标题搭配 `Moon` 本篇封面。先用作品编号、原名、续作标识和开发商判断是否同一作品，再补齐字段。疑似冲突交由用户确认。验收覆盖本篇、续作、FD、重制版，批量操作可预览和撤销，保留手工字段。
+[候选合并逻辑](../../core/library/analytics.py#L179) 的离线样例已复现 `Moon 2` 标题搭配 `Moon` 本篇封面。先用作品编号、原名、续作标识和开发商判断是否同一作品，再补齐字段。疑似冲突交由用户确认。验收覆盖本篇、续作、FD、重制版，批量操作可预览和撤销，保留手工字段。
 
 ### C2 · P0 · 存档恢复可回滚
 
-[现有恢复逻辑](../core/library/saves.py#L115) 默认先备份，随后逐文件写入目标。建议先校验压缩包与可用空间，在临时目录完整解压验证，确认目标状态后再恢复。默认保留合并语义，完整替换前列明将删除的文件。模拟损坏压缩包、磁盘不足、目标文件被占用和中途失败，验收原存档可读、失败可恢复、备份可追溯。
+[现有恢复逻辑](../../core/library/saves.py#L115) 默认先备份，随后逐文件写入目标。建议先校验压缩包与可用空间，在临时目录完整解压验证，确认目标状态后再恢复。默认保留合并语义，完整替换前列明将删除的文件。模拟损坏压缩包、磁盘不足、目标文件被占用和中途失败，验收原存档可读、失败可恢复、备份可追溯。
 
 ## 4. 后续增强池
 
@@ -103,7 +103,7 @@
 |---|---|---|
 | A3 · P1 | 译文包管理 | 每款游戏可保存多套译文，记录作者、来源、适配版本、文件摘要和启用状态。切换两个包后不残留上一包独有译文，保留用户个人修改 |
 | A4 · P1 | 游戏更新与继承 | 在现有升级流程上展示可复用、新增、变更、失效和冲突项。旧版本仍可启动，按需仅补译新增内容 |
-| B2 · P1 | 预算与队列 | 接入[现有估算接口](../server/routes_translate.py#L27)，区分预估和实际用量。按模型配置价格，支持预算暂停、限流退避、队列持久化和重启续传 |
+| B2 · P1 | 预算与队列 | 接入[现有估算接口](../../server/routes_translate.py#L27)，区分预估和实际用量。按模型配置价格，支持预算暂停、限流退避、队列持久化和重启续传 |
 | B3 · P1 | 翻译质量 | 角色语气、章节摘要、风格预设、多模型分工、独立校对。以固定样本比较术语一致性、控制符错误、人工返工量与费用 |
 | B4 · P1 | 翻译记忆和版本历史 | 本地项目、系列、全局分层复用，短句和多义词结合场景确认。可查来源、对比版本、撤销单句或整批修改 |
 | C3 · P1 | 游戏库与启动 | 收藏、标签、智能集合、批量整理、目录迁移、每游戏启动参数、原版启动、退出备份及存档时间线 |
@@ -115,7 +115,7 @@
 
 ## 5. 开发与交付约定
 
-1. 先读 [项目规范](../CLAUDE.md)、进度与 [UI 蓝图](UI_DESIGN.md)。沿用 Python 业务后端、Vue 3 及 Tauri v2 桌面壳，兼容旧项目、SQLite、`.ntpack` 和 `ManualTransFile.json`。
+1. 先读 [项目规范](../../CLAUDE.md)、进度与 [UI 蓝图](../UI_DESIGN.md)。沿用 Python 业务后端、Vue 3 及 Tauri v2 桌面壳，兼容旧项目、SQLite、`.ntpack` 和 `ManualTransFile.json`。
 2. 每项交付说明修改范围、验证命令、测试样本、失败处理和未验证项。涉及后端执行 `python -m unittest discover -s tests -v`，桌面改动在 `desktop` 执行 `npm run build` 并走实际操作流程。
 3. 兼容性记录分别注明代码已实现、模拟文件通过、真实游戏已验证。挂载前后保留文件清单，卸载后比较原文件内容及新增残留。测试使用独立副本。
 4. 发布前至少完成三条用户路径的演示。第一条只管理并启动游戏，第二条离线应用精修包，第三条自主全量翻译并导出。再用一次游戏更新验证两种译文的继承和回滚。

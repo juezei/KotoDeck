@@ -15,11 +15,10 @@
 | [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) | 引擎与仓库外授权游戏副本兼容性矩阵及沙盒验收命令 | 改动引擎适配器、Loader 钩子或登记实机兼容性前必读 |
 | [contracts/README.md](contracts/README.md) | 前后端接口与任务契约（`task_contract.schema.json`、跨语言共用样例与破坏性变更检查器） | 修改后台任务、SSE 推送、流水线结果或 API 响应字段前必读 |
 | [docs/COLLABORATION.md](docs/COLLABORATION.md) | 多 Agent 分支/worktree 协作、环境与端口隔离矩阵、五级验收与独立审查清单（任务卡见 [docs/TASK_CARD_TEMPLATE.md](docs/TASK_CARD_TEMPLATE.md)） | 并行开发、填写任务卡或执行合并审查前必读 |
-| [PROGRESS.md](PROGRESS.md) | 当前开发阶段、专项 F 工程治理任务表与近期迭代记录（历史归档见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)） | 领取任务或提交收尾更新进度时必读 |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 ~ ADR-010），解释历史防坑设计原因 | 怀疑某处设计“为什么这么写”时必读 |
-| [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | 桌面端 4 入口布局骨架与交互规范 | 修改 `desktop/src/` 页面或弹窗前必读 |
-| [docs/KotoDeck工程治理与长期维护.md](docs/KotoDeck工程治理与长期维护.md) | 专项 F（F1 ~ F15）治理目标与交付记录模板 | 执行工程治理任务时必读 |
-| [docs/KotoDeck产品增强与开发交接.md](docs/KotoDeck产品增强与开发交接.md) | 下一阶段产品功能规划（专项 F 第一、二批完成后恢复） | 治理阶段结束、恢复产品迭代后阅读 |
+| [PROGRESS.md](PROGRESS.md) | 当前基线状态、已交付里程碑速览、待推进 Backlog 与近期迭代日志（历史归档见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)） | 领取任务或提交收尾更新进度时必读 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 ~ ADR-011），解释历史防坑与架构取舍原因 | 怀疑某处设计“为什么这么写”时必读 |
+| [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | 桌面端 UI v2 无边框 `48px` 顶栏一体化壳、单行工具栏、5 Tab 压平规范与三套语义主题契约（交互原型见 [docs/prototypes/](docs/prototypes/kotodeck-ui-v2-prototype.html)） | 修改 `desktop/src/` 页面、抽屉或弹窗前必读 |
+| [docs/README.md](docs/README.md) | `docs/` 现行规范、契约、交互原型与 `docs/archive/` 历史立项归档总目录 | 查找专项历史立项书或浏览全部文档时阅读 |
 
 ---
 

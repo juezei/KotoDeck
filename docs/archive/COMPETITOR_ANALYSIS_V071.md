@@ -1,4 +1,6 @@
-# NextTrans 竞品对比与优化建议
+# NextTrans 竞品对比与代码审计报告（v0.7.1 历史归档）
+
+> **【归档说明】** 本报告针对早期 `NextTrans v0.7.1` 进行审计。报告中列出的全部 🔴 高危问题（运行期 LLM 拆包 Bug、RPGM 401 多行匹配、SQLite `CacheStore` 并发锁、本地 API `X-NT-Token` 与 Origin 隔离、`.rpa` 受限反序列化、NSIS 更新 SHA-256 校验与 190+ 自动化测试）**均已在 `v0.9.5 ~ v0.10.0-beta.7` 中全部修复闭环**。仅作历史技术演进备查。
 
 > 调研对象：NextTrans v0.7.1（commit `55a7c60`，Phase 4）
 > 方法：通读 `core/`、`adapters/`、`server/`、加载器模板与打包脚本（约 7k 行）；联网核对同类开源项目 README / 文档。
@@ -40,7 +42,7 @@
 
 ### 2.1 🔴 功能失效 / 数据丢失
 
-**① 运行期实时翻译的 LLM 路径实际不可用** — [translator.py:480](../core/translator.py)
+**① 运行期实时翻译的 LLM 路径实际不可用** — [translator.py:480](../../core/translator.py)
 ```python
 raw, _ = call_llm(rt_cfg, msgs)      # call_llm 返回 str，拆包必抛 ValueError
 arr = parse_json_array(raw)          # 返回 dict，下一行却当 list 遍历
@@ -49,20 +51,20 @@ by_id = {str(it.get("id")): ... for it in (arr or []) if isinstance(it, dict)}
 异常被 `except Exception: pass` 吞掉，因此**游戏内补翻始终走 Google**，人设卡和术语都没有生效。
 修复：`raw = call_llm(...)`，`by_id = parse_json_array(raw)`；同时把吞掉的异常写进日志。
 
-**② RPG Maker 对话基本无法命中词库** — [loader_template.js:101](../adapters/rpgmaker/loader_template.js)
+**② RPG Maker 对话基本无法命中词库** — [loader_template.js:101](../../adapters/rpgmaker/loader_template.js)
 - 提取阶段把连续的 401 指令以 `\n` 拼成一条，作为词库的键（`_extract_event_list`）；
 - 运行时 `Game_Interpreter.command101` 对每一行 401 **单独调用** `$gameMessage.add(line)`，按行查表自然对不上；
 - 未命中的行会被逐行送去实时翻译，产生“半句英文半句 Google”的结果。
 
 修复：改为 Hook `Game_Interpreter.prototype.command101`，先把后续 401 收集成整段，再查整段译文，译文按窗口宽度重新折行后逐行 `add`（参考 DazedMTLTool / Translator++ 的 word wrap）。兜底方案：`install_hook` 时在行数一致的情况下派生逐行映射（Ren'Py 适配器里已有同样逻辑）。
 
-**③ 翻译任务与实时接口并发写词库，存在丢失更新** — [translator.py:199](../core/translator.py) / [translator.py:501](../core/translator.py)
+**③ 翻译任务与实时接口并发写词库，存在丢失更新** — [translator.py:199](../../core/translator.py) / [translator.py:501](../../core/translator.py)
 翻译任务持有整份词库的内存副本，每 50 条整体覆盖写盘；实时接口则是“读盘 → 合并 → 写盘”。翻译任务下一次保存会把实时接口写进去的条目覆盖掉。
 修复：所有读写统一经由一个进程内单例 `CacheStore`（加锁 + 增量写），或直接改用 SQLite（见 6.2）。
 
 ### 2.2 🔴 安全
 
-**④ 本地 API 无鉴权 + `CORS: *` + 明文返回密钥** — [app.py:445](../server/app.py)
+**④ 本地 API 无鉴权 + `CORS: *` + 明文返回密钥** — [app.py:445](../../server/app.py)
 - `GET /api/settings` 明文返回 `api_key`、`webdav_pass`；
 - 所有响应都带 `Access-Control-Allow-Origin: *`，浏览器里打开的**任意网页**都能用 `fetch("http://127.0.0.1:8765/...")` 读取密钥，或调用启动 exe、删除项目、覆盖存档等接口；
 - `--lan` 模式绑定 `0.0.0.0`，整个局域网都能直接访问。
@@ -73,11 +75,11 @@ by_id = {str(it.get("id")): ... for it in (arr or []) if isinstance(it, dict)}
 3. 设置接口对密钥打码（`sk-****abcd`），写入时空值表示不修改；
 4. 局域网模式强制 token，并在 UI 显示二维码配对。
 
-**⑤ `.rpa` 索引用裸 `pickle.loads` 反序列化** — [rpyc_reader.py:60](../adapters/renpy/rpyc_reader.py)（另见 335、363 行）
+**⑤ `.rpa` 索引用裸 `pickle.loads` 反序列化** — [rpyc_reader.py:60](../../adapters/renpy/rpyc_reader.py)（另见 335、363 行）
 `.rpyc` 已经使用 `_SafeRenPyUnpickler`，但 RPA 索引仍是 `pickle.loads`。来源不明的游戏包可以借此**在 NextTrans 进程中执行任意代码**。
 修复：RPA 索引也改用受限的 Unpickler，只放行 `dict / list / tuple / bytes / str / int`。
 
-**⑥ 自动更新没有完整性校验** — [updater.py:112](../core/updater.py)
+**⑥ 自动更新没有完整性校验** — [updater.py:112](../../core/updater.py)
 下载 zip/exe 后直接解压并 robocopy 覆盖，不校验哈希或签名；配合“代理前缀”，中间人可以替换更新包。
 修复：发布时附带 `SHA256SUMS`（最好再加 minisign / Ed25519 签名），下载后先校验再应用。
 
@@ -85,17 +87,17 @@ by_id = {str(it.get("id")): ... for it in (arr or []) if isinstance(it, dict)}
 
 | # | 问题 | 位置 | 建议 |
 |---|---|---|---|
-| ⑦ | `--lan` 时 `NEXTTRANS_SERVER_URL=http://0.0.0.0:8765` 被写进游戏加载器；Windows 客户端一般无法连接 0.0.0.0（按经验推断，未实测） | [app.py:1065](../server/app.py) | 加载器里固定写 `127.0.0.1`，监听地址与回连地址分开 |
-| ⑧ | MV 把 `params[0]`（立绘文件名，如 `Actor1`）当作说话人 | [adapter.py:50](../adapters/rpgmaker/adapter.py) | 无 MZ 名字框时，从首行 `\n<Name>` / `Name:` / `【Name】` 等常见写法识别；否则设为 `None`，立绘文件名只作为提示 |
-| ⑨ | Ren'Py 加载器直接**覆盖** `say_menu_text_filter` / `replace_text`，游戏原有的过滤器失效 | [loader_template.rpy:204](../adapters/renpy/loader_template.rpy) | 先保存原函数，再串联调用 |
+| ⑦ | `--lan` 时 `NEXTTRANS_SERVER_URL=http://0.0.0.0:8765` 被写进游戏加载器；Windows 客户端一般无法连接 0.0.0.0（按经验推断，未实测） | [app.py:1065](../../server/app.py) | 加载器里固定写 `127.0.0.1`，监听地址与回连地址分开 |
+| ⑧ | MV 把 `params[0]`（立绘文件名，如 `Actor1`）当作说话人 | [adapter.py:50](../../adapters/rpgmaker/adapter.py) | 无 MZ 名字框时，从首行 `\n<Name>` / `Name:` / `【Name】` 等常见写法识别；否则设为 `None`，立绘文件名只作为提示 |
+| ⑨ | Ren'Py 加载器直接**覆盖** `say_menu_text_filter` / `replace_text`，游戏原有的过滤器失效 | [loader_template.rpy:204](../../adapters/renpy/loader_template.rpy) | 先保存原函数，再串联调用 |
 | ⑩ | 实时译文回来后没有刷新当前对话 | 同上 | 主线程里调用 `renpy.restart_interaction()`（借助 `renpy.invoke_in_main_thread`） |
 | ⑪ | 漏句只在 `atexit` 时落盘，游戏崩溃或强制结束就丢了 | 同上 | 每 N 条或每 30 秒追加写一次 |
 | ⑫ | 自动字体写死 `C:\Windows\Fonts\msyh.ttc`，且只设置了 `style.default` | 同上 | 把开源字体（思源黑体 / 霞鹜文楷）复制进 `game/`，同时设置 `gui.text_font` / `gui.name_text_font` / `gui.interface_text_font`，或使用 `config.font_replacement_map` |
 | ⑬ | RPG Maker 没有中文字体替换，MV 默认字体缺大量简体字，会显示成方块 | 加载器 | 注入 `@font-face` 或改写 `Window_Base.prototype.standardFontFace`（MZ 用 `$dataSystem.advanced.mainFontFilename`） |
-| ⑭ | 屏幕 / 图片 OCR 的结果通过 `translate_runtime_texts` 写入**项目词库**，OCR 噪声会污染正式译文 | [screen_ocr.py:158](../core/screen_ocr.py) | 写入单独的 `ocr_cache`，或加 `source=ocr` 标记，挂载导出时排除 |
+| ⑭ | 屏幕 / 图片 OCR 的结果通过 `translate_runtime_texts` 写入**项目词库**，OCR 噪声会污染正式译文 | [screen_ocr.py:158](../../core/screen_ocr.py) | 写入单独的 `ocr_cache`，或加 `source=ocr` 标记，挂载导出时排除 |
 | ⑮ | 词库只保存 `{原文: 译文}`，没有来源和状态（蓝图里设计的 `source / updated_at` 未实现） | `core/project.py` | 见 6.2；“全量润色”需要跳过 `manual / locked` 条目 |
-| ⑯ | 占位符规则只覆盖 `[...]` / `{...}`，RPG Maker 的 `\C[2]`、`\N[1]`、`\G`、`\|`、`\!`、`\>` 不受保护；模型丢掉反斜杠后，`[2]` 依然能通过校验 | [common.py:13](../core/common.py) | 由每个适配器提供 `token_patterns`，`validate` 按引擎选择规则 |
-| ⑰ | 存档恢复只过滤了 `..`，没有拒绝绝对路径 / 盘符开头的条目（云端下载的 zip 不可信） | [saves.py:322](../core/saves.py) | `os.path.realpath` 后校验结果仍在目标目录内 |
+| ⑯ | 占位符规则只覆盖 `[...]` / `{...}`，RPG Maker 的 `\C[2]`、`\N[1]`、`\G`、`\|`、`\!`、`\>` 不受保护；模型丢掉反斜杠后，`[2]` 依然能通过校验 | [common.py:13](../../core/common.py) | 由每个适配器提供 `token_patterns`，`validate` 按引擎选择规则 |
+| ⑰ | 存档恢复只过滤了 `..`，没有拒绝绝对路径 / 盘符开头的条目（云端下载的 zip 不可信） | [saves.py:322](../../core/saves.py) | `os.path.realpath` 后校验结果仍在目标目录内 |
 | ⑱ | README 仍写“Phase 2”，启动路径为 `D:\MTool\NextTrans`，与实际状态（Phase 4 / 桌面目录）不一致 | `README.md` | 更新文档 |
 
 ## 三、同类项目调研
@@ -250,15 +252,15 @@ CREATE TABLE entries (
 
 | 编号 | 文件 | 行号 | 一句话定位 |
 |---|---|---|---|
-| ① | [core/translator.py](../core/translator.py) | 480-486 | `call_llm` 返回值误拆包 + `parse_json_array` 返回值当 list 遍历 |
-| ② | [adapters/rpgmaker/loader_template.js](../adapters/rpgmaker/loader_template.js) | 101-104 | `Game_Message.add` 逐行查表与提取的整段键不匹配 |
-| ③ | [core/translator.py](../core/translator.py) | 199, 501 | 批量翻译全量覆盖写盘与实时翻译并发冲突 |
-| ④ | [server/app.py](../server/app.py) | 445-447, 494 | `CORS: *` + 无鉴权 + `GET /api/settings` 明文返回密钥 |
-| ⑤ | [adapters/renpy/rpyc_reader.py](../adapters/renpy/rpyc_reader.py) | 60, 335, 363 | `.rpa` 索引用裸 `pickle.loads` |
-| ⑥ | [core/updater.py](../core/updater.py) | 112-149 | 自动更新缺少 SHA256 / 签名校验 |
-| ⑦ | [server/app.py](../server/app.py) | 1065 | `--lan` 时 `NEXTTRANS_SERVER_URL` 为 `0.0.0.0` |
-| ⑧ | [adapters/rpgmaker/adapter.py](../adapters/rpgmaker/adapter.py) | 50-52 | MV 把立绘文件名当说话人 |
-| ⑨-⑫ | [adapters/renpy/loader_template.rpy](../adapters/renpy/loader_template.rpy) | 167, 204-218 | 覆盖原 Hook / 未刷新交互 / 仅退出落盘 / 硬编码 Windows 字体 |
-| ⑭ | [core/screen_ocr.py](../core/screen_ocr.py) | 158 | OCR 翻译结果混入正式项目词库 |
-| ⑯ | [core/common.py](../core/common.py) | 13, 67-79 | `TOKEN_RE` 未保护 RPG Maker 反斜杠控制符 |
-| ⑰ | [core/saves.py](../core/saves.py) | 322-324 | 存档恢复未用 `realpath` 校验防绝对路径穿越 |
+| ① | [core/translator.py](../../core/translator.py) | 480-486 | `call_llm` 返回值误拆包 + `parse_json_array` 返回值当 list 遍历 |
+| ② | [adapters/rpgmaker/loader_template.js](../../adapters/rpgmaker/loader_template.js) | 101-104 | `Game_Message.add` 逐行查表与提取的整段键不匹配 |
+| ③ | [core/translator.py](../../core/translator.py) | 199, 501 | 批量翻译全量覆盖写盘与实时翻译并发冲突 |
+| ④ | [server/app.py](../../server/app.py) | 445-447, 494 | `CORS: *` + 无鉴权 + `GET /api/settings` 明文返回密钥 |
+| ⑤ | [adapters/renpy/rpyc_reader.py](../../adapters/renpy/rpyc_reader.py) | 60, 335, 363 | `.rpa` 索引用裸 `pickle.loads` |
+| ⑥ | [core/updater.py](../../core/updater.py) | 112-149 | 自动更新缺少 SHA256 / 签名校验 |
+| ⑦ | [server/app.py](../../server/app.py) | 1065 | `--lan` 时 `NEXTTRANS_SERVER_URL` 为 `0.0.0.0` |
+| ⑧ | [adapters/rpgmaker/adapter.py](../../adapters/rpgmaker/adapter.py) | 50-52 | MV 把立绘文件名当说话人 |
+| ⑨-⑫ | [adapters/renpy/loader_template.rpy](../../adapters/renpy/loader_template.rpy) | 167, 204-218 | 覆盖原 Hook / 未刷新交互 / 仅退出落盘 / 硬编码 Windows 字体 |
+| ⑭ | [core/screen_ocr.py](../../core/screen_ocr.py) | 158 | OCR 翻译结果混入正式项目词库 |
+| ⑯ | [core/common.py](../../core/common.py) | 13, 67-79 | `TOKEN_RE` 未保护 RPG Maker 反斜杠控制符 |
+| ⑰ | [core/saves.py](../../core/saves.py) | 322-324 | 存档恢复未用 `realpath` 校验防绝对路径穿越 |
