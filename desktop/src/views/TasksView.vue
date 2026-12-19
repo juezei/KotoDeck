@@ -173,13 +173,13 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="mx-auto max-w-4xl space-y-6">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-lg font-semibold">任务中心</h1>
       <button
         type="button"
         :disabled="refreshing"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+        class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
         @click="handleRefresh"
       >
         <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': refreshing }" />
@@ -205,11 +205,11 @@ onMounted(() => {
         <div
           v-for="t in runningTasks"
           :key="t.id"
-          class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded-xl border p-4"
         >
           <div class="flex items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-2">
-              <Loader2 class="h-4 w-4 shrink-0 animate-spin text-indigo-500" />
+              <Loader2 class="h-4 w-4 shrink-0 animate-spin text-[var(--accent)]" />
               <span class="truncate text-sm font-medium">
                 {{ getTaskDisplayTitle(t) }}
               </span>
@@ -236,9 +236,9 @@ onMounted(() => {
           </div>
 
           <div class="mt-3 flex items-center gap-3">
-            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-white/10">
+            <div class="kt-elevated h-1.5 flex-1 overflow-hidden rounded-full">
               <div
-                class="h-full rounded-full bg-indigo-500 transition-all"
+                class="h-full rounded-full bg-[var(--accent)] transition-all"
                 :style="{ width: `${formatPct(t)}%` }"
               />
             </div>
@@ -279,7 +279,7 @@ onMounted(() => {
             <button
               type="button"
               :disabled="resumingQueueId === q.id"
-              class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-50"
               @click="handleResumeQueue(q)"
             >
               <Loader2 v-if="resumingQueueId === q.id" class="h-3.5 w-3.5 animate-spin" />
@@ -307,14 +307,14 @@ onMounted(() => {
 
       <div
         v-if="historyTasks.length === 0"
-        class="rounded-xl border border-zinc-200 bg-white py-10 text-center text-xs text-zinc-400 dark:border-white/10 dark:bg-zinc-900"
+        class="kt-surface kt-border kt-text-muted rounded-xl border py-10 text-center text-xs"
       >
         暂无历史任务记录
       </div>
 
       <div
         v-else
-        class="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-zinc-900"
+        class="kt-surface kt-border divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border"
       >
         <div v-for="t in historyTasks" :key="t.id" class="p-3.5 text-sm">
           <div class="flex items-center justify-between gap-3">

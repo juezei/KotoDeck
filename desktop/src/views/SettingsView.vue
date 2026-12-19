@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import {
+  Check,
   Cloud,
   Loader2,
-  Moon,
   Save,
-  Sun,
 } from 'lucide-vue-next'
 import { browsePath } from '@/api/projects'
 import { registerGlobalOcrHotkey } from '@/api/overlay'
@@ -26,7 +25,7 @@ import {
   setTitleDisplayMode,
   type TitleDisplayMode,
 } from '@/constants/titleDisplay'
-import { useAppStore } from '@/stores/app'
+import { useAppStore, type ThemePresetKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
 type SettingsTab = 'llm' | 'ui' | 'general'
@@ -65,6 +64,12 @@ const presets = ref<ProviderPreset[]>([])
 const versionInfo = ref({ version: '', is_frozen: false })
 
 const fontChoices = ['Microsoft YaHei', 'SimHei', 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC']
+
+const themePresets: { key: ThemePresetKey; label: string; desc: string; swatch: string }[] = [
+  { key: 'obsidian', label: '深曜石 Obsidian', desc: '默认高对比深色工作台，低眩光', swatch: '#090b0f' },
+  { key: 'warm-ink', label: '暖墨炭 Warm Ink', desc: '低蓝光暖墨底，适合长文词典校对', swatch: '#191916' },
+  { key: 'paper', label: '暖纸白 Paper', desc: '日系作品编目图录感浅色模式', swatch: '#f7f5f0' },
+]
 
 async function loadAll() {
   loading.value = true
@@ -181,13 +186,13 @@ onMounted(loadAll)
 </script>
 
 <template>
-  <div class="max-w-3xl space-y-5">
+  <div class="mx-auto max-w-3xl space-y-5">
     <div class="flex items-center justify-between gap-4">
       <h1 class="text-lg font-semibold">设置</h1>
       <button
         type="button"
         :disabled="saving || loading"
-        class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+        class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-semibold disabled:opacity-50"
         @click="handleSave"
       >
         <Loader2 v-if="saving" class="h-4 w-4 animate-spin" />
@@ -197,11 +202,11 @@ onMounted(loadAll)
     </div>
 
     <!-- 3 个横排 Tab -->
-    <div class="flex items-center gap-1 border-b border-zinc-200 dark:border-white/10">
+    <div class="kt-border flex items-center gap-1 border-b">
       <button
         v-for="t in [
+          { key: 'ui', label: '外观与快捷键' },
           { key: 'llm', label: '大模型配置' },
-          { key: 'ui', label: '界面与快捷键' },
           { key: 'general', label: '通用与更新' },
         ]"
         :key="t.key"
@@ -209,8 +214,8 @@ onMounted(loadAll)
         class="-mb-px border-b-2 px-4 py-2 text-sm transition-colors"
         :class="
           activeTab === t.key
-            ? 'border-indigo-500 font-medium text-indigo-600 dark:text-indigo-400'
-            : 'border-transparent text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+            ? 'border-[var(--accent)] font-medium text-[var(--text-primary)]'
+            : 'kt-text-sec border-transparent hover:text-[var(--text-primary)]'
         "
         @click="activeTab = t.key as SettingsTab"
       >
@@ -232,28 +237,49 @@ onMounted(loadAll)
     />
 
     <!-- Tab 2: 界面与快捷键 -->
-    <div v-else-if="activeTab === 'ui'" class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
-      <div class="flex items-center justify-between">
+    <div v-else-if="activeTab === 'ui'" class="kt-surface kt-border space-y-4 rounded-xl border p-5">
+      <div class="space-y-2.5">
         <div>
-          <p class="text-sm font-medium">外观主题</p>
-          <p class="text-xs text-zinc-500">切换清爽浅色或护眼深色界面</p>
+          <p class="text-sm font-medium">内置三套外观主题预设</p>
+          <p class="kt-text-muted text-xs">即时切换深曜石、暖墨炭护眼或暖纸白浅色主题（顶栏调色盘亦可快切）</p>
         </div>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
-          @click="app.toggleTheme()"
-        >
-          <Sun v-if="app.isDark" class="h-3.5 w-3.5" />
-          <Moon v-else class="h-3.5 w-3.5" />
-          <span>当前：{{ app.isDark ? '深色' : '浅色' }}</span>
-        </button>
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <button
+            v-for="tp in themePresets"
+            :key="tp.key"
+            type="button"
+            class="rounded-lg border p-3 text-left transition-colors"
+            :class="
+              app.themePreset === tp.key
+                ? 'border-[var(--accent)] bg-[var(--accent)]/12'
+                : 'kt-elevated kt-border hover:kt-border-strong'
+            "
+            @click="app.setThemePreset(tp.key)"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-2 text-xs font-semibold">
+                <span
+                  class="inline-block h-3.5 w-3.5 rounded-full border border-white/25"
+                  :style="{ backgroundColor: tp.swatch }"
+                />
+                <span>{{ tp.label }}</span>
+              </span>
+              <Check
+                v-if="app.themePreset === tp.key"
+                class="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                :stroke-width="2.2"
+              />
+            </div>
+            <div class="kt-text-muted mt-1 text-[11px]">{{ tp.desc }}</div>
+          </button>
+        </div>
       </div>
 
       <!-- 游戏名称显示偏好 -->
-      <div class="space-y-3 border-t border-zinc-200 pt-4 dark:border-white/10">
+      <div class="kt-border space-y-3 border-t pt-4">
         <div>
           <p class="text-sm font-medium">游戏名称显示方式</p>
-          <p class="text-xs text-zinc-500">控制游戏库卡片与列表的主副标题展示（详情页始终完整显示中文名、原名与目录信息）</p>
+          <p class="kt-text-muted text-xs">控制游戏库卡片与列表的主副标题展示（详情页始终完整显示中文名、原名与目录信息）</p>
         </div>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
@@ -263,13 +289,13 @@ onMounted(loadAll)
             class="rounded-lg border p-3 text-left transition-colors"
             :class="
               (form.title_display_mode || 'zh_primary') === opt.key
-                ? 'border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
-                : 'border-zinc-200 hover:bg-zinc-50 dark:border-white/10 dark:hover:bg-white/5'
+                ? 'border-[var(--accent)] bg-[var(--accent)]/12'
+                : 'kt-elevated kt-border hover:kt-border-strong'
             "
             @click="handlePickTitleMode(opt.key)"
           >
             <div class="text-xs font-semibold">{{ opt.label }}</div>
-            <div class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{{ opt.desc }}</div>
+            <div class="kt-text-muted mt-0.5 text-[11px]">{{ opt.desc }}</div>
           </button>
         </div>
         <label class="flex cursor-pointer items-center gap-2.5 pt-1 text-sm">
@@ -325,7 +351,7 @@ onMounted(loadAll)
 
     <!-- Tab 3: 通用与更新 -->
     <div v-else class="space-y-4">
-      <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+      <div class="kt-surface kt-border space-y-4 rounded-xl border p-5">
         <h3 class="text-sm font-semibold">存档备份库与 WebDAV 云同步</h3>
 
         <div class="space-y-1 text-xs">

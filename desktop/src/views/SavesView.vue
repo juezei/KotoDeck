@@ -246,13 +246,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="mx-auto max-w-6xl space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-lg font-semibold">存档中心</h1>
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs"
           @click="handleOpenVault"
         >
           <FolderOpen class="h-3.5 w-3.5" />
@@ -261,19 +261,19 @@ onMounted(async () => {
         <button
           type="button"
           :disabled="syncing"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
           @click="handleCloudSync"
         >
           <Loader2 v-if="syncing" class="h-3.5 w-3.5 animate-spin" />
-          <Cloud v-else class="h-3.5 w-3.5 text-indigo-500" />
+          <Cloud v-else class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>WebDAV 同步</span>
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs"
           @click="app.openSettingsTab('general')"
         >
-          <Settings class="h-3.5 w-3.5 text-indigo-500" />
+          <Settings class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>云存档设置</span>
         </button>
       </div>
@@ -282,8 +282,8 @@ onMounted(async () => {
     <!-- 左右分栏 -->
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-[240px_1fr]">
       <!-- 左栏：已入库游戏列表 -->
-      <aside class="max-h-[620px] divide-y divide-zinc-200 overflow-y-auto rounded-xl border border-zinc-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-zinc-900">
-        <div v-if="app.projects.length === 0" class="p-6 text-center text-xs text-zinc-400">
+      <aside class="kt-surface kt-border max-h-[620px] divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-xl border">
+        <div v-if="app.projects.length === 0" class="kt-text-muted p-6 text-center text-xs">
           暂无已入库游戏
         </div>
         <button
@@ -293,8 +293,8 @@ onMounted(async () => {
           class="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition-colors"
           :class="
             selectedPid === p.id
-              ? 'bg-indigo-500/12 font-medium text-indigo-600 dark:text-indigo-400'
-              : 'hover:bg-zinc-50 dark:hover:bg-white/5'
+              ? 'bg-[var(--accent)]/14 font-medium text-[var(--accent)]'
+              : 'hover:bg-[var(--bg-hover)]'
           "
           @click="selectedPid = p.id"
         >
@@ -310,7 +310,7 @@ onMounted(async () => {
 
       <!-- 右栏：存档目录探测 + 备份操作 + 快照列表 -->
       <div class="space-y-4">
-        <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+        <div class="kt-surface kt-border space-y-3 rounded-xl border p-4">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs text-zinc-500">存档目录：</span>
             <input
@@ -347,7 +347,7 @@ onMounted(async () => {
             <button
               type="button"
               :disabled="backingUp || !selectedPid"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50"
               @click="handleBackup"
             >
               <Loader2 v-if="backingUp" class="h-3.5 w-3.5 animate-spin" />
@@ -358,13 +358,13 @@ onMounted(async () => {
         </div>
 
         <!-- 本地快照表格 / 时间线 -->
-        <div class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50/70 px-4 py-2 text-xs dark:border-white/10 dark:bg-zinc-900/50">
-            <div class="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5 dark:border-white/10 dark:bg-zinc-950">
+        <div class="kt-surface kt-border overflow-hidden rounded-xl border">
+          <div class="kt-bar kt-border flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs">
+            <div class="kt-elevated kt-border flex items-center gap-1 rounded-md border p-0.5">
               <button
                 type="button"
                 class="rounded px-2 py-0.5 text-[11px]"
-                :class="viewMode === 'list' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-500'"
+                :class="viewMode === 'list' ? 'kt-accent-btn font-semibold' : 'kt-text-sec'"
                 @click="viewMode = 'list'"
               >
                 快照列表
@@ -372,7 +372,7 @@ onMounted(async () => {
               <button
                 type="button"
                 class="rounded px-2 py-0.5 text-[11px]"
-                :class="viewMode === 'timeline' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-500'"
+                :class="viewMode === 'timeline' ? 'kt-accent-btn font-semibold' : 'kt-text-sec'"
                 @click="viewMode = 'timeline'"
               >
                 存档时间线

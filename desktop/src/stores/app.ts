@@ -20,8 +20,12 @@ import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleD
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
 export type SettingsTabKey = 'llm' | 'ui' | 'general'
 export type WorkbenchSectionKey = 'detail' | 'translate'
+export type WorkbenchTabKey = 'overview' | 'pipeline' | 'proofread' | 'ocr' | 'export'
+export type ThemePresetKey = 'obsidian' | 'warm-ink' | 'paper'
 
 const PROJECTS_SNAPSHOT_KEY = 'kotodeck_projects_snapshot_v1'
+const THEME_PRESET_KEY = 'kotodeck_theme_preset_v2'
+const PRIVACY_MODE_KEY = 'kotodeck_privacy_mode_v1'
 
 function loadProjectsSnapshot(): ProjectSummary[] {
   try {
@@ -44,10 +48,16 @@ function saveProjectsSnapshot(list: ProjectSummary[]) {
 
 export const useAppStore = defineStore('app', () => {
   const activeNav = ref<NavKey>('library')
-  const settingsInitialTab = ref<SettingsTabKey>('llm')
+  const settingsInitialTab = ref<SettingsTabKey>('ui')
   const selectedProjectId = ref<string | null>(null)
+  const drawerProjectId = ref<string | null>(null)
   const workbenchSection = ref<WorkbenchSectionKey>('detail')
+  const workbenchTab = ref<WorkbenchTabKey>('overview')
+  const themePreset = ref<ThemePresetKey>('obsidian')
   const isDark = ref(true)
+  const privacyMode = ref(false)
+  const showCommandPalette = ref(false)
+  const showGlobalStatsModal = ref(false)
   const sidebarCollapsed = ref(false)
 
   const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.10.0'
@@ -152,27 +162,55 @@ export const useAppStore = defineStore('app', () => {
 
   const runningTask = computed(() => tasks.value.find((t) => t.status === 'running') || null)
 
-  function applyTheme(dark: boolean) {
+  function setThemePreset(preset: ThemePresetKey) {
+    themePreset.value = preset
+    const dark = preset !== 'paper'
     isDark.value = dark
+    document.documentElement.setAttribute('data-theme', preset)
     document.documentElement.classList.toggle('dark', dark)
     try {
+      localStorage.setItem(THEME_PRESET_KEY, preset)
       localStorage.setItem('kotodeck_theme', dark ? 'dark' : 'light')
     } catch {
       // ignore storage errors
     }
   }
 
+  function setPrivacyMode(on: boolean) {
+    privacyMode.value = on
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('kt-privacy', on)
+    }
+    try {
+      localStorage.setItem(PRIVACY_MODE_KEY, on ? '1' : '0')
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function togglePrivacyMode() {
+    setPrivacyMode(!privacyMode.value)
+  }
+
   function initTheme() {
     try {
-      const saved = localStorage.getItem('kotodeck_theme')
-      applyTheme(saved ? saved === 'dark' : true)
+      const savedPreset = localStorage.getItem(THEME_PRESET_KEY) as ThemePresetKey | null
+      if (savedPreset === 'obsidian' || savedPreset === 'warm-ink' || savedPreset === 'paper') {
+        setThemePreset(savedPreset)
+      } else {
+        const legacy = localStorage.getItem('kotodeck_theme')
+        setThemePreset(legacy === 'light' ? 'paper' : 'obsidian')
+      }
+      setPrivacyMode(localStorage.getItem(PRIVACY_MODE_KEY) === '1')
     } catch {
-      applyTheme(true)
+      setThemePreset('obsidian')
     }
   }
 
   function toggleTheme() {
-    applyTheme(!isDark.value)
+    const order: ThemePresetKey[] = ['obsidian', 'warm-ink', 'paper']
+    const next = order[(order.indexOf(themePreset.value) + 1) % order.length]
+    setThemePreset(next)
   }
 
   function navigate(nav: NavKey) {
@@ -182,10 +220,23 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  function openWorkbench(projectId: string, section: WorkbenchSectionKey = 'detail') {
+  function openWorkbench(
+    projectId: string,
+    target: WorkbenchSectionKey | WorkbenchTabKey = 'overview'
+  ) {
     activeNav.value = 'library'
     selectedProjectId.value = projectId
-    workbenchSection.value = section
+    drawerProjectId.value = projectId
+    if (target === 'detail') {
+      workbenchSection.value = 'detail'
+      workbenchTab.value = 'overview'
+    } else if (target === 'translate') {
+      workbenchSection.value = 'translate'
+      workbenchTab.value = 'pipeline'
+    } else {
+      workbenchTab.value = target
+      workbenchSection.value = target === 'overview' ? 'detail' : 'translate'
+    }
   }
 
   function backToLibrary() {
@@ -335,9 +386,15 @@ export const useAppStore = defineStore('app', () => {
     activeNav,
     settingsInitialTab,
     selectedProjectId,
+    drawerProjectId,
     selectedProject,
     workbenchSection,
+    workbenchTab,
+    themePreset,
     isDark,
+    privacyMode,
+    showCommandPalette,
+    showGlobalStatsModal,
     sidebarCollapsed,
     appVersion,
     backendReady,
@@ -359,7 +416,10 @@ export const useAppStore = defineStore('app', () => {
     openSettingsTab,
     checkUpdateSilent,
     initTheme,
+    setThemePreset,
     toggleTheme,
+    setPrivacyMode,
+    togglePrivacyMode,
     navigate,
     openWorkbench,
     backToLibrary,
