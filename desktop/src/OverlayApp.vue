@@ -4,7 +4,6 @@ import {
   Check,
   Copy,
   Eye,
-  Gamepad2,
   Loader2,
   Lock,
   MessageSquareText,
@@ -240,7 +239,7 @@ onBeforeUnmount(() => {
       class="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2"
     >
       <div data-tauri-drag-region class="flex min-w-0 items-center gap-1.5">
-        <Gamepad2 class="h-4 w-4 shrink-0 text-indigo-400" />
+        <img src="/favicon.svg" alt="" class="h-4 w-4 shrink-0 rounded" />
         <span data-tauri-drag-region class="truncate text-xs font-semibold tracking-tight">
           KotoDeck 悬浮窗
         </span>

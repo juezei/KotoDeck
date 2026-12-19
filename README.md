@@ -1,4 +1,4 @@
-# KotoDeck
+# <img src="assets/icon-256.png" alt="KotoDeck" width="36" align="top" /> KotoDeck
 
 > **v0.10.0**（原 NextTrans） · 面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 译文包管理 + 双轨智能翻译工作台**。
 

@@ -43,6 +43,10 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-19；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-20 · 生成并替换 KotoDeck 全套品牌应用图标（双层卡组 × 台词角括号 × 琥珀译文星芒）
+- 设计并生成 `1024px` 深曜石毛玻璃双层卡组 + 视觉小说对白括号 `「 」` 主图标，导出全尺寸 Windows `.ico` / 高分屏 `.png`（`desktop/src-tauri/icons/`、`assets/icon.ico`、`assets/icon-256.png`）与同款纯矢量 `favicon.svg`（`assets/favicon.svg`、`desktop/public/favicon.svg`）。
+- 同步接入 `tauri.conf.json`、`desktop/index.html`、`App.vue` 48px 顶栏品牌入口、`OverlayApp.vue` 悬浮窗标题栏与 `README.md`；`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。
+
 ### 2026-12-19 · 发布 v0.10.0 正式版（清理旧版 v0.9.5 正式包并同步全栈版本基线）
 - 清理历史旧版 PyWebView 正式 Release 记录（`v0.9.5` 与 `v0.9.5-legacy`，保留 Git Tag 历史归档），将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 6 处版本号及文档基线统一升级至 `0.10.0` 正式版。
 

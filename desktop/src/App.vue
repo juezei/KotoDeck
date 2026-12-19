@@ -129,11 +129,7 @@ onBeforeUnmount(() => {
         class="mr-1.5 inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--bg-hover)]"
         @click="handleNavClick('library')"
       >
-        <span
-          class="grid h-6 w-6 place-items-center rounded-md border border-[var(--accent)]/35 bg-[var(--accent)]/15 text-[var(--accent)]"
-        >
-          <Gamepad2 class="h-3.5 w-3.5" :stroke-width="1.85" />
-        </span>
+        <img src="/favicon.svg" alt="" class="h-6 w-6 shrink-0 rounded-md shadow-2xs" />
         <span>KotoDeck</span>
       </button>
 
