@@ -5,7 +5,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
-APP_VERSION = "0.10.0-beta.7"
+APP_VERSION = "0.10.0"
 DEFAULT_UPDATE_REPO = "juezei/KotoDeck"
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR

@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.10.0-beta.7`（已完成桌面端 UI v2 无边框 `48px` 一体化顶栏壳、单行工具栏、右侧快启抽屉、单游戏 5 Tab 压平、三套语义主题、底层二进制版本号提取与大模型联网查公认译名）
+- **当前基线版本**：`v0.10.0`（已完成桌面端 UI v2 无边框 `48px` 一体化顶栏壳、单行工具栏、右侧快启抽屉、单游戏 5 Tab 压平、三套语义主题、底层二进制版本号提取与大模型联网查公认译名）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
@@ -42,6 +42,9 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-19；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-19 · 发布 v0.10.0 正式版（清理旧版 v0.9.5 正式包并同步全栈版本基线）
+- 清理历史旧版 PyWebView 正式 Release 记录（`v0.9.5` 与 `v0.9.5-legacy`，保留 Git Tag 历史归档），将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 6 处版本号及文档基线统一升级至 `0.10.0` 正式版。
 
 ### 2026-12-19 · 仓库 Markdown 文档体系梳理、分类归档与架构规范同步
 - 分类归档：新建 `docs/archive/` 与 `docs/prototypes/`，将早期立项概念草稿（`BLUEPRINT_INITIAL.md`）、`v0.7.1` 历史审计报告（`COMPETITOR_ANALYSIS_V071.md`）、已完成立项书（`PLAN_ENGINEERING_GOVERNANCE_F.md`、`PLAN_PRODUCT_ENHANCEMENTS_ABC.md`）与历史日志（`PROGRESS_ARCHIVE.md`）统一归入 `docs/archive/` 并添加归档说明头；将 OpenDesign 交互原型归入 `docs/prototypes/kotodeck-ui-v2-prototype.html`。
