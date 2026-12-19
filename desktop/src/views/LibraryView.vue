@@ -461,7 +461,7 @@ async function handleDeleteCard(p: ProjectSummary) {
         </div>
 
         <div class="space-y-1 p-3">
-          <h2 class="line-clamp-2 text-sm font-medium leading-snug">
+          <h2 class="line-clamp-2 text-sm font-semibold leading-snug text-zinc-900 dark:text-zinc-50">
             {{ getProjectDisplayTitle(proj) }}
           </h2>
           <p

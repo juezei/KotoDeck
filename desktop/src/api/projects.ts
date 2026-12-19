@@ -1,14 +1,32 @@
-import { apiRequest, type InstallationItem, type ProjectSummary } from './client'
+import {
+  apiRequest,
+  getActiveTitleDisplayMode,
+  type InstallationItem,
+  type ProjectSummary,
+  type TitleDisplayMode,
+} from './client'
 
-export function getProjectDisplayTitle(p: ProjectSummary): string {
-  return (p.title_zh || '').trim() || p.name || p.id
+export function getProjectDisplayTitle(p: ProjectSummary, mode?: TitleDisplayMode): string {
+  const m = mode || getActiveTitleDisplayMode()
+  const zh = (p.title_zh || '').trim()
+  const orig = (p.original_title || '').trim() || (p.name || '').trim()
+  if (m === 'orig_primary' || m === 'orig_only') {
+    return orig || zh || p.id
+  }
+  return zh || orig || p.id
 }
 
-export function getProjectSubtitle(p: ProjectSummary): string {
-  const main = getProjectDisplayTitle(p)
+export function getProjectSubtitle(p: ProjectSummary, mode?: TitleDisplayMode): string {
+  const m = mode || getActiveTitleDisplayMode()
+  if (m === 'zh_only' || m === 'orig_only') return ''
+  const main = getProjectDisplayTitle(p, m)
+  const zh = (p.title_zh || '').trim()
   const orig = (p.original_title || '').trim()
+  if (m === 'orig_primary') {
+    return zh && zh.toLowerCase() !== main.toLowerCase() ? zh : ''
+  }
   if (orig && orig.toLowerCase() !== main.toLowerCase()) return orig
-  if (p.title_zh && p.name && p.name.toLowerCase() !== main.toLowerCase()) return p.name
+  if (zh && p.name && p.name.toLowerCase() !== main.toLowerCase()) return p.name
   return ''
 }
 

@@ -70,6 +70,8 @@ export interface AppSettings {
   webdav_dir: string
   minimize_to_tray: boolean
   hotkey_ocr: string
+  title_display_mode: 'zh_primary' | 'zh_only' | 'orig_primary' | 'orig_only' | string
+  auto_translate_titles: boolean
   update_repo: string
   update_channel: 'stable' | 'beta' | string
   update_proxy_prefix: string

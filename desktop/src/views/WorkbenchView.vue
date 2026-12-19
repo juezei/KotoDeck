@@ -14,7 +14,6 @@ import { getCoverUrl, type ProjectSummary } from '@/api/client'
 import {
   formatInstallLabel,
   getProjectDisplayTitle,
-  getProjectSubtitle,
   launchProject,
   manageProjectInstallations,
   mountProject,
@@ -69,6 +68,34 @@ const translateTabs: { key: TranslateTabKey; label: string }[] = [
 ]
 
 const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
+
+const detailSecondaryItems = computed(() => {
+  const p = props.project
+  const main = getProjectDisplayTitle(p).trim().toLowerCase()
+  const zh = (p.title_zh || '').trim()
+  const orig = (p.original_title || '').trim()
+  const dirName = (p.name || '').trim()
+  const dev = (p.developer || '').trim()
+  const items: Array<{ label: string; value: string; highlight?: boolean }> = []
+  if (zh && zh.toLowerCase() !== main) {
+    items.push({ label: '中文名', value: zh, highlight: true })
+  }
+  if (orig && orig.toLowerCase() !== main && orig.toLowerCase() !== zh.toLowerCase()) {
+    items.push({ label: '原名', value: orig })
+  }
+  if (
+    dirName &&
+    dirName.toLowerCase() !== main &&
+    dirName.toLowerCase() !== zh.toLowerCase() &&
+    dirName.toLowerCase() !== orig.toLowerCase()
+  ) {
+    items.push({ label: '目录名', value: dirName })
+  }
+  if (dev) {
+    items.push({ label: '社团/开发商', value: dev })
+  }
+  return items
+})
 
 const currentStatus = computed<PlayStatusKey>(() =>
   normalizePlayStatus(props.project.play_status)
@@ -218,7 +245,9 @@ async function handleToggleMount() {
 
       <div class="min-w-0 flex-1 space-y-1.5">
         <div class="flex flex-wrap items-center gap-2">
-          <h1 class="truncate text-base font-semibold">{{ getProjectDisplayTitle(project) }}</h1>
+          <h1 class="truncate text-lg font-bold tracking-tight text-zinc-950 dark:text-white">
+            {{ getProjectDisplayTitle(project) }}
+          </h1>
           <Star v-if="project.favorite" class="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" />
           <span class="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
             {{ project.engine }}
@@ -262,9 +291,18 @@ async function handleToggleMount() {
             </option>
           </select>
         </div>
-        <p v-if="getProjectSubtitle(project)" class="truncate text-xs text-zinc-400 dark:text-zinc-500">
-          {{ getProjectSubtitle(project) }}
-        </p>
+        <div
+          v-if="detailSecondaryItems.length > 0"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400"
+        >
+          <span
+            v-for="it in detailSecondaryItems"
+            :key="it.label"
+            :class="it.highlight ? 'font-medium text-indigo-600 dark:text-indigo-300' : ''"
+          >
+            <span class="opacity-70">{{ it.label }}：</span>{{ it.value }}
+          </span>
+        </div>
         <p class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
           <span>游玩时长：{{ formatHours(project.play_seconds) }}</span>
           <template v-if="isOfficialZh">

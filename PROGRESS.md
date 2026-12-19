@@ -74,6 +74,11 @@
 
 ## 迭代日志（按时间倒序，每次开发完追加；更早记录见 [docs/PROGRESS_ARCHIVE.md](docs/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-19 · 游戏中文译名默认静默全自动补全、详情页全名称展示与设置页名称显示模式
+- 默认静默自动补全：去除首页冗余手动按钮，启动（`app.ts` `autoResolveMissingTitles`）与新游戏入库（`project_helpers.py` `ensure_auto_cover`）默认在后台静默清洗假中文名并按「本地配置 → Steam/DLsite/Bangumi/VNDB 公认译名 → AI 译名 → 免 Key 直译」自动补全所有游戏中文译名。
+- 突出中文与详情页全显示：游戏库卡片主标题醒目突出中文译名；`WorkbenchView.vue` 详情页顶部横幅大字突出主标题并完整并列展示中文名、日/英原名、目录名与开发商/社团。
+- 设置页显示偏好切换：`settings_store.py`、`titleDisplay.ts` 与 `SettingsView.vue`（界面与快捷键）新增 `title_display_mode`（突出中文+原名副标题 / 仅中文 / 突出原名+中文副标题 / 仅原名 4 种模式即时预览与持久化）与 `auto_translate_titles` 开关；`check.ps1 -Full -SkipNpmCi` 全绿（Python 191、Vitest 24、Playwright 2、Vue 构建、Cargo 检查）。
+
 ### 2026-12-18 · 游戏中文名称与公认译名多级智能补全（Steam 简中源 + 真中文防污染 + AI 社区公认译名）
 - 真中文校验与多源公认译名：`game_inspector.py` 新增 `is_real_chinese_title` 与 `extract_local_chinese_title`（从 RPGM `System.json`、Ren'Py `tl/schinese` 及中文目录提取标题，拦截 VNDB 纯英文假 `zh-Hans` 污染并在 `auto-fill-covers` 中自动清洗）；`metadata_scraper.py` 新增 `scrape_steam`（`cc=US&l=schinese` 免 Key 拉取 Steam 官方简体中文名与横版封面）及 DLsite `locale=zh_CN/zh_TW` 中文标题查询。
 - 四级中文译名补全器：新增 `core/library/title_translator.py` 与 `/api/library/translate-titles`，按「本地配置 → 多源权威库（Steam/DLsite/Bangumi/VNDB）→ 大模型玩家社区公认译名 → 免 Key 在线翻译兜底」四层补全 `title_zh` 并完整保留日/英原名在副标题。

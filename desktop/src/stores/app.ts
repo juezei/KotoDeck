@@ -14,7 +14,8 @@ import {
   type UpdateCheckResult,
 } from '@/api/system'
 import { registerGlobalOcrHotkey } from '@/api/overlay'
-import { autoFillLibraryCovers } from '@/api/libraryOrg'
+import { autoFillLibraryCovers, hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
+import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
 
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
 export type SettingsTabKey = 'llm' | 'ui' | 'general'
@@ -56,6 +57,9 @@ export const useAppStore = defineStore('app', () => {
   const connecting = ref(false)
   const loadingProjects = ref(false)
   const updateInfo = ref<UpdateCheckResult | null>(null)
+  const autoTranslateTitles = ref(true)
+  let autoTranslating = false
+  const autoTranslatedIds = new Set<string>()
 
   const projects = ref<ProjectSummary[]>(
     typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? loadProjectsSnapshot() : []
@@ -121,6 +125,10 @@ export const useAppStore = defineStore('app', () => {
     didAutoCheckUpdate = true
     try {
       const { settings } = await fetchSettings()
+      if (settings.title_display_mode) setTitleDisplayMode(settings.title_display_mode)
+      if (settings.auto_translate_titles !== undefined) {
+        autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
+      }
       if (settings.hotkey_ocr) {
         registerGlobalOcrHotkey(settings.hotkey_ocr).catch(() => {})
       }
@@ -184,6 +192,26 @@ export const useAppStore = defineStore('app', () => {
     selectedProjectId.value = null
   }
 
+  function autoResolveMissingTitles() {
+    if (!autoTranslateTitles.value || autoTranslating) return
+    const missingIds = projects.value
+      .filter((p) => !hasRealChineseTitle(p.title_zh) && !autoTranslatedIds.has(p.id))
+      .map((p) => p.id)
+    if (missingIds.length === 0) return
+    autoTranslating = true
+    for (const id of missingIds) autoTranslatedIds.add(id)
+    translateLibraryTitles({ project_ids: missingIds, force: false, use_online_db: true })
+      .then((r) => {
+        if ((r?.result?.updated || 0) > 0 && Array.isArray(r.projects)) {
+          setProjects(r.projects)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        autoTranslating = false
+      })
+  }
+
   async function refreshProjects() {
     loadingProjects.value = true
     try {
@@ -201,6 +229,11 @@ export const useAppStore = defineStore('app', () => {
             }
           })
           .catch(() => {})
+          .finally(() => {
+            autoResolveMissingTitles()
+          })
+      } else {
+        autoResolveMissingTitles()
       }
     } finally {
       loadingProjects.value = false
@@ -237,6 +270,14 @@ export const useAppStore = defineStore('app', () => {
       const hs = await waitForBackendReady(waitMs)
       backendReady.value = true
       backendVersion.value = hs.version
+      await fetchSettings()
+        .then(({ settings }) => {
+          if (settings?.title_display_mode) setTitleDisplayMode(settings.title_display_mode)
+          if (settings?.auto_translate_titles !== undefined) {
+            autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
+          }
+        })
+        .catch(() => {})
       await Promise.all([refreshProjects(), refreshStatus()])
       startPolling()
       window.setTimeout(() => {
@@ -309,6 +350,9 @@ export const useAppStore = defineStore('app', () => {
     runningGames,
     tasks,
     runningTask,
+    titleDisplayMode: currentTitleDisplayMode,
+    autoTranslateTitles,
+    autoResolveMissingTitles,
     coverRev,
     bumpCoverRev,
     setUpdateInfo,

@@ -124,6 +124,12 @@ def load_settings(settings_path: str = None) -> dict:
         "fallback_profile_id": s.get("fallback_profile_id") or "",
         "minimize_to_tray": bool(s.get("minimize_to_tray", True)),
         "hotkey_ocr": str(s.get("hotkey_ocr") if s.get("hotkey_ocr") is not None else "Alt+Q"),
+        "title_display_mode": (
+            s.get("title_display_mode")
+            if s.get("title_display_mode") in ("zh_primary", "zh_only", "orig_primary", "orig_only")
+            else "zh_primary"
+        ),
+        "auto_translate_titles": bool(s.get("auto_translate_titles", True)),
         "update_manifest_url": s.get("update_manifest_url") or "",
         "update_channel": s.get("update_channel") or "stable",
         "auto_check_update": bool(s.get("auto_check_update", True)),
@@ -143,6 +149,7 @@ def save_settings(patch: dict, settings_path: str = None) -> dict:
         "font_family", "font_size", "last_project_id",
         "save_backup_dir", "auto_backup_on_launch",
         "context_mode", "fallback_profile_id", "minimize_to_tray", "hotkey_ocr",
+        "title_display_mode", "auto_translate_titles",
         "cloud_provider", "webdav_url", "webdav_user", "webdav_pass", "webdav_dir",
         "update_source", "update_repo", "update_manifest_url",
         "update_channel", "auto_check_update", "update_proxy_prefix",

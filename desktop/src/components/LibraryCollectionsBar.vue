@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { CheckSquare, FolderKanban, Languages, Loader2, Plus, Star, Tag, Trash2 } from 'lucide-vue-next'
 import {
   batchOrganizeLibrary,
   deleteSmartCollection,
   fetchSmartCollections,
-  hasRealChineseTitle,
   saveSmartCollection,
   translateLibraryTitles,
   type SmartCollectionItem,
@@ -42,27 +41,20 @@ const batchStatus = ref('')
 const busy = ref(false)
 const translatingZh = ref(false)
 
-const missingZhCount = computed(
-  () => app.projects.filter((p) => !hasRealChineseTitle(p.title_zh)).length
-)
-
-async function handleTranslateTitles(targetIds?: string[], force = false) {
+async function handleTranslateTitles(targetIds: string[]) {
+  if (!targetIds.length) return
   translatingZh.value = true
   try {
     const res = await translateLibraryTitles({
       project_ids: targetIds,
-      force,
+      force: true,
       use_online_db: true,
     })
     if (res.projects) app.setProjects(res.projects)
     await loadCollections()
-    if (res.result.updated > 0) {
-      toast.success(`已为 ${res.result.updated} 款游戏补全中文译名`)
-    } else {
-      toast.info('所有目标游戏均已有中文译名')
-    }
+    toast.success(`已刷新 ${res.result.updated} 款游戏的中文译名`)
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '补全中文译名失败')
+    toast.error(err instanceof Error ? err.message : '刷新中文译名失败')
   } finally {
     translatingZh.value = false
   }
@@ -237,34 +229,19 @@ onMounted(loadCollections)
         <span>新建集合</span>
       </button>
 
-      <div class="ml-auto flex items-center gap-1.5">
-        <button
-          v-if="app.projects.length > 0"
-          type="button"
-          :disabled="translatingZh || busy"
-          title="自动检索 Steam/DLsite/Bangumi 公认中文名或使用 AI 补全缺失的中文游戏名（保留原名在副标题）"
-          class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/35 bg-indigo-500/8 px-2.5 py-1 text-[11px] font-medium text-indigo-600 transition-colors hover:bg-indigo-500/15 disabled:opacity-50 dark:text-indigo-300"
-          @click="handleTranslateTitles(undefined, false)"
-        >
-          <Loader2 v-if="translatingZh" class="h-3.5 w-3.5 animate-spin" />
-          <Languages v-else class="h-3.5 w-3.5" />
-          <span>{{ translatingZh ? '获取中文名中...' : missingZhCount > 0 ? `一键中文名 (${missingZhCount})` : '补全中文名' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] transition-colors"
-          :class="
-            batchMode
-              ? 'border-indigo-500 bg-indigo-600 font-medium text-white'
-              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5'
-          "
-          @click="emit('toggleBatchMode')"
-        >
-          <CheckSquare class="h-3.5 w-3.5" />
-          <span>{{ batchMode ? `退出批量整理 (${selectedIds.length})` : '批量整理' }}</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        class="ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] transition-colors"
+        :class="
+          batchMode
+            ? 'border-indigo-500 bg-indigo-600 font-medium text-white'
+            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5'
+        "
+        @click="emit('toggleBatchMode')"
+      >
+        <CheckSquare class="h-3.5 w-3.5" />
+        <span>{{ batchMode ? `退出批量整理 (${selectedIds.length})` : '批量整理' }}</span>
+      </button>
     </div>
 
     <!-- 新建自定义智能集合 -->
@@ -339,11 +316,11 @@ onMounted(loadCollections)
         type="button"
         :disabled="busy || translatingZh || selectedIds.length === 0"
         class="inline-flex items-center gap-1 rounded border border-indigo-500/40 px-2.5 py-1 text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-40 dark:text-indigo-300"
-        @click="handleTranslateTitles(selectedIds, true)"
+        @click="handleTranslateTitles(selectedIds)"
       >
         <Loader2 v-if="translatingZh" class="h-3 w-3 animate-spin" />
         <Languages v-else class="h-3 w-3" />
-        <span>获取中文名</span>
+        <span>刷新中文名</span>
       </button>
       <button
         type="button"

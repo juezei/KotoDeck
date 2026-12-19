@@ -147,3 +147,15 @@ export function fetchProjects() {
 export function pingBackend() {
   return apiRequest<{ ok: boolean; version?: string }>('/api/ping')
 }
+
+export type TitleDisplayMode = 'zh_primary' | 'zh_only' | 'orig_primary' | 'orig_only'
+
+let _titleModeGetter: () => TitleDisplayMode = () => 'zh_primary'
+
+export function registerTitleDisplayModeGetter(fn: () => TitleDisplayMode) {
+  _titleModeGetter = fn
+}
+
+export function getActiveTitleDisplayMode(): TitleDisplayMode {
+  return _titleModeGetter()
+}

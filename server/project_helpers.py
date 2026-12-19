@@ -300,7 +300,7 @@ def auto_find_cover_image(gdir, engine):
 
 
 def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
-    """若项目尚无封面，静默从游戏目录（含 .rpa / RPGM 加密图 / EXE 图标）提取；可选后台自动匹配在线封面与公认中文译名。"""
+    """若项目尚无封面，静默从游戏目录提取；入库开启 auto_scrape 时后台自动补齐在线封面与默认中文译名。"""
     try:
         from core.library.cover_extractor import extract_and_save_auto_cover
         from core.library.game_inspector import is_real_chinese_title
@@ -312,8 +312,23 @@ def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
         )
         if auto_scrape and need_online:
             import threading
-            from core.library.batch_scrape import auto_apply_best_online_match
-            threading.Thread(target=auto_apply_best_online_match, args=(proj,), daemon=True).start()
+
+            def _bg_enrich():
+                try:
+                    if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
+                        return
+                    from core.library.batch_scrape import auto_apply_best_online_match
+                    from core.library.title_translator import resolve_chinese_titles
+                    from server.settings_store import load_settings
+                    auto_apply_best_online_match(proj)
+                    if not is_real_chinese_title(proj.meta.get("title_zh") or ""):
+                        st = load_settings()
+                        if st.get("auto_translate_titles", True):
+                            resolve_chinese_titles([proj], settings_cfg=st, force=False, use_online_db=False)
+                except Exception:
+                    pass
+
+            threading.Thread(target=_bg_enrich, daemon=True).start()
     except Exception:
         pass
 

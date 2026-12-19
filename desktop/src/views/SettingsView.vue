@@ -20,6 +20,12 @@ import {
 } from '@/api/system'
 import TabLlm from '@/views/settings/TabLlm.vue'
 import UpdateCard from '@/views/settings/UpdateCard.vue'
+import {
+  TITLE_DISPLAY_OPTIONS,
+  currentTitleDisplayMode,
+  setTitleDisplayMode,
+  type TitleDisplayMode,
+} from '@/constants/titleDisplay'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -37,6 +43,8 @@ const form = ref<Partial<AppSettings>>({
   fallback_profile_id: '',
   font_family: 'Microsoft YaHei',
   hotkey_ocr: 'Alt+Q',
+  title_display_mode: currentTitleDisplayMode.value,
+  auto_translate_titles: true,
   minimize_to_tray: true,
   auto_mount_on_launch: true,
   auto_font: true,
@@ -67,6 +75,12 @@ async function loadAll() {
       fetchUpdateInfo().catch(() => ({ version: app.backendVersion, is_frozen: false })),
     ])
     form.value = { ...form.value, ...stRes.settings }
+    if (stRes.settings?.title_display_mode) {
+      setTitleDisplayMode(stRes.settings.title_display_mode)
+    }
+    if (stRes.settings?.auto_translate_titles !== undefined) {
+      app.autoTranslateTitles = Boolean(stRes.settings.auto_translate_titles)
+    }
     const rawPre = preRes.presets
     presets.value = Array.isArray(rawPre)
       ? rawPre
@@ -83,6 +97,11 @@ function handleSettingsUpdated(next: AppSettings) {
   form.value = { ...form.value, ...next }
 }
 
+function handlePickTitleMode(mode: TitleDisplayMode) {
+  form.value.title_display_mode = mode
+  setTitleDisplayMode(mode)
+}
+
 async function handleSave() {
   saving.value = true
   try {
@@ -90,6 +109,8 @@ async function handleSave() {
       fallback_profile_id: form.value.fallback_profile_id,
       font_family: form.value.font_family,
       hotkey_ocr: form.value.hotkey_ocr,
+      title_display_mode: form.value.title_display_mode,
+      auto_translate_titles: form.value.auto_translate_titles,
       minimize_to_tray: form.value.minimize_to_tray,
       auto_mount_on_launch: form.value.auto_mount_on_launch,
       auto_font: form.value.auto_font,
@@ -104,6 +125,13 @@ async function handleSave() {
       auto_check_update: form.value.auto_check_update,
     })
     form.value = { ...form.value, ...res.settings }
+    if (res.settings?.title_display_mode) {
+      setTitleDisplayMode(res.settings.title_display_mode)
+    }
+    if (res.settings?.auto_translate_titles !== undefined) {
+      app.autoTranslateTitles = Boolean(res.settings.auto_translate_titles)
+      if (app.autoTranslateTitles) app.autoResolveMissingTitles()
+    }
     if (res.settings?.hotkey_ocr !== undefined) {
       try {
         await registerGlobalOcrHotkey(res.settings.hotkey_ocr || '')
@@ -219,6 +247,35 @@ onMounted(loadAll)
           <Moon v-else class="h-3.5 w-3.5" />
           <span>当前：{{ app.isDark ? '深色' : '浅色' }}</span>
         </button>
+      </div>
+
+      <!-- 游戏名称显示偏好 -->
+      <div class="space-y-3 border-t border-zinc-200 pt-4 dark:border-white/10">
+        <div>
+          <p class="text-sm font-medium">游戏名称显示方式</p>
+          <p class="text-xs text-zinc-500">控制游戏库卡片与列表的主副标题展示（详情页始终完整显示中文名、原名与目录信息）</p>
+        </div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            v-for="opt in TITLE_DISPLAY_OPTIONS"
+            :key="opt.key"
+            type="button"
+            class="rounded-lg border p-3 text-left transition-colors"
+            :class="
+              (form.title_display_mode || 'zh_primary') === opt.key
+                ? 'border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                : 'border-zinc-200 hover:bg-zinc-50 dark:border-white/10 dark:hover:bg-white/5'
+            "
+            @click="handlePickTitleMode(opt.key)"
+          >
+            <div class="text-xs font-semibold">{{ opt.label }}</div>
+            <div class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{{ opt.desc }}</div>
+          </button>
+        </div>
+        <label class="flex cursor-pointer items-center gap-2.5 pt-1 text-sm">
+          <input v-model="form.auto_translate_titles" type="checkbox" class="h-4 w-4 accent-indigo-600" />
+          <span>入库与启动时默认自动补全全部游戏的中文译名（优先 Steam/DLsite/Bangumi 公认译名，未收录时用 AI 译名）</span>
+        </label>
       </div>
 
       <div class="grid grid-cols-1 gap-4 border-t border-zinc-200 pt-4 sm:grid-cols-2 dark:border-white/10">

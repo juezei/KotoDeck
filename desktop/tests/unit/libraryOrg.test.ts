@@ -142,3 +142,33 @@ test('SaveTimelineList 按日期分组展示存档时间线与大小变化', () 
   expect(w.text()).toContain('+512 B')
   w.unmount()
 })
+
+test('游戏名称显示方式支持突出中文、仅中文、突出原名与仅原名四种模式实时切换', async () => {
+  const { getProjectDisplayTitle, getProjectSubtitle } = await import('@/api/projects')
+  const { setTitleDisplayMode } = await import('@/constants/titleDisplay')
+  const sample = {
+    id: 'winter_1',
+    name: 'Winter Memories v1.2',
+    title_zh: '冬日狂想曲',
+    original_title: 'Winter Memories',
+    engine: 'rpgmaker',
+  }
+
+  setTitleDisplayMode('zh_primary')
+  expect(getProjectDisplayTitle(sample)).toBe('冬日狂想曲')
+  expect(getProjectSubtitle(sample)).toBe('Winter Memories')
+
+  setTitleDisplayMode('zh_only')
+  expect(getProjectDisplayTitle(sample)).toBe('冬日狂想曲')
+  expect(getProjectSubtitle(sample)).toBe('')
+
+  setTitleDisplayMode('orig_primary')
+  expect(getProjectDisplayTitle(sample)).toBe('Winter Memories')
+  expect(getProjectSubtitle(sample)).toBe('冬日狂想曲')
+
+  setTitleDisplayMode('orig_only')
+  expect(getProjectDisplayTitle(sample)).toBe('Winter Memories')
+  expect(getProjectSubtitle(sample)).toBe('')
+
+  setTitleDisplayMode('zh_primary')
+})
