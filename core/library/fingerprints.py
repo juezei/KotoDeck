@@ -111,24 +111,30 @@ def compute_hard_fingerprint(game_dir: str, engine_name: str) -> str:
                         return f"unity:data:{tok}"
 
     elif eng == "tyrano":
+        cfg_txt = ""
         for root in (gdir, os.path.join(gdir, "resources", "app")):
             cfg_p = os.path.join(root, "data", "system", "Config.tjs")
             if os.path.isfile(cfg_p):
                 try:
                     with open(cfg_p, "r", encoding="utf-8", errors="ignore") as f:
-                        txt = f.read()
-                    m_id = re.search(r'projectID\s*=\s*["\']([^"\']+)["\']', txt)
-                    if m_id:
-                        tok = _norm_fp_token(m_id.group(1))
-                        if tok:
-                            return f"tyrano:pid:{tok}"
-                    m_t = re.search(r'System\.title\s*=\s*["\']([^"\']+)["\']', txt)
-                    if m_t:
-                        tok = _norm_fp_token(m_t.group(1))
-                        if tok:
-                            return f"tyrano:title:{tok}"
+                        cfg_txt = f.read()
+                    break
                 except OSError:
                     pass
+        if not cfg_txt:
+            from core.library.asar_probe import read_asar_tyrano_config
+            cfg_txt = read_asar_tyrano_config(gdir)
+        if cfg_txt:
+            m_id = re.search(r'projectID\s*=\s*["\']([^"\']+)["\']', cfg_txt)
+            if m_id:
+                tok = _norm_fp_token(m_id.group(1))
+                if tok:
+                    return f"tyrano:pid:{tok}"
+            m_t = re.search(r'System\.title\s*=\s*["\']([^"\']+)["\']', cfg_txt)
+            if m_t:
+                tok = _norm_fp_token(m_t.group(1))
+                if tok:
+                    return f"tyrano:title:{tok}"
 
     # 兜底：使用多段名称解析器剥离版本号/平台/渠道/括号噪声后的目录名
     base = os.path.basename(gdir)

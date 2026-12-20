@@ -8,6 +8,11 @@
 import os
 
 from adapters import detect_adapter
+from core.library.import_hygiene import (
+    detect_generic_game_signature,
+    get_generic_signature_label,
+    resolve_meaningful_dir_name,
+)
 from core.library.name_parser import normalize_title_key, parse_release_name
 from .fingerprints import (
     CONTENT_SIG_LIMIT, _norm_fp_token, _hash_sample_text, compute_hard_fingerprint,
@@ -211,8 +216,14 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     }
 
 
-def scan_games_root(root_dir: str, existing_projects: list, max_depth: int = 5) -> list[dict]:
-    """递归扫描本地游戏根目录，自动发现四引擎游戏并标注新游戏/已在库/疑似版本升级。"""
+def scan_games_root(
+    root_dir: str,
+    existing_projects: list,
+    max_depth: int = 5,
+    *,
+    include_generic: bool = True,
+) -> list[dict]:
+    """递归扫描本地游戏根目录，自动发现四引擎与常见通用引擎游戏并标注新游戏/已在库/疑似版本升级。"""
     root = os.path.abspath(root_dir)
     if not os.path.isdir(root):
         raise ValueError(f"扫描目录不存在：{root}")
@@ -224,33 +235,42 @@ def scan_games_root(root_dir: str, existing_projects: list, max_depth: int = 5) 
         "mtool", "save", "saves", "cache", "gpucache", "code cache", "logs",
     }
 
+    def _emit_game(cur_dir: str, eng_name: str, eng_display: str):
+        norm = os.path.normcase(os.path.abspath(cur_dir))
+        seen_dirs.add(norm)
+        m = match_existing_project(cur_dir, eng_name, existing_projects)
+        matched_p = m["project"]
+        status = "new"
+        if m["matched"]:
+            status = "installed" if m["match_type"] == "exact_dir" else "upgrade_candidate"
+        results.append({
+            "game_dir": cur_dir,
+            "name": resolve_meaningful_dir_name(cur_dir),
+            "engine": eng_name,
+            "engine_display": eng_display,
+            "matched": bool(m["matched"]),
+            "status": status,
+            "match_type": m["match_type"],
+            "confidence": m["confidence"],
+            "reason": m["reason"],
+            "matched_project_id": matched_p.id if matched_p else "",
+            "matched_project_name": (matched_p.meta.get("name", matched_p.id) if matched_p else ""),
+            "fingerprint": m["fingerprint"],
+        })
+
     def _walk(cur_dir: str, depth: int):
         norm = os.path.normcase(os.path.abspath(cur_dir))
         if norm in seen_dirs:
             return
         ad = detect_adapter(cur_dir)
         if ad is not None:
-            seen_dirs.add(norm)
-            m = match_existing_project(cur_dir, ad.name, existing_projects)
-            matched_p = m["project"]
-            status = "new"
-            if m["matched"]:
-                status = "installed" if m["match_type"] == "exact_dir" else "upgrade_candidate"
-            results.append({
-                "game_dir": cur_dir,
-                "name": os.path.basename(cur_dir),
-                "engine": ad.name,
-                "engine_display": ad.display_name,
-                "matched": bool(m["matched"]),
-                "status": status,
-                "match_type": m["match_type"],
-                "confidence": m["confidence"],
-                "reason": m["reason"],
-                "matched_project_id": matched_p.id if matched_p else "",
-                "matched_project_name": (matched_p.meta.get("name", matched_p.id) if matched_p else ""),
-                "fingerprint": m["fingerprint"],
-            })
+            _emit_game(cur_dir, ad.name, ad.display_name)
             return  # 已命中游戏根目录，不再下钻其内部子目录
+        if include_generic:
+            gsig = detect_generic_game_signature(cur_dir)
+            if gsig:
+                _emit_game(cur_dir, "generic", f"通用 ({get_generic_signature_label(gsig)})")
+                return
         if depth >= max_depth:
             return
         try:

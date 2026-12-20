@@ -275,23 +275,24 @@ class GameCatalog:
                     ).fetchall():
                         if r["game_id"] not in seen_ids:
                             seen_ids.append(r["game_id"])
-                like = f"%{q}%"
-                for r in conn.execute(
-                    """
-                    SELECT id FROM catalog_games
-                    WHERE canonical_title LIKE ? OR title_zh LIKE ? OR developer LIKE ? OR rj_code LIKE ?
-                    ORDER BY updated_at DESC LIMIT ?
-                    """,
-                    (like, like, like, like, limit),
-                ).fetchall():
-                    if r["id"] not in seen_ids:
-                        seen_ids.append(r["id"])
-                for r in conn.execute(
-                    "SELECT DISTINCT game_id FROM catalog_aliases WHERE alias LIKE ? LIMIT ?",
-                    (like, limit),
-                ).fetchall():
-                    if r["game_id"] not in seen_ids:
-                        seen_ids.append(r["game_id"])
+                if len(q) >= 4:
+                    like = f"%{q}%"
+                    for r in conn.execute(
+                        """
+                        SELECT id FROM catalog_games
+                        WHERE canonical_title LIKE ? OR title_zh LIKE ? OR developer LIKE ? OR rj_code LIKE ?
+                        ORDER BY updated_at DESC LIMIT ?
+                        """,
+                        (like, like, like, like, limit),
+                    ).fetchall():
+                        if r["id"] not in seen_ids:
+                            seen_ids.append(r["id"])
+                    for r in conn.execute(
+                        "SELECT DISTINCT game_id FROM catalog_aliases WHERE alias LIKE ? LIMIT ?",
+                        (like, limit),
+                    ).fetchall():
+                        if r["game_id"] not in seen_ids:
+                            seen_ids.append(r["game_id"])
 
             out = []
             for gid in seen_ids[:limit]:
@@ -327,6 +328,46 @@ class GameCatalog:
         self._ensure_init()
         with self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM catalog_games").fetchone()[0])
+
+    def remove_local_project_work(self, meta: dict, *, clear_all_local: bool = False) -> int:
+        """移出项目时清理对应的无外部权威 ID 本地缓存记录（库已清空时重置全部 local_project）。"""
+        self._ensure_init()
+        target_keys: set[str] = set()
+        if not clear_all_local and isinstance(meta, dict):
+            for f in ("original_title", "name", "title_zh"):
+                v = str(meta.get(f) or "").strip()
+                if v:
+                    nk = normalize_title_key(v)
+                    if nk:
+                        target_keys.add(nk)
+        removed = 0
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, canonical_title, title_zh, rj_code, source FROM catalog_games"
+            ).fetchall()
+            for r in rows:
+                if r["source"] != "local_project" or (r["rj_code"] or "").strip():
+                    continue
+                has_ext = conn.execute(
+                    "SELECT 1 FROM catalog_external_ids WHERE game_id = ? LIMIT 1",
+                    (r["id"],),
+                ).fetchone()
+                if has_ext:
+                    continue
+                should_del = clear_all_local
+                if not should_del and target_keys:
+                    c_keys = {
+                        normalize_title_key(str(r["canonical_title"] or "")),
+                        normalize_title_key(str(r["title_zh"] or "")),
+                    }
+                    c_keys.discard("")
+                    should_del = bool(c_keys & target_keys)
+                if should_del:
+                    conn.execute("DELETE FROM catalog_aliases WHERE game_id = ?", (r["id"],))
+                    conn.execute("DELETE FROM catalog_external_ids WHERE game_id = ?", (r["id"],))
+                    conn.execute("DELETE FROM catalog_games WHERE id = ?", (r["id"],))
+                    removed += 1
+        return removed
 
 
 def get_default_catalog() -> GameCatalog:

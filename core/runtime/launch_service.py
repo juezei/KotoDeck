@@ -29,18 +29,11 @@ def parse_launch_args(raw_args) -> list[str]:
     return out
 
 
+from core.library.import_hygiene import find_best_game_exe as _find_best_game_exe
+
+
 def _find_exe_in_dir(game_dir: str) -> str | None:
-    root = os.path.abspath(game_dir)
-    if os.path.basename(root).lower() == "game":
-        root = os.path.dirname(root)
-    if not os.path.isdir(root):
-        return None
-    skip = ("unins", "crash", "python", "unitycrash", "dxsetup", "vcredist", "nwjc")
-    cands = [
-        fn for fn in sorted(os.listdir(root))
-        if fn.lower().endswith(".exe") and not any(s in fn.lower() for s in skip)
-    ]
-    return os.path.join(root, cands[0]) if cands else None
+    return _find_best_game_exe(game_dir) or None
 
 
 def launch_game_project(

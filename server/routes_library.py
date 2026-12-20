@@ -48,64 +48,31 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
 def handle_library_post(handler, path: str, body, *, load_settings_fn=None) -> bool:
     if path == "/api/library/auto-fill-covers":
         from core.library.cover_extractor import extract_and_save_auto_cover
+        from core.library.extra_scrapers import lookup_known_chinese_title
         from core.library.game_inspector import (
             detect_bundled_chinese,
-            extract_local_chinese_title,
             is_real_chinese_title,
         )
-        filled = 0
-        zh_detected = 0
-        titles_fixed = 0
+        filled = zh_detected = titles_fixed = 0
         for p in list_project_objects():
-            gdir = p.meta.get("game_dir") or ""
-            eng = p.meta.get("engine", "")
-            cov_path = p.cover_path()
-            if not cov_path and gdir and extract_and_save_auto_cover(p, gdir):
+            m = p.meta
+            gdir = str(m.get("game_dir") or "").strip()
+            eng = str(m.get("engine") or "").strip()
+            if not p.cover_path() and gdir and extract_and_save_auto_cover(p, gdir):
                 filled += 1
-            elif cov_path and gdir and not p.meta.get("cover_is_icon", False):
-                from core.library.cover_extractor import is_rpgmaker_default_icon
-                if is_rpgmaker_default_icon(cov_path):
-                    if extract_and_save_auto_cover(p, gdir, replace_default_icon=True):
-                        filled += 1
-                    else:
-                        p.save_meta(cover_is_icon=True)
-            cur_zh = str(p.meta.get("title_zh") or "").strip()
-            if not is_real_chinese_title(cur_zh):
-                local_zh = extract_local_chinese_title(gdir, eng) if gdir else ""
-                if is_real_chinese_title(local_zh):
-                    p.save_meta(title_zh=local_zh)
-                    titles_fixed += 1
-                elif cur_zh:
-                    # 清理历史刮削误写入的纯英文/日文假 title_zh
+            cur_zh = str(m.get("title_zh") or "").strip()
+            if cur_zh and not is_real_chinese_title(cur_zh):
+                known_zh = lookup_known_chinese_title(m.get("original_title", ""), m.get("name", ""))
+                if not known_zh or cur_zh != known_zh:
                     p.save_meta(title_zh="")
                     titles_fixed += 1
-            prev_reason = str(p.meta.get("chinese_detect_reason") or "")
-            needs_recheck_third_party = (
-                p.meta.get("translation_mode") == "official_zh"
-                and "第三方汉化词库" in prev_reason
-            )
-            if gdir and (not p.meta.get("chinese_checked") or needs_recheck_third_party):
+            if gdir and not m.get("chinese_checked"):
                 zh_info = detect_bundled_chinese(gdir, eng)
                 patch = {"chinese_checked": True, "chinese_detect_reason": zh_info["reason"]}
-                if zh_info["has_chinese"] and p.meta.get("translation_mode") == "auto" and not p.meta.get("hook_installed") and p.count_cache() == 0:
+                if zh_info["has_chinese"] and m.get("translation_mode") == "auto" and not m.get("hook_installed") and p.count_cache() == 0:
                     patch["translation_mode"] = "official_zh"
                     zh_detected += 1
-                elif needs_recheck_third_party and not zh_info["has_chinese"]:
-                    patch["translation_mode"] = "auto"
                 p.save_meta(**patch)
-            # 为缺少 version 的老项目安装记录回写二进制真实版本号
-            insts = p.get_installations()
-            ver_changed = False
-            for inst in insts:
-                igdir = str(inst.get("game_dir") or "").strip()
-                if not inst.get("version") and igdir and os.path.isdir(igdir):
-                    from core.library.version_detector import detect_binary_game_version
-                    bv = detect_binary_game_version(igdir, inst.get("engine") or eng, main_exe=str(inst.get("exe_path") or ""))
-                    if bv:
-                        inst["version"] = bv
-                        ver_changed = True
-            if ver_changed:
-                p.save_meta(installations=insts)
         handler._send_json(
             200,
             {

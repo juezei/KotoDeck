@@ -83,10 +83,19 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
     try:
         if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
             return False
+        from core.library.extra_scrapers import lookup_known_chinese_title
+        known_zh = lookup_known_chinese_title(
+            proj.meta.get("original_title", ""),
+            proj.meta.get("name", ""),
+        )
+        known_updated = False
+        if known_zh and proj.meta.get("title_zh") != known_zh and not is_real_chinese_title(proj.meta.get("title_zh") or ""):
+            proj.save_meta(title_zh=known_zh)
+            known_updated = True
         has_real_cover = bool(proj.cover_path()) and not bool(proj.meta.get("cover_is_icon", False))
-        has_real_zh = is_real_chinese_title(proj.meta.get("title_zh") or "")
+        has_real_zh = bool(known_zh) or is_real_chinese_title(proj.meta.get("title_zh") or "")
         if has_real_cover and has_real_zh:
-            return False
+            return known_updated
         q, rj = _clean_scrape_query(proj.meta)
         if not q and not rj:
             return False

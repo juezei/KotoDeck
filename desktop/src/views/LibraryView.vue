@@ -119,7 +119,8 @@ function formatHours(sec?: number): string {
 function getMountStatus(p: ProjectSummary): string {
   if (p.translation_mode === 'official_zh') return '官中'
   if (p.hook_installed) return '已挂载'
-  if (getProjectTranslatedLines(p) > 0) return '已翻译'
+  if (getProjectTranslatedLines(p) > 0 || (p.cache_size || 0) > 0) return '已翻译'
+  if (p.has_external_translation) return '含汉化包'
   return '未翻译'
 }
 
@@ -349,11 +350,21 @@ onMounted(() => {
               class="kt-elevated relative overflow-hidden"
               :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[4/3]'"
             >
+              <div
+                v-if="(proj.cover || proj.has_cover) && app.canLoadCovers && proj.cover_is_icon"
+                class="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_50%_35%,var(--bg-surface),var(--bg-app))]"
+              >
+                <img
+                  :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)"
+                  :alt="proj.name"
+                  class="kt-cover-media h-16 w-16 rounded-xl object-contain drop-shadow-lg transition-transform group-hover:scale-105"
+                />
+              </div>
               <img
-                v-if="(proj.cover || proj.has_cover) && app.canLoadCovers"
+                v-else-if="(proj.cover || proj.has_cover) && app.canLoadCovers"
                 :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)"
                 :alt="proj.name"
-                class="kt-cover-media h-full w-full object-cover transition-all"
+                class="kt-cover-media h-full w-full object-cover object-[50%_20%] transition-all"
               />
               <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
                 <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
@@ -432,15 +443,20 @@ onMounted(() => {
                   :class="
                     proj.hook_installed || proj.translation_mode === 'official_zh'
                       ? 'text-[var(--emerald)]'
-                      : ''
+                      : proj.has_external_translation
+                        ? 'text-[var(--amber)]'
+                        : ''
                   "
+                  :title="proj.external_translation_hint || undefined"
                 >
                   <span
                     class="inline-block h-1.5 w-1.5 rounded-full"
                     :class="
                       proj.hook_installed || proj.translation_mode === 'official_zh'
                         ? 'bg-[var(--emerald)]'
-                        : 'bg-[var(--text-muted)]/50'
+                        : proj.has_external_translation
+                          ? 'bg-[var(--amber)]'
+                          : 'bg-[var(--text-muted)]/50'
                     "
                   />
                   {{ getMountStatus(proj) }}

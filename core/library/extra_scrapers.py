@@ -42,6 +42,38 @@ _KNOWN_COMMUNITY_ZH: dict[str, str] = {
 }
 
 
+_CENSORED_JP_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    ("催◯", "催眠"),
+    ("催〇", "催眠"),
+    ("催○", "催眠"),
+    ("催●", "催眠"),
+    ("◯眠", "催眠"),
+    ("〇眠", "催眠"),
+    ("○眠", "催眠"),
+    ("洗◯", "洗脳"),
+    ("洗〇", "洗脳"),
+    ("洗○", "洗脳"),
+    ("痴◯", "痴漢"),
+    ("痴〇", "痴漢"),
+    ("痴○", "痴漢"),
+    ("◯姦", "強姦"),
+    ("〇姦", "強姦"),
+    ("○姦", "強姦"),
+    ("調◯", "調教"),
+    ("調〇", "調教"),
+    ("調○", "調教"),
+)
+
+
+def decircle_censored_jp(text: str) -> str:
+    """还原 DLsite 标题中常见的伏字（如 催◯アプリ -> 催眠アプリ），仅用于检索/机翻回退，不改原名。"""
+    s = str(text or "")
+    for src, dst in _CENSORED_JP_REPLACEMENTS:
+        if src in s:
+            s = s.replace(src, dst)
+    return s
+
+
 def extract_core_query_title(query: str) -> str:
     """剥离【魔改版】等前缀与 ～副标题～ 后提取核心主标题，提升 DLsite / Steam 联想命中率。"""
     s = str(query or "").strip()

@@ -19,13 +19,14 @@ _RE_PROTECTED_ACRONYM = re.compile(
 )
 
 _RE_VER_EXPLICIT = re.compile(
-    r"(?:^|[\s_\-\.])(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+(?:\.\d+){1,3}[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
+    r"(?:^|[\s_\-\.]|(?<=[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]))(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+(?:\.\d+){1,3}[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
     re.I,
 )
 _RE_VER_DOTTED = re.compile(
-    r"(?:^|[\s_\-])(\d+\.\d+(?:\.\d+){0,2}[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
+    r"(?:^|[\s_\-]|(?<=[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]))(\d+\.\d+(?:\.\d+){0,2}[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
     re.I,
 )
+_RE_TRAILING_LAYER_NOISE = re.compile(r"(?:\.\d+)?\s*[\(（]\s*(?:内层|內層|外层|外層)\s*[\)）]\s*$")
 _RE_VER_SINGLE_V = re.compile(
     r"(?:^|[\s_\-\.])(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
     re.I,
@@ -177,6 +178,7 @@ def parse_release_name(raw_name: str) -> dict:
         return m.group(0)
 
     work = _RE_BRACKET.sub(_repl_bracket, original)
+    work = _RE_TRAILING_LAYER_NOISE.sub(" ", work)
     if rj_code:
         work = _RE_RJ.sub(" ", work)
 

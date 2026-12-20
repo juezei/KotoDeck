@@ -117,14 +117,17 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
 
 def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -> list[dict]:
     """按游戏名称关键词调用 DLsite 公开联想接口反查 RJ/VJ 号并拉取官方高清主封面。"""
-    from core.library.extra_scrapers import extract_core_query_title
+    from core.library.extra_scrapers import decircle_censored_jp, extract_core_query_title
 
     q = str(query or "").strip()
     if not q:
         return []
     queries = [q]
-    core_q = extract_core_query_title(q)
-    if core_q and core_q != q:
+    dec_q = decircle_censored_jp(q)
+    if dec_q and dec_q != q:
+        queries.append(dec_q)
+    core_q = extract_core_query_title(dec_q or q)
+    if core_q and core_q not in queries:
         queries.append(core_q)
 
     codes: list[str] = []

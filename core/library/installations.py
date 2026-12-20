@@ -54,17 +54,18 @@ class ProjectInstallations:
     ) -> dict:
         """在同一作品下新增或更新一个本地版本安装目录（不覆盖旧版本记录）。"""
         from core.identity import compute_content_signature_from_dir
+        from core.library.import_hygiene import find_best_game_exe, resolve_meaningful_dir_name
 
         norm_dir = os.path.abspath(game_dir)
         norm_key = os.path.normcase(norm_dir)
-        raw_base = os.path.basename(norm_dir.rstrip("\\/"))
+        raw_base = resolve_meaningful_dir_name(norm_dir)
         parsed = parse_release_name(raw_base)
         eng = engine or self.meta.get("engine", "unknown")
+        abs_exe = os.path.abspath(exe_path) if exe_path else find_best_game_exe(norm_dir, eng)
         if version is not None and version != "":
             ver = version
         else:
             from core.library.version_detector import detect_binary_game_version
-            abs_exe = os.path.abspath(exe_path) if exe_path else ""
             bin_ver = detect_binary_game_version(norm_dir, eng, main_exe=abs_exe)
             parsed_ver = parsed.get("version") or ""
             if not parsed_ver:
@@ -82,8 +83,8 @@ class ProjectInstallations:
         for item in insts:
             if os.path.normcase(os.path.abspath(item["game_dir"])) == norm_key:
                 item["game_dir"] = norm_dir
-                if exe_path:
-                    item["exe_path"] = os.path.abspath(exe_path)
+                if abs_exe:
+                    item["exe_path"] = abs_exe
                 if eng:
                     item["engine"] = eng
                 if ver:
@@ -101,7 +102,7 @@ class ProjectInstallations:
             target = {
                 "id": _make_install_id(norm_dir),
                 "game_dir": norm_dir,
-                "exe_path": os.path.abspath(exe_path) if exe_path else "",
+                "exe_path": abs_exe,
                 "engine": eng,
                 "version": ver,
                 "edition": ed,

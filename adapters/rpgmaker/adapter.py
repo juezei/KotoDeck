@@ -13,9 +13,15 @@ DICT_FILE = "nexttrans_dict.json"
 
 
 def resolve_rm_dirs(game_dir):
-    """兼容 MV（含 www/）与 MZ（根目录下直接有 data/ 与 js/）。"""
+    """兼容 MV（www/）、MZ（根目录）及 Electron 封装（resources/app/{www,src,.}）。"""
     p = os.path.abspath(game_dir)
-    for base in (os.path.join(p, "www"), p):
+    for base in (
+        os.path.join(p, "www"),
+        p,
+        os.path.join(p, "resources", "app", "www"),
+        os.path.join(p, "resources", "app", "src"),
+        os.path.join(p, "resources", "app"),
+    ):
         ddir, jdir = os.path.join(base, "data"), os.path.join(base, "js")
         if os.path.isdir(ddir) and os.path.exists(os.path.join(ddir, "System.json")):
             return base, ddir, jdir

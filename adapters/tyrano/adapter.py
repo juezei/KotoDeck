@@ -5,6 +5,7 @@ import shutil
 
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.asar_probe import asar_is_tyrano, iter_asar_tyrano_ks
 
 LOADER_REL = os.path.join("tyrano", "nexttrans_loader.js")
 DICT_REL = os.path.join("data", "nexttrans_dict.json")
@@ -56,11 +57,138 @@ class TyranoAdapter(EngineAdapter):
 
     def detect(self, game_dir: str) -> bool:
         root = resolve_tyrano_root(game_dir)
-        return (
+        if (
             os.path.isdir(os.path.join(root, "tyrano"))
             and os.path.isdir(os.path.join(root, "data", "scenario"))
             and os.path.isfile(os.path.join(root, "index.html"))
-        )
+        ):
+            return True
+        return asar_is_tyrano(game_dir)
+
+    def _parse_ks_lines(self, lines: list[str], rel: str, old_g: dict, chars: dict, scenes: list):
+        cur_label = "start"
+        speaker = None
+        in_script = False
+        ents = []
+
+        def flush_scene():
+            nonlocal ents
+            if ents:
+                scenes.append({
+                    "scene_id": f"{rel}::{cur_label}",
+                    "file": rel,
+                    "label": cur_label,
+                    "count": len(ents),
+                    "entries": ents,
+                })
+                ents = []
+
+        for ln, raw in enumerate(lines, 1):
+            st = raw.strip()
+            if not st or st.startswith(";"):
+                continue
+            low = st.lower()
+            if low.startswith("[iscript") or low.startswith("@iscript"):
+                in_script = True
+                continue
+            if low.startswith("[endscript") or low.startswith("@endscript"):
+                in_script = False
+                continue
+            if in_script:
+                continue
+
+            ml = RE_LABEL.match(st)
+            if ml:
+                flush_scene()
+                cur_label = ml.group(1)
+                continue
+
+            if st.startswith("#"):
+                spk_name = st[1:].strip()
+                speaker = spk_name or None
+                if spk_name and spk_name not in chars:
+                    old = old_g.get(spk_name, {})
+                    chars[spk_name] = {
+                        "var": spk_name,
+                        "name": spk_name,
+                        "zh": old.get("zh", ""),
+                        "style": old.get("style", ""),
+                        "relations": old.get("relations", ""),
+                        "aliases": [],
+                        "note": old.get("note", ""),
+                        "defined_at": f"{rel}:{ln}",
+                    }
+                continue
+
+            if st.startswith("@"):
+                cmd_parts = st[1:].split(None, 1)
+                cname = cmd_parts[0].lower() if cmd_parts else ""
+                attrs = _parse_attrs(cmd_parts[1] if len(cmd_parts) > 1 else "")
+                if cname == "chara_new" and attrs.get("name"):
+                    v = attrs["name"]
+                    jname = attrs.get("jname") or v
+                    old = old_g.get(v, {})
+                    chars[v] = {
+                        "var": v,
+                        "name": jname,
+                        "zh": old.get("zh", ""),
+                        "style": old.get("style", ""),
+                        "relations": old.get("relations", ""),
+                        "aliases": [],
+                        "note": old.get("note", ""),
+                        "defined_at": f"{rel}:{ln}",
+                    }
+                elif cname in ("glink", "button") and _meaningful(attrs.get("text", "")):
+                    ents.append({
+                        "id": f"{rel}:{ln}#glink",
+                        "type": "choice",
+                        "speaker_var": None,
+                        "speaker": None,
+                        "text": attrs["text"],
+                        "dst": "",
+                    })
+                continue
+
+            for tm in RE_TAG.finditer(st):
+                inner = tm.group(1).strip()
+                parts = inner.split(None, 1)
+                tname = parts[0].lower() if parts else ""
+                attrs = _parse_attrs(parts[1] if len(parts) > 1 else "")
+                if tname == "chara_new" and attrs.get("name"):
+                    v = attrs["name"]
+                    jname = attrs.get("jname") or v
+                    old = old_g.get(v, {})
+                    chars[v] = {
+                        "var": v,
+                        "name": jname,
+                        "zh": old.get("zh", ""),
+                        "style": old.get("style", ""),
+                        "relations": old.get("relations", ""),
+                        "aliases": [],
+                        "note": old.get("note", ""),
+                        "defined_at": f"{rel}:{ln}",
+                    }
+                elif tname in ("glink", "button") and _meaningful(attrs.get("text", "")):
+                    ents.append({
+                        "id": f"{rel}:{ln}#glink",
+                        "type": "choice",
+                        "speaker_var": None,
+                        "speaker": None,
+                        "text": attrs["text"],
+                        "dst": "",
+                    })
+
+            cleaned = RE_INLINE_CTRL.sub("", st).strip()
+            if _meaningful(cleaned) and not (cleaned.startswith("[") and cleaned.endswith("]")):
+                ents.append({
+                    "id": f"{rel}:{ln}",
+                    "type": "dialogue" if speaker else "narration",
+                    "speaker_var": speaker,
+                    "speaker": (chars[speaker]["name"] if speaker in chars else speaker),
+                    "text": cleaned,
+                    "dst": "",
+                })
+        flush_scene()
 
     def extract(self, proj, game_dir: str) -> dict:
         root = resolve_tyrano_root(game_dir)
@@ -69,142 +197,20 @@ class TyranoAdapter(EngineAdapter):
         chars = {}
         scenes, ui_items = [], []
 
-        for r, dirs, files in os.walk(scen_dir):
-            dirs.sort()
-            for fn in sorted(files):
-                if not fn.lower().endswith(".ks"):
-                    continue
-                fp = os.path.join(r, fn)
-                rel = os.path.relpath(fp, scen_dir).replace("\\", "/")
-                with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
-                    lines = f.readlines()
-
-                cur_label = "start"
-                speaker = None
-                in_script = False
-                ents = []
-
-                def flush_scene():
-                    nonlocal ents
-                    if ents:
-                        scenes.append({
-                            "scene_id": f"{rel}::{cur_label}",
-                            "file": rel,
-                            "label": cur_label,
-                            "count": len(ents),
-                            "entries": ents,
-                        })
-                        ents = []
-
-                for ln, raw in enumerate(lines, 1):
-                    st = raw.strip()
-                    if not st or st.startswith(";"):
+        if os.path.isdir(scen_dir):
+            for r, dirs, files in os.walk(scen_dir):
+                dirs.sort()
+                for fn in sorted(files):
+                    if not fn.lower().endswith(".ks"):
                         continue
-                    low = st.lower()
-                    if low.startswith("[iscript") or low.startswith("@iscript"):
-                        in_script = True
-                        continue
-                    if low.startswith("[endscript") or low.startswith("@endscript"):
-                        in_script = False
-                        continue
-                    if in_script:
-                        continue
-
-                    ml = RE_LABEL.match(st)
-                    if ml:
-                        flush_scene()
-                        cur_label = ml.group(1)
-                        continue
-
-                    if st.startswith("#"):
-                        spk_name = st[1:].strip()
-                        speaker = spk_name or None
-                        if spk_name and spk_name not in chars:
-                            old = old_g.get(spk_name, {})
-                            chars[spk_name] = {
-                                "var": spk_name,
-                                "name": spk_name,
-                                "zh": old.get("zh", ""),
-                                "style": old.get("style", ""),
-                                "relations": old.get("relations", ""),
-                                "aliases": [],
-                                "note": old.get("note", ""),
-                                "defined_at": f"{rel}:{ln}",
-                            }
-                        continue
-
-                    # 检查行内或 @ 指令中的角色定义与选项按钮
-                    if st.startswith("@"):
-                        cmd_parts = st[1:].split(None, 1)
-                        cname = cmd_parts[0].lower() if cmd_parts else ""
-                        attrs = _parse_attrs(cmd_parts[1] if len(cmd_parts) > 1 else "")
-                        if cname == "chara_new" and attrs.get("name"):
-                            v = attrs["name"]
-                            jname = attrs.get("jname") or v
-                            old = old_g.get(v, {})
-                            chars[v] = {
-                                "var": v,
-                                "name": jname,
-                                "zh": old.get("zh", ""),
-                                "style": old.get("style", ""),
-                                "relations": old.get("relations", ""),
-                                "aliases": [],
-                                "note": old.get("note", ""),
-                                "defined_at": f"{rel}:{ln}",
-                            }
-                        elif cname in ("glink", "button") and _meaningful(attrs.get("text", "")):
-                            ents.append({
-                                "id": f"{rel}:{ln}#glink",
-                                "type": "choice",
-                                "speaker_var": None,
-                                "speaker": None,
-                                "text": attrs["text"],
-                                "dst": "",
-                            })
-                        continue
-
-                    # 处理 [chara_new ...] / [glink ...] 标签
-                    for tm in RE_TAG.finditer(st):
-                        inner = tm.group(1).strip()
-                        parts = inner.split(None, 1)
-                        tname = parts[0].lower() if parts else ""
-                        attrs = _parse_attrs(parts[1] if len(parts) > 1 else "")
-                        if tname == "chara_new" and attrs.get("name"):
-                            v = attrs["name"]
-                            jname = attrs.get("jname") or v
-                            old = old_g.get(v, {})
-                            chars[v] = {
-                                "var": v,
-                                "name": jname,
-                                "zh": old.get("zh", ""),
-                                "style": old.get("style", ""),
-                                "relations": old.get("relations", ""),
-                                "aliases": [],
-                                "note": old.get("note", ""),
-                                "defined_at": f"{rel}:{ln}",
-                            }
-                        elif tname in ("glink", "button") and _meaningful(attrs.get("text", "")):
-                            ents.append({
-                                "id": f"{rel}:{ln}#glink",
-                                "type": "choice",
-                                "speaker_var": None,
-                                "speaker": None,
-                                "text": attrs["text"],
-                                "dst": "",
-                            })
-
-                    # 去除纯控制标签后提取剧情文本
-                    cleaned = RE_INLINE_CTRL.sub("", st).strip()
-                    if _meaningful(cleaned) and not (cleaned.startswith("[") and cleaned.endswith("]")):
-                        ents.append({
-                            "id": f"{rel}:{ln}",
-                            "type": "dialogue" if speaker else "narration",
-                            "speaker_var": speaker,
-                            "speaker": (chars[speaker]["name"] if speaker in chars else speaker),
-                            "text": cleaned,
-                            "dst": "",
-                        })
-                flush_scene()
+                    fp = os.path.join(r, fn)
+                    rel = os.path.relpath(fp, scen_dir).replace("\\", "/")
+                    with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                        lines = f.readlines()
+                    self._parse_ks_lines(lines, rel, old_g, chars, scenes)
+        elif asar_is_tyrano(game_dir):
+            for rel, content in iter_asar_tyrano_ks(game_dir):
+                self._parse_ks_lines(content.splitlines(), rel, old_g, chars, scenes)
 
         glossary = list(chars.values())
         save_json(proj.glossary_path, glossary)
@@ -215,6 +221,11 @@ class TyranoAdapter(EngineAdapter):
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         root = resolve_tyrano_root(game_dir)
+        if not os.path.isfile(os.path.join(root, "index.html")) and asar_is_tyrano(game_dir):
+            raise ValueError(
+                "该 TyranoScript 游戏封装为 Electron app.asar，为保护游戏原文件不直接改写封包；"
+                "可导出 MTool 词典或使用局内连续 OCR"
+            )
         cache = proj.load_cache(exclude_sources=("ocr",))
         merged = {s: d for s, d in cache.items() if not validate(s, d, engine="tyrano")}
         for ch in load_json(proj.glossary_path, []):

@@ -29,7 +29,7 @@ def _import_routes():
         if _ROUTES_CACHE is not None:
             return _ROUTES_CACHE
         from adapters import get_adapter
-        from core.project import Project
+        from core.project import Project, project_dir_exists
         from server.routes_health import handle_project_health_get, handle_project_health_post
         from server.routes_library import handle_library_get, handle_library_post
         from server.routes_live_ocr import handle_project_live_ocr_get, handle_project_live_ocr_post
@@ -291,6 +291,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
             pid = urllib.parse.unquote(parts[2])
             try:
+                if not rt["project_dir_exists"](pid):
+                    return self._send_json(404, {"error": f"项目不存在：{pid}"})
                 proj = rt["Project"](pid)
             except ValueError as e:
                 return self._send_json(400, {"error": str(e)})
@@ -348,6 +350,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             parts = [p for p in path.split("/") if p]
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
                 pid = urllib.parse.unquote(parts[2])
+                if not rt["project_dir_exists"](pid):
+                    return self._send_json(404, {"error": f"项目不存在：{pid}"})
                 proj, action = rt["Project"](pid), urllib.parse.unquote(parts[3])
                 ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
                 gdir = proj.meta.get("game_dir", "")

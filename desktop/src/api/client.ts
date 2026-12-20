@@ -52,6 +52,8 @@ export interface ProjectSummary {
   play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
   translation_mode?: 'auto' | 'official_zh' | 'pack_only' | string
   chinese_detect_reason?: string
+  has_external_translation?: boolean
+  external_translation_hint?: string
   display_verified?: boolean
   active_pack_id?: string
   active_pack_name?: string

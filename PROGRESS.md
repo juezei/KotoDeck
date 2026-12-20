@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-20；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-20 · 实机导入全链路校验与修复（封包/通用扫盘、坏封面拦截、主程序防误启、防错配与移出清理）
+- `core/library/asar_probe.py`、`adapters/tyrano/adapter.py`、`adapters/rpgmaker/adapter.py`：支持 Electron `app.asar` TyranoScript 只读探测/提取与 `resources/app/src` RPGM 识别；新增 `core/library/import_hygiene.py` 扩展 Generic 正资产扫盘（RGSS/吉里吉里/WolfRPG/Godot/UE/EVB-RPGM/Electron，排除 Cheat Engine），实测 `D:\Telegram Desktop` 28/28、`D:\Mygame` 42/42 全量识别零漏扫。
+- 命名、启动与防错配：`resolve_meaningful_dir_name` 修复 `YARISUTEMESUBUTA~\data` 命名为 `data`；`find_best_game_exe` 排除 `SetupReiPatcherAndAutoTranslator.exe`/`chcp.exe`/`MTool.exe` 等并贯穿 `open_or_create_project` 与 `add_or_update_installation`；`name_parser.py` 剥离汉字紧贴版本号与 `.1（内层）`；`scrape_matcher.py` 新增英文词级防错配并下调无外部 ID `local` 优先级；`title_translator.py` 直通社区公认名（如 `NTRaholic`）且禁止 `google_fallback` 写入 `game_catalog.db`；`game_inspector.py` 忽略 `.bank`/`.ogg` 音频防误判官中。
+- 封面、隔离与干净生命周期：`cover_extractor.py` 移除 Ren'Py `gui/overlay/main_menu.png` 并用 `inspect_cover_quality` 拦截全黑/半透明暗角/窄条图；新增 `desktop/tests/setup.ts` 拦截 Vitest 未 mock 的 `fetch` 并加固 `server/app.py` 对不存在 `project_id` 返回 `404` 不再建空壳目录；移除启动兜底重扫包袱，改为入库当刻一次到位（`chinese_checked=True`）+ 移出同步清理 `game_catalog.db` 本地未核验记录（`purge_deleted_project`）；`LibraryView.vue` 优化图标居中呈现、正式封面 `object-[50%_20%]` 与 `含汉化包` 提示，`ScanModal.vue`/`app.ts` 保持并发受控刮削与失败重试。
+
 ### 2026-12-20 · Sidecar 切换为 PyInstaller `--onedir` (`_internal/`) 目录模式随 NSIS 安装包分发
 - `build_exe.py` 改用 `--onedir --contents-directory _internal --noupx`，同步 `kotodeck-server` 主程序与同级 `binaries/_internal/`（1003 files, 42.5 MB）；`tauri.conf.json` 通过 `bundle.resources` 映射 `_internal/` 至安装目录同级，保持 `kotodeck-server.exe` 位于安装根目录兼容 `projects/` 与原地升级。
 - 同步更新 `.gitignore`、`scripts/check.ps1`（`cargo check` 临时占位与清理）、`.github/workflows/release.yml`、`scripts/installed_app.py`、`scripts/verify_release.py`（卸载零残留校验 `_internal`）及 `tests/test_release_verification.py`，顺带修正 `desktop/tests/unit/appShellV2.test.ts` 的 `projectsApi.fetchProjects` mock。

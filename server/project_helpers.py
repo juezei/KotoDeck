@@ -1,10 +1,15 @@
 """项目辅助工具模块：词条检索、文件对话框、游戏主程序/封面探测、词库导入与费用估算（从 server/app.py 解耦）。"""
+from concurrent.futures import ThreadPoolExecutor
 import json
+import logging
 import os
 import shutil
 import zlib
 
 from core.common import load_json, save_json, unique_source_texts, validate
+
+_LOG = logging.getLogger("kotodeck")
+_ENRICH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="kt-enrich")
 
 
 def search_entries(proj, q, flt, page, size):
@@ -192,15 +197,8 @@ def pick_dialog(kind="folder"):
 
 
 def find_game_exe(game_dir):
-    root = os.path.abspath(game_dir)
-    if os.path.basename(root).lower() == "game":
-        root = os.path.dirname(root)
-    if not os.path.isdir(root):
-        return None
-    skip = ("unins", "crash", "python", "unitycrash", "dxsetup", "vcredist", "nwjc")
-    cands = [fn for fn in sorted(os.listdir(root))
-             if fn.lower().endswith(".exe") and not any(s in fn.lower() for s in skip)]
-    return os.path.join(root, cands[0]) if cands else None
+    from core.library.import_hygiene import find_best_game_exe
+    return find_best_game_exe(game_dir) or None
 
 
 def sync_names_from_dict(proj, data):
@@ -311,8 +309,6 @@ def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
             or not is_real_chinese_title(proj.meta.get("title_zh") or "")
         )
         if auto_scrape and need_online:
-            import threading
-
             def _bg_enrich():
                 try:
                     if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
@@ -325,12 +321,12 @@ def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
                         st = load_settings()
                         if st.get("auto_translate_titles", True):
                             resolve_chinese_titles([proj], settings_cfg=st, force=False, use_online_db=False)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOG.warning("后台补齐封面/译名失败 (%s): %s", proj.id, exc)
 
-            threading.Thread(target=_bg_enrich, daemon=True).start()
-    except Exception:
-        pass
+            _ENRICH_POOL.submit(_bg_enrich)
+    except Exception as exc:
+        _LOG.warning("自动封面提取失败 (%s): %s", getattr(proj, "id", ""), exc)
 
 
 def estimate_translation(proj, st):

@@ -157,6 +157,7 @@ def extract_work_identity(item: dict) -> dict:
         "edition": edition,
         "bases": bases,
         "primary_base": bases[0] if bases else "",
+        "primary_raw": titles_raw[0] if titles_raw else "",
     }
 
 
@@ -166,6 +167,41 @@ def _edition_label(ed: str) -> str:
 
 def _sequel_label(sq: str) -> str:
     return "本篇/初代" if not sq else f"第{sq}作"
+
+
+_LATIN_STOPWORDS = {"the", "a", "an", "of", "and", "in", "on", "to", "for", "at", "by", "with"}
+_LATIN_WORD_RE = re.compile(r"[a-z]{2,}")
+
+
+def _latin_content_words(raw_title: str) -> list[str]:
+    """提取纯拉丁标题的实词列表（用于拦截 The Pet Whisperer vs The Puppet Whisperer 等单字母差错配）。"""
+    s = _nfkc(raw_title)
+    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]", s):
+        return []
+    s = _NOISE_TAG_RE.sub(" ", s)
+    s = _VERSION_RE.sub(" ", s)
+    words = [w for w in _LATIN_WORD_RE.findall(s.lower()) if w not in _LATIN_STOPWORDS]
+    return words
+
+
+def _has_latin_word_conflict(raw_a: str, raw_b: str) -> bool:
+    wa, wb = _latin_content_words(raw_a), _latin_content_words(raw_b)
+    if len(wa) < 2 or len(wb) < 2:
+        return False
+    sa, sb = set(wa), set(wb)
+    if sa == sb:
+        return False
+    diff_a = sorted(sa - sb)
+    diff_b = sorted(sb - sa)
+    if not diff_a or not diff_b:
+        return False
+    # 只要存在无法高置信近似匹配的实词替换（如 pet vs puppet ratio=0.67），视为冲突
+    if len(diff_a) == len(diff_b):
+        for xa, xb in zip(diff_a, diff_b):
+            if SequenceMatcher(None, xa, xb).ratio() < 0.82:
+                return True
+        return False
+    return True
 
 
 def _best_title_similarity(bases_a: list[str], bases_b: list[str]) -> float:
@@ -210,19 +246,31 @@ def classify_work_relation(target_id: dict, cand_id: dict) -> dict:
         return {"relation": "conflict", "score": 10, "reasons": reasons}
 
     sim = _best_title_similarity(target_id["bases"], cand_id["bases"])
+    raw_a = target_id.get("primary_raw") or ""
+    raw_b = cand_id.get("primary_raw") or ""
+    latin_word_conflict = (
+        bool(raw_a and raw_b)
+        and sim < 0.999
+        and _has_latin_word_conflict(raw_a, raw_b)
+    )
     min_base_len = min(
         (min(len(a), len(b)) for a in target_id["bases"] for b in cand_id["bases"] if a and b),
         default=0,
     )
     # 短标题（<=6 字符）在无开发商交叉验证时要求完全一致，防止如「神樹の館」错配长标题
-    if sim >= 0.88 and (sim >= 0.999 or dev_match or min_base_len > 6):
+    if sim >= 0.88 and not latin_word_conflict and (sim >= 0.999 or dev_match or min_base_len > 6):
         score = int(round(sim * 90)) + (10 if dev_match else 0)
         return {"relation": "same", "score": min(100, score), "reasons": ["原名与续作/版本标识一致"]}
     if sim >= 0.62:
+        reason = (
+            "核心英文词不一致，需人工确认是否同一作品"
+            if latin_word_conflict
+            else f"标题相似度偏低（{int(round(sim * 100))}%），需人工确认是否同一作品"
+        )
         return {
             "relation": "uncertain",
             "score": int(round(sim * 70)) + (10 if dev_match else 0),
-            "reasons": [f"标题相似度偏低（{int(round(sim * 100))}%），需人工确认是否同一作品"],
+            "reasons": [reason],
         }
     return {"relation": "conflict", "score": int(round(sim * 40)), "reasons": ["标题差异过大，疑似不同作品"]}
 
@@ -232,7 +280,7 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
     if not results:
         return {"status": "empty", "best": None, "candidates": [], "conflicts": []}
 
-    priority = {"local": 0, "steam": 1 if not has_rj else 2, "dlsite": 1 if has_rj else 2, "bangumi": 3, "vndb": 4, "itchio": 5}
+    priority = {"steam": 1 if not has_rj else 2, "dlsite": 1 if has_rj else 2, "bangumi": 3, "vndb": 4, "itchio": 5, "local": 6}
     target_id = extract_work_identity(target_meta) if isinstance(target_meta, dict) else None
 
     evaluated = []

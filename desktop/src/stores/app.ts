@@ -69,8 +69,13 @@ export const useAppStore = defineStore('app', () => {
   const loadingProjects = ref(false)
   const updateInfo = ref<UpdateCheckResult | null>(null)
   const autoTranslateTitles = ref(true)
+  const batchImporting = ref(false)
   let autoTranslating = false
   const autoTranslatedIds = new Set<string>()
+
+  function setBatchImporting(val: boolean) {
+    batchImporting.value = val
+  }
 
   const projects = ref<ProjectSummary[]>(
     typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? loadProjectsSnapshot() : []
@@ -246,7 +251,7 @@ export const useAppStore = defineStore('app', () => {
   }
 
   function autoResolveMissingTitles() {
-    if (!autoTranslateTitles.value || autoTranslating) return
+    if (!autoTranslateTitles.value || autoTranslating || batchImporting.value) return
     const missingIds = projects.value
       .filter((p) => !hasRealChineseTitle(p.title_zh) && !autoTranslatedIds.has(p.id))
       .map((p) => p.id)
@@ -255,11 +260,19 @@ export const useAppStore = defineStore('app', () => {
     for (const id of missingIds) autoTranslatedIds.add(id)
     translateLibraryTitles({ project_ids: missingIds, force: false, use_online_db: true })
       .then((r) => {
-        if ((r?.result?.updated || 0) > 0 && Array.isArray(r.projects)) {
+        if (Array.isArray(r?.projects)) {
           setProjects(r.projects)
+          const updatedIds = new Set((r.result?.items || []).map((it: { project_id?: string }) => it.project_id))
+          for (const id of missingIds) {
+            if (!updatedIds.has(id)) autoTranslatedIds.delete(id)
+          }
+        } else {
+          for (const id of missingIds) autoTranslatedIds.delete(id)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        for (const id of missingIds) autoTranslatedIds.delete(id)
+      })
       .finally(() => {
         autoTranslating = false
       })
@@ -416,6 +429,8 @@ export const useAppStore = defineStore('app', () => {
     runningTask,
     titleDisplayMode: currentTitleDisplayMode,
     autoTranslateTitles,
+    batchImporting,
+    setBatchImporting,
     autoResolveMissingTitles,
     coverRev,
     bumpCoverRev,

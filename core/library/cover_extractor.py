@@ -5,6 +5,8 @@ import pickle
 import shutil
 import zlib
 
+from core.library.import_hygiene import inspect_cover_quality
+
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 PNG_FIXED_HEADER_16 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 RPGM_ENC_MAGIC = b"RPGMV\x00\x00\x00"
@@ -61,7 +63,6 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
             os.path.join("game", "gui", "main_menu.png"),
             os.path.join("game", "gui", "main_menu.jpg"),
             os.path.join("game", "gui", "main_menu.webp"),
-            os.path.join("game", "gui", "overlay", "main_menu.png"),
         ):
             add(os.path.join(gdir, rel), 1)
         if include_icons:
@@ -72,14 +73,23 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
                 low = fn.lower()
                 if any(k in low for k in ("title", "cover", "menu", "logo", "banner")):
                     add(os.path.join(img_dir, fn), 2)
-    elif eng.startswith("rpgmaker"):
+    elif eng.startswith("rpgmaker") or eng == "generic":
         for sub in ("titles1", "titles2"):
-            for tdir in (os.path.join(gdir, "www", "img", sub), os.path.join(gdir, "img", sub)):
+            for tdir in (
+                os.path.join(gdir, "www", "img", sub),
+                os.path.join(gdir, "img", sub),
+                os.path.join(gdir, "resources", "app", "src", "img", sub),
+                os.path.join(gdir, "resources", "app", "www", "img", sub),
+            ):
                 if os.path.isdir(tdir):
                     for fn in sorted(os.listdir(tdir)):
                         add(os.path.join(tdir, fn), 1 if sub == "titles1" else 2)
         if include_icons:
-            for rel in (os.path.join("www", "icon", "icon.png"), os.path.join("icon", "icon.png")):
+            for rel in (
+                os.path.join("www", "icon", "icon.png"),
+                os.path.join("icon", "icon.png"),
+                os.path.join("resources", "app", "src", "icon", "icon.png"),
+            ):
                 add(os.path.join(gdir, rel), 4)
     elif eng == "tyrano":
         for sub, prio in (("bgimage", 1), ("image", 2)):
@@ -118,7 +128,10 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
     if not cands:
         return ""
     cands.sort()
-    return cands[0][2]
+    for _prio, _nsz, cand_path in cands:
+        if inspect_cover_quality(cand_path)["usable"]:
+            return cand_path
+    return ""
 
 
 def _score_rpa_image_name(name: str) -> int | None:
@@ -127,11 +140,9 @@ def _score_rpa_image_name(name: str) -> int | None:
         return None
     if low in ("gui/main_menu.png", "gui/main_menu.jpg", "gui/main_menu.webp"):
         return 1
-    if low.startswith("gui/overlay/main_menu."):
-        return 2
-    if low.startswith("gui/") and any(k in low for k in ("title", "cover", "main_menu", "logo")):
+    if low.startswith("gui/") and any(k in low for k in ("title", "cover", "main_menu", "logo")) and "/overlay/" not in low:
         return 3
-    if any(k in low for k in ("title", "cover", "main_menu", "banner")) and "thumb" not in low:
+    if any(k in low for k in ("title", "cover", "main_menu", "banner")) and "thumb" not in low and "/overlay/" not in low:
         return 4
     if low == "gui/window_icon.png":
         return 5
@@ -247,26 +258,32 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
     # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 抢占 .rpa / .rpgmvp 加密标题图）
     found_real = find_plain_cover_image(gdir, eng, include_icons=False)
     if found_real:
+        q = inspect_cover_quality(found_real)
         ext = os.path.splitext(found_real)[1].lower() or ".png"
         fname = f"cover{ext}"
         shutil.copy2(found_real, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname, cover_is_icon=is_rpgmaker_default_icon(found_real))
+        proj.save_meta(cover=fname, cover_is_icon=bool(q["is_icon"] or is_rpgmaker_default_icon(found_real)))
         return fname
 
-    # 2. 解包 Ren'Py .rpa 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
+    # 2. 解包 Ren'Py .rpa / Tyrano app.asar 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
     extracted = None
     if eng == "renpy":
         extracted = extract_renpy_rpa_cover(gdir)
-    elif eng.startswith("rpgmaker"):
+    elif eng == "tyrano":
+        from core.library.asar_probe import extract_asar_tyrano_cover
+        extracted = extract_asar_tyrano_cover(gdir)
+    elif eng.startswith("rpgmaker") or eng == "generic":
         extracted = extract_rpgmaker_encrypted_cover(gdir)
 
     if extracted:
         raw, ext = extracted
-        fname = f"cover{ext}"
-        with open(os.path.join(proj.dir, fname), "wb") as f:
-            f.write(raw)
-        proj.save_meta(cover=fname, cover_is_icon=False)
-        return fname
+        q = inspect_cover_quality(raw)
+        if q["usable"]:
+            fname = f"cover{ext}"
+            with open(os.path.join(proj.dir, fname), "wb") as f:
+                f.write(raw)
+            proj.save_meta(cover=fname, cover_is_icon=bool(q["is_icon"]))
+            return fname
 
     if existing and replace_default_icon:
         return ""
@@ -274,17 +291,18 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
     # 3. 退回本地 icon 文件（显式标记 cover_is_icon=True，允许后续在线刮削替换）
     found_icon = find_plain_cover_image(gdir, eng, include_icons=True)
     if found_icon:
+        q = inspect_cover_quality(found_icon)
         ext = os.path.splitext(found_icon)[1].lower() or ".png"
         fname = f"cover{ext}"
         shutil.copy2(found_icon, os.path.join(proj.dir, fname))
-        is_icon = is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon)
+        is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon))
         proj.save_meta(cover=fname, cover_is_icon=is_icon)
         return fname
 
     # 4. 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标
     from core.library.pe_icon_extractor import extract_exe_icon_png
     icon_png = extract_exe_icon_png(gdir, exe_path=str(proj.meta.get("exe_path") or ""))
-    if icon_png and len(icon_png) >= 256:
+    if icon_png and len(icon_png) >= 256 and inspect_cover_quality(icon_png)["usable"]:
         fname = "cover.png"
         with open(os.path.join(proj.dir, fname), "wb") as f:
             f.write(icon_png)

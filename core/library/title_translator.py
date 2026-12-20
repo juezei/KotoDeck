@@ -112,7 +112,7 @@ def resolve_chinese_titles(
 
         from core.library.extra_scrapers import lookup_known_chinese_title
         known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
-        if is_real_chinese_title(known_zh):
+        if known_zh:
             proj.save_meta(title_zh=known_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
@@ -167,7 +167,9 @@ def resolve_chinese_titles(
         src_used = "llm"
         if not is_real_chinese_title(zh):
             try:
-                gt = _clean_translated_title(google_translate(info["raw_title"], target="zh-CN", timeout=6))
+                from core.library.extra_scrapers import decircle_censored_jp
+                gt_input = decircle_censored_jp(info["raw_title"])
+                gt = _clean_translated_title(google_translate(gt_input, target="zh-CN", timeout=6))
                 if is_real_chinese_title(gt):
                     zh = gt
                     src_used = "google_fallback"
@@ -175,7 +177,9 @@ def resolve_chinese_titles(
                 pass
         if is_real_chinese_title(zh):
             proj.save_meta(title_zh=zh)
-            catalog.record_from_project(proj)
+            # 严禁将低质 Google 机翻兜底结果沉淀回本地 game_catalog.db，避免永久自污染
+            if src_used != "google_fallback":
+                catalog.record_from_project(proj)
             updated_items.append({"project_id": pid, "title_zh": zh, "source": src_used})
         else:
             failed += 1

@@ -27,10 +27,7 @@ _TITLE_NOISE_TAG_RE = re.compile(
 )
 # 日文汉字中极少高频成串出现、而在中文句子里高频出现的纯中文特征虚词/代词
 _ZH_EXCLUSIVE_CHARS = set("的了是在我你他她们这那不吗呢吧着过说看把给让很还就都也要会没被从向跟对")
-_SKIP_EXE_PREFIXES = (
-    "unins", "unitycrashhandler", "crashpad", "python", "pythonw",
-    "dxsetup", "vcredist", "notification_helper", "nwjc", "kotodeck",
-)
+_SKIP_MEDIA_EXTS = (".bank", ".ogg", ".wav", ".mp3", ".mp4", ".webm", ".acb", ".awb", ".m4a")
 
 
 def is_real_chinese_title(text: str) -> bool:
@@ -61,21 +58,27 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
 
     # 1. RPG Maker MV/MZ System.json gameTitle
     if eng.startswith("rpgmaker") or not eng:
-        for sys_rel in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
+        for sys_rel in (
+            os.path.join("www", "data", "System.json"),
+            os.path.join("data", "System.json"),
+            os.path.join("resources", "app", "src", "data", "System.json"),
+            os.path.join("resources", "app", "www", "data", "System.json"),
+        ):
             sp = os.path.join(norm_dir, sys_rel)
             if os.path.isfile(sp):
                 try:
                     with open(sp, "r", encoding="utf-8-sig", errors="ignore") as f:
                         raw_sys = f.read(65536)
                     gt = str((json.loads(raw_sys) or {}).get("gameTitle") or "").strip()
-                    if is_real_chinese_title(gt):
+                    gt_clean = str(parse_release_name(gt).get("canonical_name") or gt).strip()
+                    if is_real_chinese_title(gt_clean):
                         is_zh_sys = (
-                            _has_simplified_only_hanzi(gt)
+                            _has_simplified_only_hanzi(gt_clean)
                             or _looks_like_chinese_text(raw_sys, min_zh_markers=2)
                             or not _KANA_RE.search(raw_sys)
                         )
                         if is_zh_sys:
-                            return gt
+                            return gt_clean
                 except Exception:
                     pass
 
@@ -93,8 +96,9 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
                         txt = f.read(16384)
                     for m in re.finditer(r'(?:config\.name\s*=\s*(?:_\()?|new\s+)["\']([^"\']{2,60})["\']', txt):
                         val = m.group(1).strip()
-                        if is_real_chinese_title(val) and ("tl" in op or _has_simplified_only_hanzi(val) or _looks_like_chinese_text(txt, 2)):
-                            return val
+                        val_clean = str(parse_release_name(val).get("canonical_name") or val).strip()
+                        if is_real_chinese_title(val_clean) and ("tl" in op or _has_simplified_only_hanzi(val_clean) or _looks_like_chinese_text(txt, 2)):
+                            return val_clean
                 except OSError:
                     pass
 
@@ -164,6 +168,8 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
                         for root, dirs, files in os.walk(sa):
                             for entry in (*dirs, *files):
                                 checked += 1
+                                if str(entry).lower().endswith(_SKIP_MEDIA_EXTS):
+                                    continue
                                 if _ZH_ASSET_RE.search(entry):
                                     return {"has_chinese": True, "reason": f"内置官方中文语言包（{entry}）"}
                                 if checked > 600:
@@ -282,17 +288,8 @@ def read_pe_compile_timestamp(pe_path: str) -> int:
 
 
 def _find_main_exe(gdir: str) -> str:
-    try:
-        cands = []
-        for fn in os.listdir(gdir):
-            if fn.lower().endswith(".exe") and not any(fn.lower().startswith(p) for p in _SKIP_EXE_PREFIXES):
-                fp = os.path.join(gdir, fn)
-                if os.path.isfile(fp):
-                    cands.append((-os.path.getsize(fp), fp))
-        cands.sort()
-        return cands[0][1] if cands else ""
-    except OSError:
-        return ""
+    from core.library.import_hygiene import find_best_game_exe
+    return find_best_game_exe(gdir)
 
 
 _INSTALL_INSPECT_CACHE: dict[tuple[str, str], tuple[tuple, dict]] = {}

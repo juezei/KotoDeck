@@ -78,6 +78,13 @@ def validate_project_id(project_id, *, projects_dir=None):
     return pid
 
 
+def project_dir_exists(project_id, *, projects_dir=None) -> bool:
+    """校验 project_id 合法性并仅检查项目目录是否存在（绝不创建目录或初始化 cache.db）。"""
+    root = projects_dir or PROJECTS_DIR
+    pid = validate_project_id(project_id, projects_dir=root)
+    return os.path.isdir(os.path.realpath(os.path.join(root, pid)))
+
+
 class Project(ProjectInstallations, ProjectCache):
     def __init__(self, project_id, *, projects_dir=None):
         root = projects_dir or PROJECTS_DIR
@@ -147,8 +154,10 @@ class Project(ProjectInstallations, ProjectCache):
         first_l = int(m.get("first_launched_at") or 0)
         last_l = int(m.get("last_launched_at") or 0)
         from core.library.game_inspector import disambiguate_installations
+        from core.library.import_hygiene import detect_external_translation_hint
         insts = disambiguate_installations(self.get_installations(), m.get("engine", ""))
         active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
+        ext_tr_hint = detect_external_translation_hint(m.get("game_dir", ""), m.get("engine", ""))
         return {
             "id": self.id,
             "name": m.get("name", self.id),
@@ -193,6 +202,8 @@ class Project(ProjectInstallations, ProjectCache):
             "running": self._is_running(),
             "translation_mode": m.get("translation_mode") or ("official_zh" if m.get("engine") == "generic" else "auto"),
             "chinese_detect_reason": str(m.get("chinese_detect_reason") or ""),
+            "has_external_translation": bool(ext_tr_hint),
+            "external_translation_hint": ext_tr_hint,
             "display_verified": bool(m.get("display_verified", False)),
             "active_pack_id": m.get("active_pack_id", ""),
             "active_pack_name": m.get("active_pack_name", ""),
@@ -329,13 +340,14 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
     fp = compute_game_fingerprint(norm_dir, engine_name)
     csig = compute_content_signature_from_dir(norm_dir, engine_name)
     if not os.path.exists(proj.meta_path):
-        raw_base = os.path.basename(norm_dir.rstrip("\\/"))
+        from core.library.import_hygiene import find_best_game_exe, resolve_meaningful_dir_name
+        raw_base = resolve_meaningful_dir_name(norm_dir)
         parsed = parse_release_name(raw_base)
         canon = parsed.get("canonical_name") or raw_base
         aliases = [raw_base] if raw_base and raw_base != canon else []
         from core.library.game_inspector import detect_bundled_chinese, extract_local_chinese_title
         from core.library.version_detector import detect_binary_game_version
-        abs_exe = os.path.abspath(exe_path) if exe_path else ""
+        abs_exe = os.path.abspath(exe_path) if exe_path else find_best_game_exe(norm_dir, engine_name)
         bin_ver = detect_binary_game_version(norm_dir, engine_name, main_exe=abs_exe)
         parsed_ver = parsed.get("version") or ""
         if not parsed_ver:
@@ -356,7 +368,11 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         }
         zh_det = detect_bundled_chinese(norm_dir, engine_name)
         init_mode = "official_zh" if (engine_name == "generic" or zh_det["has_chinese"]) else "auto"
-        init_title_zh = extract_local_chinese_title(norm_dir, engine_name)
+        from core.library.extra_scrapers import lookup_known_chinese_title
+        init_title_zh = (
+            extract_local_chinese_title(norm_dir, engine_name)
+            or lookup_known_chinese_title(canon, raw_base)
+        )
         proj.save_meta(
             name=canon,
             title_zh=init_title_zh,
@@ -366,7 +382,7 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             installations=[inst],
             active_installation_id=inst["id"],
             game_dir=norm_dir,
-            exe_path=os.path.abspath(exe_path) if exe_path else "",
+            exe_path=abs_exe,
             engine=engine_name,
             fingerprint=fp,
             content_sig=csig,
@@ -381,6 +397,7 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             play_seconds=0,
             launch_count=0,
             translation_mode=init_mode,
+            chinese_checked=True,
             chinese_detect_reason=zh_det["reason"],
             play_status="unplayed",
         )

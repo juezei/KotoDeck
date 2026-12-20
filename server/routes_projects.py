@@ -470,8 +470,9 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         return True
 
     if action == "delete":
-        shutil.rmtree(proj.dir, ignore_errors=True)
-        handler._send_json(200, {"result": {"deleted": proj.id}})
+        from core.library.import_hygiene import purge_deleted_project
+        res = purge_deleted_project(proj)
+        handler._send_json(200, {"result": res})
         return True
 
     if action == "open-dir":

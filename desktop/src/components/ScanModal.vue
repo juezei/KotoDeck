@@ -70,6 +70,7 @@ function toggleSelect(dir: string) {
 async function importSelected() {
   if (selectedDirs.value.size === 0) return
   importing.value = true
+  app.setBatchImporting(true)
   let newCount = 0
   let mergedCount = 0
   try {
@@ -114,12 +115,15 @@ async function importSelected() {
     } else {
       toast.success(`已成功入库 ${newCount} 款游戏`)
     }
+    app.setBatchImporting(false)
     await app.refreshProjects()
     window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 4000)
+    window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 10000)
     emit('close')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '批量入库失败')
   } finally {
+    app.setBatchImporting(false)
     importing.value = false
   }
 }
@@ -201,7 +205,7 @@ async function importSelected() {
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="truncate font-medium">{{ g.name }}</span>
                   <span class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
-                    {{ g.engine }}
+                    {{ g.engine_display || g.engine }}
                   </span>
                   <span
                     v-if="isAlreadyInstalled(g)"
