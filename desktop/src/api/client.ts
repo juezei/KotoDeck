@@ -91,8 +91,14 @@ export async function waitForBackendReady(timeoutMs = 10000): Promise<HandshakeR
   let attempt = 0
 
   while (Date.now() < deadline) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const perAttemptMs = attempt < 15 ? 350 : 800
+    const timer = controller ? setTimeout(() => controller.abort(), perAttemptMs) : null
     try {
-      const res = await fetch(`${API_BASE}/api/auth/handshake`)
+      const res = await fetch(
+        `${API_BASE}/api/auth/handshake`,
+        controller ? { signal: controller.signal } : undefined
+      )
       if (res.ok) {
         const data = (await res.json()) as HandshakeResponse
         if (data.token) {
@@ -102,8 +108,10 @@ export async function waitForBackendReady(timeoutMs = 10000): Promise<HandshakeR
       }
     } catch (err) {
       lastError = err
+    } finally {
+      if (timer !== null) clearTimeout(timer)
     }
-    const delayMs = attempt < 12 ? 80 : 200
+    const delayMs = attempt < 15 ? 60 : 180
     attempt += 1
     await new Promise((resolve) => setTimeout(resolve, delayMs))
   }

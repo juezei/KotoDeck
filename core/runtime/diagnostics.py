@@ -17,8 +17,8 @@ import zipfile
 
 import core.common as _common
 from core.common import load_json
-from core.library.project import Project
-from core.library.saves import create_backup, get_vault_dir, list_backups, restore_backup
+
+create_backup = None  # lazily resolved in run_recovery_drill (mockable in tests)
 
 DEFAULT_LOG_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB per log file
 DEFAULT_LOG_BACKUP_COUNT = 5
@@ -119,6 +119,7 @@ def compute_storage_stats(
     vault_dir: str | None = None,
 ) -> dict[str, Any]:
     """统计项目库、词库 SQLite、存档备份库、名称库与日志文件占用空间。"""
+    from core.library.saves import get_vault_dir
     from core.storage_paths import get_catalog_db_path
     pdir = os.path.abspath(projects_dir or _common.PROJECTS_DIR)
     vdir = get_vault_dir(vault_dir or "")
@@ -274,6 +275,7 @@ def preview_backup_retention_cleanup(
     now = int(now_ts if now_ts is not None else time.time())
     cutoff_ts = now - age_days * 86400 if age_days > 0 else 0
 
+    from core.library.saves import get_vault_dir, list_backups
     vdir = get_vault_dir(vault_dir or "")
     all_snaps = list_backups(vdir)
 
@@ -329,6 +331,9 @@ def run_recovery_drill(
     vault_dir: str | None = None,
 ) -> dict[str, Any]:
     """在完全隔离的临时沙盒中执行“项目词库快照 + 存档备份 -> 模拟损坏 -> 恢复验证”演练。"""
+    from core.library.project import Project
+    from core.library.saves import create_backup as _default_create_backup, restore_backup
+    _create_backup = create_backup or _default_create_backup
     with tempfile.TemporaryDirectory(prefix="kotodeck_f15_drill_") as tmp:
         tmp_path = Path(tmp)
         sandbox_projects = tmp_path / "projects"
@@ -349,7 +354,7 @@ def run_recovery_drill(
         )
 
         # 1. Create save snapshot & DB backup
-        snap = create_backup(proj, str(sandbox_vault), save_dir=str(sandbox_saves), note="drill snapshot")
+        snap = _create_backup(proj, str(sandbox_vault), save_dir=str(sandbox_saves), note="drill snapshot")
         db_bak = tmp_path / "cache.db.bak"
         shutil.copy2(proj.cache_db_path, db_bak)
 

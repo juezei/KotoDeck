@@ -128,6 +128,9 @@ pub fn run() {
                         }
                     }
                     "quit" => {
+                        for win in app_handle.webview_windows().values() {
+                            let _ = win.hide();
+                        }
                         app_handle.exit(0);
                     }
                     _ => {}
@@ -177,16 +180,19 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
-            // 退出桌面端时强制终止 Python Sidecar 进程树，防止残留僵尸进程占用 8765 端口
+            // 退出桌面端时立即终止 Python Sidecar，避免同步阻塞 taskkill 造成卡顿
             if let Some(child) = app_handle.state::<ServerChild>().0.lock().unwrap().take() {
+                let pid = child.pid();
+                let _ = child.kill();
                 #[cfg(target_os = "windows")]
                 {
-                    let pid = child.pid();
+                    use std::os::windows::process::CommandExt;
+                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                     let _ = std::process::Command::new("taskkill")
                         .args(["/F", "/T", "/PID", &pid.to_string()])
-                        .output();
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn();
                 }
-                let _ = child.kill();
             }
         }
     });

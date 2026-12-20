@@ -9,7 +9,6 @@ import time
 import urllib.parse
 
 from core.common import APP_VERSION, load_dotenv
-from core.runtime.diagnostics import configure_rotating_logging
 from server.settings_store import (
     SETTINGS_PATH,
     load_settings as _store_load_settings,
@@ -397,13 +396,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(500, {"error": str(e)})
 
 
+def _warmup_background():
+    try:
+        from core.runtime.diagnostics import configure_rotating_logging
+        configure_rotating_logging()
+    except Exception:
+        pass
+    _import_routes()
+
+
 def run_server(host="127.0.0.1", port=8765):
     load_dotenv()
-    configure_rotating_logging()
     connect_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     os.environ["NEXTTRANS_SERVER_URL"] = f"http://{connect_host}:{port}"
     srv = http.server.ThreadingHTTPServer((host, port), Handler)
-    threading.Thread(target=_import_routes, daemon=True).start()
+    threading.Thread(target=_warmup_background, daemon=True).start()
     print(f"KotoDeck API 服务已启动：http://{host}:{port} （按 Ctrl+C 停止）")
     try:
         srv.serve_forever()
