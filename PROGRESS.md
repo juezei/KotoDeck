@@ -43,6 +43,10 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-19；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-20 · 修复标签栏异常白色原生滚动条、默认直显安装目录存档备份路径并精简更新设置
+- 修复 `WorkbenchView.vue` 标签栏因 `overflow-x-auto` + `-mb-px` 触发的 `1px` 纵向溢出原生白色滚动条，并在 `style.css` 补充三主题 `color-scheme` 与全局 `6px` 语义细滚动条及 `.kt-no-scrollbar`。
+- `server/settings_store.py` 透出 `default_save_backup_dir`（默认安装目录下 `projects/_saves_vault`），`SettingsView.vue` 直接在输入框显示默认路径并支持自定义与一键「恢复默认」；`UpdateCard.vue` 移除冗余的 GitHub 下载加速前缀输入框；`appShellV2.test.ts` 新增回归单测。
+
 ### 2026-12-20 · 生成并替换 KotoDeck 全套品牌应用图标（双层卡组 × 台词角括号 × 琥珀译文星芒）
 - 设计并生成 `1024px` 深曜石毛玻璃双层卡组 + 视觉小说对白括号 `「 」` 主图标，导出全尺寸 Windows `.ico` / 高分屏 `.png`（`desktop/src-tauri/icons/`、`assets/icon.ico`、`assets/icon-256.png`）与同款纯矢量 `favicon.svg`（`assets/favicon.svg`、`desktop/public/favicon.svg`）。
 - 同步接入 `tauri.conf.json`、`desktop/index.html`、`App.vue` 48px 顶栏品牌入口、`OverlayApp.vue` 悬浮窗标题栏与 `README.md`；`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。

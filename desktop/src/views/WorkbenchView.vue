@@ -290,14 +290,17 @@ async function handleToggleMount() {
 
     <!-- 5 个一级平铺标签栏 -->
     <div class="kt-bar kt-border flex shrink-0 items-center justify-between border-b px-5">
-      <div role="tablist" class="flex items-center gap-1 overflow-x-auto">
+      <div
+        role="tablist"
+        class="kt-no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto overflow-y-hidden"
+      >
         <button
           v-for="tab in flattenedTabs"
           :key="tab.key"
           type="button"
           role="tab"
           :aria-selected="app.workbenchTab === tab.key"
-          class="-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors"
+          class="inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors"
           :class="
             app.workbenchTab === tab.key
               ? 'border-[var(--accent)] text-[var(--text-primary)]'

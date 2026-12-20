@@ -3,8 +3,10 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import App from '@/App.vue'
+import SettingsView from '@/views/SettingsView.vue'
 import WorkbenchView from '@/views/WorkbenchView.vue'
 import { useAppStore } from '@/stores/app'
+import * as systemApi from '@/api/system'
 
 vi.mock('@/api/overlay', () => ({
   toggleOverlayWindow: vi.fn(),
@@ -127,5 +129,52 @@ test('WorkbenchView 压平为单行头 + 5 个一级标签，自带官中游戏�
   const tabs2 = w2.findAll('[role="tab"]').map((t) => t.text())
   expect(tabs2.length).toBe(2)
   expect(tabs2.join(' ')).not.toContain('校对工作台')
+  // 标签栏隐藏滚动条且无负底边距触发纵向滚动条溢出
+  const tablist = w2.get('[role="tablist"]')
+  expect(tablist.classes()).toContain('kt-no-scrollbar')
+  expect(tablist.classes()).toContain('overflow-y-hidden')
+  expect(w2.get('[role="tab"]').classes()).not.toContain('-mb-px')
   w2.unmount()
+})
+
+test('SettingsView 默认直接显示安装目录下的存档备份路径（支持恢复默认），且移除 GitHub 下载加速前缀输入框', async () => {
+  const defaultVault = 'C:\\Program Files\\KotoDeck\\projects\\_saves_vault'
+  vi.spyOn(systemApi, 'fetchSettings').mockResolvedValue({
+    settings: {
+      save_backup_dir: '',
+      default_save_backup_dir: defaultVault,
+      update_channel: 'stable',
+      auto_check_update: true,
+    } as systemApi.AppSettings,
+  })
+  vi.spyOn(systemApi, 'fetchLlmPresets').mockResolvedValue({ presets: [] })
+  vi.spyOn(systemApi, 'fetchUpdateInfo').mockResolvedValue({ version: '0.10.0', is_frozen: true })
+  const saveSpy = vi.spyOn(systemApi, 'saveSettings').mockImplementation(async (patch) => ({
+    settings: {
+      ...(patch as systemApi.AppSettings),
+      default_save_backup_dir: defaultVault,
+    },
+  }))
+
+  const app = useAppStore()
+  app.settingsInitialTab = 'general'
+  const wrapper = mount(SettingsView)
+  await flushPromises()
+
+  expect(wrapper.text()).not.toContain('GitHub 下载加速前缀')
+
+  const inputs = wrapper.findAll('input[type="text"]')
+  const vaultInput = inputs[0]
+  expect((vaultInput.element as HTMLInputElement).value).toBe(defaultVault)
+
+  // 默认路径下保存时保持后端便携空串，界面继续展示安装目录默认路径
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(saveSpy).toHaveBeenCalledWith(expect.objectContaining({ save_backup_dir: '' }))
+  expect((vaultInput.element as HTMLInputElement).value).toBe(defaultVault)
+
+  // 自定义修改后出现「恢复默认」按钮
+  await vaultInput.setValue('D:\\MySaves')
+  expect(wrapper.text()).toContain('恢复默认')
+  wrapper.unmount()
 })

@@ -31,8 +31,7 @@ async function handleCheck() {
   try {
     const res = await checkUpdate({
       current_version: app.appVersion,
-      update_channel: props.form.update_channel || 'beta',
-      update_proxy_prefix: props.form.update_proxy_prefix || '',
+      update_channel: props.form.update_channel || 'stable',
     })
     result.value = res
     app.setUpdateInfo(res)
@@ -108,21 +107,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+  <div class="kt-surface kt-border space-y-4 rounded-xl border p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <p class="text-sm font-semibold">
           KotoDeck
-          <span class="font-mono text-indigo-500">v{{ app.appVersion }}</span>
+          <span class="font-mono text-[var(--accent)]">v{{ app.appVersion }}</span>
         </p>
-        <p class="mt-0.5 text-xs text-zinc-500">
+        <p class="kt-text-muted mt-0.5 text-xs">
           运行模式：{{ versionInfo.is_frozen ? '打包独立版（支持静默原地升级）' : '源码开发版' }}
         </p>
       </div>
       <button
         type="button"
         :disabled="checking || updating"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+        class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs disabled:opacity-50"
         @click="handleCheck"
       >
         <Loader2 v-if="checking" class="h-3.5 w-3.5 animate-spin" />
@@ -131,30 +130,20 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div class="grid grid-cols-1 gap-3 border-t border-zinc-200 pt-4 sm:grid-cols-2 dark:border-white/10">
-      <label class="space-y-1 text-xs">
-        <span class="text-zinc-500">更新通道</span>
+    <div class="kt-border border-t pt-4">
+      <label class="block max-w-xs space-y-1 text-xs">
+        <span class="kt-text-muted">更新通道</span>
         <select
           v-model="form.update_channel"
-          class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+          class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
         >
           <option value="stable">正式版 (Stable)</option>
           <option value="beta">测试版 (Beta / Alpha 抢先体验)</option>
         </select>
       </label>
-
-      <label class="space-y-1 text-xs">
-        <span class="text-zinc-500">GitHub 下载加速前缀（可选）</span>
-        <input
-          v-model="form.update_proxy_prefix"
-          type="text"
-          placeholder="留空直连，例如 https://gh-proxy.com"
-          class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10"
-        />
-      </label>
     </div>
 
-    <label class="flex cursor-pointer items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+    <label class="kt-text-sec flex cursor-pointer items-center gap-2 text-xs">
       <input v-model="form.auto_check_update" type="checkbox" class="h-4 w-4 accent-indigo-600" />
       <span>启动软件时自动静默检查新版本</span>
     </label>

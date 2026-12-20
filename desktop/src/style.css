@@ -4,6 +4,7 @@
 
 :root,
 [data-theme="obsidian"] {
+  color-scheme: dark;
   --bg-app: #090b0f;
   --bg-bar: #0d1016;
   --bg-surface: #12161f;
@@ -23,6 +24,7 @@
 }
 
 [data-theme="warm-ink"] {
+  color-scheme: dark;
   --bg-app: #141412;
   --bg-bar: #191916;
   --bg-surface: #1f1f1b;
@@ -42,6 +44,7 @@
 }
 
 [data-theme="paper"] {
+  color-scheme: light;
   --bg-app: #f7f5f0;
   --bg-bar: #efece4;
   --bg-surface: #ffffff;
@@ -118,6 +121,30 @@
 }
 .kt-play-btn:hover:not(:disabled) {
   filter: brightness(1.08);
+}
+
+/* Theme-aware thin scrollbars & hidden tab-strip scrollbar helper */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 9999px;
+}
+.kt-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.kt-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Privacy blur mode (Ctrl+Shift+H) */

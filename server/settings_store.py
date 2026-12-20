@@ -22,6 +22,7 @@ def is_masked(val) -> bool:
 
 def public_settings(st: dict) -> dict:
     pub = dict(st)
+    pub["default_save_backup_dir"] = os.path.abspath(os.path.join(PROJECTS_DIR, "_saves_vault"))
     pub["api_key"] = mask_secret(st.get("api_key", ""))
     pub["webdav_pass"] = mask_secret(st.get("webdav_pass", ""))
     profs = []

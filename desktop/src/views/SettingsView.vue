@@ -37,6 +37,7 @@ const activeTab = ref<SettingsTab>(app.settingsInitialTab || 'llm')
 const loading = ref(false)
 const saving = ref(false)
 const testingCloud = ref(false)
+const defaultVaultDir = ref('')
 
 const form = ref<Partial<AppSettings>>({
   fallback_profile_id: '',
@@ -53,8 +54,7 @@ const form = ref<Partial<AppSettings>>({
   webdav_user: '',
   webdav_pass: '',
   webdav_dir: 'NextTrans_Saves',
-  update_channel: 'beta',
-  update_proxy_prefix: '',
+  update_channel: 'stable',
   auto_check_update: true,
   llm_profiles: [],
   active_profile_id: '',
@@ -79,7 +79,12 @@ async function loadAll() {
       fetchLlmPresets().catch(() => ({ presets: [] })),
       fetchUpdateInfo().catch(() => ({ version: app.backendVersion, is_frozen: false })),
     ])
-    form.value = { ...form.value, ...stRes.settings }
+    defaultVaultDir.value = String(stRes.settings?.default_save_backup_dir || '')
+    form.value = {
+      ...form.value,
+      ...stRes.settings,
+      save_backup_dir: stRes.settings?.save_backup_dir || defaultVaultDir.value,
+    }
     if (stRes.settings?.title_display_mode) {
       setTitleDisplayMode(stRes.settings.title_display_mode)
     }
@@ -110,6 +115,8 @@ function handlePickTitleMode(mode: TitleDisplayMode) {
 async function handleSave() {
   saving.value = true
   try {
+    const rawVault = (form.value.save_backup_dir || '').trim()
+    const customVault = !rawVault || rawVault === defaultVaultDir.value ? '' : rawVault
     const res = await saveSettings({
       fallback_profile_id: form.value.fallback_profile_id,
       font_family: form.value.font_family,
@@ -120,16 +127,22 @@ async function handleSave() {
       auto_mount_on_launch: form.value.auto_mount_on_launch,
       auto_font: form.value.auto_font,
       auto_backup_on_launch: form.value.auto_backup_on_launch,
-      save_backup_dir: form.value.save_backup_dir,
+      save_backup_dir: customVault,
       webdav_url: form.value.webdav_url,
       webdav_user: form.value.webdav_user,
       webdav_pass: form.value.webdav_pass,
       webdav_dir: form.value.webdav_dir,
       update_channel: form.value.update_channel,
-      update_proxy_prefix: form.value.update_proxy_prefix,
       auto_check_update: form.value.auto_check_update,
     })
-    form.value = { ...form.value, ...res.settings }
+    if (res.settings?.default_save_backup_dir) {
+      defaultVaultDir.value = String(res.settings.default_save_backup_dir)
+    }
+    form.value = {
+      ...form.value,
+      ...res.settings,
+      save_backup_dir: res.settings?.save_backup_dir || defaultVaultDir.value,
+    }
     if (res.settings?.title_display_mode) {
       setTitleDisplayMode(res.settings.title_display_mode)
     }
@@ -355,16 +368,25 @@ onMounted(loadAll)
         <h3 class="text-sm font-semibold">存档备份库与 WebDAV 云同步</h3>
 
         <div class="space-y-1 text-xs">
-          <span class="text-zinc-500">本地存档备份库目录（留空使用默认路径）</span>
+          <span class="kt-text-muted">本地存档备份库目录（默认位于安装目录下，可自定义修改）</span>
           <div class="flex gap-2">
             <input
               v-model="form.save_backup_dir"
               type="text"
-              class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              :placeholder="defaultVaultDir"
+              class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
             />
             <button
+              v-if="defaultVaultDir && form.save_backup_dir && form.save_backup_dir !== defaultVaultDir"
               type="button"
-              class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-elevated kt-border hover:kt-border-strong shrink-0 rounded-lg border px-3 py-1.5 text-xs"
+              @click="form.save_backup_dir = defaultVaultDir"
+            >
+              恢复默认
+            </button>
+            <button
+              type="button"
+              class="kt-elevated kt-border hover:kt-border-strong shrink-0 rounded-lg border px-3 py-1.5 text-xs"
               @click="handlePickVaultDir"
             >
               浏览

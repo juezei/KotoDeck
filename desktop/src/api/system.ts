@@ -62,6 +62,7 @@ export interface AppSettings {
   font_family: string
   font_size: number
   save_backup_dir: string
+  default_save_backup_dir?: string
   auto_backup_on_launch: boolean
   cloud_provider: string
   webdav_url: string
