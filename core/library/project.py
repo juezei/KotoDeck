@@ -333,18 +333,27 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         parsed = parse_release_name(raw_base)
         canon = parsed.get("canonical_name") or raw_base
         aliases = [raw_base] if raw_base and raw_base != canon else []
+        from core.library.game_inspector import detect_bundled_chinese, extract_local_chinese_title
+        from core.library.version_detector import detect_binary_game_version
+        abs_exe = os.path.abspath(exe_path) if exe_path else ""
+        bin_ver = detect_binary_game_version(norm_dir, engine_name, main_exe=abs_exe)
+        parsed_ver = parsed.get("version") or ""
+        if not parsed_ver:
+            parent_base = os.path.basename(os.path.dirname(norm_dir))
+            if parent_base:
+                parsed_ver = parse_release_name(parent_base).get("version") or ""
+        init_ver = bin_ver if (bin_ver and (not parsed_ver or bin_ver.startswith(parsed_ver + "."))) else (parsed_ver or bin_ver)
         inst = {
             "id": _make_install_id(norm_dir),
             "game_dir": norm_dir,
-            "exe_path": os.path.abspath(exe_path) if exe_path else "",
+            "exe_path": abs_exe,
             "engine": engine_name,
-            "version": parsed.get("version") or "",
+            "version": init_ver,
             "edition": parsed.get("edition") or "",
             "platform": parsed.get("platform") or "",
             "label": raw_base,
             "added_at": now,
         }
-        from core.library.game_inspector import detect_bundled_chinese, extract_local_chinese_title
         zh_det = detect_bundled_chinese(norm_dir, engine_name)
         init_mode = "official_zh" if (engine_name == "generic" or zh_det["has_chinese"]) else "auto"
         init_title_zh = extract_local_chinese_title(norm_dir, engine_name)

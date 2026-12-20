@@ -59,6 +59,13 @@ class TestWorkVersions(unittest.TestCase):
         self.assertNotEqual(seq1["normalized_key"], seq2["normalized_key"])
         self.assertEqual(seq2["normalized_key"], "scarletlaw2")
 
+        # 实测回归：保护 NTRaholic 不被拆成 NT Raholic；V1.3.1(内层) 不再截断为 1.3 + .1(内层)
+        p_ntr = parse_release_name("NTRaholic")
+        self.assertEqual(p_ntr["canonical_name"], "NTRaholic")
+        p_ver = parse_release_name("出会い朝霧煙草の残り香と夜明けの君 V1.3.1(内层)")
+        self.assertEqual(p_ver["version"], "1.3.1")
+        self.assertEqual(p_ver["canonical_name"], "出会い朝霧煙草の残り香と夜明けの君")
+
     def test_multi_version_identification_coexistence_and_switching(self):
         games_root = os.path.join(self.tmp, "_games")
         d1 = os.path.join(games_root, "ScarletLaw-0.4.1-pc")

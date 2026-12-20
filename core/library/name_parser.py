@@ -13,17 +13,21 @@ _RE_RJ = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _RE_BRACKET = re.compile(r"[\[\(【（]([^\]\)】）]{1,64})[\]\)】）]")
 _RE_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
 _RE_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+# 常见游戏/ACG 缩写直接拼接小写后缀时（如 NTRaholic），不把缩写末字母切到后缀里
+_RE_PROTECTED_ACRONYM = re.compile(
+    r"\b(?:NTR|RPG|SLG|NSFW|BDSM|DLC|OST|VN|VR|AR|HD|DX|EX|PC|AI|CG|AV|JK|OL)([a-z]{2,})\b"
+)
 
 _RE_VER_EXPLICIT = re.compile(
-    r"(?:^|[\s_\-\.])(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+(?:\.\d+){1,3}[a-z]?)(?=$|[\s_\-\.])",
+    r"(?:^|[\s_\-\.])(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+(?:\.\d+){1,3}[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
     re.I,
 )
 _RE_VER_DOTTED = re.compile(
-    r"(?:^|[\s_\-])(\d+\.\d+(?:\.\d+){0,2}[a-z]?)(?=$|[\s_\-])",
+    r"(?:^|[\s_\-])(\d+\.\d+(?:\.\d+){0,2}[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
     re.I,
 )
 _RE_VER_SINGLE_V = re.compile(
-    r"(?:^|[\s_\-\.])(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+[a-z]?)(?=$|[\s_\-\.])",
+    r"(?:^|[\s_\-\.])(?:v(?:er(?:sion)?)?[\s_\-\.]*)(\d+[a-z]?)(?=$|[\s_\-\[\(【（\]\)】）]|(?:\.(?!\d)))",
     re.I,
 )
 
@@ -74,7 +78,7 @@ _NOISE_TOKENS = {
     "fix", "hotfix", "patch", "mod", "release", "build", "dl",
     "汉化", "漢化", "官中", "中文", "中文版", "汉化版", "漢化版",
     "精翻", "机翻", "機翻", "ai汉化", "云翻", "去码", "步兵", "无修", "無修",
-    "完整版", "正式版", "试玩版", "体验版", "硬盘版", "免安装",
+    "完整版", "正式版", "试玩版", "体验版", "硬盘版", "免安装", "内层", "外层", "本体",
 }
 
 
@@ -86,9 +90,15 @@ def normalize_title_key(text: str) -> str:
 
 
 def split_camel_case(text: str) -> str:
-    s = _RE_CAMEL_1.sub(r"\1 \2", text)
-    s = _RE_CAMEL_2.sub(r"\1 \2", s)
-    return re.sub(r"\s+", " ", s).strip()
+    tokens = []
+    for tok in str(text or "").split():
+        if _RE_PROTECTED_ACRONYM.fullmatch(tok):
+            tokens.append(tok)
+            continue
+        t = _RE_CAMEL_1.sub(r"\1 \2", tok)
+        t = _RE_CAMEL_2.sub(r"\1 \2", t)
+        tokens.append(t)
+    return re.sub(r"\s+", " ", " ".join(tokens)).strip()
 
 
 def _is_bracket_noise(inner: str) -> tuple[bool, str, str, str]:

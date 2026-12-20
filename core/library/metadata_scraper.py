@@ -117,30 +117,40 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
 
 def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -> list[dict]:
     """按游戏名称关键词调用 DLsite 公开联想接口反查 RJ/VJ 号并拉取官方高清主封面。"""
+    from core.library.extra_scrapers import extract_core_query_title
+
     q = str(query or "").strip()
     if not q:
         return []
+    queries = [q]
+    core_q = extract_core_query_title(q)
+    if core_q and core_q != q:
+        queries.append(core_q)
+
     codes: list[str] = []
-    for site in ("adult-jp", "home"):
-        url = (
-            f"https://www.dlsite.com/suggest/?term={urllib.parse.quote(q)}"
-            f"&site={site}&time=1"
-        )
-        try:
-            res = _http_get_json(url, timeout=timeout, headers={"Referer": "https://www.dlsite.com/"})
-            works = res.get("work") if isinstance(res, dict) else []
-            for w in works or []:
-                if not isinstance(w, dict):
-                    continue
-                wno = str(w.get("workno") or "").strip().upper()
-                if wno and _RJ_RE.fullmatch(wno) and wno not in codes:
-                    codes.append(wno)
-                    if len(codes) >= limit:
-                        break
-            if len(codes) >= limit:
-                break
-        except Exception:
-            continue
+    for cand_q in queries:
+        for site in ("adult-jp", "home"):
+            url = (
+                f"https://www.dlsite.com/suggest/?term={urllib.parse.quote(cand_q)}"
+                f"&site={site}&time=1"
+            )
+            try:
+                res = _http_get_json(url, timeout=timeout, headers={"Referer": "https://www.dlsite.com/"})
+                works = res.get("work") if isinstance(res, dict) else []
+                for w in works or []:
+                    if not isinstance(w, dict):
+                        continue
+                    wno = str(w.get("workno") or "").strip().upper()
+                    if wno and _RJ_RE.fullmatch(wno) and wno not in codes:
+                        codes.append(wno)
+                        if len(codes) >= limit:
+                            break
+                if len(codes) >= limit:
+                    break
+            except Exception:
+                continue
+        if codes:
+            break
 
     out: list[dict] = []
     for code in codes[:limit]:
@@ -312,7 +322,7 @@ def search_metadata(
         if m:
             rj = m.group(1).upper()
 
-    wanted = [s.strip().lower() for s in (sources or ["local", "steam", "dlsite", "bangumi", "vndb"]) if s]
+    wanted = [s.strip().lower() for s in (sources or ["local", "steam", "dlsite", "bangumi", "vndb", "itchio"]) if s]
     results = []
     errors = {}
 
@@ -350,6 +360,9 @@ def search_metadata(
         tasks["bangumi"] = lambda: scrape_bangumi(q, timeout=timeout)
     if "vndb" in wanted and q:
         tasks["vndb"] = lambda: scrape_vndb(q, timeout=timeout)
+    if "itchio" in wanted and q:
+        from core.library.extra_scrapers import scrape_itchio
+        tasks["itchio"] = lambda: scrape_itchio(q, timeout=min(timeout, 6.0))
 
     if tasks:
         with ThreadPoolExecutor(max_workers=len(tasks)) as pool:

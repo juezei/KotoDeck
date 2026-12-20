@@ -77,7 +77,7 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
         if not root_dir or not os.path.isdir(root_dir):
             handler._send_json(400, {"error": f"扫描目录不存在：{root_dir}"})
             return True
-        depth = int(body.get("max_depth") or 3)
+        depth = int(body.get("max_depth") or 5)
         found = scan_games_root(root_dir, list_project_objects(), max_depth=depth)
         handler._send_json(200, {"root_dir": os.path.abspath(root_dir), "count": len(found), "games": found})
         return True

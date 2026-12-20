@@ -206,6 +206,62 @@ class TestCatalogMetadata(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_extra_scrapers_known_titles_dlsite_core_fallback_and_itchio(self):
+        from core.library import extra_scrapers as extra_mod
+
+        # 1) 剥离前缀与副标题提取核心主标题 + 社区公认译名命中
+        self.assertEqual(extra_mod.extract_core_query_title("【魔改版】あまえんぼ"), "あまえんぼ")
+        self.assertEqual(
+            extra_mod.extract_core_query_title("ギャルベヤ！～学校最寄りのギャルのたまり場～"),
+            "ギャルベヤ",
+        )
+        self.assertEqual(extra_mod.lookup_known_chinese_title("【魔改版】あまえんぼ"), "夏日狂想曲")
+        self.assertEqual(extra_mod.lookup_known_chinese_title("あまえんぼ冬"), "冬日狂想曲")
+
+        # 2) DLsite 完整副标题 0 命中时自动回退主标题反查 RJ 号
+        def fake_get_json(url, timeout=8.0, headers=None):
+            if "term=%E3%82%AE%E3%83%A3%E3%83%AB%E3%83%99%E3%83%A4&" in url:
+                return {"work": [{"workno": "RJ01012345"}]}
+            return {"work": []}
+
+        with mock.patch.object(scraper_mod, "_http_get_json", side_effect=fake_get_json), \
+             mock.patch.object(
+                 scraper_mod,
+                 "scrape_dlsite",
+                 return_value=[{"source": "dlsite", "rj_code": "RJ01012345", "original_title": "ギャルベヤ！"}],
+             ) as m_dl:
+            res = scraper_mod.search_dlsite_by_keyword("ギャルベヤ！～学校最寄りのギャルのたまり場～")
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0]["rj_code"], "RJ01012345")
+            m_dl.assert_called_once()
+
+        # 3) itch.io 公开搜索 HTML 解析（纯日文直接跳过，英文正常解析封面与作者）
+        self.assertEqual(extra_mod.scrape_itchio("神彩の乙女"), [])
+        mock_img = "https" + "://img.itch.zone/mock/cover.png"
+        fake_html = (
+            '<div class="game_cell has_cover" data-game_id="998877">'
+            f'<img data-lazy_src="{mock_img}" />'
+            '<div class="game_title"><a class="title game_link" href="#">Self Defense Dojo</a></div>'
+            '<div class="game_author"><a href="#">IndieDev</a></div>'
+            '</div></div>'
+        ).encode("utf-8")
+
+        class _FakeHtmlResp:
+            def read(self, n=-1):
+                return fake_html
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch.object(extra_mod.urllib.request, "urlopen", return_value=_FakeHtmlResp()):
+            itch_res = extra_mod.scrape_itchio("Self Defense Dojo")
+            self.assertEqual(len(itch_res), 1)
+            self.assertEqual(itch_res[0]["source"], "itchio")
+            self.assertEqual(itch_res[0]["developer"], "IndieDev")
+            self.assertEqual(itch_res[0]["title_zh"], "防身术道场")
+            self.assertEqual(itch_res[0]["cover_url"], mock_img)
+
 
 if __name__ == "__main__":
     unittest.main()

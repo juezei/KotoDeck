@@ -102,12 +102,20 @@ def resolve_chinese_titles(
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
             continue
 
-        # L1: 本地游戏内部配置提取
+        # L1: 本地游戏内部配置提取 + 社区高频公认译名表（0ms 命中，避免机翻失真）
         local_zh = extract_local_chinese_title(m.get("game_dir", ""), m.get("engine", ""))
         if is_real_chinese_title(local_zh):
             proj.save_meta(title_zh=local_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": local_zh, "source": "game_files"})
+            continue
+
+        from core.library.extra_scrapers import lookup_known_chinese_title
+        known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
+        if is_real_chinese_title(known_zh):
+            proj.save_meta(title_zh=known_zh)
+            catalog.record_from_project(proj)
+            updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
             continue
 
         # L2: 多源公开数据库（Steam 简中 / 本地库 / DLsite zh_CN / Bangumi / VNDB）同作品精确匹配

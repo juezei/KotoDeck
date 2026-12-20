@@ -60,7 +60,18 @@ class ProjectInstallations:
         raw_base = os.path.basename(norm_dir.rstrip("\\/"))
         parsed = parse_release_name(raw_base)
         eng = engine or self.meta.get("engine", "unknown")
-        ver = version if version is not None and version != "" else (parsed.get("version") or "")
+        if version is not None and version != "":
+            ver = version
+        else:
+            from core.library.version_detector import detect_binary_game_version
+            abs_exe = os.path.abspath(exe_path) if exe_path else ""
+            bin_ver = detect_binary_game_version(norm_dir, eng, main_exe=abs_exe)
+            parsed_ver = parsed.get("version") or ""
+            if not parsed_ver:
+                parent_base = os.path.basename(os.path.dirname(norm_dir))
+                if parent_base:
+                    parsed_ver = parse_release_name(parent_base).get("version") or ""
+            ver = bin_ver if (bin_ver and (not parsed_ver or bin_ver.startswith(parsed_ver + "."))) else (parsed_ver or bin_ver)
         ed = edition if edition is not None and edition != "" else (parsed.get("edition") or "")
         plat = platform if platform is not None and platform != "" else (parsed.get("platform") or "")
         lbl = (label or raw_base).strip()

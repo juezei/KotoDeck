@@ -251,3 +251,55 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertEqual(undo_res["result"]["restored"], 1)
             self.assertEqual(p1.meta.get("title_zh", ""), "")
+
+    def test_bangumi_short_title_mismatch_blocked_and_steam_priority(self):
+        """实测回归：禁止《神彩の乙女》错配《神樹の館》、禁止 Self Defense Dojo 错配 Self Recurse。"""
+        ev1 = evaluate_scrape_candidates(
+            {"name": "神彩の乙女 ～売れすぎた彩視る商人～", "original_title": "神彩の乙女 ～売れすぎた彩視る商人～"},
+            [{"source": "bangumi", "external_id": "7400", "original_title": "神樹の館", "title_zh": "神树之馆"}],
+        )
+        self.assertEqual(ev1["status"], "needs_confirm")
+        self.assertIsNone(ev1["best"])
+
+        ev2 = evaluate_scrape_candidates(
+            {"name": "Self Defense Dojo", "original_title": "Self Defense Dojo"},
+            [{"source": "bangumi", "external_id": "724568", "original_title": "Self Recurse", "title_zh": ""}],
+        )
+        self.assertEqual(ev2["status"], "needs_confirm")
+        self.assertIsNone(ev2["best"])
+
+        ev3 = evaluate_scrape_candidates(
+            {"name": "Dusk City", "original_title": "Dusk City"},
+            [
+                {"source": "bangumi", "original_title": "Dusk City", "title_zh": "黄昏之城", "cover_url": "https://bgm/1.jpg"},
+                {"source": "steam", "original_title": "Dusk City", "title_zh": "暮色之城", "cover_url": "https://steam/1.jpg"},
+            ],
+        )
+        self.assertEqual(ev3["status"], "matched")
+        self.assertEqual(ev3["best"]["source"], "steam")
+
+    def test_rpgm_encrypted_title_beats_icon_and_icon_marked_true(self):
+        """RPG Maker 有加密标题图时优先解密标题图；仅剩 icon.png 时标 cover_is_icon=True。"""
+        from core.library.cover_extractor import RPGM_ENC_MAGIC, extract_and_save_auto_cover
+        from core.project import open_or_create_project
+
+        # 1) 同时存在 icon/icon.png 与加密 titles1/Title.rpgmvp -> 优先还原加密标题图
+        g1 = self.tmp / "rpgm_enc"
+        (g1 / "www" / "icon").mkdir(parents=True)
+        (g1 / "www" / "img" / "titles1").mkdir(parents=True)
+        (g1 / "www" / "icon" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"I" * 2048)
+        (g1 / "www" / "img" / "titles1" / "Title.rpgmvp").write_bytes(RPGM_ENC_MAGIC + b"\x00" * 24 + b"REAL_TITLE" * 300)
+        p1 = open_or_create_project(str(g1), "rpgmaker")
+        fname1 = extract_and_save_auto_cover(p1, str(g1))
+        self.assertEqual(fname1, "cover.png")
+        self.assertFalse(p1.meta.get("cover_is_icon"))
+        self.assertIn(b"REAL_TITLE", (Path(p1.dir) / "cover.png").read_bytes())
+
+        # 2) 仅存在 icon/icon.png -> 兜底使用但必须标 cover_is_icon=True
+        g2 = self.tmp / "rpgm_icon_only"
+        (g2 / "www" / "icon").mkdir(parents=True)
+        (g2 / "www" / "icon" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"I" * 2048)
+        p2 = open_or_create_project(str(g2), "rpgmaker")
+        fname2 = extract_and_save_auto_cover(p2, str(g2))
+        self.assertEqual(fname2, "cover.png")
+        self.assertTrue(p2.meta.get("cover_is_icon"))

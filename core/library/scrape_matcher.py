@@ -210,10 +210,15 @@ def classify_work_relation(target_id: dict, cand_id: dict) -> dict:
         return {"relation": "conflict", "score": 10, "reasons": reasons}
 
     sim = _best_title_similarity(target_id["bases"], cand_id["bases"])
-    if sim >= 0.88:
+    min_base_len = min(
+        (min(len(a), len(b)) for a in target_id["bases"] for b in cand_id["bases"] if a and b),
+        default=0,
+    )
+    # 短标题（<=6 字符）在无开发商交叉验证时要求完全一致，防止如「神樹の館」错配长标题
+    if sim >= 0.88 and (sim >= 0.999 or dev_match or min_base_len > 6):
         score = int(round(sim * 90)) + (10 if dev_match else 0)
         return {"relation": "same", "score": min(100, score), "reasons": ["原名与续作/版本标识一致"]}
-    if sim >= 0.55:
+    if sim >= 0.62:
         return {
             "relation": "uncertain",
             "score": int(round(sim * 70)) + (10 if dev_match else 0),
@@ -227,7 +232,7 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
     if not results:
         return {"status": "empty", "best": None, "candidates": [], "conflicts": []}
 
-    priority = {"local": 0, "dlsite": 1 if has_rj else 3, "bangumi": 2, "vndb": 3}
+    priority = {"local": 0, "steam": 1 if not has_rj else 2, "dlsite": 1 if has_rj else 2, "bangumi": 3, "vndb": 4, "itchio": 5}
     target_id = extract_work_identity(target_meta) if isinstance(target_meta, dict) else None
 
     evaluated = []

@@ -1,4 +1,5 @@
 """本地游戏封面自动提取器（裸图扫描 + Ren'Py .rpa 只读提取 + RPG Maker 加密标题图解密）。"""
+import hashlib
 import os
 import pickle
 import shutil
@@ -8,16 +9,45 @@ IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 PNG_FIXED_HEADER_16 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 RPGM_ENC_MAGIC = b"RPGMV\x00\x00\x00"
 MAX_EMBEDDED_COVER_BYTES = 10 * 1024 * 1024
+# RPG Maker MV/MZ 引擎模板默认图标 SHA-256 前缀（骑士图标 / 蓝底长剑图标）
+RPGM_DEFAULT_ICON_SHA256_PREFIXES = ("e1875cdc887d", "ac4d25acfcba")
 
 
-def find_plain_cover_image(gdir: str, engine: str) -> str:
-    """从游戏目录寻找未加密的标题图/封面图（优先高清标题图，其次图标/根目录图片）。"""
+def is_icon_like_path(path: str) -> bool:
+    """判断本地提取路径是否为低分辨率图标文件（非正式标题图/封面图）。"""
+    low = str(path or "").replace("\\", "/").lower()
+    base = os.path.basename(low)
+    return (
+        base in ("icon.png", "window_icon.png", "app_icon.png")
+        or "/icon/" in low
+        or "icon" in os.path.splitext(base)[0]
+    )
+
+
+def is_rpgmaker_default_icon(path: str) -> bool:
+    """检测封面文件是否为 RPG Maker MV/MZ 模板默认骑士/长剑图标。"""
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        if os.path.getsize(path) > 256 * 1024:
+            return False
+        with open(path, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        return digest.startswith(RPGM_DEFAULT_ICON_SHA256_PREFIXES)
+    except OSError:
+        return False
+
+
+def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True) -> str:
+    """从游戏目录寻找未加密的标题图/封面图（优先高清标题图，可选是否回退到图标）。"""
     if not gdir or not os.path.isdir(gdir):
         return ""
     cands: list[tuple[int, int, str]] = []
 
     def add(p: str, prio: int):
         if p and os.path.isfile(p) and p.lower().endswith(IMG_EXTS):
+            if not include_icons and is_icon_like_path(p):
+                return
             try:
                 sz = os.path.getsize(p)
                 if 1024 <= sz <= MAX_EMBEDDED_COVER_BYTES:
@@ -32,9 +62,10 @@ def find_plain_cover_image(gdir: str, engine: str) -> str:
             os.path.join("game", "gui", "main_menu.jpg"),
             os.path.join("game", "gui", "main_menu.webp"),
             os.path.join("game", "gui", "overlay", "main_menu.png"),
-            os.path.join("game", "gui", "window_icon.png"),
         ):
             add(os.path.join(gdir, rel), 1)
+        if include_icons:
+            add(os.path.join(gdir, "game", "gui", "window_icon.png"), 4)
         img_dir = os.path.join(gdir, "game", "images")
         if os.path.isdir(img_dir):
             for fn in os.listdir(img_dir):
@@ -47,8 +78,9 @@ def find_plain_cover_image(gdir: str, engine: str) -> str:
                 if os.path.isdir(tdir):
                     for fn in sorted(os.listdir(tdir)):
                         add(os.path.join(tdir, fn), 1 if sub == "titles1" else 2)
-        for rel in (os.path.join("www", "icon", "icon.png"), os.path.join("icon", "icon.png")):
-            add(os.path.join(gdir, rel), 3)
+        if include_icons:
+            for rel in (os.path.join("www", "icon", "icon.png"), os.path.join("icon", "icon.png")):
+                add(os.path.join(gdir, rel), 4)
     elif eng == "tyrano":
         for sub, prio in (("bgimage", 1), ("image", 2)):
             tdir = os.path.join(gdir, "data", sub)
@@ -68,7 +100,7 @@ def find_plain_cover_image(gdir: str, engine: str) -> str:
                         for rfn in os.listdir(res_dir):
                             low = rfn.lower()
                             if any(k in low for k in ("title", "cover", "logo", "splash", "icon")):
-                                add(os.path.join(res_dir, rfn), 2)
+                                add(os.path.join(res_dir, rfn), 4 if "icon" in low else 2)
         except OSError:
             pass
 
@@ -202,20 +234,26 @@ def extract_rpgmaker_encrypted_cover(gdir: str) -> tuple[bytes, str] | None:
     return None
 
 
-def extract_and_save_auto_cover(proj, gdir: str) -> str:
-    """若项目尚无封面，按 裸图 -> Ren'Py .rpa -> RPGM 加密图 顺序自动提取保存。"""
-    if not gdir or not os.path.isdir(gdir) or proj.cover_path():
+def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool = False) -> str:
+    """按 裸标题图 -> Ren'Py .rpa / RPGM 加密标题图 -> 本地 icon -> EXE 图标 顺序提取封面。"""
+    if not gdir or not os.path.isdir(gdir):
         return ""
+    existing = proj.cover_path()
+    if existing:
+        if not (replace_default_icon and is_rpgmaker_default_icon(existing)):
+            return ""
     eng = (proj.meta.get("engine") or "").lower()
 
-    found = find_plain_cover_image(gdir, eng)
-    if found:
-        ext = os.path.splitext(found)[1].lower() or ".png"
+    # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 抢占 .rpa / .rpgmvp 加密标题图）
+    found_real = find_plain_cover_image(gdir, eng, include_icons=False)
+    if found_real:
+        ext = os.path.splitext(found_real)[1].lower() or ".png"
         fname = f"cover{ext}"
-        shutil.copy2(found, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname, cover_is_icon=False)
+        shutil.copy2(found_real, os.path.join(proj.dir, fname))
+        proj.save_meta(cover=fname, cover_is_icon=is_rpgmaker_default_icon(found_real))
         return fname
 
+    # 2. 解包 Ren'Py .rpa 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
     extracted = None
     if eng == "renpy":
         extracted = extract_renpy_rpa_cover(gdir)
@@ -230,7 +268,20 @@ def extract_and_save_auto_cover(proj, gdir: str) -> str:
         proj.save_meta(cover=fname, cover_is_icon=False)
         return fname
 
-    # 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标（支持 Unity / RPGM / Ren'Py / 任意 Windows 游戏）
+    if existing and replace_default_icon:
+        return ""
+
+    # 3. 退回本地 icon 文件（显式标记 cover_is_icon=True，允许后续在线刮削替换）
+    found_icon = find_plain_cover_image(gdir, eng, include_icons=True)
+    if found_icon:
+        ext = os.path.splitext(found_icon)[1].lower() or ".png"
+        fname = f"cover{ext}"
+        shutil.copy2(found_icon, os.path.join(proj.dir, fname))
+        is_icon = is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon)
+        proj.save_meta(cover=fname, cover_is_icon=is_icon)
+        return fname
+
+    # 4. 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标
     from core.library.pe_icon_extractor import extract_exe_icon_png
     icon_png = extract_exe_icon_png(gdir, exe_path=str(proj.meta.get("exe_path") or ""))
     if icon_png and len(icon_png) >= 256:

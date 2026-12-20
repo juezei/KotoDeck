@@ -211,14 +211,18 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     }
 
 
-def scan_games_root(root_dir: str, existing_projects: list, max_depth: int = 3) -> list[dict]:
+def scan_games_root(root_dir: str, existing_projects: list, max_depth: int = 5) -> list[dict]:
     """递归扫描本地游戏根目录，自动发现四引擎游戏并标注新游戏/已在库/疑似版本升级。"""
     root = os.path.abspath(root_dir)
     if not os.path.isdir(root):
         raise ValueError(f"扫描目录不存在：{root}")
-    max_depth = max(0, min(5, int(max_depth)))
+    max_depth = max(0, min(6, int(max_depth)))
     results = []
     seen_dirs = set()
+    _skip_dirs = {
+        "$recycle.bin", "system volume information", "node_modules", "__pycache__",
+        "mtool", "save", "saves", "cache", "gpucache", "code cache", "logs",
+    }
 
     def _walk(cur_dir: str, depth: int):
         norm = os.path.normcase(os.path.abspath(cur_dir))
@@ -254,7 +258,7 @@ def scan_games_root(root_dir: str, existing_projects: list, max_depth: int = 3) 
         except OSError:
             return
         for fn in entries:
-            if fn.startswith(".") or fn.lower() in ("$recycle.bin", "system volume information", "node_modules", "__pycache__"):
+            if fn.startswith(".") or fn.lower() in _skip_dirs:
                 continue
             sub = os.path.join(cur_dir, fn)
             if os.path.isdir(sub):

@@ -43,7 +43,7 @@ async function runScan() {
   }
   scanning.value = true
   try {
-    const res = await scanGamesRoot(rootDir.value.trim(), 3)
+    const res = await scanGamesRoot(rootDir.value.trim(), 5)
     foundGames.value = res.games || []
     const next = new Set<string>()
     for (const g of foundGames.value) {

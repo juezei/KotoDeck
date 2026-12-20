@@ -222,7 +222,7 @@ export function openProject(payload: {
   })
 }
 
-export function scanGamesRoot(rootDir: string, maxDepth = 3) {
+export function scanGamesRoot(rootDir: string, maxDepth = 5) {
   return apiRequest<{ root_dir: string; count: number; games: ScannedGameItem[] }>(
     '/api/projects/scan',
     {
