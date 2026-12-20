@@ -41,7 +41,11 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-20；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-21 · 细分用户数据目录（`projects/config/saves/cache/logs`）与旧版布局自动平滑迁移
+- 新增 `core/storage_paths.py`，将原混放于 `projects/` 下的系统文件按职责拆分为同级目录：`projects/`（纯净游戏项目）、`config/`（`settings.json`、`smart_collections.json`、`task_queue.json`）、`saves/`（存档备份库）、`cache/`（`catalog/game_catalog.db`、`translation_memory.db`、`batch_scrape_history/`）、`logs/`（`kotodeck.log`），同时保持任意临时目录测试隔离。
+- `server/app.py` 启动时自动幂等执行 `migrate_legacy_layout()`，无损迁移旧版 `projects/_*` 数据并清理空目录；同步更新 `settings_store.py`、`saves.py`、`catalog.py`、`batch_scrape.py`、`collections.py`、`translation_memory.py`、`task_queue.py`、`diagnostics.py`、`import_hygiene.py`、`verify_release.py`、`docs/DATA_MODEL.md` 与 `tests/test_storage_paths.py`。
 
 ### 2026-12-20 · 实机导入全链路校验与修复（封包/通用扫盘、坏封面拦截、主程序防误启、防错配与移出清理）
 - `core/library/asar_probe.py`、`adapters/tyrano/adapter.py`、`adapters/rpgmaker/adapter.py`：支持 Electron `app.asar` TyranoScript 只读探测/提取与 `resources/app/src` RPGM 识别；新增 `core/library/import_hygiene.py` 扩展 Generic 正资产扫盘（RGSS/吉里吉里/WolfRPG/Godot/UE/EVB-RPGM/Electron，排除 Cheat Engine），实测 `D:\Telegram Desktop` 28/28、`D:\Mygame` 42/42 全量识别零漏扫。

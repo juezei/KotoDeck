@@ -6,7 +6,13 @@
 
 ## 1. 持久化存储全景盘点
 
-所有用户数据默认保存在 `<ROOT_DIR>/projects/`（可通过环境变量 `KOTODECK_PROJECTS_DIR` 或 `run_server.py --data-dir` 隔离重定向）：
+所有用户数据默认按职责分目录保存在 `<ROOT_DIR>/`（可通过环境变量 `KOTODECK_PROJECTS_DIR` 或 `run_server.py --data-dir` 隔离重定向；旧版 `projects/_*` 会在服务端启动时自动无损迁移至对应目录）：
+
+- `<ROOT_DIR>/projects/`：纯净游戏项目目录（仅含各 `<project_id>/`，不再混放系统配置/缓存/日志）
+- `<ROOT_DIR>/config/`：应用配置（`settings.json`）、智能合集（`smart_collections.json`）与持久化任务队列（`task_queue.json`）
+- `<ROOT_DIR>/saves/`：游戏存档备份快照库（原 `projects/_saves_vault/`）
+- `<ROOT_DIR>/cache/`：本地游戏名称库（`catalog/game_catalog.db`）、翻译记忆库（`translation_memory.db`）与批量刮削历史（`batch_scrape_history/`）
+- `<ROOT_DIR>/logs/`：后端轮转运行日志（`kotodeck.log`）
 
 | 存储路径 | 格式与引擎 | 版本标识 | 核心内容 |
 |---|---|---|---|
@@ -19,9 +25,9 @@
 | `<PROJECTS_DIR>/<project_id>/dialogue_contexts.json` & `ui_texts.json` | JSON 对象 | 引擎提取结构 | 当前激活版本提取的剧情对话场景上下文（`scenes[]`）与界面/系统文本（`items[]`） |
 | `<PROJECTS_DIR>/<project_id>/failed_items.json` & `google_fallback.json` & `qa_report.json` | JSON | 运行产物 | 翻译失败条目、Google 兜底条目、质检明细与 0~100 质量评分摘要 |
 | `<PROJECTS_DIR>/<project_id>/cover.*` | 图片文件 | — | 作品本地封面图（`png`/`jpg`/`webp`） |
-| `<PROJECTS_DIR>/_catalog/game_catalog.db` | SQLite WAL | `PRAGMA user_version = 1` + `schema_migrations` | 跨作品本地名称库：`catalog_games`、`catalog_aliases`、`catalog_external_ids` |
-| `<PROJECTS_DIR>/_settings.json` | JSON（原子写入） | 兼容增量字段 | 大模型方案列表（`llm_profiles`）、主力/备用模型、界面偏好、快捷键与 WebDAV/更新通道配置 |
-| `<PROJECTS_DIR>/_saves_vault/<project_id>/<snap_id>/` | ZIP / 目录 + `meta.json` | 快照元数据 | 游戏存档快照压缩包、文件清单、大小与时间戳 |
+| `<DATA_ROOT>/cache/catalog/game_catalog.db` | SQLite WAL | `PRAGMA user_version = 1` + `schema_migrations` | 跨作品本地名称库：`catalog_games`、`catalog_aliases`、`catalog_external_ids` |
+| `<DATA_ROOT>/config/settings.json` | JSON（原子写入） | 兼容增量字段 | 大模型方案列表（`llm_profiles`）、主力/备用模型、界面偏好、快捷键与 WebDAV/更新通道配置 |
+| `<DATA_ROOT>/saves/<project_id>/<snap_id>/` | ZIP / 目录 + `meta.json` | 快照元数据 | 游戏存档快照压缩包、文件清单、大小与时间戳 |
 | `<任意路径>/*.ntpack` | ZIP 交换包 | `manifest.json` `format_version: 2` | 便携译文方案包：`manifest.json`、`entries.json`、`context_entries.json`、`glossary.json`、`terms.json`、`rules.json` |
 | `<游戏目录>/nexttrans_missed.json` & Loader 钩子 | 游戏侧非侵入文件 | — | 运行期未命中词条记录与引擎非侵入式加载脚本（`unmount` 零残留清除） |
 

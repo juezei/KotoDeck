@@ -200,9 +200,9 @@ class TestDataDirIsolation(unittest.TestCase):
             )
             data = json.loads(out)
             self.assertEqual(Path(data["projects"]).resolve(), isolated.resolve())
-            self.assertEqual(Path(data["catalog"]).resolve().parent.parent, isolated.resolve())
-            self.assertEqual(Path(data["vault"]).resolve().parent, isolated.resolve())
-            self.assertEqual(Path(data["settings"]).resolve().parent, isolated.resolve())
+            self.assertTrue(Path(data["catalog"]).resolve().is_relative_to(isolated.resolve()))
+            self.assertTrue(Path(data["vault"]).resolve().is_relative_to(isolated.resolve()))
+            self.assertTrue(Path(data["settings"]).resolve().is_relative_to(isolated.resolve()))
 
 
 if __name__ == "__main__":

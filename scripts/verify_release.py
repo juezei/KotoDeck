@@ -174,11 +174,13 @@ def verify_sidecar_lifecycle(
 def _seed_user_data(install_dir: Path) -> dict[str, str]:
     projects_dir = install_dir / "projects"
     demo_dir = projects_dir / "demo_work_123456"
-    vault_dir = projects_dir / "_saves_vault"
+    config_dir = install_dir / "config"
+    vault_dir = install_dir / "saves"
     demo_dir.mkdir(parents=True, exist_ok=True)
+    config_dir.mkdir(parents=True, exist_ok=True)
     vault_dir.mkdir(parents=True, exist_ok=True)
 
-    settings_file = projects_dir / "_settings.json"
+    settings_file = config_dir / "settings.json"
     meta_file = demo_dir / "meta.json"
     save_file = vault_dir / "snap_01.zip"
 
@@ -198,12 +200,12 @@ def _seed_user_data(install_dir: Path) -> dict[str, str]:
 
 def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> None:
     projects_dir = install_dir / "projects"
-    settings_file = projects_dir / "_settings.json"
+    settings_file = install_dir / "config" / "settings.json"
     meta_file = projects_dir / "demo_work_123456" / "meta.json"
-    save_file = projects_dir / "_saves_vault" / "snap_01.zip"
+    save_file = install_dir / "saves" / "snap_01.zip"
 
     if not settings_file.is_file() or settings_file.read_text(encoding="utf-8") != expected["settings"]:
-        raise RuntimeError("User _settings.json was lost or corrupted")
+        raise RuntimeError("User config/settings.json was lost or corrupted")
     if not meta_file.is_file():
         raise RuntimeError("User project meta.json was lost or corrupted")
     try:
@@ -214,7 +216,7 @@ def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> 
     if not isinstance(actual_meta, dict) or any(actual_meta.get(k) != v for k, v in expected_meta.items()):
         raise RuntimeError("User project meta.json was lost or corrupted")
     if not save_file.is_file() or save_file.read_bytes().hex() != expected["save_hex"]:
-        raise RuntimeError("User save vault snapshot was lost or corrupted")
+        raise RuntimeError("User saves snapshot was lost or corrupted")
 
 
 def verify_installer_or_upgrade_flow(installer_path=None, previous_path=None, previous_version='', *, simulate=False):

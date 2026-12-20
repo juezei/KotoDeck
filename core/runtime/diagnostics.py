@@ -35,8 +35,8 @@ _POSIX_USER_RE = re.compile(r"(/(?:Users|home)/)([^/\s]+)")
 
 
 def get_logs_dir(projects_dir: str | None = None) -> str:
-    base = projects_dir or _common.PROJECTS_DIR
-    d = os.path.join(base, "_logs")
+    from core.storage_paths import get_logs_dir as _resolve_logs_dir
+    d = _resolve_logs_dir(projects_dir)
     os.makedirs(d, exist_ok=True)
     return os.path.abspath(d)
 
@@ -119,10 +119,11 @@ def compute_storage_stats(
     vault_dir: str | None = None,
 ) -> dict[str, Any]:
     """统计项目库、词库 SQLite、存档备份库、名称库与日志文件占用空间。"""
+    from core.storage_paths import get_catalog_db_path
     pdir = os.path.abspath(projects_dir or _common.PROJECTS_DIR)
     vdir = get_vault_dir(vault_dir or "")
     ldir = get_logs_dir(pdir)
-    cat_dir = os.path.join(pdir, "_catalog")
+    cat_dir = os.path.dirname(get_catalog_db_path(pdir))
 
     projects_breakdown: list[dict[str, Any]] = []
     projects_total_bytes = 0
@@ -130,7 +131,7 @@ def compute_storage_stats(
 
     if os.path.isdir(pdir):
         for name in sorted(os.listdir(pdir)):
-            if name.startswith("_"):
+            if name.startswith("_") or name in ("config", "saves", "cache", "logs"):
                 continue
             full = os.path.join(pdir, name)
             if not os.path.isdir(full):
@@ -188,7 +189,11 @@ def export_sanitized_diagnostic_bundle(
     if settings_data is not None:
         raw_st = dict(settings_data)
     else:
-        raw_st = load_json(os.path.join(pdir, "_settings.json"), {})
+        from core.storage_paths import get_settings_path
+        sp = get_settings_path(pdir)
+        if not os.path.isfile(sp):
+            sp = os.path.join(pdir, "_settings.json")
+        raw_st = load_json(sp, {})
     safe_st = {key: raw_st[key] for key in ('workers', 'batch_size', 'max_batch_chars')
                if type(raw_st.get(key)) is int}
     safe_st['custom_vault'] = bool(raw_st.get('save_backup_dir'))

@@ -13,13 +13,15 @@ from core.library.name_parser import parse_release_name
 import core.library.project as project_mod
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
-BATCH_SCRAPE_HISTORY_DIR = "_batch_scrape_history"
+from core.storage_paths import get_batch_scrape_history_dir
+
+BATCH_SCRAPE_HISTORY_DIR = "batch_scrape_history"
 META_FIELDS = ("title_zh", "original_title", "developer", "rj_code", "aliases", "cover")
 
 
 def _history_dir(projects_dir: str | None = None) -> str:
     root = projects_dir or project_mod.PROJECTS_DIR
-    return os.path.join(root, BATCH_SCRAPE_HISTORY_DIR)
+    return get_batch_scrape_history_dir(root)
 
 
 def compute_safe_meta_patch(proj, candidate: dict, *, apply_cover: bool = True) -> dict:

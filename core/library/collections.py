@@ -27,9 +27,12 @@ BUILTIN_COLLECTIONS = (
 )
 
 
+from core.storage_paths import get_collections_path as _resolve_collections_path
+
+
 def _collections_path(projects_dir: str | None = None) -> str:
     root = projects_dir or project_mod.PROJECTS_DIR
-    return os.path.join(root, COLLECTIONS_FILENAME)
+    return _resolve_collections_path(root)
 
 
 def _load_custom_collections(projects_dir: str | None = None) -> list[dict]:

@@ -41,9 +41,12 @@ CREATE INDEX IF NOT EXISTS idx_tm_src_scope ON tm_entries(src, scope, scope_key)
 """
 
 
+from core.storage_paths import get_tm_db_path as _resolve_tm_db_path
+
+
 def get_tm_db_path(projects_dir: str | None = None) -> str:
     root = projects_dir or project_mod.PROJECTS_DIR
-    return os.path.join(root, TM_DB_FILENAME)
+    return _resolve_tm_db_path(root)
 
 
 @contextmanager

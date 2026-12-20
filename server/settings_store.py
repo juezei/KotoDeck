@@ -2,9 +2,10 @@
 import os
 import uuid
 
-from core.common import DEFAULT_UPDATE_REPO, PROJECTS_DIR, load_dotenv, load_json, save_json
+from core.common import DEFAULT_UPDATE_REPO, load_dotenv, load_json, save_json
+from core.storage_paths import get_saves_dir, get_settings_path
 
-SETTINGS_PATH = os.path.join(PROJECTS_DIR, "_settings.json")
+SETTINGS_PATH = get_settings_path()
 
 
 def mask_secret(val) -> str:
@@ -22,7 +23,7 @@ def is_masked(val) -> bool:
 
 def public_settings(st: dict) -> dict:
     pub = dict(st)
-    pub["default_save_backup_dir"] = os.path.abspath(os.path.join(PROJECTS_DIR, "_saves_vault"))
+    pub["default_save_backup_dir"] = os.path.abspath(get_saves_dir())
     pub["api_key"] = mask_secret(st.get("api_key", ""))
     pub["webdav_pass"] = mask_secret(st.get("webdav_pass", ""))
     profs = []

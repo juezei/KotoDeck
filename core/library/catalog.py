@@ -14,8 +14,11 @@ from core.library.name_parser import normalize_title_key, parse_release_name
 from core.library.storage_migration import ensure_catalog_db_migrated
 
 
-def default_catalog_path() -> str:
-    return os.path.join(_common.PROJECTS_DIR, "_catalog", "game_catalog.db")
+from core.storage_paths import get_catalog_db_path
+
+
+def default_catalog_path(projects_dir: str | None = None) -> str:
+    return get_catalog_db_path(projects_dir)
 
 
 def _make_work_id(seed: str) -> str:

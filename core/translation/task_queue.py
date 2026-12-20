@@ -35,7 +35,8 @@ class TaskQueueStore:
     def path(self) -> str:
         if self._custom_path:
             return self._custom_path
-        return os.path.join(project_mod.PROJECTS_DIR, QUEUE_FILENAME)
+        from core.storage_paths import get_task_queue_path
+        return get_task_queue_path(project_mod.PROJECTS_DIR)
 
     def _load_unlocked(self) -> list[dict]:
         p = self.path
