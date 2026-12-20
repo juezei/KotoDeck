@@ -25,6 +25,7 @@ from core.runtime.diagnostics import (
     redact_sensitive_text,
     run_recovery_drill,
 )
+from core.storage_paths import get_settings_path
 from server import app as _app
 
 
@@ -67,7 +68,9 @@ class TestDiagnosticsAndRecovery(unittest.TestCase):
         self.assertGreaterEqual(len(rotated), 2)
 
         # 2. Seed settings with secrets and a project with dialogue/translations
-        (self.projects_dir / "_settings.json").write_text(
+        settings_path = Path(get_settings_path(str(self.projects_dir)))
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
+        settings_path.write_text(
             json.dumps(
                 {
                     "api_key": secret_key,

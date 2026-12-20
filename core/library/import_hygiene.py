@@ -366,8 +366,6 @@ def purge_deleted_project(proj, *, projects_dir: str | None = None) -> dict:
     try:
         from core.storage_paths import get_catalog_db_path
         cat_path = get_catalog_db_path(root)
-        if not os.path.isfile(cat_path):
-            cat_path = os.path.join(root, "_catalog", "game_catalog.db")
         if os.path.isfile(cat_path):
             cat_removed = GameCatalog(cat_path).remove_local_project_work(meta, clear_all_local=not has_valid)
     except Exception:

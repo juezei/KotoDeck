@@ -17,7 +17,7 @@ from adapters.rpgmaker.adapter import RPGMakerAdapter, resolve_rm_dirs
 from adapters.tyrano.adapter import TyranoAdapter
 import core.common as common_mod
 from core.library.asar_probe import asar_is_tyrano, iter_asar_tyrano_ks
-from core.library.catalog import GameCatalog
+from core.library.catalog import GameCatalog, default_catalog_path
 from core.library.extra_scrapers import decircle_censored_jp, lookup_known_chinese_title
 from core.library.game_inspector import detect_bundled_chinese
 from core.library.identity import scan_games_root
@@ -272,7 +272,7 @@ class ImportHygieneTests(unittest.TestCase):
             self.assertTrue(inst2["exe_path"].endswith("SampleRPG.exe"))
             self.assertTrue(p.meta["exe_path"].endswith("SampleRPG.exe"))
 
-            cat = GameCatalog(str(proj_root / "_catalog" / "game_catalog.db"))
+            cat = GameCatalog(default_catalog_path(str(proj_root)))
             cat.record_from_project(p)
             self.assertEqual(cat.count(), 1)
 

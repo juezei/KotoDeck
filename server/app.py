@@ -399,8 +399,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def run_server(host="127.0.0.1", port=8765):
     load_dotenv()
-    from core.storage_paths import migrate_legacy_layout
-    migrate_legacy_layout()
     configure_rotating_logging()
     connect_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     os.environ["NEXTTRANS_SERVER_URL"] = f"http://{connect_host}:{port}"

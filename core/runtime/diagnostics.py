@@ -190,10 +190,7 @@ def export_sanitized_diagnostic_bundle(
         raw_st = dict(settings_data)
     else:
         from core.storage_paths import get_settings_path
-        sp = get_settings_path(pdir)
-        if not os.path.isfile(sp):
-            sp = os.path.join(pdir, "_settings.json")
-        raw_st = load_json(sp, {})
+        raw_st = load_json(get_settings_path(pdir), {})
     safe_st = {key: raw_st[key] for key in ('workers', 'batch_size', 'max_batch_chars')
                if type(raw_st.get(key)) is int}
     safe_st['custom_vault'] = bool(raw_st.get('save_backup_dir'))

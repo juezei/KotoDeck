@@ -6,7 +6,7 @@
 
 ## 1. 持久化存储全景盘点
 
-所有用户数据默认按职责分目录保存在 `<ROOT_DIR>/`（可通过环境变量 `KOTODECK_PROJECTS_DIR` 或 `run_server.py --data-dir` 隔离重定向；旧版 `projects/_*` 会在服务端启动时自动无损迁移至对应目录）：
+所有用户数据默认按职责分目录保存在 `<ROOT_DIR>/`（可通过环境变量 `KOTODECK_PROJECTS_DIR` 或 `run_server.py --data-dir` 隔离重定向）：
 
 - `<ROOT_DIR>/projects/`：纯净游戏项目目录（仅含各 `<project_id>/`，不再混放系统配置/缓存/日志）
 - `<ROOT_DIR>/config/`：应用配置（`settings.json`）、智能合集（`smart_collections.json`）与持久化任务队列（`task_queue.json`）
