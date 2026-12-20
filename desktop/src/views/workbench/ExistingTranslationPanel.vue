@@ -61,7 +61,7 @@ const activeVersionLabel = computed(() => {
   return active ? formatInstallLabel(active) : '默认版本'
 })
 
-const cacheSize = computed(() => Number(props.project.cache_size ?? props.project.translated_lines ?? 0))
+const cacheSize = computed(() => Number(props.project.cache_size ?? props.project.translated ?? props.project.translated_lines ?? 0))
 const isStored = computed(() => cacheSize.value > 0 || (lastImportedCount.value ?? 0) > 0)
 const isMounted = computed(() => Boolean(props.project.hook_installed))
 const isDisplayVerified = computed(() => Boolean(props.project.display_verified))

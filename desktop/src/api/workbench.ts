@@ -356,10 +356,10 @@ export function importNtpack(projectId: string, path: string, mode: 'merge' | 'o
   )
 }
 
-export function exportMtool(projectId: string) {
+export function exportMtool(projectId: string, body: { include_empty?: boolean; out_path?: string; template_path?: string } = {}) {
   return apiRequest<{ result: Record<string, unknown> }>(
     `/api/projects/${encodeURIComponent(projectId)}/export-mtool`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify(body) }
   )
 }
 

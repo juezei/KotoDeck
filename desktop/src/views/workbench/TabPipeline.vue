@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
-import type { ProjectSummary } from '@/api/client'
+import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
 import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
@@ -48,8 +48,8 @@ let unsub: (() => void) | null = null
 
 const activeReport = computed(() => buildTaskCompletionReport(activeTask.value))
 
-const totalLines = computed(() => Number(props.project.total_lines || 0))
-const translatedLines = computed(() => Number(props.project.translated_lines || 0))
+const totalLines = computed(() => getProjectTotalLines(props.project))
+const translatedLines = computed(() => getProjectTranslatedLines(props.project))
 const progressPct = computed(() => {
   if (!totalLines.value) return 0
   return Math.min(100, Math.round((translatedLines.value / totalLines.value) * 100))
@@ -107,7 +107,14 @@ async function handleExtract() {
   try {
     const res = await extractProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    appendLog(`文本提取完成，共 ${res.project?.total_lines ?? 0} 句`)
+    if (res.result?.skipped) {
+      appendLog(String(res.result.reason || '当前游戏模式无需提取文本'))
+    } else {
+      const count = getProjectTotalLines(res.project)
+      appendLog(
+        `文本提取完成，共 ${count} 句（已保存至项目数据目录 dialogue_contexts.json / ui_texts.json；如需单文件词典可在「导出与存档」导出 MTool JSON）`
+      )
+    }
     toast.success('静态文本提取完成')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '提取失败')
@@ -256,7 +263,7 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-    <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" />
+    <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" :refresh-key="totalLines" />
     <QualityControlsCard
       v-model="stylePreset"
       :project-id="project.id"

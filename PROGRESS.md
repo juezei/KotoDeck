@@ -41,7 +41,12 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-19；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-20；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-20 · 修复提取句数显示为 0、支持 MTool 原文模板导出并优化冷启动与封面加载
+- 对齐 `Project.stats()` 同时透出 `total_lines`/`translated_lines` 与 `total_unique`/`translated`，并在 `desktop/src/api/client.ts` 新增 `getProjectTotalLines`/`getProjectTranslatedLines`，修复 `TabPipeline.vue`、`LibraryQuickDrawer.vue`、`WorkbenchView.vue`、`LibraryView.vue`、`VersionMatchModal.vue`、`ExistingTranslationPanel.vue` 的字段错位及提取完成日志提示；`POST /api/projects/<id>/export-mtool` 透传 `include_empty`/`out_path`，`TabExport.vue` 支持导出未翻译原文待翻模板并显示 `result.out` 与条数。
+- 启动与封面优化：`core/library/project.py` 与 `game_inspector.py` 增加带 mtime/size 校验的有界缓存，`server/app.py` 将路由与适配器延迟导入并在绑定端口后后台预热，`build_exe.py` 开启 `--noupx`；前端 `app.ts` 并发拉取首屏数据、`waitForBackendReady` 加速初期轮询，并增加 `canLoadCovers` 防止 Sidecar 未就绪时封面提前裂图。
+- 新增 `tests/test_routes_translate.py` 与 `desktop/tests/unit/appShellV2.test.ts` 回归单测；`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 195、Vitest 30、Playwright 2、Vue 构建、Cargo 检查）。
 
 ### 2026-12-20 · 修复标签栏异常白色原生滚动条、默认直显安装目录存档备份路径并精简更新设置
 - 修复 `WorkbenchView.vue` 标签栏因 `overflow-x-auto` + `-mb-px` 触发的 `1px` 纵向溢出原生白色滚动条，并在 `style.css` 补充三主题 `color-scheme` 与全局 `6px` 语义细滚动条及 `.kt-no-scrollbar`。

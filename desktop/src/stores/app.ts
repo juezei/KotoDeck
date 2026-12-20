@@ -62,6 +62,7 @@ export const useAppStore = defineStore('app', () => {
 
   const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.10.0'
   const backendReady = ref(false)
+  const canLoadCovers = computed(() => backendReady.value || !isTauriDesktop())
   const backendVersion = ref('')
   const backendError = ref('')
   const connecting = ref(false)
@@ -109,6 +110,7 @@ export const useAppStore = defineStore('app', () => {
         backendReady.value = true
         backendVersion.value = hs.version
         backendError.value = ''
+        bumpCoverRev()
         await Promise.all([refreshProjects(), refreshStatus()])
         startPolling()
         window.setTimeout(() => {
@@ -321,15 +323,19 @@ export const useAppStore = defineStore('app', () => {
       const hs = await waitForBackendReady(waitMs)
       backendReady.value = true
       backendVersion.value = hs.version
-      await fetchSettings()
-        .then(({ settings }) => {
-          if (settings?.title_display_mode) setTitleDisplayMode(settings.title_display_mode)
-          if (settings?.auto_translate_titles !== undefined) {
-            autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
-          }
-        })
-        .catch(() => {})
-      await Promise.all([refreshProjects(), refreshStatus()])
+      bumpCoverRev()
+      await Promise.all([
+        fetchSettings()
+          .then(({ settings }) => {
+            if (settings?.title_display_mode) setTitleDisplayMode(settings.title_display_mode)
+            if (settings?.auto_translate_titles !== undefined) {
+              autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
+            }
+          })
+          .catch(() => {}),
+        refreshProjects(),
+        refreshStatus(),
+      ])
       startPolling()
       window.setTimeout(() => {
         checkUpdateSilent()
@@ -398,6 +404,7 @@ export const useAppStore = defineStore('app', () => {
     sidebarCollapsed,
     appVersion,
     backendReady,
+    canLoadCovers,
     backendVersion,
     backendError,
     connecting,

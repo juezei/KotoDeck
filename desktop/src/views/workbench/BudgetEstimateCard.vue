@@ -6,6 +6,7 @@ import { fetchProjectEstimate, type ProjectEstimateResponse } from '@/api/budget
 const props = defineProps<{
   projectId: string
   modelValue: number
+  refreshKey?: number
 }>()
 
 const emit = defineEmits<{
@@ -38,7 +39,7 @@ function fmtTok(n?: number): string {
   return String(v)
 }
 
-watch(() => props.projectId, loadEstimate)
+watch(() => [props.projectId, props.refreshKey], loadEstimate)
 onMounted(loadEstimate)
 </script>
 

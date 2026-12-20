@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { FileArchive, FileCode2, FileJson, FolderOpen, Loader2, Package, Upload } from 'lucide-vue-next'
-import type { ProjectSummary } from '@/api/client'
+import { getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import { browsePath } from '@/api/projects'
 import {
   exportMtool,
@@ -74,10 +74,12 @@ function handleImportNtpack() {
   })
 }
 
+const mtoolIncludeEmpty = ref(getProjectTranslatedLines(props.project) === 0)
+
 function handleExportMtool() {
   return runAction('mtool', async () => {
-    const res = await exportMtool(props.project.id)
-    toast.success(`MTool JSON 已导出：${String(res.result.path || '完成')}`)
+    const res = await exportMtool(props.project.id, { include_empty: mtoolIncludeEmpty.value })
+    toast.success(`MTool JSON 已导出（${Number(res.result.total ?? 0)} 条）：${String(res.result.out || res.result.path || '完成')}`)
   })
 }
 
@@ -191,6 +193,10 @@ function handleOpenDir(which: 'game' | 'project') {
           <p class="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
             兼容 MTool 词典格式导出，适合作为备用方案与其他工具互通词库。
           </p>
+          <label class="mt-2.5 inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+            <input v-model="mtoolIncludeEmpty" type="checkbox" />
+            <span>包含未翻译原文（导出原文待翻模板）</span>
+          </label>
         </div>
         <div class="mt-4">
           <button

@@ -205,7 +205,13 @@ def handle_project_translate_post(
         return True
 
     if action == "export-mtool":
-        handler._send_json(200, {"result": ad.export_mtool(proj, template_path=body.get("template_path") or None)})
+        res = ad.export_mtool(
+            proj,
+            out_path=(body.get("out_path") or "").strip() or None,
+            template_path=body.get("template_path") or None,
+            include_empty=bool(body.get("include_empty", False)),
+        )
+        handler._send_json(200, {"result": res})
         return True
 
     if action == "import-dict-preview":

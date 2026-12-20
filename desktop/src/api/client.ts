@@ -70,6 +70,14 @@ export interface ProjectSummary {
   [key: string]: unknown
 }
 
+export function getProjectTotalLines(p?: ProjectSummary | null): number {
+  return Number(p?.total_unique ?? p?.total_lines ?? 0)
+}
+
+export function getProjectTranslatedLines(p?: ProjectSummary | null): number {
+  return Number(p?.translated ?? p?.translated_lines ?? 0)
+}
+
 export function getApiToken(): string {
   return cachedToken
 }
@@ -78,6 +86,7 @@ export function getApiToken(): string {
 export async function waitForBackendReady(timeoutMs = 10000): Promise<HandshakeResponse> {
   const deadline = Date.now() + timeoutMs
   let lastError: unknown = null
+  let attempt = 0
 
   while (Date.now() < deadline) {
     try {
@@ -92,7 +101,9 @@ export async function waitForBackendReady(timeoutMs = 10000): Promise<HandshakeR
     } catch (err) {
       lastError = err
     }
-    await new Promise((resolve) => setTimeout(resolve, 250))
+    const delayMs = attempt < 12 ? 80 : 200
+    attempt += 1
+    await new Promise((resolve) => setTimeout(resolve, delayMs))
   }
 
   throw new Error(

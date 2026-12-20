@@ -14,7 +14,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-vue-next'
-import { getCoverUrl, type ProjectSummary } from '@/api/client'
+import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import {
   getProjectDisplayTitle,
   getProjectSubtitle,
@@ -51,8 +51,8 @@ const activeVersionLabel = computed(() => {
 })
 
 const progressPct = computed(() => {
-  const total = Number(props.project.total_lines || 0)
-  const done = Number(props.project.translated_lines || 0)
+  const total = getProjectTotalLines(props.project)
+  const done = getProjectTranslatedLines(props.project)
   if (!total) return props.project.hook_installed ? 100 : 0
   return Math.min(100, Math.round((done / total) * 100))
 })
@@ -119,7 +119,7 @@ function jumpTab(tab: WorkbenchTabKey) {
     <!-- 顶部氛围封面头图 -->
     <div class="kt-elevated relative h-40 shrink-0 overflow-hidden">
       <img
-        v-if="project.cover || project.has_cover"
+        v-if="(project.cover || project.has_cover) && app.canLoadCovers"
         :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
         :alt="project.name"
         class="kt-cover-media h-full w-full object-cover transition-all"

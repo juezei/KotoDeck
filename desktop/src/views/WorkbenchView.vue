@@ -11,7 +11,7 @@ import {
   Star,
   Unplug,
 } from 'lucide-vue-next'
-import type { ProjectSummary } from '@/api/client'
+import { getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import {
   formatInstallLabel,
   getProjectDisplayTitle,
@@ -61,7 +61,7 @@ const flattenedTabs = computed<{ key: WorkbenchTabKey; label: string; badge?: st
       { key: 'export', label: '存档、体检与维护' },
     ]
   }
-  const total = Number(props.project.total_lines || 0)
+  const total = getProjectTotalLines(props.project)
   return [
     { key: 'overview', label: '1. 概览与启动' },
     {

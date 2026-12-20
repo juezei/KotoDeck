@@ -288,6 +288,38 @@ def _find_main_exe(gdir: str) -> str:
         return ""
 
 
+_INSTALL_INSPECT_CACHE: dict[tuple[str, str], tuple[tuple, dict]] = {}
+_INSTALL_INSPECT_CACHE_MAX = 64
+
+
+def _stat_sig(path: str) -> tuple[int, int]:
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, 0)
+
+
+def _install_cache_sig(norm_dir: str, eng: str, main_exe: str) -> tuple:
+    parts: list[tuple[int, int]] = [_stat_sig(norm_dir), _stat_sig(main_exe) if main_exe else (0, 0)]
+    if eng == "unity":
+        parts.append(_stat_sig(os.path.join(norm_dir, "GameAssembly.dll")))
+        try:
+            for fn in os.listdir(norm_dir):
+                if fn.lower().endswith("_data"):
+                    dd = os.path.join(norm_dir, fn)
+                    parts.extend([_stat_sig(os.path.join(dd, "globalgamemanagers")), _stat_sig(os.path.join(dd, "data.unity3d"))])
+                    break
+        except OSError:
+            pass
+    elif eng == "renpy":
+        gdir = os.path.join(norm_dir, "game")
+        parts.extend([_stat_sig(gdir), _stat_sig(os.path.join(gdir, "options.rpy")), _stat_sig(os.path.join(gdir, "options.rpyc"))])
+    elif eng.startswith("rpgmaker") or eng == "tyrano":
+        parts.extend([_stat_sig(os.path.join(norm_dir, "package.json")), _stat_sig(os.path.join(norm_dir, "www", "data", "System.json")), _stat_sig(os.path.join(norm_dir, "data", "System.json"))])
+    return tuple(parts)
+
+
 def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
     """从代码/二进制与上级目录提取版本标识、真实编译日期与技术指纹。"""
     res = {"detected_version": "", "build_ts": 0, "build_date": "", "tech_badge": ""}
@@ -295,6 +327,12 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
         return res
     norm_dir = os.path.abspath(game_dir)
     eng = (engine or "").lower()
+    main_exe = _find_main_exe(norm_dir)
+    cache_key = (os.path.normcase(norm_dir), eng)
+    sig = _install_cache_sig(norm_dir, eng, main_exe)
+    cached = _INSTALL_INSPECT_CACHE.get(cache_key)
+    if cached and cached[0] == sig:
+        return dict(cached[1])
 
     # 1. 从自身与向上 2 层父目录名提取版本号（解决内层目录统一叫 GameName 的问题）
     cur = norm_dir
@@ -312,7 +350,6 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
         cur = parent
 
     badges: list[str] = []
-    main_exe = _find_main_exe(norm_dir)
     bin_ver = detect_binary_game_version(norm_dir, eng, main_exe=main_exe)
     if bin_ver:
         res["detected_version"] = bin_ver
@@ -391,6 +428,9 @@ def inspect_installation_details(game_dir: str, engine: str = "") -> dict:
     if res["build_ts"] > 0:
         res["build_date"] = datetime.datetime.fromtimestamp(res["build_ts"]).strftime("%Y-%m-%d")
     res["tech_badge"] = " · ".join(badges)
+    if len(_INSTALL_INSPECT_CACHE) >= _INSTALL_INSPECT_CACHE_MAX:
+        _INSTALL_INSPECT_CACHE.pop(next(iter(_INSTALL_INSPECT_CACHE)), None)
+    _INSTALL_INSPECT_CACHE[cache_key] = (sig, dict(res))
     return res
 
 

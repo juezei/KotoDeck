@@ -13,6 +13,43 @@ from .installations import ProjectInstallations, _make_install_id, compute_game_
 from .project_cache import ProjectCache, get_cache_lock
 
 
+_EXTRACTED_SRCS_CACHE: dict[
+    str, tuple[tuple[tuple[int, int], tuple[int, int]], tuple[str, ...], int, int]
+] = {}
+_EXTRACTED_SRCS_CACHE_MAX = 32
+_EXTRACTED_SRCS_CACHE_MIN_BYTES = 32768
+
+
+def _file_stat_sig(path: str) -> tuple[int, int]:
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, 0)
+
+
+def _load_extracted_summary(contexts_path: str, ui_path: str) -> tuple[tuple[str, ...], int, int]:
+    ctx_sig = _file_stat_sig(contexts_path)
+    ui_sig = _file_stat_sig(ui_path)
+    sig = (ctx_sig, ui_sig)
+    total_bytes = ctx_sig[1] + ui_sig[1]
+    key = os.path.normcase(os.path.abspath(contexts_path))
+    if total_bytes >= _EXTRACTED_SRCS_CACHE_MIN_BYTES:
+        cached = _EXTRACTED_SRCS_CACHE.get(key)
+        if cached and cached[0] == sig:
+            return cached[1], cached[2], cached[3]
+    dc = load_json(contexts_path, {"scenes": []})
+    ui = load_json(ui_path, {"items": []})
+    srcs = tuple(unique_source_texts(dc, ui))
+    scenes_cnt = len(dc.get("scenes", []))
+    ui_cnt = len(ui.get("items", []))
+    if total_bytes >= _EXTRACTED_SRCS_CACHE_MIN_BYTES:
+        if len(_EXTRACTED_SRCS_CACHE) >= _EXTRACTED_SRCS_CACHE_MAX:
+            _EXTRACTED_SRCS_CACHE.pop(next(iter(_EXTRACTED_SRCS_CACHE)), None)
+        _EXTRACTED_SRCS_CACHE[key] = (sig, srcs, scenes_cnt, ui_cnt)
+    return srcs, scenes_cnt, ui_cnt
+
+
 def make_project_id(game_dir):
     norm = os.path.abspath(game_dir)
     base = os.path.basename(norm.rstrip("\\/")) or "game"
@@ -101,9 +138,7 @@ class Project(ProjectInstallations, ProjectCache):
     def stats(self):
         m = self.meta
         cache_size = self.count_cache()
-        dc = load_json(self.contexts_path, {"scenes": []})
-        ui = load_json(self.ui_path, {"items": []})
-        srcs = unique_source_texts(dc, ui)
+        srcs, scenes_cnt, ui_cnt = _load_extracted_summary(self.contexts_path, self.ui_path)
         covered = self.count_cached_sources(srcs) if srcs else 0
         cov_path = self.cover_path()
         has_cov = bool(cov_path)
@@ -131,13 +166,15 @@ class Project(ProjectInstallations, ProjectCache):
             "fingerprint": m.get("fingerprint", ""),
             "hook_installed": m.get("hook_installed", False),
             "total_unique": len(srcs),
+            "total_lines": len(srcs),
             "translated": covered,
+            "translated_lines": covered,
             "missing": len(srcs) - covered,
             "cache_size": cache_size,
             "context_cache_size": self.cache_store.context_count(),
             "coverage_pct": round(covered / len(srcs) * 100, 2) if srcs else 0.0,
-            "scenes": len(dc.get("scenes", [])),
-            "ui_items": len(ui.get("items", [])),
+            "scenes": scenes_cnt,
+            "ui_items": ui_cnt,
             "failed": len(load_json(self.failed_path, {})),
             "google_fallback": len(load_json(self.google_path, {})),
             "tags": m.get("tags") if isinstance(m.get("tags"), list) else [],

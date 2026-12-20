@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Check, FolderSearch, Gamepad2, Loader2, Play, Star } from 'lucide-vue-next'
-import { getCoverUrl, type ProjectSummary } from '@/api/client'
+import { getCoverUrl, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import {
   fetchSmartCollections,
   translateLibraryTitles,
@@ -119,7 +119,7 @@ function formatHours(sec?: number): string {
 function getMountStatus(p: ProjectSummary): string {
   if (p.translation_mode === 'official_zh') return '官中'
   if (p.hook_installed) return '已挂载'
-  if ((p.translated_lines || 0) > 0) return '已翻译'
+  if (getProjectTranslatedLines(p) > 0) return '已翻译'
   return '未翻译'
 }
 
@@ -350,7 +350,7 @@ onMounted(() => {
               :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[4/3]'"
             >
               <img
-                v-if="proj.cover || proj.has_cover"
+                v-if="(proj.cover || proj.has_cover) && app.canLoadCovers"
                 :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)"
                 :alt="proj.name"
                 class="kt-cover-media h-full w-full object-cover transition-all"

@@ -8,39 +8,47 @@ import threading
 import time
 import urllib.parse
 
-from adapters import get_adapter
 from core.common import APP_VERSION, load_dotenv
-from core.project import Project
 from core.runtime.diagnostics import configure_rotating_logging
-from server.routes_health import handle_project_health_get, handle_project_health_post
-from server.routes_library import handle_library_get, handle_library_post
-from server.routes_live_ocr import handle_project_live_ocr_get, handle_project_live_ocr_post
-from server.routes_llm import handle_llm_get, handle_llm_post
-from server.routes_memory import handle_project_memory_get, handle_project_memory_post
-from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
-from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
-from server.routes_packs import handle_project_packs_get, handle_project_packs_post
-from server.routes_quality import (
-    handle_project_quality_get,
-    handle_project_quality_post,
-    handle_quality_get,
-)
-from server.routes_queue import handle_queue_get, handle_queue_post
-from server.routes_projects import (
-    handle_project_meta_get,
-    handle_project_meta_post,
-    handle_projects_collection_post,
-    handle_projects_get,
-)
-from server.routes_runtime import handle_runtime_get, handle_runtime_post
-from server.routes_saves import handle_saves_get, handle_saves_post
-from server.routes_system import handle_system_get, handle_system_post
-from server.routes_translate import handle_project_translate_get, handle_project_translate_post
 from server.settings_store import (
     SETTINGS_PATH,
     load_settings as _store_load_settings,
     save_settings as _store_save_settings,
 )
+
+_ROUTES_LOCK = threading.Lock()
+_ROUTES_CACHE = None
+
+
+def _import_routes():
+    """线程安全地延迟导入并缓存路由与适配器，使 HTTP 端口可先响应握手。"""
+    global _ROUTES_CACHE
+    if _ROUTES_CACHE is not None:
+        return _ROUTES_CACHE
+    with _ROUTES_LOCK:
+        if _ROUTES_CACHE is not None:
+            return _ROUTES_CACHE
+        from adapters import get_adapter
+        from core.project import Project
+        from server.routes_health import handle_project_health_get, handle_project_health_post
+        from server.routes_library import handle_library_get, handle_library_post
+        from server.routes_live_ocr import handle_project_live_ocr_get, handle_project_live_ocr_post
+        from server.routes_llm import handle_llm_get, handle_llm_post
+        from server.routes_memory import handle_project_memory_get, handle_project_memory_post
+        from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
+        from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
+        from server.routes_packs import handle_project_packs_get, handle_project_packs_post
+        from server.routes_projects import (
+            handle_project_meta_get, handle_project_meta_post, handle_projects_collection_post, handle_projects_get,
+        )
+        from server.routes_quality import handle_project_quality_get, handle_project_quality_post, handle_quality_get
+        from server.routes_queue import handle_queue_get, handle_queue_post
+        from server.routes_runtime import handle_runtime_get, handle_runtime_post
+        from server.routes_saves import handle_saves_get, handle_saves_post
+        from server.routes_system import handle_system_get, handle_system_post
+        from server.routes_translate import handle_project_translate_get, handle_project_translate_post
+        _ROUTES_CACHE = {k: v for k, v in locals().items() if not k.startswith("_")}
+        return _ROUTES_CACHE
 
 LIVE_LOCK = threading.Lock()
 LIVE_RECENT = {}      # project_id -> list[{"src": str, "dst": str, "ts": float}]
@@ -261,53 +269,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_handshake()
         if not self._check_auth(path, is_post=False):
             return
-        if handle_projects_get(self, path, qs):
+        rt = _import_routes()
+        if rt["handle_projects_get"](self, path, qs):
             return
-        if handle_library_get(self, path, qs):
+        if rt["handle_library_get"](self, path, qs):
             return
-        if handle_queue_get(self, path, qs):
+        if rt["handle_queue_get"](self, path, qs):
             return
-        if handle_system_get(self, path, qs, on_ping_fn=_touch_ping, load_settings_fn=_load_settings):
+        if rt["handle_system_get"](self, path, qs, on_ping_fn=_touch_ping, load_settings_fn=_load_settings):
             return
-        if handle_runtime_get(self, path, qs, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_overrides=LIVE_OVERRIDES):
+        if rt["handle_runtime_get"](self, path, qs, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_overrides=LIVE_OVERRIDES):
             return
-        if handle_llm_get(self, path, qs, load_settings_fn=_load_settings):
+        if rt["handle_llm_get"](self, path, qs, load_settings_fn=_load_settings):
             return
-        if handle_quality_get(self, path, qs):
+        if rt["handle_quality_get"](self, path, qs):
             return
-        if handle_saves_get(self, path, qs, load_settings_fn=_load_settings):
+        if rt["handle_saves_get"](self, path, qs, load_settings_fn=_load_settings):
             return
 
         parts = [p for p in path.split("/") if p]
         if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
             pid = urllib.parse.unquote(parts[2])
             try:
-                proj = Project(pid)
+                proj = rt["Project"](pid)
             except ValueError as e:
                 return self._send_json(400, {"error": str(e)})
             sub = urllib.parse.unquote(parts[3])
-            if handle_project_meta_get(self, proj, sub, qs):
+            if rt["handle_project_meta_get"](self, proj, sub, qs):
                 return
-            if handle_project_name_locks_get(self, proj, sub, qs):
+            if rt["handle_project_name_locks_get"](self, proj, sub, qs):
                 return
-            if handle_project_packs_get(self, proj, sub, qs):
+            if rt["handle_project_packs_get"](self, proj, sub, qs):
                 return
-            if handle_project_quality_get(self, proj, sub, qs):
+            if rt["handle_project_quality_get"](self, proj, sub, qs):
                 return
-            if handle_project_memory_get(self, proj, sub, qs):
+            if rt["handle_project_memory_get"](self, proj, sub, qs):
                 return
-            if handle_project_health_get(self, proj, sub, qs, load_settings_fn=_load_settings):
+            if rt["handle_project_health_get"](self, proj, sub, qs, load_settings_fn=_load_settings):
                 return
-            if handle_project_translate_get(
+            if rt["handle_project_translate_get"](
                 self, proj, sub, qs,
                 load_settings_fn=_load_settings,
                 live_lock=LIVE_LOCK,
                 live_recent=LIVE_RECENT,
             ):
                 return
-            if handle_project_ocr_get(self, proj, sub, qs):
+            if rt["handle_project_ocr_get"](self, proj, sub, qs):
                 return
-            if handle_project_live_ocr_get(self, proj, sub, qs):
+            if rt["handle_project_live_ocr_get"](self, proj, sub, qs):
                 return
 
         self._send_json(404, {"error": "not found"})
@@ -318,54 +327,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         try:
             body = self._read_json()
-            if handle_ocr_post(self, path, body, load_settings_fn=_load_settings):
+            rt = _import_routes()
+            if rt["handle_ocr_post"](self, path, body, load_settings_fn=_load_settings):
                 return
-            if handle_runtime_post(self, path, body, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_recent=LIVE_RECENT):
+            if rt["handle_runtime_post"](self, path, body, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_recent=LIVE_RECENT):
                 return
-            if handle_llm_post(self, path, body, load_settings_fn=_load_settings, save_settings_fn=_save_settings):
+            if rt["handle_llm_post"](self, path, body, load_settings_fn=_load_settings, save_settings_fn=_save_settings):
                 return
-            if handle_system_post(self, path, body, load_settings_fn=_load_settings):
+            if rt["handle_system_post"](self, path, body, load_settings_fn=_load_settings):
                 return
-            if handle_saves_post(self, path, body, load_settings_fn=_load_settings):
+            if rt["handle_saves_post"](self, path, body, load_settings_fn=_load_settings):
                 return
-            if handle_projects_collection_post(self, path, body, save_settings_fn=_save_settings):
+            if rt["handle_projects_collection_post"](self, path, body, save_settings_fn=_save_settings):
                 return
-            if handle_library_post(self, path, body, load_settings_fn=_load_settings):
+            if rt["handle_library_post"](self, path, body, load_settings_fn=_load_settings):
                 return
-            if handle_queue_post(self, path, body, load_settings_fn=_load_settings):
+            if rt["handle_queue_post"](self, path, body, load_settings_fn=_load_settings):
                 return
 
             parts = [p for p in path.split("/") if p]
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
                 pid = urllib.parse.unquote(parts[2])
-                proj, action = Project(pid), urllib.parse.unquote(parts[3])
-                ad = get_adapter(proj.meta.get("engine", "renpy"))
+                proj, action = rt["Project"](pid), urllib.parse.unquote(parts[3])
+                ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
                 gdir = proj.meta.get("game_dir", "")
-                if handle_project_meta_post(
+                if rt["handle_project_meta_post"](
                     self, proj, ad, gdir, action, body,
                     load_settings_fn=_load_settings,
                     save_settings_fn=_save_settings,
                 ):
                     return
-                if handle_project_ocr_post(self, proj, gdir, action, body, load_settings_fn=_load_settings):
+                if rt["handle_project_ocr_post"](self, proj, gdir, action, body, load_settings_fn=_load_settings):
                     return
-                if handle_project_live_ocr_post(self, proj, action, body, load_settings_fn=_load_settings):
+                if rt["handle_project_live_ocr_post"](self, proj, action, body, load_settings_fn=_load_settings):
                     return
-                if handle_project_name_locks_post(self, proj, action, body, load_settings_fn=_load_settings):
+                if rt["handle_project_name_locks_post"](self, proj, action, body, load_settings_fn=_load_settings):
                     return
-                if handle_project_packs_post(self, proj, action, body):
+                if rt["handle_project_packs_post"](self, proj, action, body):
                     return
-                if handle_project_quality_post(self, proj, action, body, load_settings_fn=_load_settings):
+                if rt["handle_project_quality_post"](self, proj, action, body, load_settings_fn=_load_settings):
                     return
-                if handle_project_memory_post(self, proj, action, body):
+                if rt["handle_project_memory_post"](self, proj, action, body):
                     return
-                if handle_project_health_post(
+                if rt["handle_project_health_post"](
                     self, proj, action, body,
                     load_settings_fn=_load_settings,
                     save_settings_fn=_save_settings,
                 ):
                     return
-                if handle_project_translate_post(
+                if rt["handle_project_translate_post"](
                     self, proj, ad, gdir, action, body,
                     load_settings_fn=_load_settings,
                     live_lock=LIVE_LOCK,
@@ -389,6 +399,7 @@ def run_server(host="127.0.0.1", port=8765):
     connect_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     os.environ["NEXTTRANS_SERVER_URL"] = f"http://{connect_host}:{port}"
     srv = http.server.ThreadingHTTPServer((host, port), Handler)
+    threading.Thread(target=_import_routes, daemon=True).start()
     print(f"KotoDeck API 服务已启动：http://{host}:{port} （按 Ctrl+C 停止）")
     try:
         srv.serve_forever()

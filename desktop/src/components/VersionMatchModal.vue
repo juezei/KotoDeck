@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { FolderSync, Gamepad2, GitMerge, Loader2, PlusCircle, X } from 'lucide-vue-next'
-import { getCoverUrl, type ProjectSummary } from '@/api/client'
+import { getCoverUrl, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import { getProjectDisplayTitle, getProjectSubtitle, openProject } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -88,7 +88,7 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
           <div class="flex items-center gap-3.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
             <div class="h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200 dark:border-white/10 dark:bg-zinc-800">
               <img
-                v-if="context.matchedProject.cover || context.matchedProject.has_cover"
+                v-if="(context.matchedProject.cover || context.matchedProject.has_cover) && app.canLoadCovers"
                 :src="getCoverUrl(context.matchedProject.id, `${context.matchedProject.updated_at || 0}_${app.coverRev}`)"
                 :alt="context.matchedProject.name"
                 class="h-full w-full object-cover"
@@ -117,7 +117,7 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
               </p>
               <p class="font-mono text-[11px] text-zinc-500">
                 时长 {{ formatHours(context.matchedProject.play_seconds) }} ·
-                已译 {{ context.matchedProject.translated_lines || context.matchedProject.cache_size || 0 }} 句
+                已译 {{ getProjectTranslatedLines(context.matchedProject) || context.matchedProject.cache_size || 0 }} 句
               </p>
               <p class="truncate font-mono text-[11px] text-zinc-400" :title="context.matchedProject.game_dir">
                 现有路径：{{ context.matchedProject.game_dir }}

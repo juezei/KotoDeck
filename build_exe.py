@@ -42,6 +42,7 @@ def build_sidecar(console: bool = False) -> str:
         "--noconfirm",
         "--clean",
         "--onefile",
+        "--noupx",
         "--name", "kotodeck-server",
         "--console" if console else "--windowed",
     ]
