@@ -20,21 +20,6 @@
         "minHeight": 640,
         "decorations": false,
         "center": true
-      },
-      {
-        "label": "overlay",
-        "title": "KotoDeck 局内悬浮窗",
-        "url": "index.html?mode=overlay",
-        "width": 440,
-        "height": 560,
-        "minWidth": 340,
-        "minHeight": 360,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "visible": false,
-        "skipTaskbar": true,
-        "shadow": false
       }
     ],
     "security": {

@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_shell::process::CommandChild;
 #[cfg(not(debug_assertions))]
@@ -17,15 +17,42 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) {
+fn ensure_overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(win) = app.get_webview_window("overlay") {
+        return Some(win);
+    }
+    WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html?mode=overlay".into()))
+        .title("KotoDeck 局内悬浮窗")
+        .inner_size(440.0, 560.0)
+        .min_inner_size(340.0, 360.0)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .visible(false)
+        .skip_taskbar(true)
+        .shadow(false)
+        .build()
+        .ok()
+}
+
+fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) {
+    let existed = app.get_webview_window("overlay").is_some();
+    if let Some(win) = ensure_overlay_window(app) {
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_always_on_top(true);
         let _ = win.set_focus();
     }
     if trigger_ocr {
-        let _ = app.emit("kotodeck://trigger-ocr", ());
+        if existed {
+            let _ = app.emit("kotodeck://trigger-ocr", ());
+        } else {
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                let _ = handle.emit("kotodeck://trigger-ocr", ());
+            });
+        }
     }
 }
 
@@ -47,15 +74,13 @@ fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
 #[tauri::command]
 fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window("overlay") {
-        let visible = win.is_visible().unwrap_or(false);
-        if visible {
+        if win.is_visible().unwrap_or(false) {
             let _ = win.hide();
             return Ok(false);
         }
-        open_overlay_window(&app, false);
-        return Ok(true);
     }
-    Err("未找到悬浮窗实例".into())
+    open_overlay_window(&app, false);
+    Ok(true)
 }
 
 #[tauri::command]
