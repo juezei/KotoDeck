@@ -55,6 +55,11 @@
     ],
     "resources": {
       "binaries/_internal/": "_internal/"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
     }
   }
 }
