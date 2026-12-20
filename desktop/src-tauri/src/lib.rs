@@ -100,6 +100,11 @@ fn register_ocr_hotkey(app: AppHandle, shortcut: String) -> Result<(), String> {
     bind_ocr_shortcut(&app, &shortcut)
 }
 
+#[tauri::command]
+fn show_main_window_ready(app: AppHandle) {
+    show_main_window(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -112,6 +117,7 @@ pub fn run() {
             show_overlay,
             hide_overlay,
             register_ocr_hotkey,
+            show_main_window_ready,
         ])
         .setup(|app| {
             // 1. Release 模式自动拉起打包好的 Python Sidecar；
@@ -190,6 +196,17 @@ pub fn run() {
                     }
                 });
             }
+
+            // 兜底：若前端首帧异常未能主动唤醒窗口，2.5 秒后仍确保主窗口可见
+            let fallback_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                if let Some(win) = fallback_handle.get_webview_window("main") {
+                    if !win.is_visible().unwrap_or(true) {
+                        let _ = win.show();
+                    }
+                }
+            });
 
             Ok(())
         })
