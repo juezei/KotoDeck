@@ -63,6 +63,17 @@ jobs:
             exit 1
           }
           Write-Host "Verified Sidecar binary: $sidecar ($size bytes)"
+          $internalDir = "desktop/src-tauri/binaries/_internal"
+          if (-not (Test-Path -LiteralPath $internalDir -PathType Container)) {
+            Write-Error "Missing Sidecar _internal directory: $internalDir"
+            exit 1
+          }
+          $internalFiles = @(Get-ChildItem -LiteralPath $internalDir -Recurse -File)
+          if ($internalFiles.Count -le 0) {
+            Write-Error "Empty Sidecar _internal directory: $internalDir"
+            exit 1
+          }
+          Write-Host "Verified Sidecar _internal directory: $internalDir ($($internalFiles.Count) files)"
 
       - name: Install desktop frontend dependencies
         shell: pwsh

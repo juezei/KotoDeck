@@ -24,4 +24,5 @@ desktop/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/binaries/*.exe
+desktop/src-tauri/binaries/_internal/
 kotodeck-server.spec

@@ -276,6 +276,10 @@ if ($Full) {
     # 7. Tauri Rust shell check (cargo check) with safe placeholder management
     $createdBinariesDir = $false
     $createdPlaceholder = $false
+    $internalDir = Join-Path $binariesDir '_internal'
+    $internalPlaceholder = Join-Path $internalDir '.placeholder'
+    $createdInternalDir = $false
+    $createdInternalPlaceholder = $false
 
     if (Test-Path -LiteralPath $sidecarPath) {
         $existingSize = (Get-Item -LiteralPath $sidecarPath).Length
@@ -292,6 +296,27 @@ if ($Full) {
         Write-Host "[INFO] Created temporary placeholder sidecar for cargo check: $sidecarPath" -ForegroundColor DarkGray
     }
 
+    if (Test-Path -LiteralPath $internalDir) {
+        $hasInternalFiles = @(Get-ChildItem -LiteralPath $internalDir -Recurse -File -Force -ErrorAction SilentlyContinue).Count -gt 0
+        if ($hasInternalFiles) {
+            Write-Host "[INFO] Preserving existing sidecar _internal directory: $internalDir" -ForegroundColor DarkGray
+        } else {
+            New-Item -ItemType File -Force -Path $internalPlaceholder | Out-Null
+            $createdInternalPlaceholder = $true
+            Write-Host "[INFO] Created temporary placeholder file in empty _internal dir: $internalPlaceholder" -ForegroundColor DarkGray
+        }
+    } else {
+        if (-not (Test-Path -LiteralPath $binariesDir)) {
+            New-Item -ItemType Directory -Force -Path $binariesDir | Out-Null
+            $createdBinariesDir = $true
+        }
+        New-Item -ItemType Directory -Force -Path $internalDir | Out-Null
+        $createdInternalDir = $true
+        New-Item -ItemType File -Force -Path $internalPlaceholder | Out-Null
+        $createdInternalPlaceholder = $true
+        Write-Host "[INFO] Created temporary placeholder _internal dir for cargo check: $internalDir" -ForegroundColor DarkGray
+    }
+
     try {
         Invoke-CheckStep `
             -Name 'Check Tauri Rust shell (cargo check)' `
@@ -300,6 +325,17 @@ if ($Full) {
             -Arguments @('check', '--locked') `
             -DisplayCommand 'cargo check --locked'
     } finally {
+        if ($createdInternalPlaceholder -and (Test-Path -LiteralPath $internalPlaceholder)) {
+            Remove-Item -LiteralPath $internalPlaceholder -Force
+            Write-Host "[INFO] Cleaned up temporary _internal placeholder: $internalPlaceholder" -ForegroundColor DarkGray
+        }
+        if ($createdInternalDir -and (Test-Path -LiteralPath $internalDir)) {
+            $remInternal = @(Get-ChildItem -LiteralPath $internalDir -Force -ErrorAction SilentlyContinue)
+            if ($remInternal.Count -eq 0) {
+                Remove-Item -LiteralPath $internalDir -Force
+                Write-Host "[INFO] Cleaned up temporary _internal directory: $internalDir" -ForegroundColor DarkGray
+            }
+        }
         if ($createdPlaceholder -and (Test-Path -LiteralPath $sidecarPath)) {
             Remove-Item -LiteralPath $sidecarPath -Force
             Write-Host "[INFO] Cleaned up temporary placeholder sidecar: $sidecarPath" -ForegroundColor DarkGray

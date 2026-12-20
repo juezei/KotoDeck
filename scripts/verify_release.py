@@ -220,7 +220,7 @@ def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> 
 def verify_installer_or_upgrade_flow(installer_path=None, previous_path=None, previous_version='', *, simulate=False):
     from core.common import APP_VERSION
     from core.runtime.updater import is_newer
-    from scripts.installed_app import APP, SERVER, UNINSTALL, check_layout, verify_desktop, wait_until
+    from scripts.installed_app import APP, INTERNAL_DIR, SERVER, UNINSTALL, check_layout, verify_desktop, wait_until
 
     with tempfile.TemporaryDirectory(prefix="kotodeck_rel_install_") as tmp:
         sandbox = Path(tmp) / "KotoDeckApp"
@@ -245,7 +245,7 @@ def verify_installer_or_upgrade_flow(installer_path=None, previous_path=None, pr
             _assert_user_data_preserved(sandbox, expected)
             verify_desktop(sandbox, APP_VERSION, is_port_open, terminate_process_tree)
             subprocess.run([str(sandbox / UNINSTALL), '/S', f'_?={sandbox}'], check=True, timeout=120)
-            wait_until(lambda: not any((sandbox / name).exists() for name in (APP, SERVER)),
+            wait_until(lambda: not any((sandbox / name).exists() for name in (APP, SERVER, INTERNAL_DIR)),
                        'Uninstall left desktop or Sidecar binaries', 10)
             _assert_user_data_preserved(sandbox, expected)
             return {'status': 'passed', 'mode': 'real_nsis_installer', 'from': old,

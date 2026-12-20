@@ -10,6 +10,7 @@ import urllib.request
 
 APP = 'kotodeck-desktop.exe'
 SERVER = 'kotodeck-server.exe'
+INTERNAL_DIR = '_internal'
 UNINSTALL = 'uninstall.exe'
 
 

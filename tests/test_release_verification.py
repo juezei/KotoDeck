@@ -75,6 +75,41 @@ class TestReleaseVerification(unittest.TestCase):
                 self.assertEqual(versions, ['0.9.5', APP_VERSION])
                 desktop.assert_called_once()
 
+    @unittest.skipUnless(sys.platform == 'win32', 'NSIS gate runs on Windows')
+    def test_uninstall_leaving_internal_dir_fails(self):
+        from core.common import APP_VERSION
+        from scripts import installed_app as app
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp) / 'old.exe', Path(tmp) / 'new.exe'
+            old.write_text('0.9.5')
+            new.write_text(APP_VERSION)
+
+            def fake_run(cmd, **kwargs):
+                if len(cmd) >= 3 and cmd[1] == '/S' and cmd[2].startswith('/D='):
+                    folder = Path(cmd[2][3:])
+                    version = Path(cmd[0]).read_text()
+                    for name in (app.APP, app.SERVER, app.UNINSTALL):
+                        (folder / name).write_text(version)
+                    internal = folder / app.INTERNAL_DIR
+                    internal.mkdir(exist_ok=True)
+                    (internal / 'python313.dll').write_bytes(b'dll')
+                elif len(cmd) >= 3 and cmd[1] == '/S' and cmd[2].startswith('_?='):
+                    folder = Path(cmd[2][3:])
+                    for name in (app.APP, app.SERVER):
+                        p = folder / name
+                        if p.exists():
+                            p.unlink()
+                    # Intentionally leave _internal/python313.dll behind.
+
+            wait = app.wait_until
+            with mock.patch.object(app.subprocess, 'run', side_effect=fake_run), \
+                 mock.patch.object(app.subprocess, 'check_output', side_effect=lambda *a, **kw: Path(kw['env']['KOTO_CHECK_EXE']).read_text()), \
+                 mock.patch.object(app, 'verify_desktop') as desktop, \
+                 mock.patch.object(app, 'wait_until', side_effect=lambda check, msg, _: wait(check, msg, 0)):
+                with self.assertRaisesRegex(RuntimeError, 'Uninstall left'):
+                    verify_release.verify_installer_or_upgrade_flow(new, old, 'v0.9.5')
+                desktop.assert_called_once()
+
     def test_failure_preserves_diagnostic_report_and_blocks_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             rep_dir = Path(tmp) / "diag"

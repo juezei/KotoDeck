@@ -41,7 +41,8 @@ def build_sidecar(console: bool = False) -> str:
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        "--onedir",
+        "--contents-directory", "_internal",
         "--noupx",
         "--name", "kotodeck-server",
         "--console" if console else "--windowed",
@@ -61,16 +62,32 @@ def build_sidecar(console: bool = False) -> str:
     subprocess.run(cmd, cwd=ROOT, check=True)
 
     ext = ".exe" if os.name == "nt" else ""
-    built_bin = os.path.join(ROOT, "dist", f"kotodeck-server{ext}")
+    built_dir = os.path.join(ROOT, "dist", "kotodeck-server")
+    built_bin = os.path.join(built_dir, f"kotodeck-server{ext}")
+    built_internal = os.path.join(built_dir, "_internal")
     if not os.path.isfile(built_bin):
         raise FileNotFoundError(f"未找到打包产物：{built_bin}")
+    if not os.path.isdir(built_internal):
+        raise FileNotFoundError(f"未找到 --onedir 依赖目录：{built_internal}")
 
     os.makedirs(BINARIES_DIR, exist_ok=True)
     triple = detect_target_triple()
     target_bin = os.path.join(BINARIES_DIR, f"kotodeck-server-{triple}{ext}")
+    target_internal = os.path.join(BINARIES_DIR, "_internal")
     shutil.copy2(built_bin, target_bin)
-    mb = os.path.getsize(target_bin) / (1024 * 1024)
-    print(f"Sidecar 已就位：{target_bin} ({mb:.1f} MB)")
+    if os.path.exists(target_internal):
+        shutil.rmtree(target_internal)
+    shutil.copytree(built_internal, target_internal)
+
+    total_bytes = os.path.getsize(target_bin)
+    file_count = 1
+    for dirpath, _, filenames in os.walk(target_internal):
+        for fn in filenames:
+            fp = os.path.join(dirpath, fn)
+            total_bytes += os.path.getsize(fp)
+            file_count += 1
+    mb = total_bytes / (1024 * 1024)
+    print(f"Sidecar (--onedir) 已就位：{target_bin} + _internal/ ({file_count} files, {mb:.1f} MB)")
     return target_bin
 
 

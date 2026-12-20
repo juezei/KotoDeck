@@ -270,7 +270,7 @@ test('Tauri 桌面端启动在 backendReady 前阻止封面提前裂图，就绪
       token: 'tok',
     })
     vi.spyOn(systemApi, 'fetchSettings').mockResolvedValue({ settings: {} as systemApi.AppSettings })
-    vi.spyOn(clientApi, 'fetchProjects').mockResolvedValue({ projects: [] })
+    vi.spyOn(projectsApi, 'fetchProjects').mockResolvedValue({ projects: [] })
     vi.spyOn(projectsApi, 'fetchRunningGames').mockResolvedValue({ running: [] })
     vi.spyOn(projectsApi, 'fetchTasks').mockResolvedValue({ tasks: [] })
 
