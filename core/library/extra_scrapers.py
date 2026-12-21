@@ -147,10 +147,8 @@ def _build_https_url(host: str, path: str, query: str = "") -> str:
 
 
 def _http_get_text_retry(url: str, timeout: float = 6.0, max_bytes: int = 256 * 1024, headers: dict | None = None) -> str:
-    """带瞬时 SSL/网络重试的 HTML 抓取辅助函数。"""
-    import http.client
-    import time
-    import urllib.error
+    """带按域名并发限流、直连 Keep-Alive 连接池复用与瞬时重试的 HTML 抓取辅助函数。"""
+    from core.library.http_client import urlopen_read_with_retry
 
     hdrs = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -160,20 +158,8 @@ def _http_get_text_retry(url: str, timeout: float = 6.0, max_bytes: int = 256 * 
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs, method="GET")
-    last_err = None
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.read(max_bytes).decode("utf-8", errors="replace")
-        except urllib.error.HTTPError as e:
-            if 400 <= getattr(e, "code", 0) < 500 and e.code != 429:
-                raise
-            last_err = e
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
-            last_err = e
-        if attempt < 2:
-            time.sleep(0.3 * (attempt + 1))
-    raise last_err or RuntimeError("HTTP 抓取失败")
+    raw, _, _ = urlopen_read_with_retry(req, timeout=timeout, retries=2, max_bytes=max_bytes)
+    return raw.decode("utf-8", errors="replace")
 
 
 def scrape_itchio(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:

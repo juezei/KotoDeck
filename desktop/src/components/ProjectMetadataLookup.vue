@@ -33,7 +33,7 @@ const applyingKey = ref('')
 const results = ref<MetadataCandidate[]>([])
 const errors = ref<Record<string, string>>({})
 const hasSearched = ref(false)
-const enableExperimentalBing = ref(false)
+const enableExperimentalBing = ref(true)
 
 const sourceOptions = [
   { key: 'ymgal', label: '月幕', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
@@ -48,11 +48,6 @@ const sourceOptions = [
 
 function toggleExperimentalBing() {
   enableExperimentalBing.value = !enableExperimentalBing.value
-  if (enableExperimentalBing.value) {
-    if (!selectedSources.value.includes('bing_img')) selectedSources.value = [...selectedSources.value, 'bing_img']
-  } else {
-    selectedSources.value = selectedSources.value.filter((x) => x !== 'bing_img')
-  }
 }
 
 function toggleSource(key: string) {
@@ -88,13 +83,34 @@ async function handleSearch() {
   searching.value = true
   hasSearched.value = true
   try {
+    const primarySources = selectedSources.value.filter((x) => x !== 'bing_img')
     const res = await searchProjectMetadata(props.project.id, {
       query: query.value.trim(),
       rj_code: rjCode.value.trim(),
-      sources: selectedSources.value,
+      sources: primarySources.length ? primarySources : ['local', 'ymgal', 'bangumi'],
     })
-    results.value = res.results || []
-    errors.value = res.errors || {}
+    let mergedResults = res.results || []
+    let mergedErrors: Record<string, string> = { ...(res.errors || {}) }
+    const hasBestMatch = mergedResults.some((item) => item.relation === 'same')
+    if (!hasBestMatch && enableExperimentalBing.value && query.value.trim()) {
+      try {
+        const bingRes = await searchProjectMetadata(props.project.id, {
+          query: query.value.trim(),
+          rj_code: '',
+          sources: ['bing_img'],
+        })
+        if (bingRes.results?.length) {
+          mergedResults = [...mergedResults, ...bingRes.results]
+        }
+        if (bingRes.errors) {
+          mergedErrors = { ...mergedErrors, ...bingRes.errors }
+        }
+      } catch (bingErr) {
+        mergedErrors.bing_img = bingErr instanceof Error ? bingErr.message : 'Bing 搜图兜底失败'
+      }
+    }
+    results.value = mergedResults
+    errors.value = mergedErrors
     if (results.value.length === 0) {
       toast.info('未找到匹配候选，可尝试调整关键词或输入 RJ 号')
     }
@@ -134,13 +150,13 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
 </script>
 
 <template>
-  <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">
+  <section class="kt-border space-y-3 border-t pt-5">
     <div>
-      <h4 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
-        <Globe class="h-3.5 w-3.5 text-indigo-500" />
+      <h4 class="kt-text-sec flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider">
+        <Globe class="h-3.5 w-3.5 text-[var(--accent)]" />
         <span>多源元数据刮削（月幕 / Bangumi / Steam / DLsite / VNDB / Booth / itch.io）</span>
       </h4>
-      <p class="mt-0.5 text-xs text-zinc-400">
+      <p class="kt-text-muted mt-0.5 text-xs">
         一键搜寻中文译名、原名、社团与高清封面，应用后自动沉淀进本地名称库
       </p>
     </div>
@@ -150,20 +166,20 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
         v-model="query"
         type="text"
         placeholder="输入游戏原名或中文名..."
-        class="min-w-[160px] flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+        class="kt-border min-w-[160px] flex-1 rounded-lg border bg-transparent px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         @keydown.enter.prevent="handleSearch"
       />
       <input
         v-model="rjCode"
         type="text"
         placeholder="RJ号（可选）"
-        class="w-32 rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 font-mono text-xs uppercase outline-none focus:border-indigo-500 dark:border-white/10"
+        class="kt-border w-32 rounded-lg border bg-transparent px-2.5 py-1.5 font-mono text-xs uppercase outline-none focus:border-[var(--accent)]"
         @keydown.enter.prevent="handleSearch"
       />
       <button
         type="button"
         :disabled="searching"
-        class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+        class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
         @click="handleSearch"
       >
         <Loader2 v-if="searching" class="h-3.5 w-3.5 animate-spin" />
@@ -180,24 +196,24 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
         class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors"
         :class="
           selectedSources.includes(s.key)
-            ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
-            : 'border-zinc-200 text-zinc-400 hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5'
+            ? 'border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]'
+            : 'kt-border kt-text-muted hover:bg-[var(--bg-hover)]'
         "
         @click="toggleSource(s.key)"
       >
         <span>{{ s.label }}</span>
         <span class="rounded px-1 text-[10px] font-medium" :class="s.tagClass">{{ s.tag }}</span>
       </button>
-      <label class="inline-flex cursor-pointer items-center gap-1 pl-1 text-[11px] text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+      <label class="kt-text-muted inline-flex cursor-pointer items-center gap-1 pl-1 text-[11px] hover:text-[var(--text-secondary)]">
         <input
           type="checkbox"
           :checked="enableExperimentalBing"
-          class="accent-indigo-600"
+          class="accent-[var(--accent)]"
           @change="toggleExperimentalBing"
         />
-        <span>实验性：Bing 搜图</span>
+        <span>Bing 搜图兜底（无最佳匹配时自动触发）</span>
       </label>
-      <span v-if="Object.keys(errors).length > 0" class="ml-auto text-[11px] text-amber-500">
+      <span v-if="Object.keys(errors).length > 0" class="ml-auto text-[11px] text-[var(--amber)]">
         部分数据源请求超时/失败（{{ Object.keys(errors).join(', ') }}）
       </span>
     </div>

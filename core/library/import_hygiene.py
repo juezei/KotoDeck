@@ -312,7 +312,7 @@ def inspect_cover_quality(source: str | bytes) -> dict:
             if w <= 0 or h <= 0:
                 return {**default, "usable": False, "reason": "invalid_size"}
             ratio = w / h
-            if w < 96 or h < 96 or ratio > 3.0 or ratio < 0.4:
+            if w < 96 or h < 96 or ratio > 2.5 or ratio < 0.4:
                 return {"usable": False, "is_icon": False, "width": w, "height": h, "reason": "bad_aspect_or_tiny"}
             rgba = im.convert("RGBA")
             if max(w, h) > 256:
@@ -371,3 +371,29 @@ def purge_deleted_project(proj, *, projects_dir: str | None = None) -> dict:
     except Exception:
         pass
     return {"deleted": proj.id, "catalog_removed": cat_removed, "library_empty": not has_valid}
+
+
+def unwrap_single_game_dir(game_dir: str, max_depth: int = 3) -> str:
+    """若用户选中的是外层套娃解压目录（如 Game/Game/Game.exe），自动向下解包至实际游戏根目录。"""
+    from adapters import detect_adapter
+
+    cur = os.path.abspath(game_dir)
+    if not os.path.isdir(cur):
+        return cur
+    if detect_adapter(cur) is not None or detect_generic_game_signature(cur) or find_best_game_exe(cur):
+        return cur
+    skip_names = {"__macosx", ".git", ".vscode", "logs", "save", "saves"}
+    for _ in range(max_depth):
+        subdirs = [
+            os.path.join(cur, fn)
+            for fn in _list_dir_safe(cur)
+            if not fn.startswith(".")
+            and fn.lower() not in skip_names
+            and os.path.isdir(os.path.join(cur, fn))
+        ]
+        if len(subdirs) != 1:
+            break
+        cur = subdirs[0]
+        if detect_adapter(cur) is not None or detect_generic_game_signature(cur) or find_best_game_exe(cur):
+            return cur
+    return os.path.abspath(game_dir)

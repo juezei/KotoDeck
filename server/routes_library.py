@@ -45,7 +45,121 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
     return False
 
 
-def handle_library_post(handler, path: str, body, *, load_settings_fn=None) -> bool:
+def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save_settings_fn=None) -> bool:
+    if path == "/api/library/batch-open":
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from core.identity import match_existing_project
+        from core.project import open_or_create_project
+        from server.project_helpers import (
+            ensure_auto_cover as _ensure_auto_cover,
+            resolve_game_open_target as _resolve_game_open_target,
+        )
+
+        raw_items = body.get("items") if isinstance(body.get("items"), list) else []
+        auto_group = bool(body.get("auto_group_versions", True))
+        default_allow_generic = bool(body.get("allow_generic", True))
+        existing = list_project_objects()
+        by_id = {p.id: p for p in existing}
+        existing_by_dir: dict[str, Project] = {}
+        for p in existing:
+            for d in [p.meta.get("game_dir")] + [i.get("game_dir") for i in (p.get_installations() or []) if isinstance(i, dict)]:
+                if d:
+                    existing_by_dir[os.path.normcase(os.path.abspath(str(d)))] = p
+
+        seen_dirs: set[str] = set()
+        cover_jobs: list[tuple[Project, str]] = []
+        touched_ids: list[str] = []
+        imported = merged = skipped = 0
+        errors: list[dict] = []
+        last_pid = ""
+
+        for raw_item in raw_items:
+            if not isinstance(raw_item, dict):
+                continue
+            raw_path = str(raw_item.get("game_dir") or raw_item.get("path") or "").strip().strip('"')
+            if not raw_path:
+                continue
+            item_allow_gen = bool(raw_item.get("allow_generic", default_allow_generic))
+            gdir, exe_path, ad, err_msg = _resolve_game_open_target(
+                raw_path,
+                str(raw_item.get("engine") or ""),
+                allow_generic=item_allow_gen,
+            )
+            if err_msg or not ad:
+                errors.append({"game_dir": raw_path, "error": err_msg or "未识别出支持的游戏引擎"})
+                continue
+            norm_dir = os.path.normcase(os.path.abspath(gdir))
+            if norm_dir in seen_dirs:
+                continue
+            seen_dirs.add(norm_dir)
+            if norm_dir in existing_by_dir:
+                ex_proj = existing_by_dir[norm_dir]
+                if not ex_proj.cover_path():
+                    cover_jobs.append((ex_proj, gdir))
+                skipped += 1
+                last_pid = ex_proj.id
+                continue
+
+            attach_id = str(raw_item.get("attach_to_project_id") or "").strip()
+            force_new = bool(raw_item.get("force_new", not auto_group))
+            target_proj = by_id.get(attach_id) if (auto_group and attach_id) else None
+            if not target_proj and auto_group and not force_new:
+                m = match_existing_project(gdir, ad.name, existing)
+                if m["matched"] and m["match_type"] != "exact_dir":
+                    target_proj = m["project"]
+            try:
+                if target_proj is not None:
+                    target_proj.add_or_update_installation(gdir, exe_path=exe_path, engine=ad.name, activate=True)
+                    existing_by_dir[norm_dir] = target_proj
+                    cover_jobs.append((target_proj, gdir))
+                    if target_proj.id not in touched_ids:
+                        touched_ids.append(target_proj.id)
+                    merged += 1
+                    last_pid = target_proj.id
+                else:
+                    proj = open_or_create_project(gdir, ad.name, exe_path=exe_path)
+                    if proj.id not in by_id:
+                        existing.append(proj)
+                        by_id[proj.id] = proj
+                    existing_by_dir[norm_dir] = proj
+                    cover_jobs.append((proj, gdir))
+                    if proj.id not in touched_ids:
+                        touched_ids.append(proj.id)
+                    imported += 1
+                    last_pid = proj.id
+            except Exception as e:
+                errors.append({"game_dir": gdir, "error": str(e)})
+
+        if cover_jobs:
+            # 同一项目只提一次本地封面，避免并发写同一 project.json
+            unique_jobs: dict[str, tuple[Project, str]] = {}
+            for proj, gdir in cover_jobs:
+                unique_jobs[proj.id] = (proj, gdir)
+            workers = min(4, len(unique_jobs))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [pool.submit(_ensure_auto_cover, p, d, auto_scrape=False) for p, d in unique_jobs.values()]
+                for fut in as_completed(futs):
+                    try:
+                        fut.result()
+                    except Exception:
+                        pass
+
+        if last_pid and callable(save_settings_fn):
+            save_settings_fn({"last_project_id": last_pid})
+        handler._send_json(
+            200,
+            {
+                "imported": imported,
+                "merged": merged,
+                "skipped": skipped,
+                "failed": len(errors),
+                "errors": errors,
+                "touched_ids": touched_ids,
+                "projects": list_projects(),
+            },
+        )
+        return True
+
     if path == "/api/library/auto-fill-covers":
         from core.library.cover_extractor import extract_and_save_auto_cover
         from core.library.extra_scrapers import lookup_known_chinese_title
@@ -53,12 +167,21 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None) -> b
             detect_bundled_chinese,
             is_real_chinese_title,
         )
+        from core.library.import_hygiene import inspect_cover_quality
         filled = zh_detected = titles_fixed = 0
         for p in list_project_objects():
             m = p.meta
             gdir = str(m.get("game_dir") or "").strip()
             eng = str(m.get("engine") or "").strip()
-            if not p.cover_path() and gdir and extract_and_save_auto_cover(p, gdir):
+            cov_p = p.cover_path()
+            if cov_p and not inspect_cover_quality(cov_p).get("usable", True):
+                try:
+                    os.remove(cov_p)
+                except OSError:
+                    pass
+                p.save_meta(cover="", cover_is_icon=False)
+                cov_p = ""
+            if not cov_p and gdir and extract_and_save_auto_cover(p, gdir):
                 filled += 1
             cur_zh = str(m.get("title_zh") or "").strip()
             if cur_zh and not is_real_chinese_title(cur_zh):
@@ -88,6 +211,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None) -> b
         id_filter = {str(x).strip() for x in raw_ids if str(x).strip()} if raw_ids else None
         force = bool(body.get("force", False))
         use_online_db = bool(body.get("use_online_db", True))
+        bing_cover_fallback = bool(body.get("bing_cover_fallback", False))
         projs = list_project_objects()
         if id_filter is not None:
             projs = [p for p in projs if p.id in id_filter]
@@ -97,6 +221,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None) -> b
             settings_cfg=st,
             force=force,
             use_online_db=use_online_db,
+            bing_cover_fallback=bing_cover_fallback,
         )
         handler._send_json(200, {"result": res, "projects": list_projects()})
         return True

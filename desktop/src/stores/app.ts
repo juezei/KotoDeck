@@ -1,18 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { waitForBackendReady, type ProjectSummary } from '@/api/client'
-import {
-  fetchProjects,
-  fetchRunningGames,
-  fetchTasks,
-  type RunningGameItem,
-  type TaskItem,
-} from '@/api/projects'
-import {
-  checkUpdate,
-  fetchSettings,
-  type UpdateCheckResult,
-} from '@/api/system'
+import { fetchProjects, fetchRunningGames, fetchTasks, type RunningGameItem, type TaskItem } from '@/api/projects'
+import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system'
 import { registerGlobalOcrHotkey } from '@/api/overlay'
 import { autoFillLibraryCovers, hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
 import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
@@ -72,11 +62,11 @@ export const useAppStore = defineStore('app', () => {
   const batchImporting = ref(false)
   let autoTranslating = false
   const autoTranslatedIds = new Set<string>()
+  const pendingBingFallbackIds = new Set<string>()
 
   function setBatchImporting(val: boolean) {
     batchImporting.value = val
   }
-
   const projects = ref<ProjectSummary[]>(
     typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? loadProjectsSnapshot() : []
   )
@@ -250,39 +240,71 @@ export const useAppStore = defineStore('app', () => {
     selectedProjectId.value = null
   }
 
-  async function autoResolveMissingTitles() {
+  function rememberBingIds(ids?: string[]) {
+    if (!Array.isArray(ids)) return
+    for (const id of ids) if (id) pendingBingFallbackIds.add(id)
+  }
+
+  async function autoResolveMissingTitles(opts?: { bingFallbackIds?: string[] }) {
+    rememberBingIds(opts?.bingFallbackIds)
     if (autoTranslating || batchImporting.value) return
     const missingIds = projects.value
       .filter((p) => {
         if (autoTranslatedIds.has(p.id)) return false
-        const needCover = !(p.cover || p.has_cover) || Boolean(p.cover_is_icon)
-        const needZh = !hasRealChineseTitle(p.title_zh)
-        return needCover || needZh
+        return !(p.cover || p.has_cover) || Boolean(p.cover_is_icon) || !hasRealChineseTitle(p.title_zh)
       })
       .map((p) => p.id)
     if (missingIds.length === 0) return
     autoTranslating = true
     for (const id of missingIds) autoTranslatedIds.add(id)
     try {
-      const CHUNK = 6
-      for (let i = 0; i < missingIds.length; i += CHUNK) {
-        const batch = missingIds.slice(i, i + CHUNK)
-        try {
-          const r = await translateLibraryTitles({ project_ids: batch, force: false, use_online_db: true })
-          if (Array.isArray(r?.projects)) {
-            setProjects(r.projects)
-            if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
+      const CHUNK = 4
+      const retryQueue: string[] = []
+      const runGroup = async (ids: string[], useBing: boolean, collectRetry: boolean) => {
+        for (let i = 0; i < ids.length; i += CHUNK) {
+          const batch = ids.slice(i, i + CHUNK)
+          try {
+            const r = await translateLibraryTitles({
+              project_ids: batch,
+              force: false,
+              use_online_db: true,
+              bing_cover_fallback: useBing,
+            })
+            if (Array.isArray(r?.projects)) {
+              setProjects(r.projects)
+              if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
+            }
+            const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])
+            for (const id of batch) {
+              if (retrySet.has(id) && !retryQueue.includes(id)) retryQueue.push(id)
+              else if (!retrySet.has(id)) pendingBingFallbackIds.delete(id)
+            }
+          } catch {
+            for (const id of batch) {
+              autoTranslatedIds.delete(id)
+              pendingBingFallbackIds.delete(id)
+            }
           }
-        } catch {
-          for (const id of batch) autoTranslatedIds.delete(id)
         }
+      }
+      const runSegmented = async (ids: string[], collectRetry: boolean) => {
+        const withBing = ids.filter((id) => pendingBingFallbackIds.has(id))
+        const withoutBing = ids.filter((id) => !pendingBingFallbackIds.has(id))
+        if (withBing.length > 0) await runGroup(withBing, true, collectRetry)
+        if (withoutBing.length > 0) await runGroup(withoutBing, false, collectRetry)
+      }
+      await runSegmented(missingIds, true)
+      if (retryQueue.length > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        await runSegmented(retryQueue, false)
       }
     } finally {
       autoTranslating = false
     }
   }
 
-  async function refreshProjects() {
+  async function refreshProjects(opts?: { bingFallbackIds?: string[] }) {
+    rememberBingIds(opts?.bingFallbackIds)
     loadingProjects.value = true
     try {
       const res = await fetchProjects()

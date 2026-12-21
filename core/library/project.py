@@ -51,8 +51,9 @@ def _load_extracted_summary(contexts_path: str, ui_path: str) -> tuple[tuple[str
 
 
 def make_project_id(game_dir):
+    from core.library.import_hygiene import resolve_meaningful_dir_name
     norm = os.path.abspath(game_dir)
-    base = os.path.basename(norm.rstrip("\\/")) or "game"
+    base = resolve_meaningful_dir_name(norm) or "game"
     slug = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fff-]+", "_", base).strip("_")[:32] or "game"
     h = hashlib.sha1(norm.lower().encode("utf-8")).hexdigest()[:6]
     return f"{slug}_{h}"

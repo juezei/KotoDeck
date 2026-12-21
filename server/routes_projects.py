@@ -22,6 +22,7 @@ from server.project_helpers import (
     auto_find_cover_image as _auto_find_cover_image,
     ensure_auto_cover as _ensure_auto_cover,
     find_game_exe as _find_game_exe,
+    resolve_game_open_target as _resolve_game_open_target,
 )
 
 
@@ -83,27 +84,14 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
         return True
 
     if path == "/api/projects/open":
-        raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
-        if not raw:
-            handler._send_json(400, {"error": "请选择游戏目录或主程序文件"})
+        gdir, exe_path, ad, err_msg = _resolve_game_open_target(
+            body.get("game_dir") or body.get("path") or "",
+            body.get("engine") or "",
+            allow_generic=bool(body.get("allow_generic", True)),
+        )
+        if err_msg or not ad:
+            handler._send_json(400, {"error": err_msg or "未识别出支持的游戏引擎"})
             return True
-        exe_path = ""
-        if os.path.isfile(raw):
-            exe_path = os.path.abspath(raw)
-            gdir = os.path.dirname(exe_path)
-        else:
-            gdir = raw
-        if not os.path.isdir(gdir):
-            handler._send_json(400, {"error": f"目录不存在：{gdir}"})
-            return True
-        forced_eng = (body.get("engine") or "").strip()
-        ad = get_adapter(forced_eng) if forced_eng in BY_NAME else detect_adapter(gdir)
-        if not ad:
-            if exe_path or (body.get("allow_generic", True) and _find_game_exe(gdir)):
-                ad = get_adapter("generic")
-            else:
-                handler._send_json(400, {"error": "未识别出支持的游戏引擎，且目录中未找到 .exe 主程序"})
-                return True
         attach_id = (body.get("attach_to_project_id") or "").strip()
         if attach_id:
             proj = Project(attach_id)

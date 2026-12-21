@@ -109,13 +109,44 @@ export interface TranslateTitlesResult {
   covers_updated?: number
   skipped: number
   failed: number
+  retryable_ids?: string[]
   items: Array<{ project_id: string; title_zh: string; source: string }>
+}
+
+export interface BatchOpenItem {
+  game_dir: string
+  engine?: string
+  attach_to_project_id?: string
+  force_new?: boolean
+  allow_generic?: boolean
+}
+
+export interface BatchOpenResult {
+  imported: number
+  merged: number
+  skipped?: number
+  failed: number
+  errors: Array<{ game_dir: string; error: string }>
+  touched_ids?: string[]
+  projects: ProjectSummary[]
+}
+
+export function batchOpenProjects(payload: {
+  items: BatchOpenItem[]
+  auto_group_versions?: boolean
+  allow_generic?: boolean
+}) {
+  return apiRequest<BatchOpenResult>('/api/library/batch-open', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
 }
 
 export function translateLibraryTitles(payload: {
   project_ids?: string[]
   force?: boolean
   use_online_db?: boolean
+  bing_cover_fallback?: boolean
 } = {}) {
   return apiRequest<{ result: TranslateTitlesResult; projects: ProjectSummary[] }>(
     '/api/library/translate-titles',

@@ -110,10 +110,22 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         patch = compute_safe_meta_patch(proj, best, apply_cover=True)
         if patch["meta_updates"]:
             proj.save_meta(**patch["meta_updates"])
+        cov_ok = False
         if patch["cover_url"]:
-            download_cover_to_project(proj, patch["cover_url"], timeout=8.0)
+            urls = [patch["cover_url"]] + [
+                str(c.get("cover_url") or "").strip()
+                for c in (ev.get("candidates") or [])
+                if isinstance(c, dict) and c.get("relation") == "same" and c.get("cover_url")
+            ]
+            for u in dict.fromkeys(urls):
+                try:
+                    download_cover_to_project(proj, u, timeout=8.0, reject_low_quality=True)
+                    cov_ok = True
+                    break
+                except Exception:
+                    continue
         catalog.record_from_project(proj)
-        return bool(patch["meta_updates"] or patch["cover_url"])
+        return bool(patch["meta_updates"] or cov_ok)
     except Exception:
         return False
 

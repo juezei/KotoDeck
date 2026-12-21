@@ -201,6 +201,33 @@ def find_game_exe(game_dir):
     return find_best_game_exe(game_dir) or None
 
 
+
+def resolve_game_open_target(raw_path: str, forced_engine: str = "", *, allow_generic: bool = True):
+    """统一解析入库路径（支持主程序文件/目录、套娃解包与引擎检测），返回 (gdir, exe_path, adapter, err_msg)。"""
+    from adapters import BY_NAME, detect_adapter, get_adapter
+    from core.library.import_hygiene import unwrap_single_game_dir
+
+    raw = str(raw_path or "").strip().strip('"')
+    if not raw:
+        return "", "", None, "请选择游戏目录或主程序文件"
+    exe_path = os.path.abspath(raw) if os.path.isfile(raw) else ""
+    gdir = os.path.dirname(exe_path) if exe_path else raw
+    if not os.path.isdir(gdir):
+        return gdir, exe_path, None, f"目录不存在：{gdir}"
+    forced = str(forced_engine or "").strip()
+    ad = get_adapter(forced) if forced in BY_NAME else detect_adapter(gdir)
+    if not ad and not exe_path and not find_game_exe(gdir):
+        unwrapped = unwrap_single_game_dir(gdir)
+        if unwrapped != os.path.abspath(gdir):
+            gdir = unwrapped
+            ad = get_adapter(forced) if forced in BY_NAME else detect_adapter(gdir)
+    if not ad:
+        if exe_path or (allow_generic and find_game_exe(gdir)):
+            ad = get_adapter("generic")
+        else:
+            return gdir, exe_path, None, "未识别出支持的游戏引擎，且目录中未找到 .exe 主程序"
+    return gdir, exe_path, ad, ""
+
 def sync_names_from_dict(proj, data):
     """从旧 JSON 词库中自动识别并回填角色固定中文名（glossary.json）与术语表（terms.json）。"""
     exact, lower_map = {}, {}

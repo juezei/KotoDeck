@@ -2,7 +2,6 @@
 
 零第三方网络依赖，全部使用 Python 标准库 urllib 实现，默认带超时与容错降级。
 """
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import http.client
 import json
 import os
@@ -15,6 +14,7 @@ import urllib.request
 from core.common import APP_VERSION
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_real_chinese_title
+from core.library.http_client import detect_image_ext as _detect_image_ext, run_source_tasks, source_circuit, urlopen_read_with_retry
 
 _REPO_URL = urllib.parse.urlunsplit(("https", "github.com", "/juezei/KotoDeck", "", ""))
 USER_AGENT = f"juezei/KotoDeck/{APP_VERSION} ({_REPO_URL})"
@@ -24,36 +24,21 @@ _DLSITE_GEO_BLOCKED_UNTIL = 0.0
 
 
 def _urlopen_read(req: urllib.request.Request, timeout: float = 8.0, retries: int = 2, max_bytes: int | None = None) -> tuple[bytes, str, str]:
-    """带瞬时 SSL/网络断连重试的安全 HTTP 读取，返回 (bytes, content_type, final_url)。"""
-    last_err = None
-    for attempt in range(retries + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                ctype = resp.headers.get("Content-Type", "") if resp.headers else ""
-                final_url = resp.geturl() if hasattr(resp, "geturl") else req.full_url
-                raw = resp.read(max_bytes) if max_bytes is not None else resp.read()
-                return raw, ctype, str(final_url or "")
-        except urllib.error.HTTPError as e:
-            if 400 <= getattr(e, "code", 0) < 500 and e.code != 429:
-                raise
-            last_err = e
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
-            last_err = e
-        if attempt < retries:
-            time.sleep(0.3 * (attempt + 1))
-    raise last_err or RuntimeError("HTTP 请求失败")
-
+    return urlopen_read_with_retry(req, timeout=timeout, retries=retries, max_bytes=max_bytes)
 
 def _http_get_json(url: str, timeout: float = 8.0, headers: dict | None = None):
     hdrs = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs, method="GET")
-    raw, _, final_url = _urlopen_read(req, timeout=timeout)
-    if "dlsite.com" in url and final_url and "dlsite.com" not in urllib.parse.urlparse(final_url).netloc.lower():
-        global _DLSITE_GEO_BLOCKED_UNTIL
-        _DLSITE_GEO_BLOCKED_UNTIL = time.monotonic() + 300.0
-        return None
+    raw, ctype, final_url = _urlopen_read(req, timeout=timeout)
+    if "dlsite.com" in url:
+        low_f = str(final_url or "").lower()
+        if (low_f and "dlsite.com" not in urllib.parse.urlparse(low_f).netloc) or "restricted-access-notice" in low_f or "text/html" in str(ctype or "").lower():
+            global _DLSITE_GEO_BLOCKED_UNTIL
+            _DLSITE_GEO_BLOCKED_UNTIL = time.monotonic() + 300.0
+            source_circuit.trip("dlsite", 300.0)
+            return None
     return json.loads(raw.decode("utf-8", errors="replace"))
 
 
@@ -80,6 +65,8 @@ def _normalize_url(u: str) -> str:
 
 def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     """按 DLsite 作品号（RJ/VJ/BJ）抓取官方公开 JSON 元数据。"""
+    if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
+        return []
     m = _RJ_RE.search(str(rj_code or ""))
     if not m:
         return []
@@ -341,25 +328,17 @@ def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]
         name_orig = orig_map.get(aid) or name_sch
         title_zh = name_sch if is_real_chinese_title(name_sch) else ""
         tiny_img = _normalize_url(it.get("tiny_image") or "")
-        # Steam 2025+ 新游戏采用带 40 位哈希的 CDN 路径，旧 /apps/{aid}/header.jpg 会 404；按需通过 appdetails 取真实高清头图
+        # 2025+ Steam 哈希路径：仅对首位候选立即解析高清 header_image，其余在下载时按需升级
         if re.search(rf"/steam/apps/{re.escape(aid)}/[0-9a-f]{{40}}/", tiny_img, re.I):
-            cover = (_fetch_steam_header_image(aid, timeout=min(timeout, 4.0)) if idx < 2 else "") or tiny_img
+            cover = (_fetch_steam_header_image(aid, timeout=min(timeout, 4.0)) if idx == 0 else "") or tiny_img
         else:
             cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg"
         aliases = list(dict.fromkeys([x for x in (name_orig, name_sch) if x]))
-        out.append(
-            {
-                "source": "steam",
-                "external_id": aid,
-                "rj_code": "",
-                "title_zh": title_zh,
-                "original_title": name_orig,
-                "canonical_title": name_orig or name_sch,
-                "developer": "",
-                "aliases": aliases,
-                "cover_url": cover,
-            }
-        )
+        out.append({
+            "source": "steam", "external_id": aid, "rj_code": "", "title_zh": title_zh,
+            "original_title": name_orig, "canonical_title": name_orig or name_sch,
+            "developer": "", "aliases": aliases, "cover_url": cover,
+        })
     return out
 
 
@@ -381,11 +360,8 @@ def _fetch_steam_header_image(app_id: str, timeout: float = 4.0) -> str:
 
 
 def search_metadata(
-    query: str = "",
-    rj_code: str = "",
-    sources: list[str] | None = None,
-    catalog=None,
-    timeout: float = 8.0,
+    query: str = "", rj_code: str = "", sources: list[str] | None = None,
+    catalog=None, timeout: float = 8.0, *, target_meta: dict | None = None, tiered: bool = False,
 ) -> dict:
     """聚合本地名称库与外部多源（Steam / DLsite / VNDB / Bangumi）候选元数据。"""
     q = str(query or "").strip()
@@ -413,7 +389,7 @@ def search_metadata(
     from core.library.extra_scrapers import scrape_bing_images, scrape_booth, scrape_itchio, scrape_ymgal
     tasks = {}
     if "steam" in wanted and q:
-        tasks["steam"] = lambda: scrape_steam(q, timeout=min(timeout, 6.0))
+        tasks["steam"] = lambda: scrape_steam(q, timeout=timeout)
     if "dlsite" in wanted and (rj or q):
         tasks["dlsite"] = (lambda: scrape_dlsite(rj, timeout=timeout)) if rj else (lambda: search_dlsite_by_keyword(q, timeout=timeout))
     if "ymgal" in wanted and q:
@@ -427,50 +403,32 @@ def search_metadata(
     if "itchio" in wanted and q:
         tasks["itchio"] = lambda: scrape_itchio(q, timeout=min(timeout, 6.0))
     if "bing_img" in wanted and q:
-        tasks["bing_img"] = lambda: scrape_bing_images(q, timeout=min(timeout, 6.0))
+        tasks["bing_img"] = lambda: scrape_bing_images(q, timeout=timeout)
 
-    if tasks:
-        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
-            futs = {pool.submit(fn): name for name, fn in tasks.items()}
-            for fut in as_completed(futs):
-                name = futs[fut]
-                try:
-                    items = fut.result() or []
-                    results.extend(items)
-                except Exception as e:
-                    errors[name] = str(e)
+    if tasks and tiered:
+        t1 = {"steam", "ymgal", "bangumi"} | ({"dlsite"} if rj else set())
+        run_source_tasks({k: v for k, v in tasks.items() if k in t1}, results, errors)
+        from core.library.scrape_matcher import evaluate_scrape_candidates
+        ev = evaluate_scrape_candidates(target_meta or {"name": q, "rj_code": rj}, results, has_rj=bool(rj))
+        best = ev.get("best") if ev.get("status") == "matched" else None
+        has_zh = is_real_chinese_title((best or {}).get("title_zh")) or is_real_chinese_title((target_meta or {}).get("title_zh"))
+        if not (best and best.get("cover_url") and has_zh):
+            run_source_tasks({k: v for k, v in tasks.items() if k not in t1}, results, errors)
+    elif tasks:
+        run_source_tasks(tasks, results, errors)
 
     return {"results": results, "errors": errors, "query": q, "rj_code": rj}
 
 
-def _detect_image_ext(data: bytes, content_type: str = "", url: str = "") -> str:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return ".png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return ".jpg"
-    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return ".webp"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return ".gif"
-    ct = (content_type or "").lower()
-    if "png" in ct:
-        return ".png"
-    if "jpeg" in ct or "jpg" in ct:
-        return ".jpg"
-    if "webp" in ct:
-        return ".webp"
-    ext = os.path.splitext(urllib.parse.urlparse(url).path)[1].lower()
-    if ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
-        return ".jpg" if ext == ".jpeg" else ext
-    return ""
-
-
-def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0) -> str:
-    """安全下载远程封面图到项目目录（仅允许 http/https，限制 10MB，校验图片格式）。"""
+def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False) -> str:
+    """安全下载远程封面图到项目目录（支持 Steam 缩略图升高清与自动质检拦截）。"""
     url = _normalize_url(cover_url)
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
+    m_tiny = re.search(r"/steam/apps/(\d+)/[^?]*capsule_(?:231x87|sm_120)", url, re.I)
+    if m_tiny:
+        url = _fetch_steam_header_image(m_tiny.group(1), timeout=min(timeout, 5.0)) or url
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
     try:
         raw, ctype, _ = _urlopen_read(req, timeout=timeout, max_bytes=MAX_COVER_BYTES + 1)
@@ -486,6 +444,11 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0) -> st
     ext = _detect_image_ext(raw, ctype, url)
     if not ext:
         raise ValueError("远程资源不是有效的图片格式")
+    if reject_low_quality:
+        from core.library.import_hygiene import inspect_cover_quality
+        q = inspect_cover_quality(raw)
+        if not q.get("usable", True):
+            raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason')}）")
     old = proj.cover_path()
     if old and os.path.isfile(old):
         try:

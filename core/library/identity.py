@@ -49,7 +49,7 @@ def _project_title_keys(p) -> set[str]:
             dirs.append(inst["game_dir"])
     for d in dirs:
         if d:
-            pk = parse_release_name(os.path.basename(os.path.abspath(d))).get("normalized_key")
+            pk = parse_release_name(resolve_meaningful_dir_name(d)).get("normalized_key")
             if pk:
                 keys.add(pk)
     return keys
@@ -59,7 +59,8 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     """四层综合匹配：精确目录（含多版本安装）-> L1 硬指纹/RJ号 -> L2 内容指纹 -> L3 名称/别名标准化。"""
     abs_dir = os.path.abspath(game_dir)
     target_norm = os.path.normcase(abs_dir)
-    parsed = parse_release_name(os.path.basename(abs_dir))
+    meaningful_name = resolve_meaningful_dir_name(abs_dir)
+    parsed = parse_release_name(meaningful_name)
     hard_fp = compute_hard_fingerprint(game_dir, engine_name)
     dir_sig = compute_content_signature_from_dir(game_dir, engine_name)
 
@@ -164,7 +165,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
         # L3.5: 查询本地游戏名称库（game_catalog.db）通过中译名/原名/别名桥接匹配
         try:
             from core.library.catalog import get_default_catalog
-            cat_hits = get_default_catalog().lookup_by_alias(parsed.get("canonical_name") or os.path.basename(abs_dir))
+            cat_hits = get_default_catalog().lookup_by_alias(parsed.get("canonical_name") or meaningful_name)
             if cat_hits:
                 cat_keys = set()
                 for item in cat_hits:

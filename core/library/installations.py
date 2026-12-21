@@ -26,7 +26,9 @@ class ProjectInstallations:
         gdir = (m.get("game_dir") or "").strip()
         if not gdir:
             return []
-        parsed = parse_release_name(os.path.basename(os.path.abspath(gdir)))
+        from core.library.import_hygiene import resolve_meaningful_dir_name
+        raw_base = resolve_meaningful_dir_name(gdir)
+        parsed = parse_release_name(raw_base)
         return [
             {
                 "id": _make_install_id(gdir),
@@ -36,7 +38,7 @@ class ProjectInstallations:
                 "version": parsed.get("version") or "",
                 "edition": parsed.get("edition") or "",
                 "platform": parsed.get("platform") or "",
-                "label": os.path.basename(os.path.abspath(gdir)),
+                "label": raw_base,
                 "added_at": int(m.get("created_at") or m.get("updated_at") or 0),
             }
         ]

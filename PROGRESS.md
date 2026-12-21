@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **193 项 Python 单测、26 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、204 文件体积检查、130 文件架构边界检查、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **223 项 Python 单测、31 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、210 文件体积检查、135 文件架构边界检查、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,20 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-21 · 批量入库与多源刮削链路全面优化
+- **HTTP 连接池、按域名限流与多源熔断**：新增 `core/library/http_client.py`（`SourceCircuitBreaker`、`host_concurrency_slot`、`pooled_direct_request`、`urlopen_read_with_retry`、`run_source_tasks`）并统一接入 `metadata_scraper.py` 与 `extra_scrapers.py`，直连复用 Keep-Alive 连接（空闲断连无感重连回填，代理或单测 mock 自动回退 `urllib`），全源按域名限制并发防 TLS 握手风暴，连续失败 5 次短时熔断 25 秒（DLsite 地理封锁维持 300 秒）；`import_hygiene.py` 封面宽高比上限收紧至 `2.5` 拦截超宽网站横幅。
+- **两级分层短路刮削**：`search_metadata(..., target_meta=..., tiered=True)` 先并发查第一梯队（本地库 / Steam / 月幕 / Bangumi / 有 RJ 号时的 DLsite），已命中带真实中文名与封面的同作品时立即短路，不再请求 VNDB/Booth/itch.io 等第二梯队慢源。
+- **单请求批量入库端点与幂等去重**：`server/project_helpers.py` 抽取 `resolve_game_open_target`，`server/routes_library.py` 新增 `POST /api/library/batch-open`，一次加载已有项目列表、幂等跳过已入库目录（`skipped`）、支持同批次版本自动归并、并发提取本地封面且末尾仅写一次 `settings.json`；`ScanModal.vue` 改用 `batchOpenProjects` 并对齐三主题语义 Token。
+- **按批次隔离的 Bing 封面兜底与顶栏拖拽修复**：`resolve_chinese_titles` 与 `POST /api/library/translate-titles` 新增 `bing_cover_fallback`，`app.ts` 按显式 `bingFallbackIds` 分批消费避免会话级全局粘滞；移除 `App.vue` 顶栏与 `data-tauri-drag-region` 冲突的双重 `dblclick`/拖拽监听，新增 `capabilities/overlay.json` 隔离主窗与悬浮窗最大化权限。
+- 扩展 `tests/test_import_pipeline_fixes.py`（10 项回归）、`desktop/tests/unit/scanModal.test.ts` 与 `appShellV2.test.ts`；`.\scripts\check.ps1 -Full -SkipNpmCi`（223 项 Python 单测、31 项 Vitest、2 项 Playwright E2E、210 文件体积、135 文件架构、Vue 构建与 Cargo 检查）全部通过。
+
+### 2026-12-21 · 实机入库与在线刮削补全链路根因修复
+- **防结构子目录误合并**：`identity.py`、`fingerprints.py`、`project.py`、`installations.py` 统一改用 `resolve_meaningful_dir_name` 替代 `os.path.basename`，消除不同游戏下同名 `data` 子目录触发 L3 误合并与 `data_*` ID 问题。
+- **DLsite 熔断与刮削防超时**：`metadata_scraper.py` 修复同域跳转到 `restricted-access-notice` / 返回 HTML 时未触发 `_DLSITE_GEO_BLOCKED_UNTIL` 的缺陷；`title_translator.py` 与 `desktop/src/stores/app.ts` 降并发（`CHUNK=4`、`workers=3`）并新增 `retryable_ids` 自动补扫一轮，解决批量入库 TLS 握手风暴漏刮 Steam 译名与封面。
+- **远程封面质检与套娃解包**：`download_cover_to_project` 增加 `reject_low_quality=True`（拦截 `256x90` 窄条）与 Steam `capsule_231x87` 按需升高清，`batch_scrape.py`/`title_translator.py` 失败自动回退次候选封面，`routes_library.py` 的 `auto-fill-covers` 同步清理不可用旧封面；`import_hygiene.py` 新增 `unwrap_single_game_dir` 并接入 `POST /api/projects/open` 自动解包单子目录套娃文件夹。
+- **封面自适应缩放**：新增 `desktop/src/components/CoverImage.vue`，并接入 `LibraryView.vue`（横版切换为 `16:9`）、`LibraryQuickDrawer.vue`（修复 `cover_is_icon` 在右侧抽屉头图被拉伸放大问题）与 `DetailOverviewTab.vue`；当封面原图与容器宽高比偏差 `> 1.15` 时自动切换「氛围模糊底图 + `object-contain`」完整呈现，消除 Steam/16:9 封面两侧裁字。
+- 新增 `tests/test_import_pipeline_fixes.py`（5 项回归测试）；`.\scripts\check.ps1`（Python 218、Ruff、208 文件体积、134 文件架构）、Vitest 30、Vue 构建与 Playwright E2E 2 项全部通过。
 
 ### 2026-12-21 · 细分用户数据目录（`projects/config/saves/cache/logs`）
 - 新增 `core/storage_paths.py`，将原混放于 `projects/` 下的系统文件按职责拆分为同级目录：`projects/`（纯净游戏项目）、`config/`（`settings.json`、`smart_collections.json`、`task_queue.json`）、`saves/`（存档备份库）、`cache/`（`catalog/game_catalog.db`、`translation_memory.db`、`batch_scrape_history/`）、`logs/`（`kotodeck.log`），同时保持任意临时目录测试隔离。

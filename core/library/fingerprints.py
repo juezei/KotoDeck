@@ -136,8 +136,9 @@ def compute_hard_fingerprint(game_dir: str, engine_name: str) -> str:
                 if tok:
                     return f"tyrano:title:{tok}"
 
-    # 兜底：使用多段名称解析器剥离版本号/平台/渠道/括号噪声后的目录名
-    base = os.path.basename(gdir)
+    # 兜底：使用多段名称解析器剥离版本号/平台/渠道/括号噪声后的有意义目录名
+    from core.library.import_hygiene import resolve_meaningful_dir_name
+    base = resolve_meaningful_dir_name(gdir)
     parsed = parse_release_name(base)
     tok = parsed.get("normalized_key") or _norm_fp_token(base)
     return f"{eng or 'game'}:dir:{tok}" if tok else ""

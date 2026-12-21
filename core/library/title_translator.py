@@ -73,31 +73,91 @@ def _llm_translate_titles_batch(items: list[dict], cfg: dict) -> dict[str, str]:
     return out
 
 
-def _upgrade_cover_from_online(proj, raw_title: str, rj: str, catalog, timeout: float) -> bool:
-    """当项目无封面或仅有 EXE 图标时，尝试从多源数据库精确匹配并补齐高清封面与元数据。"""
-    from core.library.batch_scrape import compute_safe_meta_patch
+def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0) -> bool:
+    """按优先级尝试主候选及同作品其他候选的高清封面，自动拦截窄条/低质缩略图。"""
     from core.library.metadata_scraper import download_cover_to_project
 
-    if not raw_title and not rj:
-        return False
-    need_cover = not proj.cover_path() or bool(proj.meta.get("cover_is_icon", False))
-    if not need_cover:
+    urls: list[str] = []
+    if primary_url:
+        urls.append(primary_url)
+    for c in (ev.get("candidates") or []):
+        if isinstance(c, dict) and c.get("relation") == "same":
+            u = str(c.get("cover_url") or "").strip()
+            if u and u not in urls:
+                urls.append(u)
+    for u in urls:
+        try:
+            download_cover_to_project(proj, u, timeout=timeout, reject_low_quality=True)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def _fallback_bing_cover(proj, raw_title: str, timeout: float = 8.0) -> bool:
+    """权威库未命中且项目仍缺真实封面时，仅用 Bing 搜图兜底下载封面（绝不改写标题/开发商或写入本地库）。"""
+    from core.library.extra_scrapers import scrape_bing_images
+    from core.library.http_client import source_circuit
+    from core.library.metadata_scraper import download_cover_to_project
+
+    q = str(raw_title or "").strip()
+    if not q or source_circuit.is_open("bing_img"):
         return False
     try:
-        agg = search_metadata(query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout)
-        ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
-        if ev.get("status") != "matched" or not ev.get("best"):
-            return False
-        patch = compute_safe_meta_patch(proj, ev["best"], apply_cover=True)
-        if patch["meta_updates"]:
-            proj.save_meta(**patch["meta_updates"])
-        if patch["cover_url"]:
-            download_cover_to_project(proj, patch["cover_url"], timeout=8.0)
-            catalog.record_from_project(proj)
-            return True
+        items = scrape_bing_images(q, timeout=min(timeout, 8.0), limit=6) or []
+        source_circuit.record_success("bing_img")
     except Exception:
-        pass
+        source_circuit.record_failure("bing_img")
+        return False
+    for it in items:
+        url = str((it or {}).get("cover_url") or "").strip()
+        if not url:
+            continue
+        try:
+            download_cover_to_project(proj, url, timeout=8.0, reject_low_quality=True)
+            return True
+        except Exception:
+            continue
     return False
+
+
+def _upgrade_cover_from_online(
+    proj,
+    raw_title: str,
+    rj: str,
+    catalog,
+    timeout: float,
+    *,
+    bing_cover_fallback: bool = False,
+) -> tuple[bool, bool]:
+    """当项目无封面或仅有 EXE 图标时，尝试从多源数据库精确匹配并补齐高清封面；返回 (updated, transient_err)。"""
+    from core.library.batch_scrape import compute_safe_meta_patch
+
+    if not raw_title and not rj:
+        return False, False
+    need_cover = not proj.cover_path() or bool(proj.meta.get("cover_is_icon", False))
+    if not need_cover:
+        return False, False
+    try:
+        agg = search_metadata(
+            query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout, target_meta=proj.meta, tiered=True
+        )
+        errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
+        ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
+        if ev.get("status") == "matched" and ev.get("best"):
+            patch = compute_safe_meta_patch(proj, ev["best"], apply_cover=True)
+            if patch["meta_updates"]:
+                proj.save_meta(**patch["meta_updates"])
+            if patch["cover_url"] and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0):
+                catalog.record_from_project(proj)
+                return True, False
+        if bing_cover_fallback and _fallback_bing_cover(proj, raw_title, timeout=timeout):
+            return True, False
+        return False, bool(errs)
+    except Exception:
+        if bing_cover_fallback and _fallback_bing_cover(proj, raw_title, timeout=timeout):
+            return True, False
+        return False, True
 
 
 def resolve_chinese_titles(
@@ -107,18 +167,19 @@ def resolve_chinese_titles(
     force: bool = False,
     use_online_db: bool = True,
     allow_machine_translate: bool = False,
-    timeout: float = 5.0,
+    bing_cover_fallback: bool = False,
+    timeout: float = 8.0,
 ) -> dict:
     """为一组项目并发补全权威中文显示标题与缺失/图标封面（默认不做机翻，未命中权威库则保留原名）。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from core.library.batch_scrape import compute_safe_meta_patch
     from core.library.extra_scrapers import decircle_censored_jp, lookup_known_chinese_title
-    from core.library.metadata_scraper import download_cover_to_project
 
     catalog = get_default_catalog()
     updated_items: list[dict] = []
     skipped = 0
     covers_updated = 0
+    retryable_ids: list[str] = []
     l2_queue: list[tuple[object, str, str]] = []
     l1_cover_queue: list[tuple[object, str, str]] = []
     pending_ai: list[tuple[object, dict]] = []
@@ -178,49 +239,69 @@ def resolve_chinese_titles(
                 )
             )
 
-    # 2. 并发 L2 多源公开数据库检索（同时保留高清封面、开发商与 RJ 号，不再丢弃封面）
+    # 2. 并发 L2 多源公开数据库检索（限制并发避免 TLS 握手风暴，并透传可重试项目 ID）
     def _run_l2(item: tuple[object, str, str]):
         proj, raw_title, rj = item
+        need_cov = not proj.cover_path() or bool(proj.meta.get("cover_is_icon", False))
         try:
-            agg = search_metadata(query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout)
+            agg = search_metadata(
+                query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout, target_meta=proj.meta, tiered=True
+            )
+            errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
             ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
             if ev.get("status") == "matched" and ev.get("best"):
                 best = ev["best"]
                 patch = compute_safe_meta_patch(proj, best, apply_cover=True)
                 cov_ok = False
+                cov_from_auth = False
                 if patch["meta_updates"]:
                     proj.save_meta(**patch["meta_updates"])
                 if patch["cover_url"]:
-                    try:
-                        download_cover_to_project(proj, patch["cover_url"], timeout=8.0)
-                        cov_ok = True
-                    except Exception:
-                        pass
+                    cov_ok = _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
+                    cov_from_auth = cov_ok
+                if not cov_ok and need_cov and bing_cover_fallback:
+                    cov_ok = _fallback_bing_cover(proj, raw_title, timeout=timeout)
                 cand_zh = str(best.get("title_zh") or "").strip()
                 if is_real_chinese_title(cand_zh):
                     if proj.meta.get("title_zh") != cand_zh:
                         proj.save_meta(title_zh=cand_zh)
+                    if cov_from_auth or not cov_ok:
+                        catalog.record_from_project(proj)
+                    return ("matched", proj, raw_title, rj, cand_zh, str(best.get("source") or "online_db"), cov_ok, False)
+                if cov_from_auth:
                     catalog.record_from_project(proj)
-                    return ("matched", proj, raw_title, rj, cand_zh, str(best.get("source") or "online_db"), cov_ok)
-                if cov_ok:
-                    catalog.record_from_project(proj)
-                return ("cover_only", proj, raw_title, rj, "", "", cov_ok)
+                return ("cover_only", proj, raw_title, rj, "", "", cov_ok, bool(errs))
+            cov_ok = _fallback_bing_cover(proj, raw_title, timeout=timeout) if (need_cov and bing_cover_fallback) else False
+            return ("miss", proj, raw_title, rj, "", "", cov_ok, bool(errs))
         except Exception:
-            pass
-        return ("miss", proj, raw_title, rj, "", "", False)
+            cov_ok = _fallback_bing_cover(proj, raw_title, timeout=timeout) if (need_cov and bing_cover_fallback) else False
+            return ("miss", proj, raw_title, rj, "", "", cov_ok, True)
 
     if l2_queue or l1_cover_queue:
-        workers = min(6, max(1, len(l2_queue) + len(l1_cover_queue)))
+        workers = min(3, max(1, len(l2_queue) + len(l1_cover_queue)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             l2_futs = [pool.submit(_run_l2, it) for it in l2_queue]
-            cov_futs = [pool.submit(_upgrade_cover_from_online, p, rt, rj, catalog, timeout) for p, rt, rj in l1_cover_queue]
+            cov_futs = {
+                pool.submit(
+                    _upgrade_cover_from_online,
+                    p,
+                    rt,
+                    rj,
+                    catalog,
+                    timeout,
+                    bing_cover_fallback=bing_cover_fallback,
+                ): p.id
+                for p, rt, rj in l1_cover_queue
+            }
             for fut in as_completed(l2_futs):
-                kind, proj, raw_title, rj, cand_zh, src, cov_ok = fut.result()
+                kind, proj, raw_title, rj, cand_zh, src, cov_ok, has_err = fut.result()
                 if cov_ok:
                     covers_updated += 1
                 if kind == "matched":
                     updated_items.append({"project_id": proj.id, "title_zh": cand_zh, "source": src})
                 else:
+                    if has_err and proj.id not in retryable_ids:
+                        retryable_ids.append(proj.id)
                     pending_ai.append(
                         (
                             proj,
@@ -233,8 +314,12 @@ def resolve_chinese_titles(
                         )
                     )
             for fut in as_completed(cov_futs):
-                if fut.result():
+                pid = cov_futs[fut]
+                cov_updated, cov_err = fut.result()
+                if cov_updated:
                     covers_updated += 1
+                elif cov_err and pid not in retryable_ids:
+                    retryable_ids.append(pid)
 
     # 3. L3/L4 机翻回退默认关闭：仅当调用方显式传 allow_machine_translate=True 时才启用
     failed = 0
@@ -284,4 +369,5 @@ def resolve_chinese_titles(
         "skipped": skipped,
         "failed": failed,
         "items": updated_items,
+        "retryable_ids": retryable_ids,
     }
