@@ -25,6 +25,7 @@ XUNITY_INI_REL = os.path.join("BepInEx", "config", "AutoTranslatorConfig.ini")
 _UNITY_MAX_ASSET_FILES = 80
 _UNITY_MAX_TEXT_BYTES = 2 * 1024 * 1024
 _UNITY_MAX_ITEMS = 20000
+_UNITY_SKIP_ASSET_PREFIXES = ("linebreaking",)
 _RE_UNITY_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
 _RE_UNITY_EXT = re.compile(r"\.(?:png|jpg|jpeg|webp|ogg|mp3|wav|mp4|webm|shader|cginc|hlsl|dll|exe|prefab|mat|asset)$", re.I)
 _RE_UNITY_WORDS = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
@@ -139,6 +140,8 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
             try:
                 data = obj.read()
                 name = str(getattr(data, "m_Name", None) or getattr(data, "name", None) or "TextAsset")
+                if name.strip().lower().startswith(_UNITY_SKIP_ASSET_PREFIXES):
+                    continue
                 raw = getattr(data, "m_Script", None)
                 if raw is None:
                     raw = getattr(data, "script", "")

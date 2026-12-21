@@ -19,6 +19,7 @@ _RE_TSCN_PROP = re.compile(
     r'\b(?:text|dialog_text|tooltip_text|placeholder_text|title)\s*=\s*"((?:\\.|[^"\\])*)"'
 )
 _RE_GD_TR = re.compile(r'\b(?:tr|TranslationServer\.translate)\s*\(\s*(["\'])((?:\\.|(?!\1).)+)\1\s*\)')
+_RE_DTL_ID_TAIL = re.compile(r"\s+#id:[A-Za-z0-9_\-]+\s*$")
 _RE_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
 
 
@@ -132,6 +133,7 @@ def _extract_text_from_content(rel_path: str, content: str) -> list[tuple[str, s
             if ":" in s and not s.startswith('"'):
                 _, right = s.split(":", 1)
                 s = right.strip()
+            s = _RE_DTL_ID_TAIL.sub("", s).strip()
             if _is_meaningful(s):
                 found.append(("godot_dtl", s))
     return found

@@ -9,6 +9,12 @@ from core.common import load_json, save_json, validate
 
 _MAX_FILE_BYTES = 2 * 1024 * 1024
 _MAX_ITEMS = 20000
+_MAX_SCAN_FILES = 400
+_SKIP_MEDIA_DIRS = {
+    "bgm", "se", "sound", "voice", "movie", "video",
+    "cg", "picture", "pictures", "cutin", "systemgraphic",
+    "charachip", "mapchip", "enemygraphic", "battleeffect", "ficon",
+}
 _RE_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
 _RE_WORDS = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
 _RE_CJK_KANA = re.compile(r"[\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]")
@@ -106,15 +112,21 @@ class WolfAdapter(EngineAdapter):
                             cache[src] = dst
                             imported_existing += 1
 
-        # 2. 扫描 Data/ 下已解包的明文 .txt / .json 文件
+        # 2. 扫描 Data/ 下已解包的明文 .txt / .json 文件（跳过音视频/图片资源目录并限制扫描文件数）
         data_dir = os.path.join(root, "Data")
+        scanned_files = 0
         if os.path.isdir(data_dir):
             for r, dirs, files in os.walk(data_dir):
-                dirs.sort()
+                dirs[:] = sorted(d for d in dirs if d.lower() not in _SKIP_MEDIA_DIRS)
+                if scanned_files >= _MAX_SCAN_FILES or len(ui_items) >= _MAX_ITEMS:
+                    break
                 for fn in sorted(files):
+                    if scanned_files >= _MAX_SCAN_FILES or len(ui_items) >= _MAX_ITEMS:
+                        break
                     low = fn.lower()
                     if not low.endswith((".txt", ".json")):
                         continue
+                    scanned_files += 1
                     fp = os.path.join(r, fn)
                     rel = os.path.relpath(fp, root).replace("\\", "/")
                     try:
