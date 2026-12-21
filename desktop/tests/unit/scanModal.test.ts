@@ -117,40 +117,36 @@ test('ScanModal 默认跳过已入库项，并将同作品不同版本自动归�
   w.unmount()
 })
 
-test('autoResolveMissingTitles 仅对显式传入的 bingFallbackIds 启用 Bing 兜底，消费后不粘滞污染后续项目', async () => {
+test('autoResolveMissingTitles 默认开启 bing_cover_fallback，且支持 forceRetryTitles 重试未译中文名项目', async () => {
   const app = useAppStore()
   app.setProjects([
+    { id: 'already_zh', name: 'Known', title_zh: '已知中文名', cover: 'cover.png', engine: 'renpy', game_dir: 'D:\\G0' },
     { id: 'batch_new', name: 'New Game', engine: 'renpy', game_dir: 'D:\\G1' },
-    { id: 'existing_old', name: 'Old Game', engine: 'unity', game_dir: 'D:\\G2' },
+    { id: 'existing_old', name: 'Old Game', cover: 'cover.png', engine: 'unity', game_dir: 'D:\\G2' },
   ])
   mocks.translateLibraryTitles.mockResolvedValue({
-    result: { total: 1, updated: 0, skipped: 1, failed: 0, items: [] },
+    result: { total: 2, updated: 0, skipped: 2, failed: 0, items: [] },
     projects: app.projects,
   })
 
-  await app.autoResolveMissingTitles({ bingFallbackIds: ['batch_new'] })
-
-  expect(mocks.translateLibraryTitles).toHaveBeenCalledTimes(2)
+  await app.autoResolveMissingTitles()
+  expect(mocks.translateLibraryTitles).toHaveBeenCalledTimes(1)
   expect(mocks.translateLibraryTitles).toHaveBeenNthCalledWith(1, {
-    project_ids: ['batch_new'],
+    project_ids: ['batch_new', 'existing_old'],
     force: false,
     use_online_db: true,
     bing_cover_fallback: true,
   })
-  expect(mocks.translateLibraryTitles).toHaveBeenNthCalledWith(2, {
-    project_ids: ['existing_old'],
-    force: false,
-    use_online_db: true,
-    bing_cover_fallback: false,
-  })
 
-  // 后续新增普通项目时不再隐式携带 bing_cover_fallback=true
-  app.upsertProject({ id: 'single_add', name: 'Single Add', engine: 'rpgmaker', game_dir: 'D:\\G3' })
+  // 默认去重不重复请求；当设置页新开启机翻兜底传 forceRetryTitles=true 时仅重试仍缺中文名的项目
   await app.autoResolveMissingTitles()
-  expect(mocks.translateLibraryTitles).toHaveBeenNthCalledWith(3, {
-    project_ids: ['single_add'],
+  expect(mocks.translateLibraryTitles).toHaveBeenCalledTimes(1)
+  await app.autoResolveMissingTitles({ forceRetryTitles: true })
+  expect(mocks.translateLibraryTitles).toHaveBeenCalledTimes(2)
+  expect(mocks.translateLibraryTitles).toHaveBeenNthCalledWith(2, {
+    project_ids: ['batch_new', 'existing_old'],
     force: false,
     use_online_db: true,
-    bing_cover_fallback: false,
+    bing_cover_fallback: true,
   })
 })

@@ -2,7 +2,6 @@
 
 零第三方网络依赖，全部使用 Python 标准库 urllib 实现，默认带超时与容错降级。
 """
-import http.client
 import json
 import os
 import re
@@ -261,116 +260,13 @@ def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -
 
 
 def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
-    """调用 VNDB Kana 公开 API 按标题搜索视觉小说元数据（免 Key）。"""
-    variants = _query_variants(query)
-    if not variants:
-        return []
-    items = []
-    for cand_q in variants:
-        payload = {
-            "filters": ["search", "=", cand_q],
-            "fields": "id,title,alttitle,titles.lang,titles.title,image.url,developers.name",
-            "results": max(1, min(12, int(limit))),
-        }
-        res = _http_post_json("https://api.vndb.org/kana/vn", payload, timeout=timeout)
-        items = res.get("results") if isinstance(res, dict) else []
-        if items:
-            break
-    out = []
-    for it in items or []:
-        if not isinstance(it, dict):
-            continue
-        vid = str(it.get("id") or "").strip()
-        title_en = str(it.get("title") or "").strip()
-        alt = str(it.get("alttitle") or "").strip()
-        title_zh = ""
-        aliases = []
-        for t in it.get("titles") or []:
-            if not isinstance(t, dict):
-                continue
-            tt = str(t.get("title") or "").strip()
-            lang = str(t.get("lang") or "").strip().lower()
-            if not tt:
-                continue
-            if tt not in aliases:
-                aliases.append(tt)
-            if not title_zh and lang in ("zh-hans", "zh", "zh-hant") and is_real_chinese_title(tt):
-                title_zh = tt
-        if title_en and title_en not in aliases:
-            aliases.append(title_en)
-        if alt and alt not in aliases:
-            aliases.append(alt)
-        devs = [
-            str(d.get("name") or "").strip()
-            for d in (it.get("developers") or [])
-            if isinstance(d, dict) and d.get("name")
-        ]
-        img = it.get("image") if isinstance(it.get("image"), dict) else {}
-        out.append(
-            {
-                "source": "vndb",
-                "external_id": vid,
-                "rj_code": "",
-                "title_zh": title_zh,
-                "original_title": alt or title_en,
-                "canonical_title": title_en or alt,
-                "developer": " / ".join(devs[:2]),
-                "aliases": aliases[:12],
-                "cover_url": _normalize_url(img.get("url") or ""),
-            }
-        )
-    return out
+    from core.library.vndb_bangumi_scrapers import fetch_vndb_candidates
+    return fetch_vndb_candidates(query, post_json_fn=_http_post_json, timeout=timeout, limit=limit)
 
 
 def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
-    """调用 Bangumi 番组计划 v0 + 兼容 R18 旧版搜索接口（含 chii.in 备用域回退）。"""
-    variants = _query_variants(query)
-    if not variants:
-        return []
-    lim = max(1, min(12, int(limit)))
-    items = []
-    for cand_q in variants:
-        for host in ("api.bgm.tv", "chii.in"):
-            try:
-                if host == "api.bgm.tv":
-                    v0_url = urllib.parse.urlunsplit(("https", host, "/v0/search/subjects", f"limit={lim}", ""))
-                    res = _http_post_json(v0_url, {"keyword": cand_q, "filter": {"type": [4]}}, timeout=timeout)
-                    items = (res.get("data") if isinstance(res, dict) else []) or []
-                if not items:
-                    leg_url = urllib.parse.urlunsplit(("https", host, f"/search/subject/{urllib.parse.quote(cand_q)}", f"type=4&responseGroup=large&max_results={lim}", ""))
-                    leg = _http_get_json(leg_url, timeout=min(timeout, 5.0))
-                    items = (leg.get("list") if isinstance(leg, dict) else []) or []
-                if items:
-                    break
-            except Exception:
-                continue
-        if items:
-            break
-    out = []
-    for it in items or []:
-        if not isinstance(it, dict):
-            continue
-        bid = str(it.get("id") or "").strip()
-        name = str(it.get("name") or "").strip()
-        raw_cn = str(it.get("name_cn") or "").strip()
-        name_cn = raw_cn if is_real_chinese_title(raw_cn) else (name if is_real_chinese_title(name) else "")
-        imgs = it.get("images") if isinstance(it.get("images"), dict) else {}
-        cover = _normalize_url(imgs.get("large") or imgs.get("common") or imgs.get("medium") or "")
-        aliases = list(dict.fromkeys([x for x in (name, raw_cn) if x]))
-        out.append(
-            {
-                "source": "bangumi",
-                "external_id": bid,
-                "rj_code": "",
-                "title_zh": name_cn,
-                "original_title": name,
-                "canonical_title": name or name_cn,
-                "developer": "",
-                "aliases": aliases,
-                "cover_url": cover,
-            }
-        )
-    return out
+    from core.library.vndb_bangumi_scrapers import fetch_bangumi_candidates
+    return fetch_bangumi_candidates(query, post_json_fn=_http_post_json, get_json_fn=_http_get_json, timeout=timeout, limit=limit)
 
 
 def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:

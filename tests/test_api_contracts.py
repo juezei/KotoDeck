@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -249,6 +250,7 @@ class TestApiAndTaskContracts(unittest.TestCase):
                     str(out_dir),
                     str(ROOT / "desktop" / "src" / "vite-env.d.ts"),
                     str(ROOT / "desktop" / "src" / "api" / "client.ts"),
+                    str(ROOT / "desktop" / "src" / "api" / "projectMetadata.ts"),
                     str(ROOT / "desktop" / "src" / "api" / "projects.ts"),
                 ],
                 cwd=str(ROOT / "desktop"),
@@ -260,7 +262,7 @@ class TestApiAndTaskContracts(unittest.TestCase):
             # Rename compiled JS files to .mjs and rewrite relative './client' imports to './client.mjs'
             for js_file in out_dir.rglob("*.js"):
                 txt = js_file.read_text(encoding="utf-8")
-                txt = txt.replace("from './client'", "from './client.mjs'").replace('from "./client"', 'from "./client.mjs"')
+                txt = re.sub(r"(from\s+['\"]\.\/[^'\"]+?)(?<!\.mjs)(['\"])", r"\1.mjs\2", txt)
                 mjs_file = js_file.with_suffix(".mjs")
                 mjs_file.write_text(txt, encoding="utf-8")
                 js_file.unlink()

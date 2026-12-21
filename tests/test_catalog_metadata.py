@@ -224,7 +224,8 @@ class TestCatalogMetadata(unittest.TestCase):
                 return {"work": [{"workno": "RJ01012345"}]}
             return {"work": []}
 
-        with mock.patch.object(scraper_mod, "_http_get_json", side_effect=fake_get_json), \
+        with mock.patch.object(scraper_mod, "_http_get_dlsite_html", return_value=""), \
+             mock.patch.object(scraper_mod, "_http_get_json", side_effect=fake_get_json), \
              mock.patch.object(
                  scraper_mod,
                  "scrape_dlsite",
