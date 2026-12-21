@@ -1,6 +1,6 @@
 # <img src="assets/icon-256.png" alt="KotoDeck" width="36" align="top" /> KotoDeck
 
-> **v0.10.0**（原 NextTrans） · 面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 译文包管理 + 双轨智能翻译工作台**。
+> **v0.20.0**（原 NextTrans） · 面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 译文包管理 + 双轨智能翻译工作台**。
 
 采用 **Tauri v2（Rust 原生薄壳） + Vue 3 / TypeScript / Tailwind CSS + Python 3.11+ 本地纯 API 后端** 三端协同架构。所有游戏挂载均采用非侵入式 Loader / 词典方案，**不覆写游戏原始资源，卸载零残留还原**；历史 `projects/` 目录、SQLite 词库与 `.ntpack` 完全兼容。
 
