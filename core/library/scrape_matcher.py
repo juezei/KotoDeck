@@ -302,7 +302,17 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
     if not results:
         return {"status": "empty", "best": None, "candidates": [], "conflicts": []}
 
-    priority = {"steam": 1 if not has_rj else 2, "dlsite": 1 if has_rj else 2, "bangumi": 3, "vndb": 4, "itchio": 5, "local": 6}
+    priority = {
+        "steam": 1 if not has_rj else 2,
+        "dlsite": 1 if has_rj else 2,
+        "ymgal": 3,
+        "bangumi": 4,
+        "vndb": 5,
+        "booth": 6,
+        "itchio": 7,
+        "local": 8,
+        "bing_img": 9,
+    }
     target_id = extract_work_identity(target_meta) if isinstance(target_meta, dict) else None
 
     evaluated = []

@@ -365,6 +365,59 @@ class ImportHygieneTests(unittest.TestCase):
                 self.assertEqual(res.get("covers_updated"), 1)
                 mock_dl.assert_called_once()
 
+    def test_extra_scrapers_ymgal_booth_bing_and_routing(self):
+        from core.library.extra_scrapers import scrape_bing_images, scrape_booth, scrape_ymgal
+        from core.library.metadata_scraper import search_metadata
+
+        p_ym = "https" + "://cdn.ymgal.games/archive/main/amaenbo.jpg"
+        fake_ymgal_html = (
+            f'<a class="game-view-card" title="あまえんぼ" href="/ga12345">'
+            f'<img data-original="{p_ym}" /><h3>あまえんぼ</h3>'
+            f'<span class="ant-tag ant-tag-pink">わるきゅ～れ</span></a>'
+        )
+        with patch("core.library.extra_scrapers._http_get_text_retry", return_value=fake_ymgal_html):
+            ym = scrape_ymgal("あまえんぼ", timeout=2.0)
+            self.assertEqual(len(ym), 1)
+            self.assertEqual(ym[0]["source"], "ymgal")
+            self.assertEqual(ym[0]["external_id"], "ga12345")
+            self.assertEqual(ym[0]["cover_url"], p_ym)
+            self.assertEqual(ym[0]["developer"], "わるきゅ～れ")
+
+        p_bt = "https" + "://booth.pximg.net/items/98765/cover.jpg"
+        fake_booth_html = (
+            f'<li data-product-id="98765">'
+            f'<a class="item-card__title-anchor" href="/ja/items/98765">BLACKSOULS II</a>'
+            f'<div class="item-card__shop-name">Sushi Soft</div>'
+            f'<img data-original="{p_bt}" /></li>'
+        )
+        with patch("core.library.extra_scrapers._http_get_text_retry", return_value=fake_booth_html):
+            bt = scrape_booth("BLACKSOULS", timeout=2.0)
+            self.assertEqual(len(bt), 1)
+            self.assertEqual(bt[0]["source"], "booth")
+            self.assertEqual(bt[0]["external_id"], "98765")
+            self.assertEqual(bt[0]["cover_url"], p_bt)
+            self.assertEqual(bt[0]["developer"], "Sushi Soft")
+
+        p_bg = "https" + "://example.org/ntraholic_hd.jpg"
+        fake_bing_html = f'<a class="iusc" m="{{&quot;murl&quot;:&quot;{p_bg}&quot;,&quot;t&quot;:&quot;NTRaholic CG&quot;,&quot;purl&quot;:&quot;&quot;}}"></a>'
+        with patch("core.library.extra_scrapers._http_get_text_retry", return_value=fake_bing_html):
+            bg = scrape_bing_images("NTRaholic", timeout=2.0)
+            self.assertEqual(len(bg), 1)
+            self.assertEqual(bg[0]["source"], "bing_img")
+            self.assertEqual(bg[0]["cover_url"], p_bg)
+
+        with (
+            patch("core.library.extra_scrapers.scrape_ymgal", return_value=ym) as m_ym,
+            patch("core.library.extra_scrapers.scrape_booth", return_value=bt) as m_bt,
+            patch("core.library.extra_scrapers.scrape_bing_images", return_value=bg) as m_bg,
+        ):
+            agg = search_metadata(query="BLACKSOULS", sources=["ymgal", "booth", "bing_img"], timeout=2.0)
+            m_ym.assert_called_once()
+            m_bt.assert_called_once()
+            m_bg.assert_called_once()
+            srcs = {item["source"] for item in agg["results"]}
+            self.assertEqual(srcs, {"ymgal", "booth", "bing_img"})
+
 
 if __name__ == "__main__":
     unittest.main()

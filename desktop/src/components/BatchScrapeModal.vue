@@ -23,7 +23,16 @@ const toast = useToastStore()
 
 const onlyMissing = ref(true)
 const applyCover = ref(true)
-const selectedSources = ref<string[]>(['local', 'steam', 'dlsite', 'bangumi', 'vndb'])
+const selectedSources = ref<string[]>([
+  'local',
+  'ymgal',
+  'bangumi',
+  'steam',
+  'dlsite',
+  'vndb',
+  'booth',
+  'itchio',
+])
 
 const running = ref(false)
 const previewing = ref(false)
@@ -38,11 +47,14 @@ const history = ref<BatchScrapeHistoryItem[]>([])
 let unsub: (() => void) | null = null
 
 const sourceOptions = [
-  { key: 'local', label: '本地名称库' },
-  { key: 'steam', label: 'Steam (官方简中)' },
-  { key: 'dlsite', label: 'DLsite (RJ号)' },
-  { key: 'bangumi', label: 'Bangumi (中文译名)' },
-  { key: 'vndb', label: 'VNDB' },
+  { key: 'local', label: '本地名称库', tag: '本地', tagClass: 'bg-zinc-500/15 text-zinc-500 dark:text-zinc-400' },
+  { key: 'ymgal', label: '月幕 Galgame', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'bangumi', label: 'Bangumi', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'steam', label: 'Steam (官方简中)', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'dlsite', label: 'DLsite (RJ号)', tag: '需日区', tagClass: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
+  { key: 'vndb', label: 'VNDB', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'booth', label: 'Booth.pm', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'itchio', label: 'itch.io', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
 ]
 
 const missingCount = computed(() =>
@@ -277,7 +289,7 @@ onBeforeUnmount(() => {
               :key="s.key"
               type="button"
               :disabled="running || previewing"
-              class="rounded-md border px-2.5 py-1 text-[11px] transition-colors disabled:opacity-60"
+              class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] transition-colors disabled:opacity-60"
               :class="
                 selectedSources.includes(s.key)
                   ? 'border-indigo-500/40 bg-indigo-500/12 text-indigo-600 dark:text-indigo-300'
@@ -285,7 +297,8 @@ onBeforeUnmount(() => {
               "
               @click="toggleSource(s.key)"
             >
-              {{ s.label }}
+              <span>{{ s.label }}</span>
+              <span class="rounded px-1 text-[10px] font-medium" :class="s.tagClass">{{ s.tag }}</span>
             </button>
           </div>
         </div>

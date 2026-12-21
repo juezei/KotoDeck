@@ -18,7 +18,16 @@ const toast = useToastStore()
 
 const query = ref(props.project.original_title || props.project.name || props.project.title_zh || '')
 const rjCode = ref(props.project.rj_code || '')
-const selectedSources = ref<string[]>(['local', 'dlsite', 'bangumi', 'vndb'])
+const selectedSources = ref<string[]>([
+  'local',
+  'ymgal',
+  'bangumi',
+  'steam',
+  'dlsite',
+  'vndb',
+  'booth',
+  'itchio',
+])
 const searching = ref(false)
 const applyingKey = ref('')
 const results = ref<MetadataCandidate[]>([])
@@ -26,10 +35,15 @@ const errors = ref<Record<string, string>>({})
 const hasSearched = ref(false)
 
 const sourceOptions = [
-  { key: 'local', label: '本地库' },
-  { key: 'dlsite', label: 'DLsite' },
-  { key: 'bangumi', label: 'Bangumi' },
-  { key: 'vndb', label: 'VNDB' },
+  { key: 'ymgal', label: '月幕', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'bangumi', label: 'Bangumi', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'bing_img', label: 'Bing 搜图', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'local', label: '本地库', tag: '本地', tagClass: 'bg-zinc-500/15 text-zinc-500 dark:text-zinc-400' },
+  { key: 'steam', label: 'Steam', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'dlsite', label: 'DLsite', tag: '需日区', tagClass: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
+  { key: 'vndb', label: 'VNDB', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'booth', label: 'Booth', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'itchio', label: 'itch.io', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
 ]
 
 function toggleSource(key: string) {
@@ -45,9 +59,14 @@ function toggleSource(key: string) {
 function sourceLabel(src: string): string {
   const m: Record<string, string> = {
     local: '本地库',
-    dlsite: 'DLsite',
+    ymgal: '月幕',
     bangumi: 'Bangumi',
+    bing_img: 'Bing 搜图',
+    steam: 'Steam',
+    dlsite: 'DLsite',
     vndb: 'VNDB',
+    booth: 'Booth',
+    itchio: 'itch.io',
   }
   return m[src] || src
 }
@@ -110,7 +129,7 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
     <div>
       <h4 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-500">
         <Globe class="h-3.5 w-3.5 text-indigo-500" />
-        <span>多源元数据刮削（本地库 / DLsite / Bangumi / VNDB）</span>
+        <span>多源元数据刮削（月幕 / Bangumi / Steam / DLsite / VNDB / Booth / itch.io）</span>
       </h4>
       <p class="mt-0.5 text-xs text-zinc-400">
         一键搜寻中文译名、原名、社团与高清封面，应用后自动沉淀进本地名称库
@@ -149,7 +168,7 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
         v-for="s in sourceOptions"
         :key="s.key"
         type="button"
-        class="rounded-md border px-2 py-0.5 text-[11px] transition-colors"
+        class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors"
         :class="
           selectedSources.includes(s.key)
             ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
@@ -157,7 +176,8 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
         "
         @click="toggleSource(s.key)"
       >
-        {{ s.label }}
+        <span>{{ s.label }}</span>
+        <span class="rounded px-1 text-[10px] font-medium" :class="s.tagClass">{{ s.tag }}</span>
       </button>
       <span v-if="Object.keys(errors).length > 0" class="ml-auto text-[11px] text-amber-500">
         部分数据源请求超时/失败（{{ Object.keys(errors).join(', ') }}）

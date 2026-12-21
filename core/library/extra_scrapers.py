@@ -120,20 +120,48 @@ def lookup_known_chinese_title(*titles: str) -> str:
     return ""
 
 
+def _build_https_url(host: str, path: str, query: str = "") -> str:
+    return urllib.parse.urlunsplit(("https", host, path, query, ""))
+
+
+def _http_get_text_retry(url: str, timeout: float = 6.0, max_bytes: int = 256 * 1024, headers: dict | None = None) -> str:
+    """带瞬时 SSL/网络重试的 HTML 抓取辅助函数。"""
+    import http.client
+    import time
+    import urllib.error
+
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/json",
+        "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
+    }
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs, method="GET")
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read(max_bytes).decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if 400 <= getattr(e, "code", 0) < 500 and e.code != 429:
+                raise
+            last_err = e
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
+            last_err = e
+        if attempt < 2:
+            time.sleep(0.3 * (attempt + 1))
+    raise last_err or RuntimeError("HTTP 抓取失败")
+
+
 def scrape_itchio(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:
     """调用 itch.io 公开搜索页提取独立游戏标题、作者与高清封面（免 Key，容错降级）。"""
     q = str(query or "").strip()
     if not q or re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", q):
         # itch.io 主要面向英文独立游戏/欧美 Ren'Py & Unity，纯日文/中文查询直接跳过节省耗时
         return []
-    url = f"https://itch.io/search?q={urllib.parse.quote(q)}"
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
-        method="GET",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        body = resp.read(256 * 1024).decode("utf-8", errors="replace")
+    url = _build_https_url("itch.io", "/search", f"q={urllib.parse.quote(q)}")
+    body = _http_get_text_retry(url, timeout=timeout, headers={"User-Agent": USER_AGENT})
 
     out: list[dict] = []
     seen_ids: set[str] = set()
@@ -166,5 +194,164 @@ def scrape_itchio(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict
             }
         )
         if len(out) >= max(1, min(10, int(limit))):
+            break
+    return out
+
+
+_YMGAL_CARD_RE = re.compile(
+    r'<a[^>]+class="[^"]*game-view-card[^"]*"[^>]+title="([^"]*)"[^>]+href="/ga(\d+)"[^>]*>(.*?)</a>',
+    re.S | re.I,
+)
+_YMGAL_IMG_RE = re.compile(r'(?:data-original|src)="(https?://[^"]+)"', re.I)
+_YMGAL_H3_RE = re.compile(r"<h3[^>]*>(.*?)</h3>", re.S | re.I)
+_YMGAL_TAG_RE = re.compile(r'<span[^>]+class="[^"]*ant-tag[^"]*"[^>]*>(.*?)</span>', re.S | re.I)
+
+
+def scrape_ymgal(query: str, timeout: float = 6.0, limit: int = 6) -> list[dict]:
+    """月幕 Galgame（国内免梯子直连）：检索游戏档案提取中文译名、原名、社团与高清封面。"""
+    from core.library.game_inspector import is_real_chinese_title
+
+    variants = build_scrape_query_variants(query)
+    if not variants:
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for cand_q in variants:
+        url = _build_https_url("www.ymgal.games", "/search", f"type=ga&keyword={urllib.parse.quote(cand_q)}&page=1")
+        body = _http_get_text_retry(url, timeout=timeout)
+        for m in _YMGAL_CARD_RE.finditer(body):
+            gid = m.group(2)
+            if gid in seen:
+                continue
+            attr_title = html.unescape(m.group(1)).strip()
+            chunk = m.group(3)
+            h3m = _YMGAL_H3_RE.search(chunk)
+            h3_title = html.unescape(re.sub(r"<[^>]+>", "", h3m.group(1))).strip() if h3m else ""
+            im = _YMGAL_IMG_RE.search(chunk)
+            cover = html.unescape(im.group(1)).strip() if im else ""
+            dev = ""
+            for tm in _YMGAL_TAG_RE.finditer(chunk):
+                tag_txt = html.unescape(re.sub(r"<[^>]+>", "", tm.group(1))).strip()
+                if tag_txt and "发行" not in tag_txt and "中文" not in tag_txt and "全年龄" not in tag_txt:
+                    dev = tag_txt
+                    break
+            zh = h3_title if is_real_chinese_title(h3_title) else (attr_title if is_real_chinese_title(attr_title) else "")
+            orig = attr_title or h3_title
+            if not orig:
+                continue
+            seen.add(gid)
+            out.append(
+                {
+                    "source": "ymgal",
+                    "external_id": f"ga{gid}",
+                    "rj_code": "",
+                    "title_zh": zh,
+                    "original_title": orig,
+                    "canonical_title": orig,
+                    "developer": dev,
+                    "aliases": list(dict.fromkeys([x for x in (orig, h3_title, zh) if x])),
+                    "cover_url": cover,
+                }
+            )
+            if len(out) >= max(1, min(10, int(limit))):
+                return out
+        if out:
+            break
+    return out
+
+
+_BOOTH_CARD_RE = re.compile(r'data-product-id="(\d+)"(.*?)</li>', re.S | re.I)
+_BOOTH_TITLE_RE = re.compile(r'class="item-card__title-anchor[^"]*"[^>]*>(.*?)</a>', re.S | re.I)
+_BOOTH_SHOP_RE = re.compile(r'class="item-card__shop-name[^"]*"[^>]*>(.*?)</div>', re.S | re.I)
+_BOOTH_IMG_RE = re.compile(r'(?:data-original|src)="(https://booth\.pximg\.net/[^"]+)"', re.I)
+
+
+def scrape_booth(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:
+    """Booth.pm（Pixiv 同人平台，无地域强跳转）：检索日系同人游戏与封面。"""
+    variants = build_scrape_query_variants(query)
+    if not variants:
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for cand_q in variants:
+        url = _build_https_url("booth.pm", f"/ja/search/{urllib.parse.quote(cand_q)}")
+        body = _http_get_text_retry(url, timeout=timeout)
+        for m in _BOOTH_CARD_RE.finditer(body):
+            pid, chunk = m.group(1), m.group(2)
+            if pid in seen:
+                continue
+            tm = _BOOTH_TITLE_RE.search(chunk)
+            if not tm:
+                continue
+            title = html.unescape(re.sub(r"<[^>]+>", "", tm.group(1))).strip()
+            if not title:
+                continue
+            sm = _BOOTH_SHOP_RE.search(chunk)
+            dev = html.unescape(re.sub(r"<[^>]+>", "", sm.group(1))).strip() if sm else ""
+            im = _BOOTH_IMG_RE.search(chunk)
+            cover = html.unescape(im.group(1)).strip() if im else ""
+            seen.add(pid)
+            out.append(
+                {
+                    "source": "booth",
+                    "external_id": pid,
+                    "rj_code": "",
+                    "title_zh": lookup_known_chinese_title(title),
+                    "original_title": title,
+                    "canonical_title": title,
+                    "developer": dev,
+                    "aliases": [title],
+                    "cover_url": cover,
+                }
+            )
+            if len(out) >= max(1, min(10, int(limit))):
+                return out
+        if out:
+            break
+    return out
+
+
+_BING_M_RE = re.compile(r'\bm="(\{[^"]*?murl[^"]*?\})"', re.I)
+
+
+def scrape_bing_images(query: str, timeout: float = 6.0, limit: int = 8) -> list[dict]:
+    """Bing 国内版搜图兜底（免 Key、国内直连）：为冷门/DLsite 独占游戏提供可选高清封面图。"""
+    import json
+
+    variants = build_scrape_query_variants(query)
+    if not variants:
+        return []
+    q = variants[0]
+    kw = f"{q} 游戏 封面" if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", q) else f"{q} game cover"
+    qs = f"q={urllib.parse.quote(kw)}&first=1&count={max(4, min(15, int(limit) * 2))}&mmasync=1"
+    url = _build_https_url("cn.bing.com", "/images/async", qs)
+    body = _http_get_text_retry(url, timeout=timeout)
+
+    out: list[dict] = []
+    seen_urls: set[str] = set()
+    for idx, m in enumerate(_BING_M_RE.finditer(body)):
+        try:
+            obj = json.loads(html.unescape(m.group(1)))
+        except Exception:
+            continue
+        murl = str(obj.get("murl") or "").strip()
+        if not murl or not murl.startswith(("http://", "https://")) or murl in seen_urls:
+            continue
+        seen_urls.add(murl)
+        caption = str(obj.get("t") or q).strip()[:80]
+        out.append(
+            {
+                "source": "bing_img",
+                "external_id": f"bing_{idx}",
+                "rj_code": "",
+                "title_zh": "",
+                "original_title": caption,
+                "canonical_title": caption,
+                "developer": "",
+                "aliases": [],
+                "cover_url": murl,
+            }
+        )
+        if len(out) >= max(1, min(12, int(limit))):
             break
     return out

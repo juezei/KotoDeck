@@ -23,7 +23,16 @@ function cleanQueryTitle(raw: string): string {
 
 const query = ref(cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || ''))
 const rjCode = ref(props.project.rj_code || '')
-const selectedSources = ref<string[]>(['steam', 'dlsite', 'bangumi', 'vndb', 'local'])
+const selectedSources = ref<string[]>([
+  'ymgal',
+  'bangumi',
+  'steam',
+  'dlsite',
+  'vndb',
+  'booth',
+  'itchio',
+  'local',
+])
 const searching = ref(false)
 const applyingKey = ref('')
 const results = ref<MetadataCandidate[]>([])
@@ -32,15 +41,29 @@ const hasSearched = ref(false)
 let didAutoApply = false
 
 const sourceOptions = [
-  { key: 'steam', label: 'Steam (官方简中)' },
-  { key: 'dlsite', label: 'DLsite (关键词 & RJ号)' },
-  { key: 'bangumi', label: 'Bangumi (中文名)' },
-  { key: 'vndb', label: 'VNDB' },
-  { key: 'local', label: '本地名称库' },
+  { key: 'ymgal', label: '月幕 Galgame', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'bangumi', label: 'Bangumi', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'bing_img', label: 'Bing 搜图兜底', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+  { key: 'local', label: '本地名称库', tag: '本地', tagClass: 'bg-zinc-500/15 text-zinc-500 dark:text-zinc-400' },
+  { key: 'steam', label: 'Steam (官方简中)', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'dlsite', label: 'DLsite (RJ号)', tag: '需日区', tagClass: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
+  { key: 'vndb', label: 'VNDB', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'booth', label: 'Booth.pm', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'itchio', label: 'itch.io', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
 ]
 
 function sourceLabel(src: string): string {
-  const m: Record<string, string> = { local: '本地库', steam: 'Steam', dlsite: 'DLsite', bangumi: 'Bangumi', vndb: 'VNDB' }
+  const m: Record<string, string> = {
+    local: '本地库',
+    ymgal: '月幕',
+    bangumi: 'Bangumi',
+    bing_img: 'Bing 搜图',
+    steam: 'Steam',
+    dlsite: 'DLsite',
+    vndb: 'VNDB',
+    booth: 'Booth',
+    itchio: 'itch.io',
+  }
   return m[src] || src
 }
 
@@ -162,7 +185,7 @@ onMounted(() => {
           <span>在线搜封面与作品资料画廊</span>
         </h3>
         <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-          支持按游戏名直接搜 DLsite / Bangumi / VNDB 高清大图，点选任一海报即可一键换封面或补齐译名与社团
+          支持直连月幕 / Bangumi / Bing 搜图，以及 Steam / DLsite / VNDB / Booth / itch.io，点选任一海报即可一键换封面或补齐译名与社团
         </p>
       </div>
     </div>
@@ -199,7 +222,7 @@ onMounted(() => {
         v-for="s in sourceOptions"
         :key="s.key"
         type="button"
-        class="rounded-md border px-2.5 py-1 transition-colors"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition-colors"
         :class="
           selectedSources.includes(s.key)
             ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
@@ -207,7 +230,8 @@ onMounted(() => {
         "
         @click="toggleSource(s.key)"
       >
-        {{ s.label }}
+        <span>{{ s.label }}</span>
+        <span class="rounded px-1 py-0.2 text-[10px] font-medium" :class="s.tagClass">{{ s.tag }}</span>
       </button>
       <span v-if="Object.keys(errors).length > 0" class="ml-auto text-amber-500">
         部分源超时/异常：{{ Object.entries(errors).map(([k, v]) => `${k} (${v})`).join('；') }}
@@ -223,7 +247,7 @@ onMounted(() => {
       v-else-if="hasSearched && results.length === 0"
       class="rounded-lg border border-dashed border-zinc-200 py-8 text-center text-xs text-zinc-400 dark:border-white/10"
     >
-      未搜到匹配作品，建议缩短关键词（只保留核心原名）或填写 DLsite RJ 号重试
+      未搜到匹配作品，建议缩短关键词（只保留核心原名）、填写 DLsite RJ 号，或勾选「Bing 搜图兜底」直接挑图
     </div>
 
     <!-- 大封面卡片网格 -->

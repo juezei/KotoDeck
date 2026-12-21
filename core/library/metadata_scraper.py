@@ -251,16 +251,27 @@ def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
 
 
 def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
-    """调用 Bangumi 番组计划 v0 搜索接口（type=4 游戏，免 Key，重点补全中文译名）。"""
+    """调用 Bangumi 番组计划 v0 + 兼容 R18 旧版搜索接口（含 chii.in 备用域回退）。"""
     variants = _query_variants(query)
     if not variants:
         return []
-    url = f"https://api.bgm.tv/v0/search/subjects?limit={max(1, min(12, int(limit)))}"
+    lim = max(1, min(12, int(limit)))
     items = []
     for cand_q in variants:
-        payload = {"keyword": cand_q, "filter": {"type": [4]}}
-        res = _http_post_json(url, payload, timeout=timeout)
-        items = res.get("data") if isinstance(res, dict) else []
+        for host in ("api.bgm.tv", "chii.in"):
+            try:
+                if host == "api.bgm.tv":
+                    v0_url = urllib.parse.urlunsplit(("https", host, "/v0/search/subjects", f"limit={lim}", ""))
+                    res = _http_post_json(v0_url, {"keyword": cand_q, "filter": {"type": [4]}}, timeout=timeout)
+                    items = (res.get("data") if isinstance(res, dict) else []) or []
+                if not items:
+                    leg_url = urllib.parse.urlunsplit(("https", host, f"/search/subject/{urllib.parse.quote(cand_q)}", f"type=4&responseGroup=large&max_results={lim}", ""))
+                    leg = _http_get_json(leg_url, timeout=min(timeout, 5.0))
+                    items = (leg.get("list") if isinstance(leg, dict) else []) or []
+                if items:
+                    break
+            except Exception:
+                continue
         if items:
             break
     out = []
@@ -383,47 +394,39 @@ def search_metadata(
         if m:
             rj = m.group(1).upper()
 
-    wanted = [s.strip().lower() for s in (sources or ["local", "steam", "dlsite", "bangumi", "vndb", "itchio"]) if s]
-    results = []
-    errors = {}
-
-    # 1. 本地名称库（毫秒级响应）
+    wanted = [s.strip().lower() for s in (sources or ["local", "ymgal", "bangumi", "steam", "dlsite", "vndb", "booth", "itchio"]) if s]
+    results, errors = [], {}
     if "local" in wanted and catalog is not None:
         try:
             for item in catalog.search(query=q, rj_code=rj, limit=8):
                 raw_local_zh = str(item.get("title_zh", "") or "").strip()
-                results.append(
-                    {
-                        "source": "local",
-                        "external_id": item["id"],
-                        "rj_code": item.get("rj_code", ""),
-                        "title_zh": raw_local_zh if is_real_chinese_title(raw_local_zh) else "",
-                        "original_title": item.get("original_title", ""),
-                        "canonical_title": item.get("canonical_title", ""),
-                        "developer": item.get("developer", ""),
-                        "aliases": item.get("aliases", []),
-                        "cover_url": item.get("cover_url", ""),
-                    }
-                )
+                results.append({
+                    "source": "local", "external_id": item["id"], "rj_code": item.get("rj_code", ""),
+                    "title_zh": raw_local_zh if is_real_chinese_title(raw_local_zh) else "",
+                    "original_title": item.get("original_title", ""), "canonical_title": item.get("canonical_title", ""),
+                    "developer": item.get("developer", ""), "aliases": item.get("aliases", []), "cover_url": item.get("cover_url", ""),
+                })
         except Exception as e:
             errors["local"] = str(e)
 
-    # 2. 并发拉取外部数据源（DLsite 无 RJ 号时自动按关键词联想反查）
+    from core.library.extra_scrapers import scrape_bing_images, scrape_booth, scrape_itchio, scrape_ymgal
     tasks = {}
     if "steam" in wanted and q:
         tasks["steam"] = lambda: scrape_steam(q, timeout=min(timeout, 6.0))
-    if "dlsite" in wanted:
-        if rj:
-            tasks["dlsite"] = lambda: scrape_dlsite(rj, timeout=timeout)
-        elif q:
-            tasks["dlsite"] = lambda: search_dlsite_by_keyword(q, timeout=timeout)
+    if "dlsite" in wanted and (rj or q):
+        tasks["dlsite"] = (lambda: scrape_dlsite(rj, timeout=timeout)) if rj else (lambda: search_dlsite_by_keyword(q, timeout=timeout))
+    if "ymgal" in wanted and q:
+        tasks["ymgal"] = lambda: scrape_ymgal(q, timeout=min(timeout, 6.0))
     if "bangumi" in wanted and q:
         tasks["bangumi"] = lambda: scrape_bangumi(q, timeout=timeout)
     if "vndb" in wanted and q:
         tasks["vndb"] = lambda: scrape_vndb(q, timeout=timeout)
+    if "booth" in wanted and q:
+        tasks["booth"] = lambda: scrape_booth(q, timeout=min(timeout, 6.0))
     if "itchio" in wanted and q:
-        from core.library.extra_scrapers import scrape_itchio
         tasks["itchio"] = lambda: scrape_itchio(q, timeout=min(timeout, 6.0))
+    if "bing_img" in wanted and q:
+        tasks["bing_img"] = lambda: scrape_bing_images(q, timeout=min(timeout, 6.0))
 
     if tasks:
         with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
