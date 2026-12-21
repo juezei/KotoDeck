@@ -137,6 +137,15 @@ def resolve_chinese_titles(
             skipped += 1
             continue
 
+        known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
+        if known_zh:
+            proj.save_meta(title_zh=known_zh)
+            catalog.record_from_project(proj)
+            updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
+            if use_online_db and need_cover:
+                l1_cover_queue.append((proj, raw_title, rj))
+            continue
+
         if is_real_chinese_title(raw_title) and not force:
             proj.save_meta(title_zh=raw_title)
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
@@ -149,15 +158,6 @@ def resolve_chinese_titles(
             proj.save_meta(title_zh=local_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": local_zh, "source": "game_files"})
-            if use_online_db and need_cover:
-                l1_cover_queue.append((proj, raw_title, rj))
-            continue
-
-        known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
-        if known_zh:
-            proj.save_meta(title_zh=known_zh)
-            catalog.record_from_project(proj)
-            updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
             if use_online_db and need_cover:
                 l1_cover_queue.append((proj, raw_title, rj))
             continue

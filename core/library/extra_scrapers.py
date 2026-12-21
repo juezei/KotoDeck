@@ -39,7 +39,20 @@ _KNOWN_COMMUNITY_ZH: dict[str, str] = {
     "duskcity": "黄昏之城",
     "selfdefensedojo": "防身术道场",
     "fallenbrandnewworld": "堕落：崭新世界",
+    "清掃員伝説": "清洁工传说",
+    "清掃員伝説ex": "清洁工传说EX",
 }
+
+# 检索词别名扩展：把无空格粘连或冷门写法扩展为各在线库高命中率写法
+_SCRAPE_SEARCH_ALIASES: dict[str, tuple[str, ...]] = {
+    "blacksoulsii": ("BLACK SOULS II", "BLACKSOULS II"),
+    "blacksouls2": ("BLACK SOULS II",),
+    "blacksouls": ("BLACK SOULS",),
+    "あまえんぼ冬": ("冬日狂想曲", "Winter Memories"),
+    "あまえんぼ": ("夏日狂想曲", "Summer Memories"),
+}
+
+_GLUED_SUFFIX_RE = re.compile(r"([A-Za-z\u4e00-\u9fff\u3040-\u30ff])(II|III|IV|EX|DX|SP)$")
 
 
 _CENSORED_JP_REPLACEMENTS: tuple[tuple[str, str], ...] = (
@@ -78,7 +91,7 @@ _BUNDLE_SUFFIX_RE = re.compile(r"\s+(?:premium\s+bundle|bundle|deluxe\s+edition|
 
 
 def build_scrape_query_variants(query: str) -> list[str]:
-    """生成多源刮削降级词：原词 -> 伏字还原 -> 剥离 Premium Bundle/副标题后的主标题。"""
+    """生成多源刮削降级词：原词 -> 伏字还原 -> 剥离 Premium Bundle/副标题 -> 粘连后缀拆分与高命中别名。"""
     q = str(query or "").strip()
     if not q:
         return []
@@ -92,6 +105,15 @@ def build_scrape_query_variants(query: str) -> list[str]:
     core_q = extract_core_query_title(no_bundle or dec_q or q)
     if core_q and len(core_q) >= 3 and core_q not in out:
         out.append(core_q)
+    spaced = _GLUED_SUFFIX_RE.sub(r"\1 \2", core_q or q).strip()
+    if spaced and spaced not in out:
+        out.append(spaced)
+    for cand in (core_q, no_bundle, dec_q, q):
+        nk = normalize_title_key(cand)
+        if nk in _SCRAPE_SEARCH_ALIASES:
+            for alias in _SCRAPE_SEARCH_ALIASES[nk]:
+                if alias not in out:
+                    out.append(alias)
     return out
 
 
