@@ -106,6 +106,7 @@ export function openProjectSaveDir(projectId: string, path = '') {
 export interface TranslateTitlesResult {
   total: number
   updated: number
+  covers_updated?: number
   skipped: number
   failed: number
   items: Array<{ project_id: string; title_zh: string; source: string }>
