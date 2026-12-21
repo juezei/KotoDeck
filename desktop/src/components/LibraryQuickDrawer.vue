@@ -23,6 +23,7 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
+import CoverImage from '@/components/CoverImage.vue'
 import { useAppStore, type WorkbenchTabKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -117,12 +118,15 @@ function jumpTab(tab: WorkbenchTabKey) {
     class="kt-bar kt-border hidden w-[340px] shrink-0 flex-col overflow-y-auto border-l lg:flex"
   >
     <!-- 顶部氛围封面头图 -->
-    <div class="kt-elevated relative h-40 shrink-0 overflow-hidden">
-      <img
+    <div class="kt-elevated relative h-44 shrink-0 overflow-hidden">
+      <CoverImage
         v-if="(project.cover || project.has_cover) && app.canLoadCovers"
         :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
         :alt="project.name"
-        class="kt-cover-media h-full w-full object-cover transition-all"
+        :is-icon="Boolean(project.cover_is_icon)"
+        :target-ratio="340 / 176"
+        icon-size-class="h-16 w-16"
+        icon-offset-class="pb-12"
       />
       <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
         <Gamepad2 class="h-9 w-9" :stroke-width="1.5" />

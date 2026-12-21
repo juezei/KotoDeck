@@ -12,6 +12,7 @@ import {
 import { setProjectCoverData, translateLibraryTitles } from '@/api/libraryOrg'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
+import CoverImage from '@/components/CoverImage.vue'
 import { useToastStore } from '@/stores/toast'
 import CoverScrapeGallery from './CoverScrapeGallery.vue'
 
@@ -237,12 +238,14 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
     <div class="grid gap-5 lg:grid-cols-[300px_1fr]">
       <!-- 左栏：高清封面管理卡 -->
       <section class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
-        <div class="aspect-[4/3] w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
-          <img
+        <div class="aspect-[16/9] w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
+          <CoverImage
             v-if="project.cover || project.has_cover"
             :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
             :alt="project.name"
-            class="h-full w-full object-cover"
+            :is-icon="Boolean(project.cover_is_icon)"
+            :target-ratio="16 / 9"
+            icon-size-class="h-20 w-20"
           />
           <div v-else class="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-400">
             <Gamepad2 class="h-10 w-10" :stroke-width="1.5" />

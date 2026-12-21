@@ -16,6 +16,7 @@ import {
   openProject,
 } from '@/api/projects'
 import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
+import CoverImage from '@/components/CoverImage.vue'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
 import LibraryStatsModal from '@/components/LibraryStatsModal.vue'
@@ -331,7 +332,7 @@ onMounted(() => {
           :class="
             portraitMode
               ? 'grid-cols-[repeat(auto-fill,minmax(184px,1fr))]'
-              : 'grid-cols-[repeat(auto-fill,minmax(216px,1fr))]'
+              : 'grid-cols-[repeat(auto-fill,minmax(236px,1fr))]'
           "
         >
           <article
@@ -348,23 +349,15 @@ onMounted(() => {
           >
             <div
               class="kt-elevated relative overflow-hidden"
-              :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[4/3]'"
+              :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/9]'"
             >
-              <div
-                v-if="(proj.cover || proj.has_cover) && app.canLoadCovers && proj.cover_is_icon"
-                class="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_50%_35%,var(--bg-surface),var(--bg-app))]"
-              >
-                <img
-                  :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)"
-                  :alt="proj.name"
-                  class="kt-cover-media h-16 w-16 rounded-xl object-contain drop-shadow-lg transition-transform group-hover:scale-105"
-                />
-              </div>
-              <img
-                v-else-if="(proj.cover || proj.has_cover) && app.canLoadCovers"
+              <CoverImage
+                v-if="(proj.cover || proj.has_cover) && app.canLoadCovers"
                 :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)"
                 :alt="proj.name"
-                class="kt-cover-media h-full w-full object-cover object-[50%_20%] transition-all"
+                :is-icon="Boolean(proj.cover_is_icon)"
+                :target-ratio="portraitMode ? 3 / 4 : 16 / 9"
+                hover-zoom
               />
               <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
                 <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
