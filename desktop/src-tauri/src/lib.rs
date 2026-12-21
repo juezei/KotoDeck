@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -8,6 +9,9 @@ use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
 struct ServerChild(Mutex<Option<CommandChild>>);
+struct WindowPrefs {
+    minimize_to_tray: AtomicBool,
+}
 
 fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -120,10 +124,24 @@ fn window_toggle_maximize(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn window_close(window: WebviewWindow) -> Result<(), String> {
-    window.hide().map_err(|e| e.to_string())
+fn set_minimize_to_tray(app: AppHandle, enabled: bool) {
+    app.state::<WindowPrefs>()
+        .minimize_to_tray
+        .store(enabled, Ordering::Relaxed);
 }
 
+#[tauri::command]
+fn window_close(window: WebviewWindow) -> Result<(), String> {
+    let app = window.app_handle();
+    if window.label() == "main" && !app.state::<WindowPrefs>().minimize_to_tray.load(Ordering::Relaxed) {
+        for win in app.webview_windows().values() {
+            let _ = win.hide();
+        }
+        app.exit(0);
+        return Ok(());
+    }
+    window.hide().map_err(|e| e.to_string())
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -137,12 +155,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(ServerChild(Mutex::new(None)))
+        .manage(WindowPrefs {
+            minimize_to_tray: AtomicBool::new(true),
+        })
         .invoke_handler(tauri::generate_handler![
             toggle_overlay,
             show_overlay,
             hide_overlay,
             register_ocr_hotkey,
             show_main_window_ready,
+            set_minimize_to_tray,
             window_minimize,
             window_toggle_maximize,
             window_close,
@@ -239,10 +261,19 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 点击关闭按钮默认隐藏至托盘，保持后台翻译、悬浮窗与计时不断线
+            // 主窗口按 minimize_to_tray 设置决定隐藏到托盘或彻底退出；伴随悬浮窗关闭始终仅隐藏
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let _ = window.hide();
-                api.prevent_close();
+                let app = window.app_handle();
+                if window.label() == "main" && !app.state::<WindowPrefs>().minimize_to_tray.load(Ordering::Relaxed) {
+                    api.prevent_close();
+                    for win in app.webview_windows().values() {
+                        let _ = win.hide();
+                    }
+                    app.exit(0);
+                } else {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
             }
         })
         .build(tauri::generate_context!())

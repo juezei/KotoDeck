@@ -147,6 +147,7 @@ export function translateLibraryTitles(payload: {
   project_ids?: string[]
   force?: boolean
   use_online_db?: boolean
+  allow_machine_translate?: boolean
   bing_cover_fallback?: boolean
 } = {}) {
   return apiRequest<{ result: TranslateTitlesResult; projects: ProjectSummary[] }>(

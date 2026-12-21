@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { waitForBackendReady, type ProjectSummary } from '@/api/client'
 import { fetchProjects, fetchRunningGames, fetchTasks, type RunningGameItem, type TaskItem } from '@/api/projects'
 import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system'
-import { registerGlobalOcrHotkey } from '@/api/overlay'
+import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
 import { autoFillLibraryCovers, hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
 import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
 
@@ -136,6 +136,9 @@ export const useAppStore = defineStore('app', () => {
       if (settings.auto_translate_titles !== undefined) {
         autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
       }
+      if (settings.minimize_to_tray !== undefined) {
+        syncMinimizeToTray(Boolean(settings.minimize_to_tray)).catch(() => {})
+      }
       if (settings.hotkey_ocr) {
         registerGlobalOcrHotkey(settings.hotkey_ocr).catch(() => {})
       }
@@ -245,8 +248,13 @@ export const useAppStore = defineStore('app', () => {
     for (const id of ids) if (id) pendingBingFallbackIds.add(id)
   }
 
-  async function autoResolveMissingTitles(opts?: { bingFallbackIds?: string[] }) {
+  async function autoResolveMissingTitles(opts?: { bingFallbackIds?: string[]; forceRetryTitles?: boolean }) {
     rememberBingIds(opts?.bingFallbackIds)
+    if (opts?.forceRetryTitles) {
+      for (const p of projects.value) {
+        if (!hasRealChineseTitle(p.title_zh)) autoTranslatedIds.delete(p.id)
+      }
+    }
     if (autoTranslating || batchImporting.value) return
     const missingIds = projects.value
       .filter((p) => {
@@ -371,6 +379,9 @@ export const useAppStore = defineStore('app', () => {
             if (settings?.title_display_mode) setTitleDisplayMode(settings.title_display_mode)
             if (settings?.auto_translate_titles !== undefined) {
               autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
+            }
+            if (settings?.minimize_to_tray !== undefined) {
+              syncMinimizeToTray(Boolean(settings.minimize_to_tray)).catch(() => {})
             }
           })
           .catch(() => {}),

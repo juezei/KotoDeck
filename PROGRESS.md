@@ -43,6 +43,12 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-21 · 项目级写任务跨类型互斥锁、托盘关闭开关原生同步与标题机翻兜底开关收口
+- **项目级写任务互斥锁**：`server/tasks.py` 将 `exclusive=True` 升级为同一 `project_id` 下所有独占写任务跨类型互斥（拦截 `pipeline` 运行期间并发发起 `translate` / `proofread` / `upgrade` 等词库与挂载写冲突，不同项目互不阻塞），并在 `_public_task_view` 过滤内部 `_` 前缀字段。
+- **原生托盘关闭开关打通**：`desktop/src-tauri/src/lib.rs` 新增 `WindowPrefs`（`minimize_to_tray`）与 `set_minimize_to_tray` 命令，联动 `window_close` 与 `CloseRequested`；`desktop/src/api/overlay.ts`、`app.ts` 与 `SettingsView.vue` 在启动及保存设置时实时同步，取消勾选后点关闭按钮直接退出并清理 Sidecar。
+- **标题机翻兜底开关与语义色对齐**：`server/routes_library.py` `/api/library/translate-titles` 将 `settings.auto_translate_titles` 透传至 `allow_machine_translate`；`SettingsView.vue` 修正默认状态与真实语义文案，开启时自动对未译标题触发补全，并将「外观与快捷键」面板残留硬编码色统一替换为 `kt-*` 语义 Token。
+- 扩展 `tests/test_stability_v010.py` 与 `desktop/tests/unit/appShellV2.test.ts`；`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。
+
 ### 2026-12-21 · 离线抓取增强与新引擎适配器扩展（Godot / RPG Maker RGSS / Wolf RPG）
 - 增强现有四引擎离线提取：`adapters/rpgmaker/adapter.py` 新增 `js/plugins.js` 参数提取与 MV `code 356` 指令；`adapters/tyrano/adapter.py` 新增 `tyrano/lang(s).js` 提取；`adapters/renpy/rpyc_reader.py` 统一支持 `RPA-2.0/3.0/3.2` 头解析、新增 `TranslateString`/`Default`/`SLDisplayable` 关键字参数提取及 `.rpa`/`.rpyc` 失败审计透传（修复未关闭句柄）；`adapters/unity/adapter.py` 接入可选 `UnityPy`（已安装 `1.25.4`）离线直读 `TextAsset`（无依赖时优雅降级）。
 - 新增三个纯 Python 零新依赖离线提取适配器并注册进 `adapters/__init__.py`：`adapters/godot/adapter.py`（PCK v1/v2 只读解包 + `.po/.csv/.tscn/.tres/.gd/.dtl` 提取）、`adapters/rpgmaker_rgss/`（轻量 Ruby Marshal v4.8 只读解析器 + 未加密 `.rvdata2/.rvdata/.rxdata` 提取，加密 `.rgss*` 归档记入 `audit.json`）、`adapters/wolf/`（`ManualTransFile*.json` 词库桥接 + 解包明文 `Data/*.txt|json` 提取，加密 `.wolf` 记入 `audit.json`）；均关闭未验证的运行期挂载能力。

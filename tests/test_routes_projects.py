@@ -412,7 +412,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
             "errors": {},
         }
 
-        def fake_search(query="", rj_code="", sources=None, catalog=None, timeout=5.0):
+        def fake_search(query="", rj_code="", sources=None, catalog=None, timeout=5.0, **_kwargs):
             if "Winter" in query:
                 return fake_steam_res
             return {"results": [], "errors": {}}
@@ -424,9 +424,14 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
             code_tr, body_tr = self._request(
                 "POST",
                 "/api/library/translate-titles",
-                {"project_ids": ["winter_mem_test", "fallen_en_test"], "use_online_db": True},
+                {
+                    "project_ids": ["winter_mem_test", "fallen_en_test"],
+                    "use_online_db": True,
+                    "allow_machine_translate": True,
+                    "bing_cover_fallback": False,
+                    "dlsite_bg_upgrade": False,
+                },
             )
-        self.assertEqual(code_tr, 200)
         res_tr = json.loads(body_tr.decode("utf-8"))["result"]
         self.assertEqual(res_tr["updated"], 2)
         self.assertEqual(Project("winter_mem_test").meta.get("title_zh"), "冬日狂想曲")

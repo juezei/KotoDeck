@@ -80,3 +80,8 @@ export async function listenOcrTrigger(handler: () => void): Promise<() => void>
   })
   return unlisten
 }
+
+export async function syncMinimizeToTray(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('set_minimize_to_tray', { enabled })
+}

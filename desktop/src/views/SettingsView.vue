@@ -7,7 +7,7 @@ import {
   Save,
 } from 'lucide-vue-next'
 import { browsePath } from '@/api/projects'
-import { registerGlobalOcrHotkey } from '@/api/overlay'
+import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
 import {
   fetchLlmPresets,
   fetchSettings,
@@ -44,7 +44,7 @@ const form = ref<Partial<AppSettings>>({
   font_family: 'Microsoft YaHei',
   hotkey_ocr: 'Alt+Q',
   title_display_mode: currentTitleDisplayMode.value,
-  auto_translate_titles: true,
+  auto_translate_titles: false,
   minimize_to_tray: true,
   auto_mount_on_launch: true,
   auto_font: true,
@@ -90,6 +90,9 @@ async function loadAll() {
     }
     if (stRes.settings?.auto_translate_titles !== undefined) {
       app.autoTranslateTitles = Boolean(stRes.settings.auto_translate_titles)
+    }
+    if (stRes.settings?.minimize_to_tray !== undefined) {
+      syncMinimizeToTray(Boolean(stRes.settings.minimize_to_tray)).catch(() => {})
     }
     const rawPre = preRes.presets
     presets.value = Array.isArray(rawPre)
@@ -146,9 +149,14 @@ async function handleSave() {
     if (res.settings?.title_display_mode) {
       setTitleDisplayMode(res.settings.title_display_mode)
     }
+    if (res.settings?.minimize_to_tray !== undefined) {
+      syncMinimizeToTray(Boolean(res.settings.minimize_to_tray)).catch(() => {})
+    }
     if (res.settings?.auto_translate_titles !== undefined) {
-      app.autoTranslateTitles = Boolean(res.settings.auto_translate_titles)
-      if (app.autoTranslateTitles) app.autoResolveMissingTitles()
+      const nextAutoMt = Boolean(res.settings.auto_translate_titles)
+      const enabledNow = nextAutoMt && !app.autoTranslateTitles
+      app.autoTranslateTitles = nextAutoMt
+      if (enabledNow) app.autoResolveMissingTitles({ forceRetryTitles: true })
     }
     if (res.settings?.hotkey_ocr !== undefined) {
       try {
@@ -312,52 +320,52 @@ onMounted(loadAll)
           </button>
         </div>
         <label class="flex cursor-pointer items-center gap-2.5 pt-1 text-sm">
-          <input v-model="form.auto_translate_titles" type="checkbox" class="h-4 w-4 accent-indigo-600" />
-          <span>入库与启动时默认自动补全全部游戏的中文译名（优先 Steam/DLsite/Bangumi 公认译名，未收录时用 AI 译名）</span>
+          <input v-model="form.auto_translate_titles" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
+          <span>权威库（Steam / DLsite / Bangumi / 月幕）未收录中文译名时，允许使用 AI / 在线机翻自动兜底（默认关闭，保留原名）</span>
         </label>
       </div>
 
-      <div class="grid grid-cols-1 gap-4 border-t border-zinc-200 pt-4 sm:grid-cols-2 dark:border-white/10">
+      <div class="kt-border grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2">
         <label class="space-y-1 text-xs">
-          <span class="text-zinc-500">游戏汉化推荐字体</span>
+          <span class="kt-text-sec">游戏汉化推荐字体</span>
           <select
             v-model="form.font_family"
-            class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-surface kt-border w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
           >
             <option v-for="f in fontChoices" :key="f" :value="f">{{ f }}</option>
           </select>
         </label>
 
         <label class="space-y-1 text-xs">
-          <span class="text-zinc-500">全局截屏 OCR 快捷键</span>
+          <span class="kt-text-sec">全局截屏 OCR 快捷键</span>
           <input
             v-model="form.hotkey_ocr"
             type="text"
             placeholder="例如 Alt+Q"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-border w-full rounded-lg border bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
           />
         </label>
       </div>
 
       <div
-        class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm dark:border-white/10 dark:bg-zinc-950"
+        class="kt-elevated kt-border rounded-lg border p-3 text-sm"
         :style="{ fontFamily: form.font_family || 'sans-serif' }"
       >
         字体实时预览：愿你在每一个夏夜的星光下，读懂每一句心动的对白。123456
       </div>
 
-      <div class="space-y-2.5 border-t border-zinc-200 pt-4 text-sm dark:border-white/10">
+      <div class="kt-border space-y-2.5 border-t pt-4 text-sm">
         <label class="flex cursor-pointer items-center gap-2.5">
-          <input v-model="form.auto_mount_on_launch" type="checkbox" class="h-4 w-4 accent-indigo-600" />
+          <input v-model="form.auto_mount_on_launch" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
           <span>启动游戏时自动挂载最新词库</span>
         </label>
         <label class="flex cursor-pointer items-center gap-2.5">
-          <input v-model="form.auto_font" type="checkbox" class="h-4 w-4 accent-indigo-600" />
+          <input v-model="form.auto_font" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
           <span>Ren'Py 挂载时自动注入中文字体防方块乱码</span>
         </label>
         <label class="flex cursor-pointer items-center gap-2.5">
-          <input v-model="form.minimize_to_tray" type="checkbox" class="h-4 w-4 accent-indigo-600" />
-          <span>关闭主窗口时最小化至系统托盘</span>
+          <input v-model="form.minimize_to_tray" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
+          <span>关闭主窗口时最小化至系统托盘（取消勾选则直接退出 KotoDeck）</span>
         </label>
       </div>
     </div>

@@ -48,7 +48,7 @@ def _normalize_progress(ev) -> dict:
 
 
 def _public_task_view(t: dict) -> dict:
-    return {k: v for k, v in t.items() if k != "_stop"}
+    return {k: v for k, v in t.items() if not k.startswith("_")}
 
 
 def _prune_locked():
@@ -83,10 +83,10 @@ def start_bg_task(
                 if (
                     existing.get("status") == "running"
                     and existing.get("project_id") == pid
-                    and existing.get("type") == ttype
+                    and existing.get("_exclusive", True)
                 ):
                     raise TaskConflictError(
-                        f"项目 {pid} 已有运行中的「{existing.get('title') or ttype}」任务（{existing.get('id')}），请等待完成或先取消"
+                        f"项目 {pid} 已有运行中的「{existing.get('title') or existing.get('type') or ttype}」任务（{existing.get('id')}），请等待完成或先取消"
                     )
         TASKS[tid] = {
             "id": tid,
@@ -100,6 +100,7 @@ def start_bg_task(
             "created_at": now,
             "finished_at": 0,
             "_stop": stop_ev,
+            "_exclusive": bool(exclusive),
         }
         _prune_locked()
 

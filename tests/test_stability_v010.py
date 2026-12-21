@@ -52,7 +52,7 @@ class TestStabilityV010(unittest.TestCase):
             exclusive=True,
         )
         try:
-            # 同项目同类型互斥应抛出 TaskConflictError
+            # 同项目同类型或跨类型（如 translate 与 proofread/upgrade）互斥均应抛出 TaskConflictError
             with self.assertRaises(tasks_mod.TaskConflictError):
                 tasks_mod.start_bg_task(
                     slow_job,
@@ -61,7 +61,23 @@ class TestStabilityV010(unittest.TestCase):
                     title="智能翻译 · Game A",
                     exclusive=True,
                 )
-
+            with self.assertRaises(tasks_mod.TaskConflictError):
+                tasks_mod.start_bg_task(
+                    slow_job,
+                    task_type="proofread",
+                    project_id="game_a",
+                    title="智能润色 · Game A",
+                    exclusive=True,
+                )
+            # 不同项目之间的后台任务互不阻塞
+            other_tid = tasks_mod.start_bg_task(
+                lambda _cb, _s: {"ok": True},
+                task_type="proofread",
+                project_id="game_b",
+                title="智能润色 · Game B",
+                exclusive=True,
+            )
+            self.assertNotEqual(other_tid, tid)
             # 等待回调更新并校验规范化 percent
             for _ in range(30):
                 st = tasks_mod.get_task(tid)

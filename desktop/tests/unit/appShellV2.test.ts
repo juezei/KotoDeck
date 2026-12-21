@@ -18,6 +18,7 @@ import * as projectsApi from '@/api/projects'
 vi.mock('@/api/overlay', () => ({
   toggleOverlayWindow: vi.fn(),
   registerGlobalOcrHotkey: vi.fn().mockResolvedValue(undefined),
+  syncMinimizeToTray: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('@/api/libraryOrg', async (original) => ({
@@ -325,4 +326,40 @@ test('TabExport 导出 MTool JSON 支持 include_empty 并在 Toast 中提示真
   expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining('22196 条'))
   expect(toastSpy).toHaveBeenCalledWith(expect.stringContaining('mtool_export.json'))
   wExport.unmount()
+})
+
+test('SettingsView 将 minimize_to_tray 同步给 Tauri 原生层，且开启机翻兜底时触发未译标题补全', async () => {
+  const overlayApi = await import('@/api/overlay')
+  vi.spyOn(systemApi, 'fetchSettings').mockResolvedValue({
+    settings: {
+      minimize_to_tray: true,
+      auto_translate_titles: false,
+    } as systemApi.AppSettings,
+  })
+  vi.spyOn(systemApi, 'fetchLlmPresets').mockResolvedValue({ presets: [] })
+  vi.spyOn(systemApi, 'fetchUpdateInfo').mockResolvedValue({ version: '0.10.0', is_frozen: false })
+  vi.spyOn(systemApi, 'saveSettings').mockImplementation(async (patch) => ({
+    settings: { ...(patch as systemApi.AppSettings) },
+  }))
+
+  const app = useAppStore()
+  const retrySpy = vi.spyOn(app, 'autoResolveMissingTitles').mockResolvedValue()
+  app.settingsInitialTab = 'ui'
+  const wrapper = mount(SettingsView)
+  await flushPromises()
+
+  expect(overlayApi.syncMinimizeToTray).toHaveBeenCalledWith(true)
+  expect(wrapper.text()).toContain('允许使用 AI / 在线机翻自动兜底')
+
+  const checkboxes = wrapper.findAll('input[type="checkbox"]')
+  // 第 1 个复选框为 auto_translate_titles，最后 1 个为 minimize_to_tray
+  await checkboxes[0].setValue(true)
+  await checkboxes[checkboxes.length - 1].setValue(false)
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+
+  expect(overlayApi.syncMinimizeToTray).toHaveBeenLastCalledWith(false)
+  expect(app.autoTranslateTitles).toBe(true)
+  expect(retrySpy).toHaveBeenCalledWith({ forceRetryTitles: true })
+  wrapper.unmount()
 })

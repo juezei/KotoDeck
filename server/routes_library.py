@@ -221,11 +221,17 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         if id_filter is not None:
             projs = [p for p in projs if p.id in id_filter]
         st = load_settings_fn() if callable(load_settings_fn) else {}
+        allow_mt = (
+            bool(body.get("allow_machine_translate"))
+            if "allow_machine_translate" in body
+            else bool(st.get("auto_translate_titles", False))
+        )
         res = resolve_chinese_titles(
             projs,
             settings_cfg=st,
             force=force,
             use_online_db=use_online_db,
+            allow_machine_translate=allow_mt,
             bing_cover_fallback=bing_cover_fallback,
         )
         bg_scheduled = False
