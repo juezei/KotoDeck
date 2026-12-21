@@ -127,6 +127,7 @@ function jumpTab(tab: WorkbenchTabKey) {
         :target-ratio="340 / 176"
         icon-size-class="h-16 w-16"
         icon-offset-class="pb-12"
+        eager
       />
       <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
         <Gamepad2 class="h-9 w-9" :stroke-width="1.5" />

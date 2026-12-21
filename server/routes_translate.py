@@ -71,7 +71,7 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         q = (params.get("q") or [""])[0].strip().lower()
         flt = (params.get("filter") or ["all"])[0]
         page = max(1, int((params.get("page") or ["1"])[0]))
-        size = min(100, max(10, int((params.get("size") or ["40"])[0])))
+        size = min(200, max(10, int((params.get("size") or ["40"])[0])))
         handler._send_json(200, _search_entries(proj, q, flt, page, size))
         return True
     if sub == "scenes":

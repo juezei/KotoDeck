@@ -246,6 +246,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             :is-icon="Boolean(project.cover_is_icon)"
             :target-ratio="16 / 9"
             icon-size-class="h-20 w-20"
+            eager
           />
           <div v-else class="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-400">
             <Gamepad2 class="h-10 w-10" :stroke-width="1.5" />

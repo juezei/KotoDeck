@@ -123,6 +123,12 @@
   filter: brightness(1.08);
 }
 
+/* Offscreen card layout & blur compositing skip for large game libraries (300+ cards) */
+.kt-card-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+
 /* Theme-aware thin scrollbars & hidden tab-strip scrollbar helper */
 * {
   scrollbar-width: thin;

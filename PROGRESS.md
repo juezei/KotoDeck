@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-21 · 词典校对大表动态行高虚拟滚动、触底流式续载与海量封面网格懒渲染
+- **词典校对动态行高虚拟滚动 + 流式续载**：新增 `desktop/src/views/workbench/VirtualDictTable.vue` 并重构 `TabDict.vue`（由 `412` 行瘦身至 `335` 行，彻底对齐 `kt-*` 三主题语义 Token），通过 DOM 动态行高测量 + `O(log N)` 二分视口切片将数千条流式缓冲词典的挂载 DOM 行数恒定限制在 `< 30` 行，支持长台词多行折行、双击展开 `textarea` 无缝撑开、触底自动追加下一批（`server/routes_translate.py` 单批上限升至 `200`）与批次快捷跳转。
+- **海量游戏卡片懒渲染优化**：`CoverImage.vue` 默认启用 `loading="lazy" decoding="async"`（抽屉头图与详情主图 `eager` 直出），`style.css` 与 `LibraryView.vue` 新增 `.kt-card-lazy`（`content-visibility: auto; contain-intrinsic-size: auto 220px`）跳过离屏卡片布局与高斯模糊合成。
+- 新增 `desktop/tests/unit/virtualDictTable.test.ts`；`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。
+
 ### 2026-12-21 · 10 万句级工作台按需 SQLite 查询、提取源 mtime 缓存与上下文覆盖零截断
 - **SQLite 工作台只读索引查询扩展**：新增 `core/library/cache_query_mixin.py` 并接入 `CacheStore` / `ProjectCache`（`get_nonempty_keys`、`find_dst_matches`、`get_entries_page`、`get_context_by_hashes`），使 `cache_store.py` 降至 `438` 行且词典翻页/场景读取仅按主键 `IN` 拉取当前页，彻底消除 `get_scene_entries` 原 `list_context_entries(limit=5000)` 在大项目下的上下文覆盖截断缺陷。
 - **提取源与 QA/失败字典 `mtime/size` 有界缓存**：新增 `server/workbench_queries.py`（`server/project_helpers.py` 保持兼容导出并由 `439` 行降至 `284` 行，脱离 `>400` 行预警），对 `dialogue_contexts.json`、`ui_texts.json`、`qa_report.json`、`failed_items.json`、`google_fallback.json` 建立 `(st_mtime_ns, st_size)` 有界缓存；10 万条词库实测词典翻页 `9.87 ms`、单场景 200 行加载 `14.87 ms`、全程 `0` 次整表 `load_cache()`。

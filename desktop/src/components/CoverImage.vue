@@ -10,6 +10,7 @@ const props = withDefaults(
     iconSizeClass?: string
     iconOffsetClass?: string
     hoverZoom?: boolean
+    eager?: boolean
   }>(),
   {
     isIcon: false,
@@ -17,6 +18,7 @@ const props = withDefaults(
     iconSizeClass: 'h-16 w-16',
     iconOffsetClass: '',
     hoverZoom: false,
+    eager: false,
   },
 )
 
@@ -50,6 +52,8 @@ const useContain = computed(() => {
       :src="src"
       alt=""
       aria-hidden="true"
+      :loading="eager ? 'eager' : 'lazy'"
+      decoding="async"
       class="kt-cover-media pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-xl saturate-125"
     />
     <div
@@ -59,6 +63,8 @@ const useContain = computed(() => {
     <img
       :src="src"
       :alt="alt"
+      :loading="eager ? 'eager' : 'lazy'"
+      decoding="async"
       class="kt-cover-media relative z-1 rounded-xl object-contain drop-shadow-lg transition-transform"
       :class="[iconSizeClass, hoverZoom ? 'group-hover:scale-105' : '']"
       @load="handleLoad"
@@ -71,11 +77,15 @@ const useContain = computed(() => {
       :src="src"
       alt=""
       aria-hidden="true"
+      :loading="eager ? 'eager' : 'lazy'"
+      decoding="async"
       class="kt-cover-media pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-xl brightness-75 saturate-110"
     />
     <img
       :src="src"
       :alt="alt"
+      :loading="eager ? 'eager' : 'lazy'"
+      decoding="async"
       class="kt-cover-media relative z-1 h-full w-full transition-all"
       :class="[
         useContain ? 'object-contain drop-shadow-md' : 'object-cover object-[50%_25%]',

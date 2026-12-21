@@ -340,7 +340,7 @@ onMounted(() => {
           <article
             v-for="proj in filteredProjects"
             :key="proj.id"
-            class="kt-surface group cursor-pointer overflow-hidden rounded-xl border transition-all"
+            class="kt-surface kt-card-lazy group cursor-pointer overflow-hidden rounded-xl border transition-all"
             :class="
               (batchMode ? selectedBatchIds.includes(proj.id) : drawerProject?.id === proj.id)
                 ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
