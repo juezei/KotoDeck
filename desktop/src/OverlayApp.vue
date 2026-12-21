@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Check,
   Copy,
@@ -17,6 +17,7 @@ import {
   fetchLiveRecent,
   hideOverlayWindow,
   listenOcrTrigger,
+  notifyOverlayReady,
   runScreenOcr,
   showOverlayWindow,
   type LiveRecentItem,
@@ -24,8 +25,11 @@ import {
 } from '@/api/overlay'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
 import { retranslateSingleLine, saveOverrideEntry } from '@/api/workbench'
-import LiveOcrOverlayPanel from '@/components/LiveOcrOverlayPanel.vue'
 
+const LiveOcrOverlayPanel = Object.assign(
+  defineAsyncComponent(() => import('@/components/LiveOcrOverlayPanel.vue')),
+  { name: 'LiveOcrOverlayPanel' }
+)
 type OverlayTab = 'ocr' | 'continuous' | 'live'
 
 const activeTab = ref<OverlayTab>('ocr')
@@ -202,6 +206,11 @@ onMounted(async () => {
   document.documentElement.style.background = 'transparent'
   document.body.style.background = 'transparent'
 
+  // 先注册全局热键触发监听，避免等待后端握手期间漏接事件
+  unlistenTrigger = await listenOcrTrigger(() => {
+    void handleCaptureOcr()
+  })
+
   try {
     await waitForBackendReady(8000)
     backendReady.value = true
@@ -211,9 +220,11 @@ onMounted(async () => {
     statusText.value = err instanceof Error ? err.message : '未连接到 KotoDeck 后端'
   }
 
-  unlistenTrigger = await listenOcrTrigger(() => {
-    handleCaptureOcr()
-  })
+  // 主动向 Tauri 原生层握手就绪并消费首次懒创建窗口积压的 Alt+Q 截屏请求
+  const shouldTriggerInitialOcr = await notifyOverlayReady().catch(() => false)
+  if (shouldTriggerInitialOcr && backendReady.value) {
+    void handleCaptureOcr()
+  }
 
   pollTimer = window.setInterval(() => {
     if (activeTab.value === 'live' && backendReady.value && selectedProjectId.value && !editingSrc.value) {

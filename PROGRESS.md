@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-21 · 桌面端主窗/悬浮窗按需拆包瘦身与局内悬浮窗原子就绪握手
+- **双窗口动态分流与按需懒加载拆包**：`desktop/src/main.ts` 按 `?mode=overlay` 动态加载 `OverlayApp.vue` 与 `App.vue`；`App.vue`、`LibraryView.vue`、`WorkbenchView.vue` 与 `OverlayApp.vue` 将非首屏视图及低频重型弹窗切换为 `defineAsyncComponent`，配合 `vite.config.ts` `manualChunks`（`vendor-vue` / `vendor-icons` / `vendor-tauri`）彻底消除 `> 500 kB` 巨型单包与混合导入告警。
+- **悬浮窗 `notify_overlay_ready` 原子握手**：`desktop/src-tauri/src/lib.rs` 移除首次懒创建悬浮窗时硬编码 `sleep(450ms)` 盲等，改为 `WindowPrefs` 原子标记 `overlay_ready` + `pending_overlay_ocr`；`OverlayApp.vue` 挂载首帧先注册 `listenOcrTrigger` 再在后端连通后调用 `notify_overlay_ready` 零延迟消费积压 `Alt+Q` 截屏请求。
+- 扩展 `desktop/tests/unit/liveOcrOverlay.test.ts`；`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。
+
 ### 2026-12-21 · 项目级写任务跨类型互斥锁、托盘关闭开关原生同步与标题机翻兜底开关收口
 - **项目级写任务互斥锁**：`server/tasks.py` 将 `exclusive=True` 升级为同一 `project_id` 下所有独占写任务跨类型互斥（拦截 `pipeline` 运行期间并发发起 `translate` / `proofread` / `upgrade` 等词库与挂载写冲突，不同项目互不阻塞），并在 `_public_task_view` 过滤内部 `_` 前缀字段。
 - **原生托盘关闭开关打通**：`desktop/src-tauri/src/lib.rs` 新增 `WindowPrefs`（`minimize_to_tray`）与 `set_minimize_to_tray` 命令，联动 `window_close` 与 `CloseRequested`；`desktop/src/api/overlay.ts`、`app.ts` 与 `SettingsView.vue` 在启动及保存设置时实时同步，取消勾选后点关闭按钮直接退出并清理 Sidecar。

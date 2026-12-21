@@ -85,3 +85,8 @@ export async function syncMinimizeToTray(enabled: boolean): Promise<void> {
   if (!isTauriRuntime()) return
   await invoke('set_minimize_to_tray', { enabled })
 }
+
+export async function notifyOverlayReady(): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  return invoke<boolean>('notify_overlay_ready')
+}

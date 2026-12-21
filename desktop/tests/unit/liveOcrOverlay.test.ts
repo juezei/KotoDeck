@@ -2,6 +2,9 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import LiveOcrOverlayPanel from '@/components/LiveOcrOverlayPanel.vue'
+import OverlayApp from '@/OverlayApp.vue'
+import * as clientApi from '@/api/client'
+import * as projectsApi from '@/api/projects'
 
 const mocks = vi.hoisted(() => ({
   fetchOcrRegions: vi.fn(),
@@ -13,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   correctOcrEntry: vi.fn(),
   hideOverlayWindow: vi.fn(),
   showOverlayWindow: vi.fn(),
+  listenOcrTrigger: vi.fn(),
+  notifyOverlayReady: vi.fn(),
+  runScreenOcr: vi.fn(),
 }))
 
 vi.mock('@/api/liveOcr', async (original) => ({
@@ -29,6 +35,9 @@ vi.mock('@/api/overlay', async (original) => ({
   ...(await original<typeof import('@/api/overlay')>()),
   hideOverlayWindow: mocks.hideOverlayWindow,
   showOverlayWindow: mocks.showOverlayWindow,
+  listenOcrTrigger: mocks.listenOcrTrigger,
+  notifyOverlayReady: mocks.notifyOverlayReady,
+  runScreenOcr: mocks.runScreenOcr,
 }))
 
 beforeEach(() => {
@@ -107,5 +116,38 @@ test('LiveOcrOverlayPanel 支持区域记忆、连续识别双语展示、历史
   await flushPromises()
   expect(mocks.searchOcrHistory).toHaveBeenCalled()
   expect(w.text()).toContain('おはよう、美咲。')
+  w.unmount()
+})
+
+test('OverlayApp 挂载时先注册热键监听，就绪后通过 notifyOverlayReady 原子消费首次懒创建积压的截屏请求', async () => {
+  vi.spyOn(clientApi, 'waitForBackendReady').mockResolvedValue({
+    service: 'KotoDeck API',
+    version: '0.10.0',
+    ok: true,
+    token: 'tok',
+  })
+  vi.spyOn(projectsApi, 'fetchProjects').mockResolvedValue({
+    projects: [{ id: 'g1', name: 'TestGame', engine: 'renpy', game_dir: 'D:\\G1' }],
+  })
+  vi.spyOn(projectsApi, 'fetchRunningGames').mockResolvedValue({
+    running: [{ project_id: 'g1', name: 'TestGame', pid: 1001, elapsed_sec: 12 }],
+  })
+  mocks.listenOcrTrigger.mockResolvedValue(() => {})
+  mocks.notifyOverlayReady.mockResolvedValue(true)
+  mocks.runScreenOcr.mockResolvedValue({
+    ok: true,
+    lines: [{ src: 'ただいま', dst: '我回来了' }],
+  })
+
+  const w = mount(OverlayApp)
+  await flushPromises()
+  expect(mocks.listenOcrTrigger).toHaveBeenCalledTimes(1)
+  expect(mocks.notifyOverlayReady).toHaveBeenCalledTimes(1)
+  expect(mocks.hideOverlayWindow).toHaveBeenCalledTimes(1)
+
+  await new Promise((r) => setTimeout(r, 140))
+  await flushPromises()
+  expect(mocks.runScreenOcr).toHaveBeenCalledWith('g1', 'auto', 'erase')
+  expect(w.text()).toContain('我回来了')
   w.unmount()
 })

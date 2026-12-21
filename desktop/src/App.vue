@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, type AsyncComponentLoader, type Component } from 'vue'
 import {
   Archive,
   BarChart3,
@@ -19,16 +20,20 @@ import {
 import { toggleOverlayWindow } from '@/api/overlay'
 import { getProjectDisplayTitle, getTaskDisplayTitle, getTaskPercent } from '@/api/projects'
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
-import LibraryStatsModal from '@/components/LibraryStatsModal.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import { useAppStore, type NavKey, type ThemePresetKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import LibraryView from '@/views/LibraryView.vue'
-import SavesView from '@/views/SavesView.vue'
-import SettingsView from '@/views/SettingsView.vue'
-import TasksView from '@/views/TasksView.vue'
-import WorkbenchView from '@/views/WorkbenchView.vue'
 
+function namedAsync<T extends Component>(name: string, loader: AsyncComponentLoader<T>): T {
+  return Object.assign(defineAsyncComponent(loader), { name }) as unknown as T
+}
+
+const WorkbenchView = namedAsync('WorkbenchView', () => import('@/views/WorkbenchView.vue'))
+const SavesView = namedAsync('SavesView', () => import('@/views/SavesView.vue'))
+const TasksView = namedAsync('TasksView', () => import('@/views/TasksView.vue'))
+const SettingsView = namedAsync('SettingsView', () => import('@/views/SettingsView.vue'))
+const LibraryStatsModal = namedAsync('LibraryStatsModal', () => import('@/components/LibraryStatsModal.vue'))
 const app = useAppStore()
 const toast = useToastStore()
 
@@ -74,7 +79,6 @@ function handleTogglePrivacy() {
 async function handleWinAction(action: 'minimize' | 'maximize' | 'close') {
   if (!isDesktopApp) return
   try {
-    const { invoke } = await import('@tauri-apps/api/core')
     const cmd =
       action === 'minimize'
         ? 'window_minimize'

@@ -11,6 +11,8 @@ use tauri_plugin_shell::ShellExt;
 struct ServerChild(Mutex<Option<CommandChild>>);
 struct WindowPrefs {
     minimize_to_tray: AtomicBool,
+    overlay_ready: AtomicBool,
+    pending_overlay_ocr: AtomicBool,
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -48,14 +50,11 @@ fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) {
         let _ = win.set_focus();
     }
     if trigger_ocr {
-        if existed {
+        let prefs = app.state::<WindowPrefs>();
+        if existed && prefs.overlay_ready.load(Ordering::Acquire) {
             let _ = app.emit("kotodeck://trigger-ocr", ());
         } else {
-            let handle = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(450));
-                let _ = handle.emit("kotodeck://trigger-ocr", ());
-            });
+            prefs.pending_overlay_ocr.store(true, Ordering::Release);
         }
     }
 }
@@ -110,6 +109,13 @@ fn show_main_window_ready(app: AppHandle) {
 }
 
 #[tauri::command]
+fn notify_overlay_ready(app: AppHandle) -> bool {
+    let prefs = app.state::<WindowPrefs>();
+    prefs.overlay_ready.store(true, Ordering::Release);
+    prefs.pending_overlay_ocr.swap(false, Ordering::AcqRel)
+}
+
+#[tauri::command]
 fn window_minimize(window: WebviewWindow) -> Result<(), String> {
     window.minimize().map_err(|e| e.to_string())
 }
@@ -157,6 +163,8 @@ pub fn run() {
         .manage(ServerChild(Mutex::new(None)))
         .manage(WindowPrefs {
             minimize_to_tray: AtomicBool::new(true),
+            overlay_ready: AtomicBool::new(false),
+            pending_overlay_ocr: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             toggle_overlay,
@@ -164,6 +172,7 @@ pub fn run() {
             hide_overlay,
             register_ocr_hotkey,
             show_main_window_ready,
+            notify_overlay_ready,
             set_minimize_to_tray,
             window_minimize,
             window_toggle_maximize,
@@ -261,19 +270,27 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 主窗口按 minimize_to_tray 设置决定隐藏到托盘或彻底退出；伴随悬浮窗关闭始终仅隐藏
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let app = window.app_handle();
-                if window.label() == "main" && !app.state::<WindowPrefs>().minimize_to_tray.load(Ordering::Relaxed) {
-                    api.prevent_close();
-                    for win in app.webview_windows().values() {
-                        let _ = win.hide();
+            match event {
+                // 主窗口按 minimize_to_tray 设置决定隐藏到托盘或彻底退出；伴随悬浮窗关闭始终仅隐藏
+                WindowEvent::CloseRequested { api, .. } => {
+                    let app = window.app_handle();
+                    if window.label() == "main" && !app.state::<WindowPrefs>().minimize_to_tray.load(Ordering::Relaxed) {
+                        api.prevent_close();
+                        for win in app.webview_windows().values() {
+                            let _ = win.hide();
+                        }
+                        app.exit(0);
+                    } else {
+                        let _ = window.hide();
+                        api.prevent_close();
                     }
-                    app.exit(0);
-                } else {
-                    let _ = window.hide();
-                    api.prevent_close();
                 }
+                WindowEvent::Destroyed => {
+                    if window.label() == "overlay" {
+                        window.app_handle().state::<WindowPrefs>().overlay_ready.store(false, Ordering::Release);
+                    }
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())

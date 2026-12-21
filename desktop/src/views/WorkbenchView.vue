@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch, type AsyncComponentLoader, type Component } from 'vue'
 import {
   ArrowLeft,
   Loader2,
@@ -22,7 +22,6 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
-import ProjectHealthModal from '@/components/ProjectHealthModal.vue'
 import {
   PLAY_STATUS_LIST,
   normalizePlayStatus,
@@ -34,11 +33,16 @@ import DetailHealthTab from '@/views/detail/DetailHealthTab.vue'
 import DetailOverviewTab from '@/views/detail/DetailOverviewTab.vue'
 import DetailVersionsTab from '@/views/detail/DetailVersionsTab.vue'
 import ProjectSavesCard from '@/views/detail/ProjectSavesCard.vue'
-import TabDict from '@/views/workbench/TabDict.vue'
-import TabExport from '@/views/workbench/TabExport.vue'
-import TabMeta from '@/views/workbench/TabMeta.vue'
-import TabOcr from '@/views/workbench/TabOcr.vue'
-import TabPipeline from '@/views/workbench/TabPipeline.vue'
+function namedAsync<T extends Component>(name: string, loader: AsyncComponentLoader<T>): T {
+  return Object.assign(defineAsyncComponent(loader), { name }) as unknown as T
+}
+
+const ProjectHealthModal = namedAsync('ProjectHealthModal', () => import('@/components/ProjectHealthModal.vue'))
+const TabDict = namedAsync('TabDict', () => import('@/views/workbench/TabDict.vue'))
+const TabExport = namedAsync('TabExport', () => import('@/views/workbench/TabExport.vue'))
+const TabMeta = namedAsync('TabMeta', () => import('@/views/workbench/TabMeta.vue'))
+const TabOcr = namedAsync('TabOcr', () => import('@/views/workbench/TabOcr.vue'))
+const TabPipeline = namedAsync('TabPipeline', () => import('@/views/workbench/TabPipeline.vue'))
 
 const props = defineProps<{ project: ProjectSummary }>()
 

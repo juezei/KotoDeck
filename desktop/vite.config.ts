@@ -18,6 +18,19 @@ export default defineConfig({
     },
   },
   clearScreen: false,
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('lucide-vue-next')) return 'vendor-icons'
+          if (id.includes('@tauri-apps')) return 'vendor-tauri'
+          if (id.includes('/vue/') || id.includes('@vue/') || id.includes('pinia')) return 'vendor-vue'
+          return undefined
+        },
+      },
+    },
+  },
   server: {
     port: 1420,
     strictPort: true,
