@@ -3,6 +3,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 APP_VERSION = "0.10.0"
@@ -128,8 +130,6 @@ def validate(src, dst, engine=None, source_lang="auto"):
 
 def google_translate(src, target="zh-CN", timeout=15, engine=None, source_lang="auto"):
     """Google 翻译兜底：先保护占位符/标签再翻译，译完精确还原（内置瞬时网络/SSL 断连重试）。"""
-    import time
-    import urllib.error
 
     rx = get_token_regex(engine)
     saved = []

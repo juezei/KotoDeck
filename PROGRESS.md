@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **242 项 Python 单测、34 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、223 文件体积检查、146 文件架构边界检查、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **242 项 Python 单测、34 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、230 文件体积检查、149 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,13 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-21 · 代码防腐烂治理：高密度模块预防性拆分与 Ruff `F401/F841/B023` 门禁升级
+- **7 个逼近 500 行红线高密度模块预防性拆分**：
+  - Python 后端：新增 `core/ocr/live_ocr_storage.py`（`live_ocr.py` `496 → ~260` 行）、`core/library/chinese_detector.py`（`game_inspector.py` `490 → ~240` 行）、`core/translation/batch_fallbacks.py`（`translator.py` `487 → 437` 行，显式注入 `call_llm_with_usage`/`google_translate` 保持单测 `patch.object` 兼容），各原模块全部保留同对象兼容导出。
+  - Vue / Pinia 前端：新增 `desktop/src/stores/appAutoMetadata.ts`（`app.ts` `495 → ~370` 行）、`desktop/src/views/settings/LlmProfileBar.vue`（`TabLlm.vue` `497 → 436` 行）、`desktop/src/views/workbench/ExistingActionFooter.vue`（`ExistingTranslationPanel.vue` `494 → 408` 行）、`desktop/src/components/BatchScrapePreviewPanel.vue`（`BatchScrapeModal.vue` `492 → ~380` 行），体积预警文件数由 37 降至 33。
+- **Python 静态防腐烂零告警收口与门禁升级**：清理 136 处 `F401`（历史兼容导出改用 `X as X` 显式重导出）、`F841`（`upgrade_diff.py` 死变量 `old_set` 与 `test_release_verification.py` 死变量）、`B023`（`adapters/renpy/extractor.py` 抽离 `_extract_file` 消除外层循环闭包绑定隐患），并修复 `test_routes_translate.py:87` `ResourceWarning` 未关闭文件句柄；正式将 `F401,F841,B023` 纳入 `scripts/check.ps1` Ruff 硬门禁。
+- `.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。
 
 ### 2026-12-21 · 移除全局「老板键」规划残留与全站 UI v2 三套语义主题 Token 收口
 - **移除全局「老板键」规划残留**：清理 `CLAUDE.md`、`docs/UI_DESIGN.md` 与 `docs/prototypes/kotodeck-ui-v2-prototype.html` 中遗留的“老板键”描述，统一收敛为实际落地的局内截屏 OCR 热键（`Alt+Q`）与游戏封面隐私模糊开关（`Ctrl+Shift+H`）。

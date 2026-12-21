@@ -5,7 +5,6 @@ import os
 import shutil
 import tempfile
 import threading
-import time
 import unittest
 from http.server import ThreadingHTTPServer
 from unittest import mock

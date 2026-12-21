@@ -14,7 +14,6 @@ from core.library.translation_memory import (
     lookup_tiered_memory,
     preview_project_tm_reuse,
     record_to_translation_memory,
-    sync_project_to_tm,
 )
 from core.library.version_history import (
     diff_entry_versions,

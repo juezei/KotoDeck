@@ -1,6 +1,4 @@
 """P3（独立补丁 / Ren'Py tl / .ntpack 译文包）回归测试。"""
-import json
-import os
 import shutil
 import tempfile
 import unittest

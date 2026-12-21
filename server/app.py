@@ -46,7 +46,45 @@ def _import_routes():
         from server.routes_saves import handle_saves_get, handle_saves_post
         from server.routes_system import handle_system_get, handle_system_post
         from server.routes_translate import handle_project_translate_get, handle_project_translate_post
-        _ROUTES_CACHE = {k: v for k, v in locals().items() if not k.startswith("_")}
+        _ROUTES_CACHE = {
+            "get_adapter": get_adapter,
+            "Project": Project,
+            "project_dir_exists": project_dir_exists,
+            "handle_project_health_get": handle_project_health_get,
+            "handle_project_health_post": handle_project_health_post,
+            "handle_library_get": handle_library_get,
+            "handle_library_post": handle_library_post,
+            "handle_project_live_ocr_get": handle_project_live_ocr_get,
+            "handle_project_live_ocr_post": handle_project_live_ocr_post,
+            "handle_llm_get": handle_llm_get,
+            "handle_llm_post": handle_llm_post,
+            "handle_project_memory_get": handle_project_memory_get,
+            "handle_project_memory_post": handle_project_memory_post,
+            "handle_project_name_locks_get": handle_project_name_locks_get,
+            "handle_project_name_locks_post": handle_project_name_locks_post,
+            "handle_ocr_post": handle_ocr_post,
+            "handle_project_ocr_get": handle_project_ocr_get,
+            "handle_project_ocr_post": handle_project_ocr_post,
+            "handle_project_packs_get": handle_project_packs_get,
+            "handle_project_packs_post": handle_project_packs_post,
+            "handle_project_meta_get": handle_project_meta_get,
+            "handle_project_meta_post": handle_project_meta_post,
+            "handle_projects_collection_post": handle_projects_collection_post,
+            "handle_projects_get": handle_projects_get,
+            "handle_project_quality_get": handle_project_quality_get,
+            "handle_project_quality_post": handle_project_quality_post,
+            "handle_quality_get": handle_quality_get,
+            "handle_queue_get": handle_queue_get,
+            "handle_queue_post": handle_queue_post,
+            "handle_runtime_get": handle_runtime_get,
+            "handle_runtime_post": handle_runtime_post,
+            "handle_saves_get": handle_saves_get,
+            "handle_saves_post": handle_saves_post,
+            "handle_system_get": handle_system_get,
+            "handle_system_post": handle_system_post,
+            "handle_project_translate_get": handle_project_translate_get,
+            "handle_project_translate_post": handle_project_translate_post,
+        }
         return _ROUTES_CACHE
 
 LIVE_LOCK = threading.Lock()

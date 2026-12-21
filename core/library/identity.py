@@ -15,8 +15,13 @@ from core.library.import_hygiene import (
 )
 from core.library.name_parser import normalize_title_key, parse_release_name
 from .fingerprints import (
-    CONTENT_SIG_LIMIT, _norm_fp_token, _hash_sample_text, compute_hard_fingerprint,
-    compute_content_signature_from_dir, compute_content_signature_from_project, content_similarity,
+    CONTENT_SIG_LIMIT as CONTENT_SIG_LIMIT,
+    _hash_sample_text as _hash_sample_text,
+    _norm_fp_token as _norm_fp_token,
+    compute_content_signature_from_dir,
+    compute_content_signature_from_project,
+    compute_hard_fingerprint,
+    content_similarity,
 )
 
 CONTENT_SIM_THRESHOLD = 0.45

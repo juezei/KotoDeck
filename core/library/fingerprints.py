@@ -1,6 +1,5 @@
 """Engine identifiers, content sampling and similarity scoring."""
 import hashlib
-import json
 import os
 import re
 

@@ -17,11 +17,9 @@ from core.project import (
     open_or_create_project,
     relocate_project,
 )
-from core.saves import create_backup, detect_save_dirs, sync_project_translation
+from core.saves import detect_save_dirs, sync_project_translation
 from server.project_helpers import (
-    auto_find_cover_image as _auto_find_cover_image,
     ensure_auto_cover as _ensure_auto_cover,
-    find_game_exe as _find_game_exe,
     resolve_game_open_target as _resolve_game_open_target,
 )
 

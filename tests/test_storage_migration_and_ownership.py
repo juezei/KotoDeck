@@ -18,10 +18,8 @@ from core.library.packaging import export_ntpack, import_ntpack
 from core.library.project import Project
 from core.library.storage_migration import (
     CACHE_DB_SCHEMA_VERSION,
-    CATALOG_DB_SCHEMA_VERSION,
     PROJECT_META_SCHEMA_VERSION,
     HigherVersionDataError,
-    CrossMediaJournal,
     ensure_cache_db_migrated,
     ensure_catalog_db_migrated,
     migrate_project_meta_file,

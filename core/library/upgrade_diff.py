@@ -125,7 +125,6 @@ def compute_upgrade_diff(
     sample_limit: int = 80,
 ) -> dict:
     """计算旧版与新版之间的五类差异：可复用、新增、变更、失效、冲突。"""
-    old_set = set(old_sources)
     new_set = set(new_sources)
 
     reusable_list: list[dict] = []

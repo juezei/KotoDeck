@@ -126,8 +126,7 @@ class TestReleaseVerification(unittest.TestCase):
             self.assertIn("empty_sidecar.exe", payload["error"])
 
     def test_port_already_occupied_fails_fast_with_diagnostic(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            rep_dir = Path(tmp) / "diag"
+        with tempfile.TemporaryDirectory():
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.bind(("localhost", 0))
             sock.listen(1)

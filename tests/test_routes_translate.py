@@ -84,7 +84,8 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         res = body2["result"]
         self.assertTrue(os.path.isfile(res["out"]))
         self.assertGreaterEqual(res["total"], 2)
-        exported = json.loads(open(res["out"], "r", encoding="utf-8").read())
+        with open(res["out"], "r", encoding="utf-8") as fh:
+            exported = json.load(fh)
         self.assertEqual(exported.get("Good morning, traveler."), "Good morning, traveler.")
         self.assertEqual(exported.get("Welcome to Scarlet Demo."), "Welcome to Scarlet Demo.")
 

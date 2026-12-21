@@ -1,0 +1,137 @@
+import type { Ref } from 'vue'
+import type { ProjectSummary } from '@/api/client'
+import { hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
+import type { ThemePresetKey } from '@/stores/app'
+
+const PROJECTS_SNAPSHOT_KEY = 'kotodeck_projects_snapshot_v1'
+export const THEME_PRESET_KEY = 'kotodeck_theme_preset_v2'
+export const PRIVACY_MODE_KEY = 'kotodeck_privacy_mode_v1'
+
+export function isTauriDesktop(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+export function loadProjectsSnapshot(): ProjectSummary[] {
+  try {
+    const raw = localStorage.getItem(PROJECTS_SNAPSHOT_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export function saveProjectsSnapshot(list: ProjectSummary[]) {
+  try {
+    localStorage.setItem(PROJECTS_SNAPSHOT_KEY, JSON.stringify(list))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function applyThemeDom(preset: ThemePresetKey): boolean {
+  const dark = preset !== 'paper'
+  document.documentElement.setAttribute('data-theme', preset)
+  document.documentElement.classList.toggle('dark', dark)
+  try {
+    localStorage.setItem(THEME_PRESET_KEY, preset)
+    localStorage.setItem('kotodeck_theme', dark ? 'dark' : 'light')
+  } catch {
+    // ignore storage errors
+  }
+  return dark
+}
+
+export function applyPrivacyDom(on: boolean) {
+  if (typeof document !== 'undefined') {
+    document.body.classList.toggle('kt-privacy', on)
+  }
+  try {
+    localStorage.setItem(PRIVACY_MODE_KEY, on ? '1' : '0')
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function createAutoTitleResolver(deps: {
+  projects: Ref<ProjectSummary[]>
+  batchImporting: Ref<boolean>
+  setProjects: (list: ProjectSummary[]) => void
+  bumpCoverRev: () => void
+  refreshProjects: () => Promise<void>
+}) {
+  let autoTranslating = false
+  const autoTranslatedIds = new Set<string>()
+  const pendingBingFallbackIds = new Set<string>()
+
+  function rememberBingIds(ids?: string[]) {
+    if (!Array.isArray(ids)) return
+    for (const id of ids) if (id) pendingBingFallbackIds.add(id)
+  }
+
+  async function autoResolveMissingTitles(opts?: { bingFallbackIds?: string[]; forceRetryTitles?: boolean }) {
+    rememberBingIds(opts?.bingFallbackIds)
+    if (opts?.forceRetryTitles) {
+      for (const p of deps.projects.value) {
+        if (!hasRealChineseTitle(p.title_zh)) autoTranslatedIds.delete(p.id)
+      }
+    }
+    if (autoTranslating || deps.batchImporting.value) return
+    const missingIds = deps.projects.value
+      .filter((p) => {
+        if (autoTranslatedIds.has(p.id)) return false
+        return !(p.cover || p.has_cover) || Boolean(p.cover_is_icon) || !hasRealChineseTitle(p.title_zh)
+      })
+      .map((p) => p.id)
+    if (missingIds.length === 0) return
+
+    autoTranslating = true
+    for (const id of missingIds) autoTranslatedIds.add(id)
+    try {
+      const CHUNK = 4
+      const retryQueue: string[] = []
+      const runGroup = async (ids: string[], useBing: boolean, collectRetry: boolean) => {
+        for (let i = 0; i < ids.length; i += CHUNK) {
+          const batch = ids.slice(i, i + CHUNK)
+          try {
+            const r = await translateLibraryTitles({
+              project_ids: batch,
+              force: false,
+              use_online_db: true,
+              bing_cover_fallback: useBing,
+            })
+            if (Array.isArray(r?.projects)) {
+              deps.setProjects(r.projects)
+              if ((r.result?.covers_updated || 0) > 0) deps.bumpCoverRev()
+            }
+            if (r?.result?.dlsite_bg_upgrade_scheduled) {
+              setTimeout(() => {
+                void deps.refreshProjects().then(() => deps.bumpCoverRev()).catch(() => {})
+              }, 8000)
+            }
+            const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])
+            for (const id of batch) {
+              if (retrySet.has(id) && !retryQueue.includes(id)) retryQueue.push(id)
+              else if (!retrySet.has(id)) pendingBingFallbackIds.delete(id)
+            }
+          } catch {
+            for (const id of batch) {
+              autoTranslatedIds.delete(id)
+              pendingBingFallbackIds.delete(id)
+            }
+          }
+        }
+      }
+      if (missingIds.length > 0) await runGroup(missingIds, true, true)
+      if (retryQueue.length > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        await runGroup(retryQueue, true, false)
+      }
+    } finally {
+      autoTranslating = false
+    }
+  }
+
+  return { rememberBingIds, autoResolveMissingTitles }
+}

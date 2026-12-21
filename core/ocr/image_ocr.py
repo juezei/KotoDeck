@@ -10,8 +10,21 @@ import time
 from PIL import Image
 
 from adapters import IMG_EXTS, list_rpa_images, read_rpa_member, resolve_renpy_game_dir, resolve_rm_dirs
-from .recognition import WIN_OCR_PS, win_ocr_files, win_ocr_bytes, vision_ocr_translate
-from .image_render import _find_cn_font, _median_rgb, _sample_border_bg, _pick_fg_color, _wrap_cn_text, _fit_font, render_translated_image
+from .recognition import (
+    WIN_OCR_PS as WIN_OCR_PS,
+    vision_ocr_translate as vision_ocr_translate,
+    win_ocr_bytes as win_ocr_bytes,
+    win_ocr_files,
+)
+from .image_render import (
+    _find_cn_font as _find_cn_font,
+    _fit_font as _fit_font,
+    _median_rgb as _median_rgb,
+    _pick_fg_color as _pick_fg_color,
+    _sample_border_bg as _sample_border_bg,
+    _wrap_cn_text as _wrap_cn_text,
+    render_translated_image as render_translated_image,
+)
 from core.common import load_json, save_json
 from core.translator import translate_runtime_texts
 

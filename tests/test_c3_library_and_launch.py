@@ -2,7 +2,6 @@
 import http.client
 from http.server import ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
 import tempfile
 import threading

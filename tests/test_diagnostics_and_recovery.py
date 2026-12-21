@@ -5,7 +5,6 @@ import http.client
 import json
 import logging
 from logging.handlers import RotatingFileHandler
-import os
 import tempfile
 import threading
 import unittest

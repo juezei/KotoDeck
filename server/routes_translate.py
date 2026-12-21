@@ -12,13 +12,13 @@ from core.library.dict_import import (
     rollback_dict_import,
 )
 from core.packaging import export_ntpack, export_renpy_tl, export_standalone_patch, import_ntpack
-from core.pipeline import run_auto_pipeline, upgrade_project_version
+from core.pipeline import upgrade_project_version
 from core.profiler import build_profiles
 from core.project import Project
 from core.qa import export_review_csv, import_review_csv, run_qa
 from core.rules import load_rules, save_rules
 from core.term_extractor import extract_terms
-from core.translator import retranslate_single_line, translate_project
+from core.translator import retranslate_single_line
 from server.project_helpers import (
     estimate_translation as _estimate_translation,
     get_scene_entries as _get_scene_entries,

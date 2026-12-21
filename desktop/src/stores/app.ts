@@ -4,37 +4,23 @@ import { waitForBackendReady, type ProjectSummary } from '@/api/client'
 import { fetchProjects, fetchRunningGames, fetchTasks, type RunningGameItem, type TaskItem } from '@/api/projects'
 import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system'
 import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
-import { autoFillLibraryCovers, hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
+import { autoFillLibraryCovers } from '@/api/libraryOrg'
 import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
-
+import {
+  PRIVACY_MODE_KEY,
+  THEME_PRESET_KEY,
+  applyPrivacyDom,
+  applyThemeDom,
+  createAutoTitleResolver,
+  isTauriDesktop,
+  loadProjectsSnapshot,
+  saveProjectsSnapshot,
+} from '@/stores/appAutoMetadata'
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
 export type SettingsTabKey = 'llm' | 'ui' | 'general'
 export type WorkbenchSectionKey = 'detail' | 'translate'
 export type WorkbenchTabKey = 'overview' | 'pipeline' | 'proofread' | 'ocr' | 'export'
 export type ThemePresetKey = 'obsidian' | 'warm-ink' | 'paper'
-
-const PROJECTS_SNAPSHOT_KEY = 'kotodeck_projects_snapshot_v1'
-const THEME_PRESET_KEY = 'kotodeck_theme_preset_v2'
-const PRIVACY_MODE_KEY = 'kotodeck_privacy_mode_v1'
-
-function loadProjectsSnapshot(): ProjectSummary[] {
-  try {
-    const raw = localStorage.getItem(PROJECTS_SNAPSHOT_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-function saveProjectsSnapshot(list: ProjectSummary[]) {
-  try {
-    localStorage.setItem(PROJECTS_SNAPSHOT_KEY, JSON.stringify(list))
-  } catch {
-    // ignore storage quota errors
-  }
-}
 
 export const useAppStore = defineStore('app', () => {
   const activeNav = ref<NavKey>('library')
@@ -60,16 +46,10 @@ export const useAppStore = defineStore('app', () => {
   const updateInfo = ref<UpdateCheckResult | null>(null)
   const autoTranslateTitles = ref(false)
   const batchImporting = ref(false)
-  let autoTranslating = false
-  const autoTranslatedIds = new Set<string>()
-  const pendingBingFallbackIds = new Set<string>()
-
   function setBatchImporting(val: boolean) {
     batchImporting.value = val
   }
-  const projects = ref<ProjectSummary[]>(
-    typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? loadProjectsSnapshot() : []
-  )
+  const projects = ref<ProjectSummary[]>(isTauriDesktop() ? loadProjectsSnapshot() : [])
   const runningGames = ref<RunningGameItem[]>([])
   const tasks = ref<TaskItem[]>([])
   const coverRev = ref(0)
@@ -83,10 +63,6 @@ export const useAppStore = defineStore('app', () => {
   let reconnectTimer: number | null = null
   let statusFailCount = 0
   let didAutoCheckUpdate = false
-
-  function isTauriDesktop(): boolean {
-    return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-  }
 
   function stopAutoReconnect() {
     if (reconnectTimer !== null) {
@@ -164,28 +140,12 @@ export const useAppStore = defineStore('app', () => {
 
   function setThemePreset(preset: ThemePresetKey) {
     themePreset.value = preset
-    const dark = preset !== 'paper'
-    isDark.value = dark
-    document.documentElement.setAttribute('data-theme', preset)
-    document.documentElement.classList.toggle('dark', dark)
-    try {
-      localStorage.setItem(THEME_PRESET_KEY, preset)
-      localStorage.setItem('kotodeck_theme', dark ? 'dark' : 'light')
-    } catch {
-      // ignore storage errors
-    }
+    isDark.value = applyThemeDom(preset)
   }
 
   function setPrivacyMode(on: boolean) {
     privacyMode.value = on
-    if (typeof document !== 'undefined') {
-      document.body.classList.toggle('kt-privacy', on)
-    }
-    try {
-      localStorage.setItem(PRIVACY_MODE_KEY, on ? '1' : '0')
-    } catch {
-      // ignore storage errors
-    }
+    applyPrivacyDom(on)
   }
 
   function togglePrivacyMode() {
@@ -243,75 +203,13 @@ export const useAppStore = defineStore('app', () => {
     selectedProjectId.value = null
   }
 
-  function rememberBingIds(ids?: string[]) {
-    if (!Array.isArray(ids)) return
-    for (const id of ids) if (id) pendingBingFallbackIds.add(id)
-  }
-
-  async function autoResolveMissingTitles(opts?: { bingFallbackIds?: string[]; forceRetryTitles?: boolean }) {
-    rememberBingIds(opts?.bingFallbackIds)
-    if (opts?.forceRetryTitles) {
-      for (const p of projects.value) {
-        if (!hasRealChineseTitle(p.title_zh)) autoTranslatedIds.delete(p.id)
-      }
-    }
-    if (autoTranslating || batchImporting.value) return
-    const missingIds = projects.value
-      .filter((p) => {
-        if (autoTranslatedIds.has(p.id)) return false
-        return !(p.cover || p.has_cover) || Boolean(p.cover_is_icon) || !hasRealChineseTitle(p.title_zh)
-      })
-      .map((p) => p.id)
-    if (missingIds.length === 0) return
-    autoTranslating = true
-    for (const id of missingIds) autoTranslatedIds.add(id)
-    try {
-      const CHUNK = 4
-      const retryQueue: string[] = []
-      const runGroup = async (ids: string[], useBing: boolean, collectRetry: boolean) => {
-        for (let i = 0; i < ids.length; i += CHUNK) {
-          const batch = ids.slice(i, i + CHUNK)
-          try {
-            const r = await translateLibraryTitles({
-              project_ids: batch,
-              force: false,
-              use_online_db: true,
-              bing_cover_fallback: useBing,
-            })
-            if (Array.isArray(r?.projects)) {
-              setProjects(r.projects)
-              if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
-            }
-            if (r?.result?.dlsite_bg_upgrade_scheduled) {
-              setTimeout(() => {
-                void refreshProjects().then(() => bumpCoverRev()).catch(() => {})
-              }, 8000)
-            }
-            const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])
-            for (const id of batch) {
-              if (retrySet.has(id) && !retryQueue.includes(id)) retryQueue.push(id)
-              else if (!retrySet.has(id)) pendingBingFallbackIds.delete(id)
-            }
-          } catch {
-            for (const id of batch) {
-              autoTranslatedIds.delete(id)
-              pendingBingFallbackIds.delete(id)
-            }
-          }
-        }
-      }
-      const runSegmented = async (ids: string[], collectRetry: boolean) => {
-        if (ids.length > 0) await runGroup(ids, true, collectRetry)
-      }
-      await runSegmented(missingIds, true)
-      if (retryQueue.length > 0) {
-        await new Promise((resolve) => setTimeout(resolve, 1500))
-        await runSegmented(retryQueue, false)
-      }
-    } finally {
-      autoTranslating = false
-    }
-  }
+  const { rememberBingIds, autoResolveMissingTitles } = createAutoTitleResolver({
+    projects,
+    batchImporting,
+    setProjects,
+    bumpCoverRev,
+    refreshProjects: () => refreshProjects(),
+  })
 
   async function refreshProjects(opts?: { bingFallbackIds?: string[] }) {
     rememberBingIds(opts?.bingFallbackIds)

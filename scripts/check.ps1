@@ -6,7 +6,7 @@
     Locates the repository root from any working directory and executes the
     standard verification pipeline:
       Default:
-        1. Ruff critical error lint (E9,F63,F7,F82)
+        1. Ruff critical & anti-rot lint (E9,F63,F7,F82,F401,F841,B023)
         2. JS adapter loader syntax check (node --check)
         3. Python module bytecode compilation (compileall)
         4. Python unit test suite (unittest discover)
@@ -177,15 +177,15 @@ if ($Full) {
 
 # 1. Ruff critical error lint
 $ruffArgs = @($ruff.PrefixArgs) + @(
-    'check', '--select', 'E9,F63,F7,F82',
+    'check', '--select', 'E9,F63,F7,F82,F401,F841,B023',
     'core', 'server', 'adapters', 'tests', 'scripts', 'contracts', 'cli.py', 'run_server.py', 'build_exe.py'
 )
 Invoke-CheckStep `
-    -Name 'Lint Python critical errors (ruff)' `
+    -Name 'Lint Python critical & anti-rot rules (ruff)' `
     -WorkingDirectory $repoRoot `
     -Executable $ruff.Exe `
     -Arguments $ruffArgs `
-    -DisplayCommand "$($ruff.Display) check --select E9,F63,F7,F82 core server adapters tests scripts contracts cli.py run_server.py build_exe.py"
+    -DisplayCommand "$($ruff.Display) check --select E9,F63,F7,F82,F401,F841,B023 core server adapters tests scripts contracts cli.py run_server.py build_exe.py"
 
 # 1b. File size governance check (F3)
 Invoke-CheckStep `

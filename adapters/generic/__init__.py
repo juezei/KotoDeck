@@ -1,1 +1,1 @@
-from adapters.generic.adapter import GenericAdapter
+from adapters.generic.adapter import GenericAdapter as GenericAdapter

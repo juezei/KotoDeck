@@ -9,7 +9,6 @@ import os
 import sqlite3
 import time
 
-import core.common as _common
 from core.library.name_parser import normalize_title_key, parse_release_name
 from core.library.storage_migration import ensure_catalog_db_migrated
 

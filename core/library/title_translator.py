@@ -77,7 +77,7 @@ from core.library.dlsite_cover_upgrader import (
     cover_upgrade_flags as _cover_upgrade_flags,
     pick_best_zh_title as _pick_best_zh_title,
     select_cover_priority as _select_cover_priority,
-    upgrade_jp_covers_from_dlsite,
+    upgrade_jp_covers_from_dlsite as upgrade_jp_covers_from_dlsite,
 )
 
 def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0) -> bool:

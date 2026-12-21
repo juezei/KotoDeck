@@ -3,35 +3,37 @@ import json
 import logging
 import math
 import os
-import random
-import re
-import sys
 import threading
 import time
-import urllib.error
-import urllib.request
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from core.common import TOKEN_RE, detect_source_lang, google_translate, load_json, save_json, unique_source_texts, validate
+from core.common import (
+    TOKEN_RE as TOKEN_RE,
+    detect_source_lang,
+    google_translate,
+    load_json,
+    save_json,
+    unique_source_texts,
+    validate,
+)
 from core.llm import NonRetryableHTTP, call_llm, call_llm_with_usage
 from core.rules import apply_post_rules, apply_pre_rules, load_rules
 from core.runtime_guard import (
     RUNTIME_CIRCUIT,
     RUNTIME_CONCURRENCY,
     RUNTIME_METRICS,
-    build_numeric_template_pair,
-    lookup_numeric_template,
-    lookup_with_ws_normalization,
+    build_numeric_template_pair as build_numeric_template_pair,
+    lookup_numeric_template as lookup_numeric_template,
+    lookup_with_ws_normalization as lookup_with_ws_normalization,
 )
 from core.translation_protocol import (
-    JSON_OBJ_FALLBACK_RE,
-    LANG_LABELS,
-    REFUSAL_RE,
-    SAKURA_SYSTEM_PROMPT,
-    SYSTEM_PROMPT,
+    JSON_OBJ_FALLBACK_RE as JSON_OBJ_FALLBACK_RE,
+    LANG_LABELS as LANG_LABELS,
+    REFUSAL_RE as REFUSAL_RE,
+    SAKURA_SYSTEM_PROMPT as SAKURA_SYSTEM_PROMPT,
+    SYSTEM_PROMPT as SYSTEM_PROMPT,
     XML_FALLBACK_INSTRUCTION,
-    XML_TAG_ITEM_RE,
+    XML_TAG_ITEM_RE as XML_TAG_ITEM_RE,
     Hints,
     build_system_prompt,
     classify_translation_failure,
@@ -39,20 +41,25 @@ from core.translation_protocol import (
     parse_json_array,
 )
 from core.runtime_translator import (
-    _INFLIGHT_EVENTS,
-    _INFLIGHT_LOCK,
-    _RUNTIME_LOCK,
+    _INFLIGHT_EVENTS as _INFLIGHT_EVENTS,
+    _INFLIGHT_LOCK as _INFLIGHT_LOCK,
+    _RUNTIME_LOCK as _RUNTIME_LOCK,
     retranslate_single_line as _rt_retranslate_single_line,
     translate_runtime_texts as _rt_translate_runtime_texts,
 )
-
+from .batch_fallbacks import run_fallback_llm_batch, run_google_fallback_batch
 from .budget import BudgetGuard, RateLimitBackoff, record_actual_usage, resolve_model_pricing
 from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
 from .name_locks import load_name_locks, name_conflicts_path
 from .quality_presets import resolve_role_cfg
 from .scene_summary import load_scene_summary_texts
 from .translation_jobs import (
-    _TranslationSession, _speaker_label, _split_branches, _is_short, build_jobs, build_retranslate_jobs,
+    _TranslationSession,
+    _is_short as _is_short,
+    _speaker_label as _speaker_label,
+    _split_branches as _split_branches,
+    build_jobs,
+    build_retranslate_jobs,
 )
 from .translation_cache import TranslationCacheMixin
 from .translation_worker import TranslationWorker
@@ -246,83 +253,26 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                     elif fkind == "timeout_net":
                         time.sleep(min(2.0, 0.4 * (rnd + 1)))
             pending = nxt
-        # 防风控备用模型双通道：主模型拒答或空返导致未完成时，自动切换备用模型（如 DeepSeek / 本地 Ollama / Sakura）
-        fb_cfg = self.cfg.get("fallback_cfg")
-        if pending and not self.stop.is_set() and isinstance(fb_cfg, dict) and (fb_cfg.get("api_key") or fb_cfg.get("protocol") == "ollama"):
-            still_fb, fb_ok, fb_ctx = [], {}, []
-            try:
-                msgs_fb = [
-                    {"role": "system", "content": build_system_prompt(fb_cfg, self.source_lang, has_locked_names=has_locks)},
-                    {"role": "user", "content": json.dumps(build_payload({it["key"] for it in pending}, fb), ensure_ascii=False, indent=1)},
-                ]
-                from core.translation.prompt_registry import tracked_call, resolve_prompt_kind
-                raw_fb, u_fb = tracked_call(self.proj, fb_cfg, msgs_fb, call_llm_with_usage,
-                                             resolve_prompt_kind(fb_cfg), self.source_lang)
-                self._record_usage(u_fb)
-                got_fb = parse_json_array(raw_fb)
-            except Exception as e:
-                got_fb = {}
-                sys.stderr.write(f"[NextTrans] fallback LLM failed: {e}\n")
-            for it in pending:
-                key, src = it["key"], it["src"]
-                dst = got_fb.get(key)
-                if dst is not None and not is_refusal_text(dst):
-                    dst = apply_post_rules(dst, self.rules, dnt_map.get(key), context=it.get("_ctx"))
-                    if src == src.strip():
-                        dst = dst.strip()
-                    if not validate(src, dst, engine=self.engine, source_lang=self.source_lang):
-                        fb_confs = check_locked_names_in_line(
-                            src, dst, self.name_locks, engine=self.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")
-                        ) if has_locks else []
-                        if not fb_confs:
-                            last_name_conflicts.pop(key, None)
-                            fb_ok[src] = dst
-                            ci = self._make_ctx_item(it, dst)
-                            if ci:
-                                fb_ctx.append(ci)
-                            continue
-                        last_name_conflicts[key] = fb_confs
-                        reasons[key] = format_name_conflict_feedback(fb_confs)
-                still_fb.append(it)
-            if fb_ok:
-                self.commit(fb_ok, source="llm_fallback", ctx_items=fb_ctx)
-            pending = still_fb
-        if pending and not self.stop.is_set() and self.cfg.get("google_fallback", True):
-            still, g_ok, g_ctx = [], {}, []
-            for it in pending:
-                src, dst, g_err = it["src"], None, None
-                pre_src = it.get("_pre_src", src)
-                for _ in range(2):
-                    try:
-                        raw_g = google_translate(pre_src, engine=self.engine, source_lang=self.source_lang)
-                        dst = apply_post_rules(raw_g, self.rules, dnt_map.get(it["key"]), context=it.get("_ctx"))
-                        g_err = validate(src, dst, engine=self.engine, source_lang=self.source_lang)
-                        if not g_err and has_locks:
-                            g_confs = check_locked_names_in_line(
-                                src, dst, self.name_locks, engine=self.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")
-                            )
-                            if g_confs:
-                                last_name_conflicts[it["key"]] = g_confs
-                                g_err = format_name_conflict_feedback(g_confs)
-                        if not g_err:
-                            last_name_conflicts.pop(it["key"], None)
-                            break
-                    except Exception as e:
-                        g_err = f"Google 兜底失败：{e}"[:120]
-                        time.sleep(1)
-                if dst is not None and not g_err:
-                    g_ok[src] = dst
-                    ci = self._make_ctx_item(it, dst)
-                    if ci:
-                        g_ctx.append(ci)
-                else:
-                    reasons[it["key"]] = f"{reasons.get(it['key'], '失败')} | {g_err}"
-                    still.append(it)
-            if g_ok:
-                self.commit(g_ok, source="google", ctx_items=g_ctx)
-                with self.lock:
-                    self.google_used.update(g_ok)
-            pending = still
+        pending = run_fallback_llm_batch(
+            self,
+            pending,
+            build_payload,
+            fb,
+            dnt_map,
+            reasons,
+            last_name_conflicts,
+            has_locks=has_locks,
+            call_llm_fn=call_llm_with_usage,
+        )
+        pending = run_google_fallback_batch(
+            self,
+            pending,
+            dnt_map,
+            reasons,
+            last_name_conflicts,
+            has_locks=has_locks,
+            google_translate_fn=google_translate,
+        )
         if pending and not self.budget.paused:
             with self.lock:
                 for it in pending:
