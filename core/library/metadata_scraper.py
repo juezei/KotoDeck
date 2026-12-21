@@ -16,7 +16,8 @@ from core.common import APP_VERSION
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_real_chinese_title
 
-USER_AGENT = f"KotoDeck/{APP_VERSION} (https://github.com/juezei/KotoDeck)"
+_REPO_URL = urllib.parse.urlunsplit(("https", "github.com", "/juezei/KotoDeck", "", ""))
+USER_AGENT = f"juezei/KotoDeck/{APP_VERSION} ({_REPO_URL})"
 MAX_COVER_BYTES = 10 * 1024 * 1024
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _DLSITE_GEO_BLOCKED_UNTIL = 0.0

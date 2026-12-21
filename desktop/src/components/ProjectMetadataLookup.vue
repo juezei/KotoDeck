@@ -33,11 +33,11 @@ const applyingKey = ref('')
 const results = ref<MetadataCandidate[]>([])
 const errors = ref<Record<string, string>>({})
 const hasSearched = ref(false)
+const enableExperimentalBing = ref(false)
 
 const sourceOptions = [
   { key: 'ymgal', label: '月幕', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
   { key: 'bangumi', label: 'Bangumi', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
-  { key: 'bing_img', label: 'Bing 搜图', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
   { key: 'local', label: '本地库', tag: '本地', tagClass: 'bg-zinc-500/15 text-zinc-500 dark:text-zinc-400' },
   { key: 'steam', label: 'Steam', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
   { key: 'dlsite', label: 'DLsite', tag: '需日区', tagClass: 'bg-rose-500/15 text-rose-600 dark:text-rose-400' },
@@ -45,6 +45,15 @@ const sourceOptions = [
   { key: 'booth', label: 'Booth', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
   { key: 'itchio', label: 'itch.io', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
 ]
+
+function toggleExperimentalBing() {
+  enableExperimentalBing.value = !enableExperimentalBing.value
+  if (enableExperimentalBing.value) {
+    if (!selectedSources.value.includes('bing_img')) selectedSources.value = [...selectedSources.value, 'bing_img']
+  } else {
+    selectedSources.value = selectedSources.value.filter((x) => x !== 'bing_img')
+  }
+}
 
 function toggleSource(key: string) {
   if (selectedSources.value.includes(key)) {
@@ -179,6 +188,15 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
         <span>{{ s.label }}</span>
         <span class="rounded px-1 text-[10px] font-medium" :class="s.tagClass">{{ s.tag }}</span>
       </button>
+      <label class="inline-flex cursor-pointer items-center gap-1 pl-1 text-[11px] text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300">
+        <input
+          type="checkbox"
+          :checked="enableExperimentalBing"
+          class="accent-indigo-600"
+          @change="toggleExperimentalBing"
+        />
+        <span>实验性：Bing 搜图</span>
+      </label>
       <span v-if="Object.keys(errors).length > 0" class="ml-auto text-[11px] text-amber-500">
         部分数据源请求超时/失败（{{ Object.keys(errors).join(', ') }}）
       </span>
