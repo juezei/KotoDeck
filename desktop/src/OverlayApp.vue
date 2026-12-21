@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
     <div class="flex shrink-0 flex-col gap-2 border-b border-white/10 px-3 py-2">
       <select
         v-model="selectedProjectId"
-        class="w-full rounded-lg border border-white/10 bg-zinc-900/90 px-2.5 py-1 text-xs text-zinc-200 outline-none focus:border-indigo-500"
+        class="w-full rounded-lg border border-white/10 bg-zinc-900/90 px-2.5 py-1 text-xs text-zinc-200 outline-none focus:border-[var(--accent)]"
       >
         <option value="">（通用模式 · 不绑定特定游戏）</option>
         <option v-for="p in projects" :key="p.id" :value="p.id">
@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
-          :class="activeTab === 'ocr' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'"
+          :class="activeTab === 'ocr' ? 'kt-accent-btn font-medium' : 'text-zinc-400 hover:text-zinc-200'"
           @click="activeTab = 'ocr'"
         >
           <ScanText class="h-3.5 w-3.5" />
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
-          :class="activeTab === 'continuous' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'"
+          :class="activeTab === 'continuous' ? 'kt-accent-btn font-medium' : 'text-zinc-400 hover:text-zinc-200'"
           @click="activeTab = 'continuous'"
         >
           <ScanText class="h-3.5 w-3.5" />
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
-          :class="activeTab === 'live' ? 'bg-indigo-600 font-medium text-white' : 'text-zinc-400 hover:text-zinc-200'"
+          :class="activeTab === 'live' ? 'kt-accent-btn font-medium' : 'text-zinc-400 hover:text-zinc-200'"
           @click="activeTab = 'live'"
         >
           <MessageSquareText class="h-3.5 w-3.5" />
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           :disabled="capturing"
-          class="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          class="kt-accent-btn flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium disabled:opacity-50"
           @click="handleCaptureOcr"
         >
           <Loader2 v-if="capturing" class="h-3.5 w-3.5 animate-spin" />
@@ -367,7 +367,7 @@ onBeforeUnmount(() => {
                 v-if="selectedProjectId"
                 type="button"
                 :disabled="busySrc === line.src"
-                class="inline-flex items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2 py-0.5 text-[11px] text-indigo-300 hover:bg-indigo-500/25 disabled:opacity-50"
+                class="inline-flex items-center gap-1 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)]/25 disabled:opacity-50"
                 @click="saveToDict(line.src, line.dst)"
               >
                 <Lock class="h-3 w-3" />
@@ -421,14 +421,14 @@ onBeforeUnmount(() => {
               <textarea
                 v-model="editingDst"
                 rows="2"
-                class="w-full rounded border border-indigo-500 bg-zinc-950/90 p-1.5 text-xs text-zinc-100 outline-none"
+                class="w-full rounded border border-[var(--accent)] bg-zinc-950/90 p-1.5 text-xs text-zinc-100 outline-none"
                 @keydown.esc="editingSrc = null"
               />
               <div class="flex items-center justify-end gap-1.5">
                 <button
                   type="button"
                   :disabled="busySrc === it.src"
-                  class="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] text-white hover:bg-indigo-500"
+                  class="kt-accent-btn inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium"
                   @click="saveToDict(it.src, editingDst)"
                 >
                   <Check class="h-3 w-3" />
@@ -446,7 +446,7 @@ onBeforeUnmount(() => {
 
             <div v-else class="flex items-start justify-between gap-2">
               <p
-                class="flex-1 cursor-text break-words text-xs leading-relaxed text-zinc-100 hover:text-indigo-300"
+                class="flex-1 cursor-text break-words text-xs leading-relaxed text-zinc-100 hover:text-[var(--accent)]"
                 title="点击编辑并锁定"
                 @click="startEdit(it)"
               >
@@ -458,7 +458,7 @@ onBeforeUnmount(() => {
                   type="button"
                   :disabled="busySrc === it.src"
                   title="AI 单句重翻"
-                  class="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-indigo-300"
+                  class="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-[var(--accent)]"
                   @click="retranslateItem(it.src, it.dst, it)"
                 >
                   <Loader2 v-if="busySrc === it.src" class="h-3 w-3 animate-spin" />
@@ -474,7 +474,7 @@ onBeforeUnmount(() => {
     <!-- 底部轻提示条 -->
     <footer
       v-if="flashTip"
-      class="shrink-0 border-t border-white/10 bg-indigo-600/25 px-3 py-1 text-center text-[11px] text-indigo-200"
+      class="shrink-0 border-t border-white/10 bg-[var(--accent)]/20 px-3 py-1 text-center text-[11px] text-[var(--accent)]"
     >
       {{ flashTip }}
     </footer>

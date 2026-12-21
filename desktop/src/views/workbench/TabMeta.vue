@@ -118,21 +118,21 @@ onMounted(loadData)
   <!-- 左右双栏 -->
   <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
     <!-- 左栏：角色人设卡 -->
-    <section class="flex flex-col rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <div class="flex items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-white/10">
+    <section class="kt-surface kt-border flex flex-col rounded-xl border">
+      <div class="kt-border flex items-center justify-between gap-2 border-b px-4 py-3">
         <h3 class="text-sm font-semibold">角色人设卡 ({{ glossary.length }})</h3>
         <div class="flex items-center gap-1.5">
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"
             @click="handleAutoProfiles"
           >
-            <Sparkles class="h-3.5 w-3.5 text-indigo-500" />
+            <Sparkles class="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>AI 生成</span>
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
             @click="addGlossaryRow"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -141,7 +141,7 @@ onMounted(loadData)
           <button
             type="button"
             :disabled="savingGlossary"
-            class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium disabled:opacity-50"
             @click="handleSaveGlossary"
           >
             <Save class="h-3.5 w-3.5" />
@@ -150,7 +150,7 @@ onMounted(loadData)
         </div>
       </div>
 
-      <div class="max-h-[540px] divide-y divide-zinc-200 overflow-y-auto p-3 dark:divide-white/10">
+      <div class="max-h-[540px] divide-y divide-[var(--border-subtle)] overflow-y-auto p-3">
         <div v-if="glossary.length === 0" class="py-10 text-center text-xs text-zinc-400">
           暂无角色人设，可点击「AI 生成」或手动新增
         </div>
@@ -159,12 +159,12 @@ onMounted(loadData)
             <input
               v-model="item.name"
               placeholder="原名"
-              class="rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border rounded-lg border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
             <input
               v-model="item.zh"
               placeholder="中文译名"
-              class="rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border rounded-lg border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
             <button
               type="button"
@@ -177,28 +177,28 @@ onMounted(loadData)
           <input
             v-model="item.style"
             placeholder="说话语气 / 称谓关系 / 人设备注"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 text-xs text-zinc-600 outline-none focus:border-indigo-500 dark:border-white/10 dark:text-zinc-300"
+            class="kt-elevated kt-border w-full rounded-lg border px-2.5 py-1 text-xs kt-text-sec outline-none focus:border-[var(--accent)]"
           />
         </div>
       </div>
     </section>
 
     <!-- 右栏：固定术语表 -->
-    <section class="flex flex-col rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <div class="flex items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-white/10">
+    <section class="kt-surface kt-border flex flex-col rounded-xl border">
+      <div class="kt-border flex items-center justify-between gap-2 border-b px-4 py-3">
         <h3 class="text-sm font-semibold">固定术语表 ({{ termRows.length }})</h3>
         <div class="flex items-center gap-1.5">
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"
             @click="handleAutoTerms"
           >
-            <Sparkles class="h-3.5 w-3.5 text-indigo-500" />
+            <Sparkles class="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>AI 提取</span>
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2 py-1 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
             @click="addTermRow"
           >
             <Plus class="h-3.5 w-3.5" />
@@ -207,7 +207,7 @@ onMounted(loadData)
           <button
             type="button"
             :disabled="savingTerms"
-            class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium disabled:opacity-50"
             @click="handleSaveTerms"
           >
             <Save class="h-3.5 w-3.5" />
@@ -224,12 +224,12 @@ onMounted(loadData)
           <input
             v-model="row.src"
             placeholder="原文术语"
-            class="rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border rounded-lg border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
           />
           <input
             v-model="row.dst"
             placeholder="统一译名"
-            class="rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border rounded-lg border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
           />
           <button
             type="button"

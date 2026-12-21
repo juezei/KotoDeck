@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **223 项 Python 单测、31 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、210 文件体积检查、135 文件架构边界检查、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **242 项 Python 单测、34 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、223 文件体积检查、146 文件架构边界检查、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-21 · 移除全局「老板键」规划残留与全站 UI v2 三套语义主题 Token 收口
+- **移除全局「老板键」规划残留**：清理 `CLAUDE.md`、`docs/UI_DESIGN.md` 与 `docs/prototypes/kotodeck-ui-v2-prototype.html` 中遗留的“老板键”描述，统一收敛为实际落地的局内截屏 OCR 热键（`Alt+Q`）与游戏封面隐私模糊开关（`Ctrl+Shift+H`）。
+- **全站 UI v2 三主题语义 Token 清零收口**：为 `desktop/src/style.css` 补充原生 `select, option` 主题背景/文字变量映射，并将全站剩余 40+ 个页面、抽屉、弹窗与工作台子组件（`DetailOverviewTab`、`DetailVersionsTab`、`DetailHealthTab`、`ProjectSavesCard`、`CoverScrapeGallery`、`TabPipeline`、`TabExport`、`TabOcr`、`TabMeta`、`RulesPanel`、`SceneProofreader`、`ExistingTranslationPanel`、`MemoryHistoryPanel`、`TranslationPacksManager`、`PreserveNamesModal`、`NameLocksManageSection`、`TabLlm`、`UpdateCard`、`SavesView`、`BatchScrapeModal`、`VersionMatchModal`、`LibraryStatsModal`、`LibraryCollectionsBar`、`ProjectInfoModal`、`ProjectHealthModal`、`OverlayApp`、`LiveOcrOverlayPanel`、`ToastHost` 等）中的旧版 `indigo-*` 与 `dark:bg-zinc-900|950` 硬编码类清零，全面切换为 `kt-surface`、`kt-elevated`、`kt-bar`、`kt-border`、`kt-accent-btn`、`kt-play-btn` 与 `var(--accent)`，确保 `obsidian` / `warm-ink` / `paper` 三套主题在所有二级面板与弹窗内视觉对比度一致。
+- `.\scripts\check.ps1 -Full -SkipNpmCi` 全绿。
 
 ### 2026-12-21 · 词典校对大表动态行高虚拟滚动、触底流式续载与海量封面网格懒渲染
 - **词典校对动态行高虚拟滚动 + 流式续载**：新增 `desktop/src/views/workbench/VirtualDictTable.vue` 并重构 `TabDict.vue`（由 `412` 行瘦身至 `335` 行，彻底对齐 `kt-*` 三主题语义 Token），通过 DOM 动态行高测量 + `O(log N)` 二分视口切片将数千条流式缓冲词典的挂载 DOM 行数恒定限制在 `< 30` 行，支持长台词多行折行、双击展开 `textarea` 无缝撑开、触底自动追加下一批（`server/routes_translate.py` 单批上限升至 `200`）与批次快捷跳转。

@@ -82,16 +82,16 @@ onMounted(loadRules)
 </script>
 
 <template>
-  <section class="rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-white/10">
+  <section class="kt-surface kt-border rounded-xl border">
+    <div class="kt-border flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
       <div class="flex items-center gap-2">
-        <ShieldBan class="h-4 w-4 text-indigo-500" />
+        <ShieldBan class="h-4 w-4 text-[var(--accent)]" />
         <h3 class="text-sm font-semibold">三层翻译规则（禁翻词典 / 译前替换 / 译后修正）</h3>
       </div>
       <button
         type="button"
         :disabled="saving || loading"
-        class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+        class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-medium disabled:opacity-50"
         @click="handleSave"
       >
         <Loader2 v-if="saving" class="h-3.5 w-3.5 animate-spin" />
@@ -109,26 +109,26 @@ onMounted(loadRules)
       <!-- 1. 禁翻词典 DNT -->
       <div class="space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">禁翻词典 (DNT)</span>
+          <span class="text-xs font-semibold">禁翻词典 (DNT)</span>
           <span class="text-[11px] text-zinc-400">每行一个词，翻译期原样保护</span>
         </div>
         <textarea
           v-model="dntText"
           rows="7"
           placeholder="例如：&#10;HP&#10;MP&#10;Scarlet Law"
-          class="w-full rounded-lg border border-zinc-200 bg-transparent p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+          class="kt-elevated kt-border w-full rounded-lg border p-2.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
       </div>
 
       <!-- 2. 译前替换 -->
       <div class="space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+          <span class="text-xs font-semibold">
             译前替换 ({{ preRules.length }})
           </span>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] hover:bg-[var(--bg-hover)]"
             @click="addRule(preRules)"
           >
             <Plus class="h-3 w-3" />
@@ -136,22 +136,22 @@ onMounted(loadRules)
           </button>
         </div>
         <div class="max-h-44 space-y-2 overflow-y-auto pr-1">
-          <div v-if="preRules.length === 0" class="rounded-lg border border-dashed border-zinc-200 py-6 text-center text-[11px] text-zinc-400 dark:border-white/10">
+          <div v-if="preRules.length === 0" class="kt-border rounded-lg border border-dashed py-6 text-center text-[11px] kt-text-muted">
             送入模型前清洗或统一原文用词
           </div>
           <div v-for="(r, idx) in preRules" :key="idx" class="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-1.5">
             <input
               v-model="r.src"
               placeholder="匹配原文"
-              class="rounded border border-zinc-200 bg-transparent px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
             <input
               v-model="r.dst"
               placeholder="替换为"
-              class="rounded border border-zinc-200 bg-transparent px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
-            <label class="flex cursor-pointer items-center gap-0.5 text-[10px] text-zinc-500" title="启用正则">
-              <input v-model="r.regex" type="checkbox" class="accent-indigo-600" />
+            <label class="flex cursor-pointer items-center gap-0.5 text-[10px] kt-text-sec" title="启用正则">
+              <input v-model="r.regex" type="checkbox" class="accent-[var(--accent)]" />
               <span>正则</span>
             </label>
             <button
@@ -168,12 +168,12 @@ onMounted(loadRules)
       <!-- 3. 译后修正 -->
       <div class="space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+          <span class="text-xs font-semibold">
             译后修正 ({{ postRules.length }})
           </span>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] hover:bg-[var(--bg-hover)]"
             @click="addRule(postRules)"
           >
             <Plus class="h-3 w-3" />
@@ -181,22 +181,22 @@ onMounted(loadRules)
           </button>
         </div>
         <div class="max-h-44 space-y-2 overflow-y-auto pr-1">
-          <div v-if="postRules.length === 0" class="rounded-lg border border-dashed border-zinc-200 py-6 text-center text-[11px] text-zinc-400 dark:border-white/10">
+          <div v-if="postRules.length === 0" class="kt-border rounded-lg border border-dashed py-6 text-center text-[11px] kt-text-muted">
             模型输出后自动纠正固定错译或称呼
           </div>
           <div v-for="(r, idx) in postRules" :key="idx" class="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-1.5">
             <input
               v-model="r.src"
               placeholder="匹配译文"
-              class="rounded border border-zinc-200 bg-transparent px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
             <input
               v-model="r.dst"
               placeholder="修正为"
-              class="rounded border border-zinc-200 bg-transparent px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
-            <label class="flex cursor-pointer items-center gap-0.5 text-[10px] text-zinc-500" title="启用正则">
-              <input v-model="r.regex" type="checkbox" class="accent-indigo-600" />
+            <label class="flex cursor-pointer items-center gap-0.5 text-[10px] kt-text-sec" title="启用正则">
+              <input v-model="r.regex" type="checkbox" class="accent-[var(--accent)]" />
               <span>正则</span>
             </label>
             <button

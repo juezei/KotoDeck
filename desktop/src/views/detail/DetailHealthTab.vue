@@ -59,17 +59,17 @@ async function handleRemoveFromLibrary() {
     <ProjectSavesCard :project="project" />
 
     <!-- 2. 游戏健康检查 -->
-    <section class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+    <section class="kt-surface kt-border flex flex-col justify-between gap-3 rounded-xl border p-5">
       <div class="space-y-1">
         <h3 class="text-sm font-semibold">游戏环境健康体检</h3>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+        <p class="kt-text-sec text-xs">
           只读检查主程序与目录、版本记录、存档备份完整性及环境健康状态，支持一键修复与导出脱敏诊断报告
         </p>
       </div>
       <div>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium"
           @click="emit('openHealth')"
         >
           <Stethoscope class="h-3.5 w-3.5" />
@@ -81,11 +81,11 @@ async function handleRemoveFromLibrary() {
     <!-- 3. 运行期漏句回收（自带官中模式下自动隐藏） -->
     <section
       v-if="project.translation_mode !== 'official_zh'"
-      class="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900"
+      class="kt-surface kt-border flex flex-col justify-between gap-3 rounded-xl border p-5"
     >
       <div class="space-y-1">
         <h3 class="text-sm font-semibold">运行期漏翻文本回收</h3>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+        <p class="kt-text-sec text-xs">
           将游玩过程中动态捕获到的未提取对白/界面词条合并进项目文本表，随后可在「翻译工作台」统一补译
         </p>
       </div>
@@ -93,7 +93,7 @@ async function handleRemoveFromLibrary() {
         <button
           type="button"
           :disabled="importingMissed"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleImportMissed"
         >
           <Loader2 v-if="importingMissed" class="h-3.5 w-3.5 animate-spin" />
@@ -104,17 +104,17 @@ async function handleRemoveFromLibrary() {
     </section>
 
     <!-- 4. 危险操作：移出游戏库 -->
-    <section class="flex flex-col justify-between gap-3 rounded-xl border border-rose-500/25 bg-rose-500/5 p-5">
+    <section class="flex flex-col justify-between gap-3 rounded-xl border border-[var(--rose)]/25 bg-[var(--rose)]/5 p-5">
       <div class="space-y-1">
-        <h3 class="text-sm font-semibold text-rose-600 dark:text-rose-400">移出游戏库</h3>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+        <h3 class="text-sm font-semibold text-[var(--rose)]">移出游戏库</h3>
+        <p class="kt-text-sec text-xs">
           仅从 KotoDeck 中移除该游戏的项目记录与本地词库缓存，绝不会删除或修改磁盘上的游戏本体文件
         </p>
       </div>
       <div>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-[var(--rose)] px-3.5 py-1.5 text-xs font-medium text-white hover:brightness-110"
           @click="handleRemoveFromLibrary"
         >
           <Trash2 class="h-3.5 w-3.5" />

@@ -144,7 +144,7 @@ onBeforeUnmount(() => {
     </div>
 
     <label class="kt-text-sec flex cursor-pointer items-center gap-2 text-xs">
-      <input v-model="form.auto_check_update" type="checkbox" class="h-4 w-4 accent-indigo-600" />
+      <input v-model="form.auto_check_update" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
       <span>启动软件时自动静默检查新版本</span>
     </label>
 
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
 
       <pre
         v-if="result.release_notes"
-        class="max-h-28 overflow-y-auto whitespace-pre-wrap rounded bg-white/70 p-2 font-sans text-[11px] leading-relaxed text-zinc-600 dark:bg-zinc-950/60 dark:text-zinc-300"
+        class="kt-elevated kt-text-sec max-h-28 overflow-y-auto whitespace-pre-wrap rounded p-2 font-sans text-[11px] leading-relaxed"
       >{{ result.release_notes }}</pre>
 
       <div v-if="updating && updateTask" class="space-y-1">

@@ -213,10 +213,10 @@ onMounted(() => {
 <template>
   <div class="space-y-4 text-xs">
     <!-- 1. 三层翻译记忆复用 -->
-    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border space-y-3 rounded-xl border p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <Database class="h-4 w-4 text-indigo-500" />
+          <Database class="h-4 w-4 text-[var(--accent)]" />
           <div>
             <h3 class="text-sm font-semibold">分层翻译记忆（项目 → 系列 → 全局）</h3>
             <p class="text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -228,7 +228,7 @@ onMounted(() => {
           <button
             type="button"
             :disabled="busy !== null"
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleSyncTm"
           >
             <Loader2 v-if="busy === 'sync'" class="h-3.5 w-3.5 animate-spin" />
@@ -238,7 +238,7 @@ onMounted(() => {
           <button
             type="button"
             :disabled="busy !== null"
-            class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium disabled:opacity-50"
             @click="handlePreviewTm"
           >
             <Loader2 v-if="busy === 'preview'" class="h-3.5 w-3.5 animate-spin" />
@@ -249,7 +249,7 @@ onMounted(() => {
       </div>
 
       <div v-if="tmPreview" class="space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-50 px-3 py-2 font-mono text-[11px] dark:bg-zinc-950">
+        <div class="kt-elevated kt-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 font-mono text-[11px]">
           <span>
             未翻 {{ tmPreview.missing_total }} 句 · 命中 {{ tmPreview.counts.matched }}（自动复用 {{ tmPreview.counts.auto_reusable }} · 待场景确认 {{ tmPreview.counts.needs_confirm }}）
           </span>
@@ -257,7 +257,7 @@ onMounted(() => {
             v-if="tmPreview.auto_reusable.length > 0"
             type="button"
             :disabled="busy !== null"
-            class="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 font-sans text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            class="kt-play-btn inline-flex items-center gap-1 rounded px-2.5 py-1 font-sans text-xs font-medium disabled:opacity-50"
             @click="handleApplyAuto"
           >
             <Check class="h-3.5 w-3.5" />
@@ -299,8 +299,8 @@ onMounted(() => {
                   class="rounded border px-2 py-0.5 text-[11px] transition-colors"
                   :class="
                     confirmPicks[row.src] === cand.dst
-                      ? 'border-indigo-500 bg-indigo-500/15 font-medium text-indigo-700 dark:text-indigo-300'
-                      : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/15 font-medium text-[var(--accent)]'
+                      : 'kt-surface kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
                   "
                   @click="confirmPicks[row.src] = confirmPicks[row.src] === cand.dst ? '' : cand.dst"
                 >
@@ -315,9 +315,9 @@ onMounted(() => {
     </div>
 
     <!-- 2. 单句来源、版本对比与单句撤销 -->
-    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border space-y-3 rounded-xl border p-4">
       <div class="flex items-center gap-2">
-        <GitCompare class="h-4 w-4 text-indigo-500" />
+        <GitCompare class="h-4 w-4 text-[var(--accent)]" />
         <h3 class="text-sm font-semibold">单句来源查询、版本对比与撤销</h3>
       </div>
 
@@ -326,23 +326,23 @@ onMounted(() => {
           v-model="inspectSrc"
           type="text"
           placeholder="输入原文（或在词典表点击某行的「历史」按钮）"
-          class="min-w-[200px] flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+          class="kt-elevated kt-border min-w-[200px] flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
         <button
           type="submit"
           :disabled="busy !== null || !inspectSrc.trim()"
-          class="rounded-lg border border-zinc-200 px-3 py-1.5 hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-40"
         >
           查询版本
         </button>
       </form>
 
       <div v-if="entryHistory" class="space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-950">
+        <div class="kt-elevated kt-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
           <div>
-            <span class="text-zinc-500">当前译文：</span>
+            <span class="kt-text-sec">当前译文：</span>
             <span class="font-medium">{{ entryHistory.current?.dst || '（空）' }}</span>
-            <span v-if="entryHistory.current?.source" class="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 font-mono text-[10px] dark:bg-white/10">
+            <span v-if="entryHistory.current?.source" class="kt-surface kt-border ml-2 rounded border px-1.5 py-0.5 font-mono text-[10px]">
               来源 {{ entryHistory.current.source }}
             </span>
           </div>
@@ -350,7 +350,7 @@ onMounted(() => {
             <button
               type="button"
               :disabled="busy !== null"
-              class="rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border rounded border px-2 py-0.5 text-[11px] hover:bg-[var(--bg-hover)]"
               @click="handleDiffLatest()"
             >
               对比最新改动
@@ -367,7 +367,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <div v-if="entryDiff" class="rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-2.5 font-mono text-[11px]">
+        <div v-if="entryDiff" class="rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/5 p-2.5 font-mono text-[11px]">
           <div class="text-rose-600 dark:text-rose-400">- 旧版：{{ entryDiff.from_dst || '（空）' }}</div>
           <div class="text-emerald-700 dark:text-emerald-300">+ 新版：{{ entryDiff.to_dst || '（空）' }}</div>
         </div>
@@ -375,7 +375,7 @@ onMounted(() => {
         <div v-if="entryHistory.revisions.length === 0" class="py-3 text-center text-zinc-400">
           该词条暂无历史修改记录
         </div>
-        <div v-else class="max-h-40 divide-y divide-zinc-200 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+        <div v-else class="kt-border max-h-40 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-lg border">
           <div
             v-for="rev in entryHistory.revisions"
             :key="rev.rev_id"
@@ -389,7 +389,7 @@ onMounted(() => {
             <button
               type="button"
               :disabled="busy !== null"
-              class="rounded border border-zinc-200 px-2 py-0.5 text-[11px] hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border rounded border px-2 py-0.5 text-[11px] hover:bg-[var(--bg-hover)]"
               @click="handleUndoEntry(rev.rev_id)"
             >
               恢复此版
@@ -400,16 +400,16 @@ onMounted(() => {
     </div>
 
     <!-- 3. 整批修改历史与一键撤销 -->
-    <div class="space-y-2.5 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border space-y-2.5 rounded-xl border p-4">
       <div class="flex items-center gap-2">
-        <History class="h-4 w-4 text-indigo-500" />
+        <History class="h-4 w-4 text-[var(--accent)]" />
         <h3 class="text-sm font-semibold">整批修改历史 ({{ batches.length }})</h3>
       </div>
 
       <div v-if="batches.length === 0" class="py-4 text-center text-zinc-400">
         暂无整批修改记录
       </div>
-      <div v-else class="max-h-48 divide-y divide-zinc-200 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+      <div v-else class="kt-border max-h-48 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-lg border">
         <div
           v-for="b in batches"
           :key="b.batch_id"
@@ -418,10 +418,10 @@ onMounted(() => {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="font-medium">{{ b.label }}</span>
-              <span class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:bg-white/10 dark:text-zinc-300">
+              <span class="kt-elevated rounded px-1.5 py-0.5 font-mono text-[10px] kt-text-sec">
                 {{ b.entry_count }} 条
               </span>
-              <span v-if="b.undone" class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-500 dark:bg-white/10">
+              <span v-if="b.undone" class="kt-elevated rounded px-1.5 py-0.5 text-[10px] kt-text-muted">
                 已撤销
               </span>
             </div>

@@ -171,10 +171,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+  <div class="kt-surface kt-border space-y-3 rounded-xl border p-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <Layers class="h-4 w-4 text-indigo-500" />
+        <Layers class="h-4 w-4 text-[var(--accent)]" />
         <div>
           <h3 class="text-sm font-semibold">多套译文包管理</h3>
           <p class="text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -187,7 +187,7 @@ onMounted(() => {
         <button
           type="button"
           :disabled="busy !== null"
-          class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleSaveWorkspace"
         >
           <Loader2 v-if="busy === 'save_ws'" class="h-3.5 w-3.5 animate-spin" />
@@ -197,7 +197,7 @@ onMounted(() => {
         <button
           type="button"
           :disabled="busy !== null"
-          class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-50"
           @click="showAddForm = !showAddForm"
         >
           <Plus class="h-3.5 w-3.5" />
@@ -209,12 +209,12 @@ onMounted(() => {
     <!-- 登记新译文包表单 -->
     <div
       v-if="showAddForm"
-      class="space-y-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-white/10 dark:bg-zinc-950"
+      class="kt-elevated kt-border space-y-2.5 rounded-lg border p-3 text-xs"
     >
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          class="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
           @click="pickPackFile"
         >
           <FolderOpen class="h-3.5 w-3.5" />
@@ -224,7 +224,7 @@ onMounted(() => {
           v-model="formPath"
           type="text"
           placeholder="JSON / zlib / .ntpack 路径"
-          class="min-w-[180px] flex-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border min-w-[180px] flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
       </div>
       <div class="grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -232,36 +232,36 @@ onMounted(() => {
           v-model="formName"
           type="text"
           placeholder="译文包名称（可选）"
-          class="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded-md border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         />
         <input
           v-model="formAuthor"
           type="text"
           placeholder="作者 / 汉化组"
-          class="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded-md border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         />
         <input
           v-model="formSource"
           type="text"
           placeholder="来源（如 社区精修）"
-          class="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded-md border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         />
         <input
           v-model="formVersion"
           type="text"
           placeholder="适配版本（如 v1.2）"
-          class="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <label class="inline-flex cursor-pointer items-center gap-1.5">
-          <input v-model="formActivate" type="checkbox" />
+          <input v-model="formActivate" type="checkbox" class="accent-[var(--accent)]" />
           <span>保存后立即切换启用</span>
         </label>
         <button
           type="button"
           :disabled="busy !== null || !formPath.trim()"
-          class="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+          class="kt-play-btn inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-40"
           @click="handleAddFromFile"
         >
           <Loader2 v-if="busy === 'add_file'" class="h-3.5 w-3.5 animate-spin" />
@@ -273,21 +273,21 @@ onMounted(() => {
     <!-- 译文包列表 -->
     <div
       v-if="packs.length === 0"
-      class="rounded-lg border border-dashed border-zinc-300 py-5 text-center text-xs text-zinc-400 dark:border-white/10"
+      class="kt-border rounded-lg border border-dashed py-5 text-center text-xs kt-text-muted"
     >
       尚未登记多套译文包，可点击右上角保存当前词库或登记外部精修包
     </div>
 
-    <div v-else class="divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+    <div v-else class="kt-border divide-y divide-[var(--border-subtle)] overflow-hidden rounded-lg border">
       <div
         v-for="pack in packs"
         :key="pack.id"
         class="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
-        :class="pack.active ? 'bg-indigo-500/8' : 'bg-white dark:bg-zinc-900'"
+        :class="pack.active ? 'bg-[var(--accent)]/8' : 'kt-surface'"
       >
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-medium text-zinc-800 dark:text-zinc-100">{{ pack.name }}</span>
+            <span class="font-medium">{{ pack.name }}</span>
             <span
               v-if="pack.active"
               class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
@@ -295,7 +295,7 @@ onMounted(() => {
               <CheckCircle2 class="h-3 w-3" />
               <span>已启用</span>
             </span>
-            <span v-if="pack.target_version" class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300">
+            <span v-if="pack.target_version" class="kt-elevated rounded px-1.5 py-0.5 font-mono text-[10px] kt-text-sec">
               适配 {{ pack.target_version }}
             </span>
           </div>
@@ -312,7 +312,7 @@ onMounted(() => {
             v-if="!pack.active"
             type="button"
             :disabled="busy !== null"
-            class="rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+            class="kt-accent-btn rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
             @click="handleActivate(pack)"
           >
             {{ activePackId ? '切换启用' : '启用' }}
@@ -321,7 +321,7 @@ onMounted(() => {
             v-else
             type="button"
             :disabled="busy !== null"
-            class="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2.5 py-1 text-[11px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-40"
             @click="handleDeactivate"
           >
             <PowerOff class="h-3 w-3" />

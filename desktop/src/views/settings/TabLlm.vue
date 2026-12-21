@@ -248,7 +248,7 @@ function useLocalService(svc: LocalLlmService) {
 <template>
   <div class="space-y-4">
     <!-- 多模型方案管理条 -->
-    <div class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border space-y-3 rounded-xl border p-4">
       <div class="flex items-center justify-between gap-2">
         <div>
           <h3 class="text-sm font-semibold">多模型方案 ({{ profiles.length }})</h3>
@@ -256,7 +256,7 @@ function useLocalService(svc: LocalLlmService) {
         </div>
         <button
           type="button"
-          class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
           @click="handleCreateNew"
         >
           <Plus class="h-3.5 w-3.5" />
@@ -271,8 +271,8 @@ function useLocalService(svc: LocalLlmService) {
           class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors"
           :class="
             editingId === p.id
-              ? 'border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
-              : 'border-zinc-200 hover:bg-zinc-50 dark:border-white/10 dark:hover:bg-white/5'
+              ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+              : 'kt-border hover:bg-[var(--bg-hover)]'
           "
         >
           <button type="button" class="flex items-center gap-1.5" @click="loadProfileToDraft(p)">
@@ -291,7 +291,7 @@ function useLocalService(svc: LocalLlmService) {
             type="button"
             :disabled="profileBusy"
             title="设为主力模型"
-            class="rounded px-1.5 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900 dark:hover:bg-white/10 dark:hover:text-zinc-100"
+            class="rounded px-1.5 py-0.5 text-[10px] kt-text-sec hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             @click="handleActivate(p)"
           >
             启用
@@ -312,7 +312,7 @@ function useLocalService(svc: LocalLlmService) {
     </div>
 
     <!-- 当前编辑方案表单 -->
-    <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border space-y-4 rounded-xl border p-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs font-semibold text-zinc-500">
           {{ isNewDraft ? '正在创建新方案' : `正在编辑：${draft.name}` }}
@@ -321,7 +321,7 @@ function useLocalService(svc: LocalLlmService) {
           <button
             type="button"
             :disabled="profileBusy"
-            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleSaveProfile(false)"
           >
             <Save class="h-3.5 w-3.5" />
@@ -330,7 +330,7 @@ function useLocalService(svc: LocalLlmService) {
           <button
             type="button"
             :disabled="profileBusy"
-            class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleSaveProfile(true)"
           >
             <Loader2 v-if="profileBusy" class="h-3.5 w-3.5 animate-spin" />
@@ -347,14 +347,14 @@ function useLocalService(svc: LocalLlmService) {
             v-model="draft.name"
             type="text"
             placeholder="如 DeepSeek 主力"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
           />
         </label>
 
         <label class="space-y-1 text-xs">
           <span class="text-zinc-500">快速填入服务商预设</span>
           <select
-            class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-elevated kt-border w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
             @change="applyPreset"
           >
             <option value="">-- 选择预设 --</option>
@@ -366,7 +366,7 @@ function useLocalService(svc: LocalLlmService) {
           <span class="text-zinc-500">接口协议</span>
           <select
             v-model="draft.protocol"
-            class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-elevated kt-border w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
           >
             <option value="openai">OpenAI 兼容</option>
             <option value="ollama">本地 Ollama / SakuraLLM</option>
@@ -380,7 +380,7 @@ function useLocalService(svc: LocalLlmService) {
         <input
           v-model="draft.api_base"
           type="text"
-          class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+          class="kt-elevated kt-border w-full rounded-lg border px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
         />
       </label>
 
@@ -390,7 +390,7 @@ function useLocalService(svc: LocalLlmService) {
           v-model="draft.api_key"
           type="password"
           autocomplete="off"
-          class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+          class="kt-elevated kt-border w-full rounded-lg border px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
         />
       </label>
 
@@ -401,7 +401,7 @@ function useLocalService(svc: LocalLlmService) {
             v-model="draft.model"
             type="text"
             list="kotodeck-models"
-            class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
           />
           <datalist id="kotodeck-models">
             <option v-for="m in availableModels" :key="m" :value="m" />
@@ -409,7 +409,7 @@ function useLocalService(svc: LocalLlmService) {
           <button
             type="button"
             :disabled="fetchingModels"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleFetchModels"
           >
             <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': fetchingModels }" />
@@ -436,7 +436,7 @@ function useLocalService(svc: LocalLlmService) {
             type="number"
             min="1"
             max="16"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
           />
         </label>
         <label class="space-y-1 text-xs">
@@ -446,14 +446,14 @@ function useLocalService(svc: LocalLlmService) {
             type="number"
             min="5"
             max="100"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
           />
         </label>
         <label class="space-y-1 text-xs">
           <span class="text-zinc-500">防风控备用通道</span>
           <select
             v-model="form.fallback_profile_id"
-            class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
           >
             <option value="">不启用</option>
             <option v-for="p in profiles" :key="p.id" :value="p.id">
@@ -465,16 +465,16 @@ function useLocalService(svc: LocalLlmService) {
     </div>
 
     <!-- 本地 Ollama / SakuraLLM 一键探测 -->
-    <div class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border rounded-xl border p-4">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-sm font-medium">
-          <Cpu class="h-4 w-4 text-indigo-500" />
+          <Cpu class="h-4 w-4 text-[var(--accent)]" />
           <span>本地离线模型服务探测（Ollama / llama.cpp / SakuraLLM）</span>
         </div>
         <button
           type="button"
           :disabled="detectingLocal"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleDetectLocal"
         >
           <Loader2 v-if="detectingLocal" class="h-3.5 w-3.5 animate-spin" />
@@ -486,7 +486,7 @@ function useLocalService(svc: LocalLlmService) {
           v-for="(svc, i) in localServices"
           :key="i"
           type="button"
-          class="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300"
+          class="rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3 py-1.5 text-xs text-[var(--accent)] hover:bg-[var(--accent)]/20"
           @click="useLocalService(svc)"
         >
           {{ svc.name }} · {{ svc.api_base }}

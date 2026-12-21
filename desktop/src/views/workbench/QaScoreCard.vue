@@ -16,7 +16,7 @@ const summary = computed(() => props.report?.summary || null)
 const gradeClass = computed(() => {
   const g = summary.value?.grade || '-'
   if (g === 'S' || g === 'A') return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-  if (g === 'B') return 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30'
+  if (g === 'B') return 'bg-[var(--accent)]/15 text-[var(--accent)] border-[var(--accent)]/30'
   if (g === 'C') return 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
   return 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
 })
@@ -45,7 +45,7 @@ const activeCounts = computed(() =>
 <template>
   <div
     v-if="summary"
-    class="rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900"
+    class="kt-surface kt-border rounded-xl border p-4"
   >
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex items-center gap-3">
@@ -57,9 +57,9 @@ const activeCounts = computed(() =>
         </div>
         <div>
           <div class="flex items-center gap-2">
-            <ShieldCheck class="h-4 w-4 text-indigo-500" />
+            <ShieldCheck class="h-4 w-4 text-[var(--accent)]" />
             <span class="text-sm font-semibold">翻译质量体检</span>
-            <span class="font-mono text-sm font-bold text-indigo-600 dark:text-indigo-400">
+            <span class="font-mono text-sm font-bold text-[var(--accent)]">
               {{ summary.score }} / 100
             </span>
           </div>
@@ -74,24 +74,24 @@ const activeCounts = computed(() =>
       <div class="grid grid-cols-2 gap-x-5 gap-y-1 font-mono text-[11px] text-zinc-500 sm:grid-cols-4 dark:text-zinc-400">
         <div>
           <span class="text-zinc-400">占位符异常</span>
-          <div class="font-semibold text-zinc-800 dark:text-zinc-200">{{ summary.validate_error_pct }}%</div>
+          <div class="font-semibold text-[var(--text-primary)]">{{ summary.validate_error_pct }}%</div>
         </div>
         <div>
           <span class="text-zinc-400">残留外文</span>
-          <div class="font-semibold text-zinc-800 dark:text-zinc-200">{{ summary.residual_foreign_pct }}%</div>
+          <div class="font-semibold text-[var(--text-primary)]">{{ summary.residual_foreign_pct }}%</div>
         </div>
         <div>
           <span class="text-zinc-400">人名/术语</span>
-          <div class="font-semibold text-zinc-800 dark:text-zinc-200">{{ summary.consistency_issue_pct }}%</div>
+          <div class="font-semibold text-[var(--text-primary)]">{{ summary.consistency_issue_pct }}%</div>
         </div>
         <div>
           <span class="text-zinc-400">错位/退化</span>
-          <div class="font-semibold text-zinc-800 dark:text-zinc-200">{{ summary.anomaly_pct }}%</div>
+          <div class="font-semibold text-[var(--text-primary)]">{{ summary.anomaly_pct }}%</div>
         </div>
       </div>
     </div>
 
-    <div v-if="activeCounts.length > 0" class="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-200 pt-2.5 dark:border-white/10">
+    <div v-if="activeCounts.length > 0" class="kt-border mt-3 flex flex-wrap items-center gap-1.5 border-t pt-2.5">
       <button
         v-for="[cat, cnt] in activeCounts"
         :key="cat"

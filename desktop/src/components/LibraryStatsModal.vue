@@ -77,24 +77,24 @@ onMounted(() => loadAnalytics())
 
 <template>
   <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-    <div class="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <header class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+    <div class="kt-surface kt-border flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border shadow-2xl">
+      <header class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <div class="flex items-center gap-2">
-          <BarChart3 class="h-4 w-4 text-indigo-500" />
+          <BarChart3 class="h-4 w-4 text-[var(--accent)]" />
           <h3 class="text-sm font-semibold">游玩时长数据看板</h3>
         </div>
         <div class="flex items-center gap-2">
           <select
             v-if="data && data.available_years.length > 0"
             v-model.number="selectedYear"
-            class="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-elevated kt-border rounded-lg border px-2.5 py-1 font-mono text-xs outline-none focus:border-[var(--accent)]"
             @change="loadAnalytics(selectedYear)"
           >
             <option v-for="y in data.available_years" :key="y" :value="y">{{ y }} 年</option>
           </select>
           <button
             type="button"
-            class="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/5 dark:hover:text-zinc-200"
+            class="rounded p-1 kt-text-muted hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             @click="emit('close')"
           >
             <X class="h-4 w-4" />
@@ -110,9 +110,9 @@ onMounted(() => loadAnalytics())
       <div v-else-if="data" class="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
         <!-- 核心指标卡 -->
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div class="rounded-xl border border-zinc-200 p-3.5 dark:border-white/10">
-            <div class="flex items-center gap-1.5 text-xs text-zinc-500">
-              <Clock class="h-3.5 w-3.5 text-indigo-500" />
+          <div class="kt-elevated kt-border rounded-xl border p-3.5">
+            <div class="flex items-center gap-1.5 text-xs kt-text-sec">
+              <Clock class="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>累计游玩时长</span>
             </div>
             <p class="mt-1.5 font-mono text-xl font-bold">{{ formatHours(data.overview.total_play_seconds) }}</p>
@@ -209,13 +209,13 @@ onMounted(() => loadAnalytics())
                       {{ getPlayStatusMeta(item.play_status).label }}
                     </span>
                   </div>
-                  <span class="shrink-0 font-mono text-xs text-indigo-600 dark:text-indigo-400">
+                  <span class="shrink-0 font-mono text-xs text-[var(--accent)]">
                     {{ formatHours(item.play_seconds) }}
                   </span>
                 </div>
-                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-white/8">
+                <div class="kt-elevated mt-1 h-1.5 w-full overflow-hidden rounded-full">
                   <div
-                    class="h-full rounded-full bg-indigo-500"
+                    class="h-full rounded-full bg-[var(--accent)]"
                     :style="{ width: `${Math.max(4, Math.round((item.play_seconds / maxRankSeconds) * 100))}%` }"
                   />
                 </div>
@@ -223,14 +223,14 @@ onMounted(() => loadAnalytics())
             </div>
           </section>
 
-          <section class="space-y-4 rounded-xl border border-zinc-200 p-4 dark:border-white/10">
+          <section class="kt-elevated kt-border space-y-4 rounded-xl border p-4">
             <div>
               <h4 class="mb-2.5 text-xs font-semibold">游玩状态分布</h4>
               <div class="grid grid-cols-2 gap-2 text-xs">
                 <div
                   v-for="k in ['unplayed', 'playing', 'completed', 'dropped']"
                   :key="k"
-                  class="flex items-center justify-between rounded-lg border border-zinc-200 px-2.5 py-1.5 dark:border-white/10"
+                  class="kt-surface kt-border flex items-center justify-between rounded-lg border px-2.5 py-1.5"
                 >
                   <span class="text-zinc-500">{{ getPlayStatusMeta(k).label }}</span>
                   <span class="font-mono font-semibold">{{ data.status_counts[k] || 0 }}</span>

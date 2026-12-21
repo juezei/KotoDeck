@@ -44,24 +44,24 @@ function fmtDelta(delta: number): string {
     <div v-else class="space-y-4">
       <div v-for="g in groups" :key="g.date" class="space-y-2">
         <div class="flex items-center gap-2 font-mono text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
-          <Clock class="h-3.5 w-3.5 text-indigo-500" />
+          <Clock class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>{{ g.date }}</span>
-          <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] dark:bg-white/10">{{ g.count }} 条</span>
+          <span class="kt-elevated rounded px-1.5 py-0.5 text-[10px]">{{ g.count }} 条</span>
         </div>
 
-        <div class="ml-1.5 space-y-2 border-l-2 border-indigo-500/30 pl-4">
+        <div class="ml-1.5 space-y-2 border-l-2 border-[var(--accent)]/30 pl-4">
           <div
             v-for="item in g.items"
             :key="item.id"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-elevated kt-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
           >
             <div class="min-w-0 flex-1 space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-mono text-[11px] text-zinc-500">{{ item.time_str }}</span>
-                <span class="rounded bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-300">
+                <span class="font-mono text-[11px] kt-text-sec">{{ item.time_str }}</span>
+                <span class="rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
                   {{ kindLabels[item.kind] || item.kind }}
                 </span>
-                <span class="truncate font-medium text-zinc-800 dark:text-zinc-100">
+                <span class="truncate font-medium">
                   {{ item.note || item.game_name || item.id }}
                 </span>
               </div>
@@ -80,7 +80,7 @@ function fmtDelta(delta: number): string {
             <div class="flex items-center gap-1.5">
               <button
                 type="button"
-                class="inline-flex items-center gap-1 rounded border border-zinc-200 px-2 py-1 text-[11px] hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+                class="kt-border inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
                 @click="emit('restore', item)"
               >
                 <RotateCcw class="h-3 w-3" />

@@ -15,17 +15,17 @@ export const PLAY_STATUS_LIST: PlayStatusMeta[] = [
   {
     key: 'playing',
     label: '在玩',
-    badgeClass: 'bg-indigo-600/85 text-white',
+    badgeClass: 'kt-accent-btn',
   },
   {
     key: 'completed',
     label: '通关',
-    badgeClass: 'bg-emerald-600/85 text-white',
+    badgeClass: 'kt-play-btn',
   },
   {
     key: 'dropped',
     label: '弃坑',
-    badgeClass: 'bg-rose-600/80 text-white',
+    badgeClass: 'bg-[var(--rose)]/85 text-white',
   },
 ]
 

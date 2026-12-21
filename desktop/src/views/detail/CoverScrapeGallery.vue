@@ -289,9 +289,9 @@ onMounted(() => {
       <div
         v-for="item in results"
         :key="`${item.source}:${item.external_id}`"
-        class="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-zinc-950"
+        class="kt-elevated kt-border flex flex-col overflow-hidden rounded-xl border"
       >
-        <div class="relative aspect-[4/3] w-full overflow-hidden bg-zinc-200 dark:bg-zinc-800">
+        <div class="kt-surface relative aspect-[4/3] w-full overflow-hidden">
           <img
             v-if="item.cover_url"
             :src="item.cover_url"
@@ -306,24 +306,24 @@ onMounted(() => {
             <span class="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
               {{ sourceLabel(item.source) }}
             </span>
-            <span v-if="item.relation === 'same'" class="rounded bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+            <span v-if="item.relation === 'same'" class="kt-play-btn rounded px-1.5 py-0.5 text-[10px] font-medium">
               ★ 最佳匹配
             </span>
           </div>
-          <span v-if="item.rj_code" class="absolute top-2 right-2 rounded bg-indigo-600/85 px-1.5 py-0.5 font-mono text-[10px] text-white">
+          <span v-if="item.rj_code" class="kt-accent-btn absolute top-2 right-2 rounded px-1.5 py-0.5 font-mono text-[10px]">
             {{ item.rj_code }}
           </span>
         </div>
 
         <div class="flex flex-1 flex-col justify-between gap-2 p-3 text-xs">
           <div class="space-y-0.5">
-            <p class="line-clamp-2 font-medium text-zinc-900 dark:text-zinc-100">
+            <p class="line-clamp-2 font-medium">
               {{ item.title_zh || item.original_title || item.canonical_title }}
             </p>
-            <p v-if="item.title_zh && item.original_title" class="line-clamp-1 text-[11px] text-zinc-400">
+            <p v-if="item.title_zh && item.original_title" class="kt-text-muted line-clamp-1 text-[11px]">
               {{ item.original_title }}
             </p>
-            <p v-if="item.developer" class="truncate text-[11px] text-zinc-500">
+            <p v-if="item.developer" class="kt-text-sec truncate text-[11px]">
               {{ item.developer }}
             </p>
           </div>
@@ -332,7 +332,7 @@ onMounted(() => {
             <button
               type="button"
               :disabled="Boolean(applyingKey)"
-              class="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              class="kt-accent-btn inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
               @click="handleApplyFull(item)"
             >
               <Loader2 v-if="applyingKey === `full:${item.source}:${item.external_id}`" class="h-3 w-3 animate-spin" />
@@ -343,7 +343,7 @@ onMounted(() => {
               v-if="item.cover_url"
               type="button"
               :disabled="Boolean(applyingKey)"
-              class="rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+              class="kt-border kt-text-sec rounded-lg border px-2 py-1.5 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
               @click="handleApplyCoverOnly(item)"
             >
               仅换图

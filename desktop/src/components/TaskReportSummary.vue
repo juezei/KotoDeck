@@ -43,7 +43,7 @@ function fmt(v: number | null): string {
 <template>
   <div
     v-if="report.hasReport"
-    class="rounded-lg border border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-zinc-950"
+    class="kt-elevated kt-border rounded-lg border"
     :class="compact ? 'mt-2.5 p-2.5 text-xs' : 'mt-4 p-3.5 text-xs'"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -55,7 +55,7 @@ function fmt(v: number | null): string {
         >
           {{ report.outcomeLabel }}
         </span>
-        <span class="font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
+        <span class="font-mono tabular-nums kt-text-sec">
           复用 {{ fmt(report.reused) }}
         </span>
         <span class="font-mono tabular-nums text-emerald-700 dark:text-emerald-300">

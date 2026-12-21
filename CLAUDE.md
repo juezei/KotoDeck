@@ -27,7 +27,7 @@
   - 所有权限必须显式声明在 `desktop/src-tauri/capabilities/` 下的 JSON 文件中。
   - **严禁使用任何 Tauri v1 语法**（如 `allowlist` 配置或旧版 `@tauri-apps/api/shell` 导入路径）。
 - **Rust 职责红线**：
-  - `desktop/src-tauri` **仅负责**：桌面窗口管理、系统托盘、全局快捷键（截屏 OCR / 老板键）、以及通过 Sidecar 管理 Python 后端进程的启动与退出清理。
+  - `desktop/src-tauri` **仅负责**：桌面窗口管理、系统托盘、全局快捷键（截屏 OCR `Alt+Q`）、以及通过 Sidecar 管理 Python 后端进程的启动与退出清理。
   - **禁止在 Rust 中编写**：网页爬虫、游戏解包、OCR 识别、LLM 调用或翻译业务逻辑。
 - **UI 布局蓝图**：所有页面菜单结构、交互与视觉细节必须严格遵循 `docs/UI_DESIGN.md`，禁止自行改动布局骨架或添加花哨装饰。
 

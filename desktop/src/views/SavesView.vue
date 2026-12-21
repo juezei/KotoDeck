@@ -302,7 +302,7 @@ onMounted(async () => {
             <Gamepad2 class="h-3.5 w-3.5 shrink-0 opacity-60" />
             <span class="truncate">{{ getProjectDisplayTitle(p) }}</span>
           </div>
-          <span class="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-zinc-500 dark:bg-white/10 dark:text-zinc-400">
+          <span class="kt-elevated shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums kt-text-sec">
             {{ backupCountByProject[p.id] || 0 }}
           </span>
         </button>
@@ -317,11 +317,11 @@ onMounted(async () => {
               v-model="saveDirInput"
               type="text"
               placeholder="自动探测或手动指定游戏存档路径"
-              class="min-w-[200px] flex-1 rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border min-w-[200px] flex-1 rounded-lg border px-2.5 py-1 font-mono text-xs outline-none focus:border-[var(--accent)]"
             />
             <button
               type="button"
-              class="rounded-lg border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"
               @click="handlePickSaveDir"
             >
               浏览
@@ -329,7 +329,7 @@ onMounted(async () => {
             <button
               type="button"
               :disabled="savingDir || !selectedPid"
-              class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
               @click="handleSaveDirUpdate"
             >
               <Save class="h-3.5 w-3.5" />
@@ -342,7 +342,7 @@ onMounted(async () => {
               v-model="noteInput"
               type="text"
               placeholder="可选：填写本次备份备注（如：通关前 / 第3章分支）"
-              class="min-w-[220px] flex-1 rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border min-w-[220px] flex-1 rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
             />
             <button
               type="button"
@@ -383,7 +383,7 @@ onMounted(async () => {
               <select
                 v-model="restoreMode"
                 aria-label="存档还原模式"
-                class="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                class="kt-elevated kt-border rounded-md border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
               >
                 <option value="merge">合并还原（默认，保留未覆盖文件）</option>
                 <option value="replace">完整替换（先预览将删除文件）</option>
@@ -400,7 +400,7 @@ onMounted(async () => {
           />
 
           <template v-else>
-          <div class="grid grid-cols-[150px_1fr_90px_130px] border-b border-zinc-200 bg-zinc-50 px-4 py-2 text-xs font-medium text-zinc-500 dark:border-white/10 dark:bg-zinc-900/80 dark:text-zinc-400">
+          <div class="kt-bar kt-border grid grid-cols-[150px_1fr_90px_130px] border-b px-4 py-2 text-xs font-medium kt-text-sec">
             <span>备份时间</span>
             <span>备注</span>
             <span>大小</span>
@@ -417,7 +417,7 @@ onMounted(async () => {
             <p class="mt-2">当前游戏还没有本地存档快照</p>
           </div>
 
-          <div v-else class="divide-y divide-zinc-200 dark:divide-white/10">
+          <div v-else class="divide-y divide-[var(--border-subtle)]">
             <div
               v-for="snap in currentBackups"
               :key="snap.id"
@@ -426,7 +426,7 @@ onMounted(async () => {
               <span class="truncate font-mono tabular-nums text-zinc-500">
                 {{ snap.created_at || snap.id }}
               </span>
-              <span class="truncate text-zinc-800 dark:text-zinc-200">
+              <span class="truncate">
                 {{ snap.note || (snap.auto ? '自动备份' : '手动备份') }}
               </span>
               <span class="font-mono tabular-nums text-zinc-500">
@@ -435,7 +435,7 @@ onMounted(async () => {
               <div class="flex items-center justify-end gap-1.5">
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+                  class="kt-border inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
                   @click="handleRestore(snap)"
                 >
                   <RotateCcw class="h-3 w-3" />

@@ -403,35 +403,35 @@ onMounted(loadAll)
         </div>
 
         <label class="flex cursor-pointer items-center gap-2 text-sm">
-          <input v-model="form.auto_backup_on_launch" type="checkbox" class="h-4 w-4 accent-indigo-600" />
+          <input v-model="form.auto_backup_on_launch" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
           <span>启动与退出游戏时自动备份存档快照</span>
         </label>
 
-        <div class="grid grid-cols-1 gap-3 border-t border-zinc-200 pt-4 sm:grid-cols-2 dark:border-white/10">
+        <div class="kt-border grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-2">
           <label class="space-y-1 text-xs sm:col-span-2">
-            <span class="text-zinc-500">WebDAV 地址</span>
+            <span class="kt-text-sec">WebDAV 地址</span>
             <input
               v-model="form.webdav_url"
               type="text"
               placeholder="例如 https://dav.jianguoyun.com/dav/"
-              class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
             />
           </label>
           <label class="space-y-1 text-xs">
-            <span class="text-zinc-500">账号</span>
+            <span class="kt-text-sec">账号</span>
             <input
               v-model="form.webdav_user"
               type="text"
-              class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
             />
           </label>
           <label class="space-y-1 text-xs">
-            <span class="text-zinc-500">应用密码</span>
+            <span class="kt-text-sec">应用密码</span>
             <input
               v-model="form.webdav_pass"
               type="password"
               autocomplete="off"
-              class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
             />
           </label>
         </div>
@@ -439,11 +439,11 @@ onMounted(loadAll)
         <button
           type="button"
           :disabled="testingCloud"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleTestCloud"
         >
           <Loader2 v-if="testingCloud" class="h-3.5 w-3.5 animate-spin" />
-          <Cloud v-else class="h-3.5 w-3.5 text-indigo-500" />
+          <Cloud v-else class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>测试 WebDAV 连接</span>
         </button>
       </div>

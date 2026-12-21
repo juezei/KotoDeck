@@ -95,13 +95,13 @@ function handleOpenDir(which: 'game' | 'project') {
     <!-- 2x2 导出功能卡片 -->
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
       <!-- 1. 独立补丁 ZIP -->
-      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-5">
         <div>
           <div class="flex items-center gap-2 text-sm font-semibold">
-            <FileArchive class="h-4 w-4 text-indigo-500" />
+            <FileArchive class="h-4 w-4 text-[var(--accent)]" />
             <span>导出独立补丁 ZIP</span>
           </div>
-          <p class="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
             将非侵入式 Loader 与当前词库打包成绿色补丁包，解压到游戏目录即可直接游玩，方便分享给朋友。
           </p>
         </div>
@@ -109,7 +109,7 @@ function handleOpenDir(which: 'game' | 'project') {
           <button
             type="button"
             :disabled="busyKey !== null"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleExportPatch"
           >
             <Loader2 v-if="busyKey === 'patch'" class="h-3.5 w-3.5 animate-spin" />
@@ -119,13 +119,13 @@ function handleOpenDir(which: 'game' | 'project') {
       </div>
 
       <!-- 2. Ren'Py tl/schinese -->
-      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-5">
         <div>
           <div class="flex items-center gap-2 text-sm font-semibold">
-            <FileCode2 class="h-4 w-4 text-indigo-500" />
+            <FileCode2 class="h-4 w-4 text-[var(--accent)]" />
             <span>导出 Ren'Py tl/schinese</span>
           </div>
-          <p class="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
             生成标准 Ren'Py 原生翻译目录结构，便于在游戏语言设置中无缝切换简体中文。
           </p>
         </div>
@@ -133,7 +133,7 @@ function handleOpenDir(which: 'game' | 'project') {
           <button
             type="button"
             :disabled="busyKey !== null || project.engine !== 'renpy'"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-40"
             @click="handleExportRenpyTl"
           >
             <Loader2 v-if="busyKey === 'renpy'" class="h-3.5 w-3.5 animate-spin" />
@@ -143,18 +143,18 @@ function handleOpenDir(which: 'game' | 'project') {
       </div>
 
       <!-- 3. .ntpack 译文包 -->
-      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-5">
         <div>
           <div class="flex items-center gap-2 text-sm font-semibold">
-            <Package class="h-4 w-4 text-indigo-500" />
+            <Package class="h-4 w-4 text-[var(--accent)]" />
             <span>导入 / 导出 .ntpack 译文包</span>
           </div>
-          <p class="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
             默认合并。完整恢复仅适用于带完整快照标记的新包，不含图片 OCR 全局词条。
           </p>
           <label class="mt-3 flex items-center gap-2 text-xs">
             导入方式
-            <select v-model="importMode" :disabled="busyKey !== null" class="rounded border p-1 dark:bg-zinc-900">
+            <select v-model="importMode" :disabled="busyKey !== null" class="kt-elevated kt-border rounded border p-1">
               <option value="merge">合并导入</option>
               <option value="overwrite">覆盖合并</option>
               <option value="restore">完整恢复</option>
@@ -165,7 +165,7 @@ function handleOpenDir(which: 'game' | 'project') {
           <button
             type="button"
             :disabled="busyKey !== null"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleExportNtpack"
           >
             <Loader2 v-if="busyKey === 'ntpack_out'" class="h-3.5 w-3.5 animate-spin" />
@@ -174,7 +174,7 @@ function handleOpenDir(which: 'game' | 'project') {
           <button
             type="button"
             :disabled="busyKey !== null"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleImportNtpack"
           >
             <Upload class="h-3.5 w-3.5" />
@@ -184,17 +184,17 @@ function handleOpenDir(which: 'game' | 'project') {
       </div>
 
       <!-- 4. MTool JSON -->
-      <div class="flex flex-col justify-between rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-5">
         <div>
           <div class="flex items-center gap-2 text-sm font-semibold">
-            <FileJson class="h-4 w-4 text-indigo-500" />
+            <FileJson class="h-4 w-4 text-[var(--accent)]" />
             <span>导出 MTool ManualTransFile.json</span>
           </div>
-          <p class="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+          <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
             兼容 MTool 词典格式导出，适合作为备用方案与其他工具互通词库。
           </p>
-          <label class="mt-2.5 inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
-            <input v-model="mtoolIncludeEmpty" type="checkbox" />
+          <label class="kt-text-sec mt-2.5 inline-flex cursor-pointer items-center gap-1.5 text-xs">
+            <input v-model="mtoolIncludeEmpty" type="checkbox" class="accent-[var(--accent)]" />
             <span>包含未翻译原文（导出原文待翻模板）</span>
           </label>
         </div>
@@ -202,7 +202,7 @@ function handleOpenDir(which: 'game' | 'project') {
           <button
             type="button"
             :disabled="busyKey !== null"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3.5 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleExportMtool"
           >
             <Loader2 v-if="busyKey === 'mtool'" class="h-3.5 w-3.5 animate-spin" />
@@ -216,7 +216,7 @@ function handleOpenDir(which: 'game' | 'project') {
     <div class="flex flex-wrap items-center gap-2 text-xs">
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+        class="kt-border kt-text-sec inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)]"
         @click="handleOpenDir('game')"
       >
         <FolderOpen class="h-3.5 w-3.5" />
@@ -224,7 +224,7 @@ function handleOpenDir(which: 'game' | 'project') {
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+        class="kt-border kt-text-sec inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)]"
         @click="handleOpenDir('project')"
       >
         <FolderOpen class="h-3.5 w-3.5" />

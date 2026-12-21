@@ -197,8 +197,8 @@ onMounted(loadCollections)
         class="inline-flex items-center rounded-full border transition-colors"
         :class="
           activeCollectionId === col.id
-            ? 'border-indigo-500 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
-            : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-white/5'
+            ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
+            : 'kt-surface kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
         "
       >
         <button
@@ -222,7 +222,7 @@ onMounted(loadCollections)
 
       <button
         type="button"
-        class="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-300 px-2.5 py-1 text-[11px] text-zinc-500 hover:border-indigo-500 hover:text-indigo-600 dark:border-white/15 dark:text-zinc-400"
+        class="kt-border-strong inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-1 text-[11px] kt-text-sec hover:border-[var(--accent)] hover:text-[var(--accent)]"
         @click="showCreate = !showCreate"
       >
         <Plus class="h-3 w-3" />
@@ -234,8 +234,8 @@ onMounted(loadCollections)
         class="ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] transition-colors"
         :class="
           batchMode
-            ? 'border-indigo-500 bg-indigo-600 font-medium text-white'
-            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5'
+            ? 'kt-accent-btn border-transparent font-medium'
+            : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
         "
         @click="emit('toggleBatchMode')"
       >
@@ -247,19 +247,19 @@ onMounted(loadCollections)
     <!-- 新建自定义智能集合 -->
     <div
       v-if="showCreate"
-      class="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 dark:border-white/10 dark:bg-zinc-900"
+      class="kt-elevated kt-border flex flex-wrap items-center gap-2 rounded-lg border p-2.5"
     >
       <input
         v-model="newName"
         type="text"
         placeholder="集合名称（如：纯爱校园）"
-        class="w-40 rounded border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+        class="kt-surface kt-border w-40 rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
       />
       <input
         v-model="newTag"
         type="text"
         placeholder="包含标签（逗号分隔）"
-        class="w-44 rounded border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+        class="kt-surface kt-border w-44 rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
       />
       <label class="inline-flex cursor-pointer items-center gap-1 text-zinc-600 dark:text-zinc-300">
         <input v-model="newFavoriteOnly" type="checkbox" />
@@ -268,7 +268,7 @@ onMounted(loadCollections)
       <button
         type="button"
         :disabled="busy || !newName.trim()"
-        class="rounded bg-indigo-600 px-3 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+        class="kt-accent-btn rounded px-3 py-1 font-medium disabled:opacity-40"
         @click="handleCreateCollection"
       >
         保存集合
@@ -278,13 +278,13 @@ onMounted(loadCollections)
     <!-- 批量整理工具条 -->
     <div
       v-if="batchMode"
-      class="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/8 p-2.5"
+      class="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 p-2.5"
     >
-      <span class="font-medium text-indigo-700 dark:text-indigo-300">已选 {{ selectedIds.length }} 款</span>
+      <span class="font-medium text-[var(--accent)]">已选 {{ selectedIds.length }} 款</span>
       <button
         type="button"
         :disabled="busy || !(visibleIds && visibleIds.length)"
-        class="rounded border border-indigo-500/40 bg-white px-2.5 py-1 text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-40 dark:bg-zinc-950 dark:text-indigo-300"
+        class="kt-surface rounded border border-[var(--accent)]/40 px-2.5 py-1 text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-40"
         @click="handleSelectAllVisible"
       >
         全选当前 ({{ visibleIds?.length || 0 }})
@@ -292,7 +292,7 @@ onMounted(loadCollections)
       <button
         type="button"
         :disabled="busy || !(visibleIds && visibleIds.length)"
-        class="rounded border border-zinc-200 bg-white px-2.5 py-1 text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-300"
+        class="kt-surface kt-border rounded border px-2.5 py-1 kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-40"
         @click="handleInvertVisible"
       >
         反选
@@ -301,12 +301,12 @@ onMounted(loadCollections)
         v-model="batchTagInput"
         type="text"
         placeholder="批量加标签（逗号分隔）"
-        class="w-40 rounded border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+        class="kt-surface kt-border w-40 rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
       />
       <button
         type="button"
         :disabled="busy || !batchTagInput.trim() || selectedIds.length === 0"
-        class="inline-flex items-center gap-1 rounded bg-indigo-600 px-2.5 py-1 text-white hover:bg-indigo-500 disabled:opacity-40"
+        class="kt-accent-btn inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium disabled:opacity-40"
         @click="handleAddTags"
       >
         <Tag class="h-3 w-3" />
@@ -315,7 +315,7 @@ onMounted(loadCollections)
       <button
         type="button"
         :disabled="busy || translatingZh || selectedIds.length === 0"
-        class="inline-flex items-center gap-1 rounded border border-indigo-500/40 px-2.5 py-1 text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-40 dark:text-indigo-300"
+        class="inline-flex items-center gap-1 rounded border border-[var(--accent)]/40 px-2.5 py-1 text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-40"
         @click="handleTranslateTitles(selectedIds)"
       >
         <Loader2 v-if="translatingZh" class="h-3 w-3 animate-spin" />
@@ -334,7 +334,7 @@ onMounted(loadCollections)
       <select
         v-model="batchStatus"
         aria-label="批量修改游玩状态"
-        class="rounded border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-white/10 dark:bg-zinc-950"
+        class="kt-surface kt-border rounded border px-2 py-1 text-xs outline-none"
         @change="batchStatus && runBatch({ play_status: batchStatus })"
       >
         <option value="">批量设游玩状态...</option>

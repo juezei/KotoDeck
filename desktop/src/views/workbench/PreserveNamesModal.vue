@@ -256,15 +256,15 @@ onMounted(() => {
 
 <template>
   <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-    <div class="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <header class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+    <div class="kt-surface kt-border flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border shadow-2xl">
+      <header class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <div class="flex items-center gap-2">
-          <UserCheck class="h-4 w-4 text-indigo-500" />
+          <UserCheck class="h-4 w-4 text-[var(--accent)]" />
           <h3 class="text-sm font-semibold">保留习惯译名，重新精翻全文</h3>
         </div>
         <button
           type="button"
-          class="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/5 dark:hover:text-zinc-200"
+          class="rounded p-1 kt-text-muted hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           @click="emit('close')"
         >
           <X class="h-4 w-4" />
@@ -273,12 +273,12 @@ onMounted(() => {
 
       <div class="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
         <!-- 1. 从旧 JSON 提取候选 -->
-        <div class="space-y-3 rounded-xl border border-zinc-200 p-3.5 dark:border-white/10">
+        <div class="kt-border space-y-3 rounded-xl border p-3.5">
           <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
               :disabled="busy !== null"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
               @click="pickOldJson"
             >
               <FolderOpen class="h-3.5 w-3.5" />
@@ -288,13 +288,13 @@ onMounted(() => {
               v-model="oldJsonPath"
               type="text"
               placeholder="输入或选择旧版 ManualTransFile.json（只读解析，不修改原文件）"
-              class="min-w-[200px] flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+              class="kt-elevated kt-border min-w-[200px] flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
               @keyup.enter="handleExtract"
             />
             <button
               type="button"
               :disabled="!oldJsonPath.trim() || busy !== null"
-              class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
               @click="handleExtract"
             >
               <Loader2 v-if="busy === 'extract'" class="h-3.5 w-3.5 animate-spin" />
@@ -312,7 +312,7 @@ onMounted(() => {
               <button
                 type="button"
                 :disabled="busy !== null || selectedToConfirmCount === 0"
-                class="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 font-sans text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
+                class="kt-play-btn inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-sans text-xs font-medium disabled:opacity-40"
                 @click="handleBatchConfirm"
               >
                 <Check class="h-3.5 w-3.5" />
@@ -324,12 +324,12 @@ onMounted(() => {
               <div
                 v-for="cand in extraction.candidates"
                 :key="cand.src"
-                class="rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 dark:border-white/10 dark:bg-zinc-950"
+                class="kt-elevated kt-border rounded-lg border p-2.5"
               >
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <label class="inline-flex cursor-pointer items-center gap-2">
-                    <input v-model="selectedSrcs[cand.src]" type="checkbox" />
-                    <span class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] dark:bg-white/10">
+                    <input v-model="selectedSrcs[cand.src]" type="checkbox" class="accent-[var(--accent)]" />
+                    <span class="kt-surface kt-border rounded border px-1.5 py-0.5 text-[10px]">
                       {{ kindLabels[cand.kind] || cand.kind }}
                     </span>
                     <span class="font-mono font-medium">{{ cand.src }}</span>
@@ -341,7 +341,7 @@ onMounted(() => {
                     </span>
                     <span
                       v-else-if="cand.status === 'pending_manual'"
-                      class="rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
+                      class="kt-surface kt-border rounded border px-1.5 py-0.5 text-[10px] kt-text-sec"
                     >
                       待手动补录
                     </span>
@@ -350,7 +350,7 @@ onMounted(() => {
                     v-model="draftDst[cand.src]"
                     type="text"
                     placeholder="填写确认译名"
-                    class="w-36 rounded border border-zinc-200 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+                    class="kt-surface kt-border w-36 rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
                     @input="selectedSrcs[cand.src] = Boolean((draftDst[cand.src] || '').trim())"
                   />
                 </div>
@@ -365,8 +365,8 @@ onMounted(() => {
                     class="rounded border px-2 py-0.5 text-[11px] transition-colors"
                     :class="
                       draftDst[cand.src] === v.dst
-                        ? 'border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
-                        : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                        : 'kt-surface kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
                     "
                     @click="draftDst[cand.src] = v.dst; selectedSrcs[cand.src] = true"
                   >
@@ -398,14 +398,14 @@ onMounted(() => {
       </div>
 
       <!-- 底部执行控制栏 -->
-      <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-5 py-3.5 dark:border-white/10">
-        <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-600 dark:text-zinc-300">
+      <footer class="kt-border flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3.5">
+        <div class="flex flex-wrap items-center gap-4 text-xs kt-text-sec">
           <label class="inline-flex cursor-pointer items-center gap-1.5">
-            <input v-model="keepOldStyle" type="checkbox" />
+            <input v-model="keepOldStyle" type="checkbox" class="accent-[var(--accent)]" />
             <span>沿用旧文风（默认关闭）</span>
           </label>
           <label class="inline-flex cursor-pointer items-center gap-1.5">
-            <input v-model="incremental" type="checkbox" />
+            <input v-model="incremental" type="checkbox" class="accent-[var(--accent)]" />
             <span>增量模式（跳过已精翻句）</span>
           </label>
         </div>
@@ -413,7 +413,7 @@ onMounted(() => {
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+            class="kt-border rounded-lg border px-3 py-1.5 text-xs kt-text-sec hover:bg-[var(--bg-hover)]"
             @click="emit('close')"
           >
             关闭
@@ -421,7 +421,7 @@ onMounted(() => {
           <button
             type="button"
             :disabled="busy !== null || lockedCount === 0"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium disabled:opacity-40"
             @click="handleStartRetranslate"
           >
             <Loader2 v-if="busy === 'start'" class="h-3.5 w-3.5 animate-spin" />

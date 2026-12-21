@@ -60,8 +60,8 @@ function formatTime(ts?: number): string {
 <template>
   <div class="space-y-4">
     <!-- 手动补录习惯译名 -->
-    <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
-      <div class="mb-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+    <div class="kt-elevated kt-border rounded-lg border p-3">
+      <div class="mb-2 text-[11px] font-medium kt-text-sec">
         手动补录习惯译名（无独立姓名键或新增别名时使用）
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -69,18 +69,18 @@ function formatTime(ts?: number): string {
           v-model="manualSrc"
           type="text"
           placeholder="原名/昵称/敬称（如 みーちゃん）"
-          class="min-w-[140px] flex-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border min-w-[140px] flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
         <input
           v-model="manualDst"
           type="text"
           placeholder="确认中文译名（如 小美）"
-          class="min-w-[130px] flex-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border min-w-[130px] flex-1 rounded-md border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         />
         <select
           v-model="manualKind"
           aria-label="称呼类型"
-          class="rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded-md border px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         >
           <option value="full_name">全名</option>
           <option value="short_name">简称</option>
@@ -91,7 +91,7 @@ function formatTime(ts?: number): string {
         <button
           type="button"
           :disabled="busy || !manualSrc.trim() || !manualDst.trim()"
-          class="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          class="kt-accent-btn inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-40"
           @click="submitManual"
         >
           <Plus class="h-3.5 w-3.5" />
@@ -102,45 +102,45 @@ function formatTime(ts?: number): string {
 
     <!-- 已保存的习惯译名列表 -->
     <div class="space-y-2">
-      <div class="flex items-center justify-between text-xs font-medium text-zinc-700 dark:text-zinc-200">
+      <div class="flex items-center justify-between text-xs font-medium">
         <span>当前作品已保存译名 ({{ locks.length }})</span>
         <span class="text-[11px] font-normal text-zinc-400">已锁定项跨版本沿用，需先解锁才能更名</span>
       </div>
 
       <div
         v-if="locks.length === 0"
-        class="rounded-lg border border-dashed border-zinc-300 py-5 text-center text-xs text-zinc-400 dark:border-white/10"
+        class="kt-border rounded-lg border border-dashed py-5 text-center text-xs kt-text-muted"
       >
         尚未确认任何习惯译名，请从旧 JSON 提取或上方手动补录
       </div>
 
-      <div v-else class="max-h-48 divide-y divide-zinc-200 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+      <div v-else class="kt-border max-h-48 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-lg border">
         <div
           v-for="lk in locks"
           :key="lk.src"
-          class="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 text-xs dark:bg-zinc-900"
+          class="kt-surface flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
         >
           <div class="flex min-w-0 flex-1 items-center gap-2">
-            <span class="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500 dark:bg-white/10 dark:text-zinc-300">
+            <span class="kt-elevated rounded px-1.5 py-0.5 text-[10px] kt-text-sec">
               {{ kindLabels[lk.kind] || lk.kind }}
             </span>
-            <span class="truncate font-mono text-zinc-700 dark:text-zinc-200">{{ lk.src }}</span>
+            <span class="truncate font-mono">{{ lk.src }}</span>
             <span class="text-zinc-400">→</span>
             <template v-if="lk.locked">
-              <span class="font-medium text-indigo-600 dark:text-indigo-300">{{ lk.dst }}</span>
+              <span class="font-medium text-[var(--accent)]">{{ lk.dst }}</span>
               <Lock class="h-3 w-3 shrink-0 text-emerald-500" />
             </template>
             <template v-else>
               <input
                 :value="editDrafts[lk.src] ?? lk.dst"
                 type="text"
-                class="w-28 rounded border border-amber-500/40 bg-amber-500/5 px-2 py-0.5 text-xs outline-none focus:border-indigo-500"
+                class="w-28 rounded border border-amber-500/40 bg-amber-500/5 px-2 py-0.5 text-xs outline-none focus:border-[var(--accent)]"
                 @input="(e) => { editDrafts[lk.src] = (e.target as HTMLInputElement).value }"
               />
               <button
                 type="button"
                 :disabled="busy"
-                class="rounded bg-emerald-600 px-2 py-0.5 text-[11px] text-white hover:bg-emerald-500 disabled:opacity-40"
+                class="kt-play-btn rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-40"
                 @click="saveRelock(lk)"
               >
                 保存并锁定
@@ -153,7 +153,7 @@ function formatTime(ts?: number): string {
               v-if="lk.locked"
               type="button"
               :disabled="busy"
-              class="inline-flex items-center gap-1 rounded border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+              class="kt-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-40"
               @click="emit('unlock', lk.src)"
             >
               <Unlock class="h-3 w-3" />
@@ -186,7 +186,7 @@ function formatTime(ts?: number): string {
         <div
           v-for="(cf, idx) in conflicts"
           :key="`${cf.src}-${idx}`"
-          class="rounded bg-white/80 px-2 py-1 dark:bg-zinc-900/80"
+          class="kt-surface rounded px-2 py-1"
         >
           <div>原文：{{ cf.src }}</div>
           <div class="text-emerald-700 dark:text-emerald-300">期望译名：{{ cf.src_name }} → {{ cf.expected }}</div>
@@ -197,14 +197,14 @@ function formatTime(ts?: number): string {
 
     <!-- 切回旧包快照 -->
     <div v-if="snapshots.length > 0" class="space-y-1.5">
-      <div class="text-xs font-medium text-zinc-700 dark:text-zinc-200">
+      <div class="text-xs font-medium">
         重译前旧方案快照（随时可切回还原旧正文）
       </div>
-      <div class="max-h-32 divide-y divide-zinc-200 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-white/10 dark:border-white/10">
+      <div class="kt-border max-h-32 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-lg border">
         <div
           v-for="snap in snapshots"
           :key="snap.snapshot_id"
-          class="flex items-center justify-between gap-2 bg-white px-3 py-2 text-xs dark:bg-zinc-900"
+          class="kt-surface flex items-center justify-between gap-2 px-3 py-2 text-xs"
         >
           <div class="min-w-0">
             <div class="truncate font-medium">{{ snap.label }}</div>

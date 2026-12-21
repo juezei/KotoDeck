@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
           <select
             :value="activeRegionId"
             aria-label="选择记忆区域"
-            class="min-w-0 flex-1 rounded border border-white/10 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-indigo-500"
+            class="min-w-0 flex-1 rounded border border-white/10 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-[var(--accent)]"
             @change="handleSelectRegion"
           >
             <option v-if="regions.length === 0" value="">尚未记住识别区域</option>
@@ -280,12 +280,12 @@ onBeforeUnmount(() => {
             v-model="regionNameInput"
             type="text"
             placeholder="区域名（如：对话框）"
-            class="min-w-0 flex-1 rounded border border-white/10 bg-zinc-950/80 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-indigo-500"
+            class="min-w-0 flex-1 rounded border border-white/10 bg-zinc-950/80 px-2 py-1 text-[11px] text-zinc-200 outline-none focus:border-[var(--accent)]"
           />
           <button
             type="button"
             :disabled="picking"
-            class="inline-flex shrink-0 items-center gap-1 rounded border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] text-indigo-200 hover:bg-indigo-500/25 disabled:opacity-50"
+            class="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2.5 py-1 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)]/25 disabled:opacity-50"
             @click="handlePickRegion"
           >
             <Loader2 v-if="picking" class="h-3 w-3 animate-spin" />
@@ -334,7 +334,7 @@ onBeforeUnmount(() => {
       <!-- 状态与错误提示 -->
       <div class="flex items-center justify-between px-0.5 text-[11px] text-zinc-400">
         <span class="inline-flex items-center gap-1">
-          <Languages class="h-3 w-3 text-indigo-400" />
+          <Languages class="h-3 w-3 text-[var(--accent)]" />
           <span>状态：{{ statusBadge }}</span>
         </span>
         <span v-if="currentResult?.cache_hit" class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
       <!-- 2. 当前双语识别展示与局内校对回写 -->
       <div
         v-if="currentResult?.src"
-        class="space-y-1.5 rounded-lg border border-indigo-500/30 bg-white/5 p-2.5"
+        class="space-y-1.5 rounded-lg border border-[var(--accent)]/30 bg-white/5 p-2.5"
       >
         <p v-if="showBilingual" class="break-words text-[11px] text-zinc-400">
           {{ currentResult.src }}
@@ -360,14 +360,14 @@ onBeforeUnmount(() => {
             v-model="editingDst"
             rows="2"
             aria-label="校对译文"
-            class="w-full rounded border border-indigo-500 bg-zinc-950/90 p-1.5 text-xs text-zinc-100 outline-none"
+            class="w-full rounded border border-[var(--accent)] bg-zinc-950/90 p-1.5 text-xs text-zinc-100 outline-none"
             @keydown.esc="editingSrc = null"
           />
           <div class="flex justify-end gap-1.5">
             <button
               type="button"
               :disabled="savingCorrection"
-              class="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] text-white hover:bg-indigo-500"
+              class="kt-accent-btn inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium"
               @click="commitCorrection(currentResult.src!)"
             >
               <Check class="h-3 w-3" />
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
 
         <div v-else class="flex items-start justify-between gap-2">
           <p
-            class="flex-1 cursor-text break-words text-sm leading-relaxed text-zinc-100 hover:text-indigo-300"
+            class="flex-1 cursor-text break-words text-sm leading-relaxed text-zinc-100 hover:text-[var(--accent)]"
             title="点击进行局内校对并回写词库"
             @click="startCorrect(currentResult.src!, currentResult.dst || '')"
           >
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
               v-model="historyQuery"
               type="text"
               placeholder="搜索 OCR 历史原文或译文..."
-              class="w-full rounded border border-white/10 bg-zinc-900 py-1 pr-2 pl-6 text-[11px] text-zinc-200 outline-none focus:border-indigo-500"
+              class="w-full rounded border border-white/10 bg-zinc-900 py-1 pr-2 pl-6 text-[11px] text-zinc-200 outline-none focus:border-[var(--accent)]"
             />
           </div>
           <button
@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
               <span class="break-words">{{ h.dst }}</span>
               <button
                 type="button"
-                class="shrink-0 text-[10px] text-indigo-300 hover:underline"
+                class="shrink-0 text-[10px] text-[var(--accent)] hover:underline"
                 @click="startCorrect(h.src, h.dst); currentResult = { ok: true, status: 'translated', src: h.src, dst: h.dst }"
               >
                 校对

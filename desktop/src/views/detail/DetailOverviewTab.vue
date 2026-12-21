@@ -237,8 +237,8 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
   <div class="space-y-5">
     <div class="grid gap-5 lg:grid-cols-[300px_1fr]">
       <!-- 左栏：高清封面管理卡 -->
-      <section class="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
-        <div class="aspect-[16/9] w-full overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
+      <section class="kt-surface kt-border space-y-3 rounded-xl border p-4">
+        <div class="kt-elevated kt-border aspect-[16/9] w-full overflow-hidden rounded-lg border">
           <CoverImage
             v-if="project.cover || project.has_cover"
             :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
@@ -248,7 +248,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             icon-size-class="h-20 w-20"
             eager
           />
-          <div v-else class="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-400">
+          <div v-else class="kt-text-muted flex h-full w-full flex-col items-center justify-center gap-2">
             <Gamepad2 class="h-10 w-10" :stroke-width="1.5" />
             <span class="text-xs">暂无封面（支持 Ctrl+V 直接粘贴图片）</span>
           </div>
@@ -258,7 +258,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
           <button
             type="button"
             :disabled="coverBusy"
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handlePickCover"
           >
             <ImageIcon class="h-3.5 w-3.5" />
@@ -268,7 +268,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             type="button"
             :disabled="coverBusy"
             title="在浏览器右键“复制图像”或截图后点此（也可直接按 Ctrl+V）"
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-500/35 bg-indigo-500/8 px-2.5 py-1.5 text-indigo-600 hover:bg-indigo-500/15 disabled:opacity-50 dark:text-indigo-300"
+            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-2.5 py-1.5 text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-50"
             @click="handlePasteClipboardButton"
           >
             <ClipboardPaste class="h-3.5 w-3.5" />
@@ -277,16 +277,16 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
           <button
             type="button"
             :disabled="coverBusy"
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleAutoExtractCover"
           >
-            <Sparkles class="h-3.5 w-3.5 text-amber-500" />
+            <Sparkles class="h-3.5 w-3.5 text-[var(--amber)]" />
             <span>提取目录/EXE图</span>
           </button>
           <button
             type="button"
             :disabled="coverBusy || !(project.cover || project.has_cover)"
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-rose-500 hover:bg-rose-500/10 disabled:opacity-40 dark:border-white/10"
+            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40"
             @click="handleClearCover"
           >
             <Trash2 class="h-3.5 w-3.5" />
@@ -299,13 +299,13 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             v-model="coverUrlInput"
             type="text"
             placeholder="或粘贴任意网页图片 URL..."
-            class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-border min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
             @keydown.enter.prevent="handleApplyCoverUrl"
           />
           <button
             type="button"
             :disabled="coverBusy || !coverUrlInput.trim()"
-            class="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-xs text-white hover:bg-zinc-700 disabled:opacity-40 dark:bg-zinc-200 dark:text-zinc-900"
+            class="kt-elevated kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-40"
             @click="handleApplyCoverUrl"
           >
             <Link2 class="h-3 w-3" />
@@ -315,7 +315,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
       </section>
 
       <!-- 右栏：作品资料表单 -->
-      <section class="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-white/10 dark:bg-zinc-900">
+      <section class="kt-surface kt-border space-y-3 rounded-xl border p-5">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold">作品资料与标签</h3>
           <button
@@ -323,8 +323,8 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-colors"
             :class="
               favorite
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5'
+                ? 'border-[var(--amber)]/40 bg-[var(--amber)]/12 text-[var(--amber)]'
+                : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
             "
             @click="favorite = !favorite"
           >
@@ -336,12 +336,12 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
-              <label class="text-xs text-zinc-500">中文译名（游戏库优先显示）</label>
+              <label class="kt-text-sec text-xs">中文译名（游戏库优先显示）</label>
               <button
                 type="button"
                 :disabled="translatingTitle"
                 title="自动检索 Steam/DLsite/Bangumi 公认译名或调用 AI 生成自然中文名"
-                class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-50 dark:text-indigo-400"
+                class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:opacity-50"
                 @click="handleAutoTranslateTitle"
               >
                 <Loader2 v-if="translatingTitle" class="h-3 w-3 animate-spin" />
@@ -349,35 +349,35 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
                 <span>{{ translatingTitle ? '获取中...' : '智能获取中文名' }}</span>
               </button>
             </div>
-            <input v-model="titleZhInput" type="text" placeholder="例如：冬日狂想曲" class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10" />
+            <input v-model="titleZhInput" type="text" placeholder="例如：冬日狂想曲" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
           </div>
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">日文 / 英文原名</label>
-            <input v-model="originalTitleInput" type="text" placeholder="例如：あまえんぼ冬" class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10" />
+            <label class="kt-text-sec mb-1 block text-xs">日文 / 英文原名</label>
+            <input v-model="originalTitleInput" type="text" placeholder="例如：あまえんぼ冬" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
           </div>
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">默认显示名 / 目录简称</label>
-            <input v-model="nameInput" type="text" class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10" />
+            <label class="kt-text-sec mb-1 block text-xs">默认显示名 / 目录简称</label>
+            <input v-model="nameInput" type="text" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="mb-1 block text-xs text-zinc-500">开发商 / 社团</label>
-              <input v-model="developerInput" type="text" placeholder="社团名" class="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10" />
+              <label class="kt-text-sec mb-1 block text-xs">开发商 / 社团</label>
+              <input v-model="developerInput" type="text" placeholder="社团名" class="kt-border w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
             </div>
             <div>
-              <label class="mb-1 block text-xs text-zinc-500">作品号（RJ/VJ）</label>
-              <input v-model="rjCodeInput" type="text" placeholder="RJ01234567" class="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 font-mono text-sm uppercase outline-none focus:border-indigo-500 dark:border-white/10" />
+              <label class="kt-text-sec mb-1 block text-xs">作品号（RJ/VJ）</label>
+              <input v-model="rjCodeInput" type="text" placeholder="RJ01234567" class="kt-border w-full rounded-lg border bg-transparent px-2.5 py-1.5 font-mono text-sm uppercase outline-none focus:border-[var(--accent)]" />
             </div>
           </div>
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">游玩状态</label>
-            <select v-model="playStatus" class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950">
+            <label class="kt-text-sec mb-1 block text-xs">游玩状态</label>
+            <select v-model="playStatus" class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]">
               <option v-for="s in PLAY_STATUS_LIST" :key="s.key" :value="s.key">{{ s.label }}</option>
             </select>
           </div>
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">语言 / 汉化定位</label>
-            <select v-model="translationMode" class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950">
+            <label class="kt-text-sec mb-1 block text-xs">语言 / 汉化定位</label>
+            <select v-model="translationMode" class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]">
               <option value="auto">需要汉化 / 使用译文包</option>
               <option value="official_zh">自带官方中文（仅管理与启动）</option>
             </select>
@@ -386,12 +386,12 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
 
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">别名（逗号分隔，用于版本识别与搜索）</label>
-            <input v-model="aliasesInput" type="text" placeholder="简称、旧译名..." class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10" />
+            <label class="kt-text-sec mb-1 block text-xs">别名（逗号分隔，用于版本识别与搜索）</label>
+            <input v-model="aliasesInput" type="text" placeholder="简称、旧译名..." class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]" />
           </div>
           <div>
-            <label class="mb-1 block text-xs text-zinc-500">个人备注</label>
-            <input v-model="noteInput" type="text" placeholder="攻略进度、标签备注..." class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10" />
+            <label class="kt-text-sec mb-1 block text-xs">个人备注</label>
+            <input v-model="noteInput" type="text" placeholder="攻略进度、标签备注..." class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]" />
           </div>
         </div>
 
@@ -399,7 +399,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
           <button
             type="button"
             :disabled="savingMeta"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleSaveMeta"
           >
             <Loader2 v-if="savingMeta" class="h-3.5 w-3.5 animate-spin" />

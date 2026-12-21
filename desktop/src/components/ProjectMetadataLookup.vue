@@ -243,7 +243,7 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
 
         <div class="min-w-0 flex-1 space-y-0.5">
           <div class="flex items-center gap-1.5">
-            <span class="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-300">
+            <span class="rounded bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
               {{ sourceLabel(item.source) }}
             </span>
             <span v-if="item.rj_code" class="font-mono text-[10px] text-zinc-400">
@@ -265,7 +265,7 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
           <button
             type="button"
             :disabled="Boolean(applyingKey)"
-            class="inline-flex items-center justify-center gap-1 rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center justify-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium disabled:opacity-50"
             @click="handleApply(item, true)"
           >
             <Loader2
@@ -279,7 +279,7 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
             v-if="item.cover_url"
             type="button"
             :disabled="Boolean(applyingKey)"
-            class="rounded border border-zinc-200 px-2 py-0.5 text-[10px] text-zinc-500 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+            class="kt-border rounded border px-2 py-0.5 text-[10px] kt-text-muted hover:bg-[var(--bg-hover)] disabled:opacity-50"
             @click="handleApply(item, false)"
           >
             仅应用名称

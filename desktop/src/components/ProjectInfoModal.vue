@@ -194,12 +194,12 @@ async function handleImportMissed() {
     class="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
     @click.self="emit('close')"
   >
-    <div class="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-white/10 dark:bg-zinc-900">
-      <div class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+    <div class="kt-surface kt-border flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border shadow-2xl">
+      <div class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <h3 class="text-sm font-semibold">游戏信息、封面与版本升级</h3>
         <button
           type="button"
-          class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+          class="kt-text-muted hover:text-[var(--text-primary)]"
           @click="emit('close')"
         >
           <X class="h-4 w-4" />
@@ -217,7 +217,7 @@ async function handleImportMissed() {
               :class="
                 favorite
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                  : 'border-zinc-200 text-zinc-500 hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5'
+                  : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
               "
               @click="favorite = !favorite"
             >
@@ -233,7 +233,7 @@ async function handleImportMissed() {
                 v-model="titleZhInput"
                 type="text"
                 placeholder="例如：猩红法则"
-                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
               />
             </label>
 
@@ -243,7 +243,7 @@ async function handleImportMissed() {
                 v-model="originalTitleInput"
                 type="text"
                 placeholder="例如：Scarlet Law"
-                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
               />
             </label>
 
@@ -252,7 +252,7 @@ async function handleImportMissed() {
               <input
                 v-model="nameInput"
                 type="text"
-                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
               />
             </label>
 
@@ -262,7 +262,7 @@ async function handleImportMissed() {
                 v-model="aliasesInput"
                 type="text"
                 placeholder="ScarletLaw, 【PC】Scarlet Law"
-                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
               />
             </label>
 
@@ -270,7 +270,7 @@ async function handleImportMissed() {
               <span class="text-zinc-500">游玩状态</span>
               <select
                 v-model="playStatus"
-                class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
               >
                 <option v-for="st in PLAY_STATUS_LIST" :key="st.key" :value="st.key">
                   {{ st.label }}
@@ -282,7 +282,7 @@ async function handleImportMissed() {
               <span class="text-zinc-500">汉化模式</span>
               <select
                 v-model="translationMode"
-                class="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
               >
                 <option value="auto">需要汉化（默认）</option>
                 <option value="official_zh">自带官中（免翻译/免挂载）</option>
@@ -295,7 +295,7 @@ async function handleImportMissed() {
                 v-model="noteInput"
                 rows="2"
                 placeholder="例如：攻略顺序、真结局触发条件、密码记录..."
-                class="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
               />
             </label>
           </div>
@@ -304,7 +304,7 @@ async function handleImportMissed() {
             <button
               type="button"
               :disabled="savingMeta"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
               @click="handleSaveMeta"
             >
               <Loader2 v-if="savingMeta" class="h-3.5 w-3.5 animate-spin" />
@@ -324,10 +324,10 @@ async function handleImportMissed() {
         <ProjectLaunchOptionsSection :project="project" />
 
         <!-- 3. 封面管理 -->
-        <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">
-          <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">封面管理</h4>
+        <section class="kt-border space-y-3 border-t pt-5">
+          <h4 class="text-xs font-semibold uppercase tracking-wider kt-text-sec">封面管理</h4>
           <div class="flex flex-wrap items-center gap-4">
-            <div class="h-20 w-28 shrink-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800">
+            <div class="kt-elevated kt-border h-20 w-28 shrink-0 overflow-hidden rounded-lg border">
               <img
                 v-if="project.cover"
                 :src="getCoverUrl(project.id, app.coverRev)"
@@ -343,7 +343,7 @@ async function handleImportMissed() {
               <button
                 type="button"
                 :disabled="coverBusy"
-                class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+                class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
                 @click="handlePickCover"
               >
                 <FolderOpen class="h-3.5 w-3.5" />
@@ -352,10 +352,10 @@ async function handleImportMissed() {
               <button
                 type="button"
                 :disabled="coverBusy"
-                class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+                class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
                 @click="handleAutoCover"
               >
-                <Sparkles class="h-3.5 w-3.5 text-indigo-500" />
+                <Sparkles class="h-3.5 w-3.5 text-[var(--accent)]" />
                 <span>自动搜寻封面</span>
               </button>
               <button
@@ -373,7 +373,7 @@ async function handleImportMissed() {
         </section>
 
         <!-- 3. 跨版本升级 & 运行期漏翻 -->
-        <section class="space-y-3 border-t border-zinc-200 pt-5 dark:border-white/10">
+        <section class="kt-border space-y-3 border-t pt-5">
           <div class="flex items-center justify-between gap-2">
             <div>
               <h4 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">跨版本升级与补漏</h4>
@@ -384,11 +384,11 @@ async function handleImportMissed() {
             <button
               type="button"
               :disabled="importingMissed"
-              class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
               @click="handleImportMissed"
             >
               <Loader2 v-if="importingMissed" class="h-3.5 w-3.5 animate-spin" />
-              <FilePlus2 v-else class="h-3.5 w-3.5 text-indigo-500" />
+              <FilePlus2 v-else class="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>导入运行期漏翻</span>
             </button>
           </div>
@@ -398,11 +398,11 @@ async function handleImportMissed() {
               v-model="newGameDir"
               type="text"
               placeholder="选择或粘贴新版游戏目录路径"
-              class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+              class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
             />
             <button
               type="button"
-              class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+              class="kt-border rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
               @click="handlePickNewVersionDir"
             >
               浏览目录
@@ -414,15 +414,15 @@ async function handleImportMissed() {
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-4 text-xs text-zinc-600 dark:text-zinc-300">
               <label class="flex cursor-pointer items-center gap-1.5">
-                <input v-model="migrateSaves" type="checkbox" class="accent-indigo-600" />
+                <input v-model="migrateSaves" type="checkbox" class="accent-[var(--accent)]" />
                 <span>迁移存档</span>
               </label>
               <label class="flex cursor-pointer items-center gap-1.5">
-                <input v-model="autoTranslate" type="checkbox" class="accent-indigo-600" />
+                <input v-model="autoTranslate" type="checkbox" class="accent-[var(--accent)]" />
                 <span>增量翻译新增文本</span>
               </label>
               <label class="flex cursor-pointer items-center gap-1.5">
-                <input v-model="autoMount" type="checkbox" class="accent-indigo-600" />
+                <input v-model="autoMount" type="checkbox" class="accent-[var(--accent)]" />
                 <span>升级后自动挂载</span>
               </label>
             </div>
@@ -430,7 +430,7 @@ async function handleImportMissed() {
             <button
               type="button"
               :disabled="upgrading || !newGameDir.trim()"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
               @click="handleUpgradeVersion"
             >
               <Loader2 v-if="upgrading" class="h-3.5 w-3.5 animate-spin" />

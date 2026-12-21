@@ -88,15 +88,15 @@ onMounted(loadMeta)
 </script>
 
 <template>
-  <div class="rounded-xl border border-zinc-200 bg-white p-4 text-xs dark:border-white/10 dark:bg-zinc-900">
+  <div class="kt-surface kt-border rounded-xl border p-4 text-xs">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
-        <Palette class="h-4 w-4 text-indigo-500" />
+        <Palette class="h-4 w-4 text-[var(--accent)]" />
         <span class="text-sm font-semibold">翻译质量增强</span>
         <select
           :value="modelValue"
           aria-label="翻译风格预设"
-          class="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+          class="kt-elevated kt-border rounded-md border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
           @change="(e) => emit('update:modelValue', (e.target as HTMLSelectElement).value)"
         >
           <option v-for="p in presets" :key="p.id" :value="p.id">
@@ -112,16 +112,16 @@ onMounted(loadMeta)
         <button
           type="button"
           :disabled="disabled || busy !== null"
-          class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleGenerateSummaries"
         >
           <Loader2 v-if="busy === 'summary'" class="h-3.5 w-3.5 animate-spin" />
-          <BookOpen v-else class="h-3.5 w-3.5 text-indigo-500" />
+          <BookOpen v-else class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>生成章节摘要</span>
         </button>
 
         <label class="inline-flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-          <input v-model="onlyIssues" type="checkbox" />
+          <input v-model="onlyIssues" type="checkbox" class="accent-[var(--accent)]" />
           <span>仅校对质检异常</span>
         </label>
 

@@ -335,8 +335,8 @@ onMounted(() => {
       class="rounded-xl border border-dashed p-4 transition-colors"
       :class="
         isDragging
-          ? 'border-indigo-500 bg-indigo-500/5'
-          : 'border-zinc-300 bg-white dark:border-white/15 dark:bg-zinc-900'
+          ? 'border-[var(--accent)] bg-[var(--accent)]/5'
+          : 'kt-surface kt-border-strong'
       "
       @dragover.prevent="isDragging = true"
       @dragleave="isDragging = false"
@@ -346,7 +346,7 @@ onMounted(() => {
         <button
           type="button"
           :disabled="busyAction !== null"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-50"
           @click="pickDictFile"
         >
           <FolderOpen class="h-3.5 w-3.5" />
@@ -356,13 +356,13 @@ onMounted(() => {
           v-model="filePath"
           type="text"
           placeholder="选择或拖入 ManualTransFile.json / zlib 词典路径..."
-          class="min-w-[220px] flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+          class="kt-elevated kt-border min-w-[220px] flex-1 rounded-lg border px-3 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
           @keyup.enter="runPreview('')"
         />
         <button
           type="button"
           :disabled="!filePath.trim() || busyAction !== null"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="runPreview('')"
         >
           <Loader2 v-if="busyAction === 'preview'" class="h-3.5 w-3.5 animate-spin" />
@@ -424,12 +424,12 @@ onMounted(() => {
     </div>
 
     <!-- 主操作栏：应用 / 挂载 / 切回原版 / 启动 / 撤销回滚 -->
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+    <div class="kt-surface kt-border flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4">
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
           :disabled="!canApply"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-40"
           @click="handleApply(!isGeneric)"
         >
           <Loader2 v-if="busyAction === 'apply'" class="h-3.5 w-3.5 animate-spin" />
@@ -440,7 +440,7 @@ onMounted(() => {
           v-if="!isGeneric"
           type="button"
           :disabled="!canApply"
-          class="rounded-lg border border-zinc-200 px-3 py-2 text-xs font-medium hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border rounded-lg border px-3 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-40"
           @click="handleApply(false)"
         >
           仅导入词库
@@ -472,7 +472,7 @@ onMounted(() => {
           v-if="snapshots.length > 0 || lastSnapshotId"
           type="button"
           :disabled="busyAction !== null"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-40"
           @click="handleRollback()"
         >
           <RotateCcw class="h-3.5 w-3.5" />
@@ -483,7 +483,7 @@ onMounted(() => {
       <button
         type="button"
         :disabled="busyAction !== null"
-        class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+        class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium disabled:opacity-50"
         @click="handleLaunch"
       >
         <Play class="h-3.5 w-3.5" />

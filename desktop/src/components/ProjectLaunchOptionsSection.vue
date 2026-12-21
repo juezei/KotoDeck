@@ -112,7 +112,7 @@ async function handleMigrateDir() {
           v-model="launchArgs"
           type="text"
           placeholder="例如：--windowed -popupwindow"
-          class="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+          class="kt-elevated kt-border w-full rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
       </label>
 
@@ -121,7 +121,7 @@ async function handleMigrateDir() {
         <select
           v-model="backupOnExit"
           aria-label="退出备份策略"
-          class="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+          class="kt-elevated kt-border w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
         >
           <option value="global">沿用全局设置</option>
           <option value="on">始终在退出后自动备份</option>
@@ -134,7 +134,7 @@ async function handleMigrateDir() {
       <button
         type="button"
         :disabled="busy !== null"
-        class="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+        class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium disabled:opacity-50"
         @click="handleSaveLaunchOpts"
       >
         <Loader2 v-if="busy === 'launch_cfg'" class="h-3.5 w-3.5 animate-spin" />
@@ -144,16 +144,16 @@ async function handleMigrateDir() {
     </div>
 
     <!-- 目录迁移 -->
-    <div class="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
+    <div class="kt-elevated kt-border space-y-2 rounded-lg border p-3">
       <div class="flex items-center justify-between gap-2">
-        <span class="inline-flex items-center gap-1 font-medium text-zinc-700 dark:text-zinc-200">
-          <FolderSync class="h-3.5 w-3.5 text-indigo-500" />
+        <span class="inline-flex items-center gap-1 font-medium">
+          <FolderSync class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>游戏目录迁移</span>
         </span>
         <select
           v-model="migrateMode"
           aria-label="目录迁移方式"
-          class="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[11px] outline-none dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border rounded border px-2 py-0.5 text-[11px] outline-none"
         >
           <option value="relocate">仅重绑路径（已手动移动）</option>
           <option value="move">物理移动目录到新路径</option>
@@ -164,11 +164,11 @@ async function handleMigrateDir() {
           v-model="migrateDirInput"
           type="text"
           placeholder="目标新目录路径"
-          class="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border min-w-0 flex-1 rounded-lg border px-2.5 py-1 font-mono text-xs outline-none focus:border-[var(--accent)]"
         />
         <button
           type="button"
-          class="rounded-lg border border-zinc-200 px-2.5 py-1 hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border rounded-lg border px-2.5 py-1 hover:bg-[var(--bg-hover)]"
           @click="pickMigrateDir"
         >
           浏览
@@ -176,7 +176,7 @@ async function handleMigrateDir() {
         <button
           type="button"
           :disabled="busy !== null || !migrateDirInput.trim()"
-          class="rounded-lg bg-indigo-600 px-3 py-1 font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
+          class="kt-accent-btn rounded-lg px-3 py-1 font-medium disabled:opacity-40"
           @click="handleMigrateDir"
         >
           执行迁移

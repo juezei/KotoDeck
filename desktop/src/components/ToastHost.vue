@@ -11,20 +11,20 @@ const toast = useToastStore()
     <div
       v-for="item in toast.items"
       :key="item.id"
-      class="pointer-events-auto flex items-start gap-2.5 rounded-xl border bg-white p-3 text-sm shadow-sm dark:bg-zinc-900"
+      class="kt-surface pointer-events-auto flex items-start gap-2.5 rounded-xl border p-3 text-sm shadow-sm"
       :class="{
-        'border-emerald-500/30 text-emerald-700 dark:text-emerald-300': item.type === 'success',
-        'border-rose-500/30 text-rose-700 dark:text-rose-300': item.type === 'error',
-        'border-zinc-200 text-zinc-800 dark:border-white/10 dark:text-zinc-200': item.type === 'info',
+        'border-[var(--emerald)]/35 text-[var(--emerald)]': item.type === 'success',
+        'border-[var(--rose)]/35 text-[var(--rose)]': item.type === 'error',
+        'kt-border': item.type === 'info',
       }"
     >
-      <CheckCircle2 v-if="item.type === 'success'" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
-      <AlertCircle v-else-if="item.type === 'error'" class="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
-      <Info v-else class="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />
+      <CheckCircle2 v-if="item.type === 'success'" class="mt-0.5 h-4 w-4 shrink-0 text-[var(--emerald)]" />
+      <AlertCircle v-else-if="item.type === 'error'" class="mt-0.5 h-4 w-4 shrink-0 text-[var(--rose)]" />
+      <Info v-else class="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
       <span class="min-w-0 flex-1 break-words leading-snug">{{ item.message }}</span>
       <button
         type="button"
-        class="shrink-0 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+        class="kt-text-muted shrink-0 hover:text-[var(--text-primary)]"
         @click="toast.remove(item.id)"
       >
         <X class="h-4 w-4" />
@@ -38,28 +38,28 @@ const toast = useToastStore()
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
     @click.self="toast.resolveConfirm(false)"
   >
-    <div class="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-5 shadow-lg dark:border-white/10 dark:bg-zinc-900">
-      <h3 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+    <div class="kt-surface kt-border w-full max-w-md rounded-xl border p-5 shadow-lg">
+      <h3 class="text-base font-semibold">
         {{ toast.confirmState.title }}
       </h3>
-      <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+      <p class="kt-text-sec mt-2 whitespace-pre-line text-sm leading-relaxed">
         {{ toast.confirmState.message }}
       </p>
       <div class="mt-5 flex justify-end gap-2">
         <button
           type="button"
-          class="rounded-lg border border-zinc-200 px-3.5 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-border kt-text-sec rounded-lg border px-3.5 py-1.5 text-sm hover:bg-[var(--bg-hover)]"
           @click="toast.resolveConfirm(false)"
         >
           {{ toast.confirmState.cancelText || '取消' }}
         </button>
         <button
           type="button"
-          class="rounded-lg px-3.5 py-1.5 text-sm font-medium text-white"
+          class="rounded-lg px-3.5 py-1.5 text-sm font-medium"
           :class="
             toast.confirmState.danger
-              ? 'bg-rose-600 hover:bg-rose-500'
-              : 'bg-indigo-600 hover:bg-indigo-500'
+              ? 'bg-[var(--rose)] text-white hover:brightness-110'
+              : 'kt-accent-btn'
           "
           @click="toast.resolveConfirm(true)"
         >

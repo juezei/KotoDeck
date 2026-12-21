@@ -54,7 +54,7 @@ async function handlePreview() {
       <button
         type="button"
         :disabled="loading || !newGameDir.trim()"
-        class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-500/40 px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-40 dark:text-indigo-300"
+        class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--accent)]/40 px-2.5 py-1 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-40"
         @click="handlePreview"
       >
         <Loader2 v-if="loading" class="h-3.5 w-3.5 animate-spin" />
@@ -65,7 +65,7 @@ async function handlePreview() {
 
     <div
       v-if="preview"
-      class="space-y-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-white/10 dark:bg-zinc-950"
+      class="kt-elevated kt-border space-y-2.5 rounded-lg border p-3 text-xs"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
         <span>
@@ -83,8 +83,8 @@ async function handlePreview() {
           class="rounded-full border px-2.5 py-0.5 text-[11px] transition-colors"
           :class="
             activeTab === t.key
-              ? 'border-indigo-500 bg-indigo-500/10 font-medium text-indigo-600 dark:text-indigo-300'
-              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300'
+              ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+              : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
           "
           @click="activeTab = t.key"
         >
@@ -93,7 +93,7 @@ async function handlePreview() {
         </button>
       </div>
 
-      <div class="max-h-40 space-y-1.5 overflow-y-auto rounded border border-zinc-200 bg-white p-2 dark:border-white/10 dark:bg-zinc-900">
+      <div class="kt-surface kt-border max-h-40 space-y-1.5 overflow-y-auto rounded border p-2">
         <template v-if="activeTab === 'reusable'">
           <div v-if="preview.samples.reusable.length === 0" class="py-3 text-center text-zinc-400">暂无可复用条目</div>
           <div v-for="(it, i) in preview.samples.reusable" :key="i" class="truncate font-mono text-[11px]">

@@ -44,14 +44,14 @@ onMounted(loadEstimate)
 </script>
 
 <template>
-  <div class="rounded-xl border border-zinc-200 bg-white p-4 text-xs dark:border-white/10 dark:bg-zinc-900">
+  <div class="kt-surface kt-border rounded-xl border p-4 text-xs">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <Coins class="h-4 w-4 text-amber-500" />
         <span class="text-sm font-semibold">费用预估、实际用量与预算控制</span>
         <span
           v-if="estimate?.price_label"
-          class="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-300"
+          class="kt-elevated rounded px-1.5 py-0.5 font-mono text-[11px] kt-text-sec"
         >
           {{ estimate.price_label }}
         </span>
@@ -66,14 +66,14 @@ onMounted(loadEstimate)
             step="0.5"
             :value="modelValue"
             aria-label="预算上限"
-            class="w-20 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1 font-mono text-xs tabular-nums outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+            class="kt-elevated kt-border w-20 rounded-md border px-2 py-1 font-mono text-xs tabular-nums outline-none focus:border-[var(--accent)]"
             @input="onBudgetInput"
           />
         </label>
         <button
           type="button"
           :disabled="loading"
-          class="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="loadEstimate"
         >
           <Loader2 v-if="loading" class="h-3 w-3 animate-spin" />
@@ -85,10 +85,10 @@ onMounted(loadEstimate)
 
     <div v-if="estimate" class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
       <!-- 预估用量 -->
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-white/10 dark:bg-zinc-950">
-        <div class="flex items-center justify-between text-[11px] text-zinc-500">
+      <div class="kt-elevated kt-border rounded-lg border px-3 py-2">
+        <div class="flex items-center justify-between text-[11px] kt-text-sec">
           <span>剩余待翻预估（未入库 {{ estimate.estimated.missing_lines }} 句 / {{ estimate.estimated.batches }} 批）</span>
-          <span class="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+          <span class="font-mono font-semibold text-[var(--accent)]">
             预估 ¥{{ estimate.estimated.cost_cny.toFixed(4) }}
           </span>
         </div>
@@ -98,8 +98,8 @@ onMounted(loadEstimate)
       </div>
 
       <!-- 实际累计用量 -->
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-white/10 dark:bg-zinc-950">
-        <div class="flex items-center justify-between text-[11px] text-zinc-500">
+      <div class="kt-elevated kt-border rounded-lg border px-3 py-2">
+        <div class="flex items-center justify-between text-[11px] kt-text-sec">
           <span>本项目历史实际用量（累计 {{ estimate.actual.runs_count }} 次任务）</span>
           <span class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
             实际 ¥{{ estimate.actual.total_cost_cny.toFixed(4) }}

@@ -32,7 +32,7 @@ function formatRate(val: number | null): string {
 </script>
 
 <template>
-  <div class="space-y-4 rounded-xl border border-zinc-200 bg-white p-4 dark:border-white/10 dark:bg-zinc-900">
+  <div class="kt-surface kt-border space-y-4 rounded-xl border p-4">
     <!-- 未提取提示 -->
     <div
       v-if="preview.rates.coverage_unknown"
@@ -56,7 +56,7 @@ function formatRate(val: number | null): string {
 
     <!-- 双口径比率 + 核心汇总 -->
     <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
+      <div class="kt-elevated kt-border rounded-lg border p-3">
         <div class="text-[11px] text-zinc-500">有效词条</div>
         <div class="mt-1 font-mono text-base font-semibold tabular-nums">
           {{ preview.counts.valid_entries.toLocaleString() }}
@@ -66,7 +66,7 @@ function formatRate(val: number | null): string {
         </div>
       </div>
 
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
+      <div class="kt-elevated kt-border rounded-lg border p-3">
         <div class="text-[11px] text-zinc-500">词典命中率</div>
         <div class="mt-1 font-mono text-base font-semibold tabular-nums">
           {{ formatRate(preview.rates.dict_hit_rate) }}
@@ -76,7 +76,7 @@ function formatRate(val: number | null): string {
         </div>
       </div>
 
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
+      <div class="kt-elevated kt-border rounded-lg border p-3">
         <div class="text-[11px] text-zinc-500">应用后游戏覆盖率</div>
         <div class="mt-1 font-mono text-base font-semibold tabular-nums">
           {{ preview.rates.coverage_unknown ? '覆盖率未知' : formatRate(preview.rates.game_coverage_rate) }}
@@ -90,7 +90,7 @@ function formatRate(val: number | null): string {
         </div>
       </div>
 
-      <div class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
+      <div class="kt-elevated kt-border rounded-lg border p-3">
         <div class="text-[11px] text-zinc-500">人工与锁定保护</div>
         <div class="mt-1 font-mono text-base font-semibold tabular-nums">
           {{ preview.counts.locked }}
@@ -110,8 +110,8 @@ function formatRate(val: number | null): string {
         class="rounded-full border px-2.5 py-1 text-xs transition-colors"
         :class="
           selectedCategory === tab.key
-            ? 'border-indigo-500 bg-indigo-500/10 font-medium text-indigo-600 dark:text-indigo-300'
-            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5'
+            ? 'border-[var(--accent)] bg-[var(--accent)]/10 font-medium text-[var(--accent)]'
+            : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
         "
         @click="emit('selectCategory', tab.key)"
       >

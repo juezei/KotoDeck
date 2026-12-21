@@ -227,15 +227,15 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-    <div class="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <header class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+    <div class="kt-surface kt-border flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border shadow-2xl">
+      <header class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <div class="flex items-center gap-2">
-          <Globe class="h-4 w-4 text-indigo-500" />
+          <Globe class="h-4 w-4 text-[var(--accent)]" />
           <h3 class="text-sm font-semibold">批量刮削元数据与封面</h3>
         </div>
         <button
           type="button"
-          class="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-white/5 dark:hover:text-zinc-200"
+          class="rounded p-1 kt-text-muted hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           @click="emit('close')"
         >
           <X class="h-4 w-4" />
@@ -243,25 +243,25 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-        <p class="leading-relaxed text-zinc-500 dark:text-zinc-400">
-          当前游戏库共 <strong class="font-mono text-zinc-800 dark:text-zinc-200">{{ app.projects.length }}</strong> 款游戏，
-          其中 <strong class="font-mono text-indigo-600 dark:text-indigo-400">{{ missingCount }}</strong> 款缺少中文译名或封面。
+        <p class="leading-relaxed kt-text-sec">
+          当前游戏库共 <strong class="font-mono text-[var(--text-primary)]">{{ app.projects.length }}</strong> 款游戏，
+          其中 <strong class="font-mono text-[var(--accent)]">{{ missingCount }}</strong> 款缺少中文译名或封面。
           系统会先按作品编号、原名、续作/FD/重制标识与开发商校验同一作品，疑似冲突交由你确认，并严格保留手工字段与支持撤销。
         </p>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/30 bg-indigo-500/8 p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 p-3">
           <div class="space-y-0.5">
-            <div class="font-medium text-indigo-700 dark:text-indigo-300">
+            <div class="font-medium text-[var(--accent)]">
               中文游戏名智能补全（当前缺中文名 {{ missingZhCount }} 款）
             </div>
-            <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
+            <div class="text-[11px] kt-text-sec">
               仅匹配内置公认译名与 Steam/DLsite/Bangumi/月幕权威中文名与封面，未命中则保留原名不做机翻
             </div>
           </div>
           <button
             type="button"
             :disabled="translatingZh || running || previewing || app.projects.length === 0"
-            class="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleBatchTranslateTitles"
           >
             <Loader2 v-if="translatingZh" class="h-3.5 w-3.5 animate-spin" />
@@ -270,13 +270,13 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-white/10">
+        <div class="kt-border space-y-2 rounded-lg border p-3">
           <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="onlyMissing" type="checkbox" :disabled="running || previewing" class="accent-indigo-600" />
+            <input v-model="onlyMissing" type="checkbox" :disabled="running || previewing" class="accent-[var(--accent)]" />
             <span>仅处理缺少中文译名或封面的游戏（推荐）</span>
           </label>
           <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="applyCover" type="checkbox" :disabled="running || previewing" class="accent-indigo-600" />
+            <input v-model="applyCover" type="checkbox" :disabled="running || previewing" class="accent-[var(--accent)]" />
             <span>自动下载缺失的高清封面图</span>
           </label>
         </div>
@@ -292,8 +292,8 @@ onBeforeUnmount(() => {
               class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] transition-colors disabled:opacity-60"
               :class="
                 selectedSources.includes(s.key)
-                  ? 'border-indigo-500/40 bg-indigo-500/12 text-indigo-600 dark:text-indigo-300'
-                  : 'border-zinc-200 text-zinc-400 dark:border-white/10'
+                  ? 'border-[var(--accent)]/40 bg-[var(--accent)]/12 text-[var(--accent)]'
+                  : 'kt-border kt-text-muted'
               "
               @click="toggleSource(s.key)"
             >
@@ -304,12 +304,12 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 预览与冲突确认区 -->
-        <div v-if="preview" class="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-white/10 dark:bg-zinc-950">
+        <div v-if="preview" class="kt-elevated kt-border space-y-3 rounded-lg border p-3">
           <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
             <span>
               预览完成：可安全应用 {{ preview.ready }} · 疑似冲突 {{ preview.needs_confirm }} · 跳过 {{ preview.skipped }}
             </span>
-            <span class="text-indigo-600 dark:text-indigo-400">已选 {{ selectedApplyList.length }} 款</span>
+            <span class="text-[var(--accent)]">已选 {{ selectedApplyList.length }} 款</span>
           </div>
           <div
             v-if="preview.source_errors && Object.keys(preview.source_errors).length > 0"
@@ -323,10 +323,10 @@ onBeforeUnmount(() => {
             <div
               v-for="item in preview.items"
               :key="item.project_id"
-              class="rounded-md border border-zinc-200 bg-white p-2.5 dark:border-white/10 dark:bg-zinc-900"
+              class="kt-surface kt-border rounded-md border p-2.5"
             >
               <div class="flex items-center justify-between gap-2">
-                <span class="font-medium text-zinc-800 dark:text-zinc-100">{{ item.name }}</span>
+                <span class="font-medium">{{ item.name }}</span>
                 <span
                   class="rounded px-1.5 py-0.5 text-[10px]"
                   :class="
@@ -400,15 +400,15 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 实时进度 -->
-        <div v-if="taskState" class="space-y-2 rounded-lg border border-indigo-500/30 bg-indigo-500/8 p-3">
+        <div v-if="taskState" class="space-y-2 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent)]/8 p-3">
           <div class="flex items-center justify-between font-mono text-[11px]">
-            <span class="truncate text-indigo-700 dark:text-indigo-300">
+            <span class="truncate text-[var(--accent)]">
               {{ running ? `正在刮削：${String(progressObj.current_name || '准备中...')}` : taskState.status === 'done' ? '批量刮削已完成' : `任务状态：${taskState.status}` }}
             </span>
             <span class="shrink-0 font-semibold">{{ getTaskPercent(taskState) }}%</span>
           </div>
-          <div class="h-1.5 w-full overflow-hidden rounded-full bg-indigo-500/20">
-            <div class="h-full rounded-full bg-indigo-500 transition-all" :style="{ width: `${getTaskPercent(taskState)}%` }" />
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[var(--accent)]/20">
+            <div class="h-full rounded-full bg-[var(--accent)] transition-all" :style="{ width: `${getTaskPercent(taskState)}%` }" />
           </div>
           <p class="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
             进度 {{ Number(progressObj.done || 0) }} / {{ Number(progressObj.total || 0) }} ·
@@ -418,12 +418,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-5 py-3 dark:border-white/10">
+      <footer class="kt-border flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
         <button
           v-if="latestUndoable"
           type="button"
           :disabled="undoing || running || applying"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleUndo"
         >
           <Loader2 v-if="undoing" class="h-3.5 w-3.5 animate-spin" />
@@ -445,7 +445,7 @@ onBeforeUnmount(() => {
           <button
             v-else
             type="button"
-            class="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-300 dark:hover:bg-white/5"
+            class="kt-border rounded-lg border px-3 py-1.5 text-xs kt-text-sec hover:bg-[var(--bg-hover)]"
             @click="emit('close')"
           >
             关闭
@@ -454,7 +454,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             :disabled="running || previewing || applying || app.projects.length === 0"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 px-3 py-1.5 text-xs font-medium text-indigo-600 hover:bg-indigo-500/10 disabled:opacity-50 dark:text-indigo-300"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-50"
             @click="handlePreview"
           >
             <Loader2 v-if="previewing" class="h-3.5 w-3.5 animate-spin" />
@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
             v-if="preview"
             type="button"
             :disabled="applying || selectedApplyList.length === 0"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleApplyPreview"
           >
             <Loader2 v-if="applying" class="h-3.5 w-3.5 animate-spin" />
@@ -478,7 +478,7 @@ onBeforeUnmount(() => {
             v-else
             type="button"
             :disabled="running || previewing || app.projects.length === 0"
-            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleStart"
           >
             <Loader2 v-if="running" class="h-3.5 w-3.5 animate-spin" />

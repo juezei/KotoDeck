@@ -130,14 +130,14 @@ onMounted(() => void loadSaveDirs())
 </script>
 
 <template>
-  <section class="space-y-3.5 rounded-xl border border-zinc-200 bg-white p-5 md:col-span-2 dark:border-white/10 dark:bg-zinc-900">
+  <section class="kt-surface kt-border space-y-3.5 rounded-xl border p-5 md:col-span-2">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <HardDrive class="h-4 w-4 text-indigo-500" />
+          <HardDrive class="h-4 w-4 text-[var(--accent)]" />
           <span>游戏目录、存档位置自动探测与 WebDAV 云存档</span>
         </h3>
-        <p class="mt-0.5 font-mono text-xs break-all text-zinc-500 dark:text-zinc-400">
+        <p class="kt-text-sec mt-0.5 font-mono text-xs break-all">
           游戏路径：{{ project.game_dir }}
         </p>
       </div>
@@ -145,7 +145,7 @@ onMounted(() => void loadSaveDirs())
         <button
           type="button"
           :disabled="Boolean(busy)"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleOpenGameFolder"
         >
           <FolderOpen class="h-3.5 w-3.5" />
@@ -153,39 +153,39 @@ onMounted(() => void loadSaveDirs())
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
           @click="app.navigate('saves')"
         >
-          <Archive class="h-3.5 w-3.5 text-indigo-500" />
+          <Archive class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>存档历史与恢复</span>
         </button>
       </div>
     </div>
 
     <!-- 自动探测到的存档路径 -->
-    <div class="space-y-2.5 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 text-xs dark:border-white/10 dark:bg-zinc-950">
+    <div class="kt-elevated kt-border space-y-2.5 rounded-xl border p-3.5 text-xs">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium text-zinc-700 dark:text-zinc-200">探测到的存档位置</span>
-          <span v-if="loading" class="inline-flex items-center gap-1 text-zinc-400">
+          <span class="font-medium">探测到的存档位置</span>
+          <span v-if="loading" class="kt-text-muted inline-flex items-center gap-1">
             <Loader2 class="h-3 w-3 animate-spin" />
             <span>探测中...</span>
           </span>
           <span
             v-else-if="activeCandidate?.exists && (activeCandidate.file_count || 0) > 0"
-            class="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400"
+            class="rounded bg-[var(--emerald)]/15 px-2 py-0.5 font-mono text-[11px] text-[var(--emerald)]"
           >
             已定位 · {{ activeCandidate.file_count }} 个文件 ({{ formatSize(activeCandidate.size) }})
           </span>
           <span
             v-else-if="activeCandidate?.exists"
-            class="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-600 dark:text-amber-400"
+            class="rounded bg-[var(--amber)]/15 px-2 py-0.5 text-[11px] text-[var(--amber)]"
           >
             目录已存在（尚无存档文件）
           </span>
           <span
             v-else
-            class="rounded bg-zinc-200 px-2 py-0.5 text-[11px] text-zinc-500 dark:bg-white/10 dark:text-zinc-400"
+            class="kt-surface kt-border kt-text-muted rounded border px-2 py-0.5 text-[11px]"
           >
             尚未生成存档（进游戏保存一次后自动创建）
           </span>
@@ -194,7 +194,7 @@ onMounted(() => void loadSaveDirs())
         <select
           v-if="candidates.length > 1"
           :value="saveDirInput"
-          class="max-w-xs rounded border border-zinc-200 bg-white px-2 py-0.5 text-[11px] outline-none dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border max-w-xs rounded border px-2 py-0.5 text-[11px] outline-none"
           @change="(e) => { saveDirInput = (e.target as HTMLSelectElement).value }"
         >
           <option v-for="c in candidates" :key="c.path" :value="c.path">
@@ -208,12 +208,12 @@ onMounted(() => void loadSaveDirs())
           v-model="saveDirInput"
           type="text"
           placeholder="自动探测或手动填写本游戏存档文件夹路径..."
-          class="min-w-[200px] flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-900"
+          class="kt-surface kt-border min-w-[200px] flex-1 rounded-lg border px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
           @keydown.enter.prevent="handleSaveCustomDir"
         />
         <button
           type="button"
-          class="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 hover:bg-zinc-100 dark:border-white/10 dark:bg-zinc-900 dark:hover:bg-white/5"
+          class="kt-surface kt-border rounded-lg border px-2.5 py-1.5 hover:bg-[var(--bg-hover)]"
           @click="handlePickCustomSaveDir"
         >
           手动指定目录
@@ -221,7 +221,7 @@ onMounted(() => void loadSaveDirs())
         <button
           type="button"
           :disabled="Boolean(busy) || !saveDirInput.trim()"
-          class="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 font-medium text-indigo-600 hover:bg-indigo-500/15 disabled:opacity-40 dark:text-indigo-300"
+          class="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 font-medium text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-40"
           @click="handleOpenSaveFolder"
         >
           <FolderOpen class="h-3.5 w-3.5" />
@@ -233,7 +233,7 @@ onMounted(() => void loadSaveDirs())
         <button
           type="button"
           :disabled="Boolean(busy) || !saveDirInput.trim()"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+          class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:opacity-50"
           @click="handleBackupNow"
         >
           <Loader2 v-if="busy === 'backup'" class="h-3.5 w-3.5 animate-spin" />
@@ -244,7 +244,7 @@ onMounted(() => void loadSaveDirs())
         <button
           type="button"
           :disabled="Boolean(busy)"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:opacity-50"
           @click="handleCloudSync"
         >
           <Loader2 v-if="busy === 'cloud'" class="h-3.5 w-3.5 animate-spin" />
@@ -254,10 +254,10 @@ onMounted(() => void loadSaveDirs())
 
         <button
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-zinc-700 hover:bg-zinc-100 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-white/5"
+          class="kt-surface kt-border kt-text-sec inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)]"
           @click="app.openSettingsTab('general')"
         >
-          <Settings class="h-3.5 w-3.5 text-indigo-500" />
+          <Settings class="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>WebDAV 云存档设置</span>
         </button>
       </div>

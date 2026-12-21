@@ -114,10 +114,10 @@ onMounted(() => {
     class="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
     @click.self="emit('close')"
   >
-    <div class="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-white/10 dark:bg-zinc-900">
-      <div class="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-white/10">
+    <div class="kt-surface kt-border flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border shadow-2xl">
+      <div class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <div class="flex items-center gap-2">
-          <Stethoscope class="h-4 w-4 text-indigo-500" />
+          <Stethoscope class="h-4 w-4 text-[var(--accent)]" />
           <h3 class="text-sm font-semibold">游戏健康检查与修复</h3>
           <span
             v-if="report"
@@ -135,7 +135,7 @@ onMounted(() => {
         </div>
         <button
           type="button"
-          class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+          class="kt-text-muted hover:text-[var(--text-primary)]"
           @click="emit('close')"
         >
           <X class="h-4 w-4" />
@@ -149,7 +149,7 @@ onMounted(() => {
         </div>
 
         <template v-else-if="report">
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-zinc-50 px-3.5 py-2.5 dark:bg-zinc-950">
+          <div class="kt-elevated kt-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5">
             <div class="flex flex-wrap items-center gap-3 font-mono text-[11px]">
               <span class="text-emerald-600 dark:text-emerald-400">正常 {{ report.counts.ok }}</span>
               <span class="text-amber-600 dark:text-amber-400">需关注 {{ report.counts.warn }}</span>
@@ -168,7 +168,7 @@ onMounted(() => {
                   ? 'border-rose-500/35 bg-rose-500/5'
                   : item.status === 'warn'
                     ? 'border-amber-500/35 bg-amber-500/5'
-                    : 'border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900'
+                    : 'kt-surface kt-border'
               "
             >
               <div class="min-w-0 flex-1 space-y-1">
@@ -176,8 +176,8 @@ onMounted(() => {
                   <CheckCircle2 v-if="item.status === 'ok'" class="h-4 w-4 shrink-0 text-emerald-500" />
                   <AlertTriangle v-else-if="item.status === 'warn'" class="h-4 w-4 shrink-0 text-amber-500" />
                   <ShieldAlert v-else class="h-4 w-4 shrink-0 text-rose-500" />
-                  <span class="font-semibold text-zinc-800 dark:text-zinc-100">{{ item.title }}</span>
-                  <span class="text-zinc-500 dark:text-zinc-400">— {{ item.summary }}</span>
+                  <span class="font-semibold">{{ item.title }}</span>
+                  <span class="kt-text-sec">— {{ item.summary }}</span>
                 </div>
                 <p v-if="item.detail" class="pl-6 text-[11px] text-zinc-500 dark:text-zinc-400">
                   {{ item.detail }}
@@ -188,7 +188,7 @@ onMounted(() => {
                 v-if="item.repair_action && item.repair_label"
                 type="button"
                 :disabled="busyAction !== null"
-                class="inline-flex shrink-0 items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-500/20 disabled:opacity-40 dark:text-indigo-300"
+                class="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20 disabled:opacity-40"
                 @click="handleRepair(item)"
               >
                 <Loader2 v-if="busyAction === item.repair_action" class="h-3 w-3 animate-spin" />
@@ -208,11 +208,11 @@ onMounted(() => {
         </template>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 px-5 py-3 text-xs dark:border-white/10">
+      <div class="kt-border flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3 text-xs">
         <button
           type="button"
           :disabled="loading || busyAction !== null"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="loadHealth"
         >
           <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
@@ -222,7 +222,7 @@ onMounted(() => {
         <button
           type="button"
           :disabled="busyAction !== null"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:opacity-50"
           @click="handleExportDiagnostics"
         >
           <Loader2 v-if="busyAction === 'export'" class="h-3.5 w-3.5 animate-spin" />

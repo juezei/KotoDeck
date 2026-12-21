@@ -131,7 +131,7 @@ async function handleRemoveInstall(inst: InstallationItem) {
     <div class="flex items-center justify-between gap-2">
       <div>
         <h4 class="flex items-center gap-1.5 text-sm font-semibold">
-          <Layers class="h-4 w-4 text-indigo-500" />
+          <Layers class="h-4 w-4 text-[var(--accent)]" />
           <span>多版本安装目录 ({{ project.installations?.length || 1 }})</span>
         </h4>
         <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
@@ -141,7 +141,7 @@ async function handleRemoveInstall(inst: InstallationItem) {
       <button
         type="button"
         :disabled="busy"
-        class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:border-white/10 dark:hover:bg-white/5"
+        class="kt-border inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
         @click="handleAddVersionDir"
       >
         <Plus class="h-3.5 w-3.5" />
@@ -156,8 +156,8 @@ async function handleRemoveInstall(inst: InstallationItem) {
         class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 text-xs"
         :class="
           inst.id === project.active_installation_id
-            ? 'border-indigo-500/45 bg-indigo-500/10'
-            : 'border-zinc-200 bg-zinc-50/50 dark:border-white/10 dark:bg-zinc-950/40'
+            ? 'border-[var(--accent)]/45 bg-[var(--accent)]/10'
+            : 'kt-elevated kt-border'
         "
       >
         <div class="min-w-0 flex-1 space-y-1">
@@ -167,13 +167,13 @@ async function handleRemoveInstall(inst: InstallationItem) {
               v-model="editingLabel"
               type="text"
               placeholder="输入自定义版本名（如：正式版 / 最新步兵版，留空恢复自动命名）"
-              class="w-72 max-w-full rounded border border-indigo-500 bg-white px-2 py-0.5 text-xs outline-none dark:bg-zinc-900"
+              class="kt-surface w-72 max-w-full rounded border border-[var(--accent)] px-2 py-0.5 text-xs outline-none"
               @keydown.enter.prevent="saveEditLabel(inst)"
             />
             <button
               type="button"
               :disabled="busy"
-              class="rounded bg-indigo-600 px-2 py-0.5 text-[11px] text-white hover:bg-indigo-500"
+              class="kt-accent-btn rounded px-2 py-0.5 text-[11px] font-medium"
               @click="saveEditLabel(inst)"
             >
               保存
@@ -186,19 +186,19 @@ async function handleRemoveInstall(inst: InstallationItem) {
           <div v-else class="flex flex-wrap items-center gap-1.5">
             <span
               v-if="inst.version"
-              class="rounded-md bg-indigo-500/15 px-2 py-0.5 font-mono text-xs font-bold text-indigo-600 dark:text-indigo-300"
+              class="rounded-md bg-[var(--accent)]/15 px-2 py-0.5 font-mono text-xs font-bold text-[var(--accent)]"
             >
               v{{ inst.version.replace(/^v/i, '') }}
             </span>
             <span
               v-if="formatInstallRestLabel(inst)"
-              class="text-xs font-semibold text-zinc-900 dark:text-zinc-100"
+              class="text-xs font-semibold"
             >
               {{ formatInstallRestLabel(inst) }}
             </span>
             <span
               v-if="inst.id === project.active_installation_id"
-              class="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-medium text-white"
+              class="kt-accent-btn rounded px-1.5 py-0.5 text-[10px] font-medium"
             >
               当前激活
             </span>

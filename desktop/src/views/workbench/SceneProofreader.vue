@@ -191,15 +191,15 @@ onMounted(loadScenes)
 <template>
   <div class="grid grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
     <!-- 左侧场景目录 -->
-    <aside class="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <div class="border-b border-zinc-200 p-2.5 dark:border-white/10">
+    <aside class="kt-surface kt-border flex flex-col overflow-hidden rounded-xl border">
+      <div class="kt-border border-b p-2.5">
         <form class="relative" @submit.prevent="loadScenes">
           <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
           <input
             v-model="sceneSearch"
             type="text"
             placeholder="筛选场景名或文件（回车）"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent py-1.5 pr-2.5 pl-8 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border w-full rounded-lg border py-1.5 pr-2.5 pl-8 text-xs outline-none focus:border-[var(--accent)]"
           />
         </form>
       </div>
@@ -213,7 +213,7 @@ onMounted(loadScenes)
         暂无剧情场景（请先执行文本提取，或当前游戏仅含 UI 文本）
       </div>
 
-      <div v-else class="max-h-[580px] divide-y divide-zinc-100 overflow-y-auto dark:divide-white/5">
+      <div v-else class="max-h-[580px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
         <button
           v-for="sc in scenes"
           :key="sc.index"
@@ -221,8 +221,8 @@ onMounted(loadScenes)
           class="flex w-full flex-col gap-1 px-3 py-2.5 text-left transition-colors"
           :class="
             activeSceneIndex === sc.index
-              ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
-              : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+              ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
+              : 'hover:bg-[var(--bg-hover)]'
           "
           @click="selectScene(sc.index)"
         >
@@ -244,9 +244,9 @@ onMounted(loadScenes)
     </aside>
 
     <!-- 右侧按剧情顺序的上下文校对表 -->
-    <section class="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-white/10 dark:bg-zinc-900">
-      <div class="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50/80 px-4 py-2.5 dark:border-white/10 dark:bg-zinc-900/80">
-        <BookOpen class="h-4 w-4 text-indigo-500" />
+    <section class="kt-surface kt-border flex flex-col overflow-hidden rounded-xl border">
+      <div class="kt-bar kt-border flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+        <BookOpen class="h-4 w-4 text-[var(--accent)]" />
         <span class="text-xs font-semibold">
           {{ activeScene ? `${activeScene.label}（${entries.length} 句）` : '请选择左侧剧情场景' }}
         </span>
@@ -257,7 +257,7 @@ onMounted(loadScenes)
             v-model="entrySearch"
             type="text"
             placeholder="场景内搜索（回车）"
-            class="w-full rounded-lg border border-zinc-200 bg-transparent py-1 pr-2.5 pl-8 text-xs outline-none focus:border-indigo-500 dark:border-white/10"
+            class="kt-elevated kt-border w-full rounded-lg border py-1 pr-2.5 pl-8 text-xs outline-none focus:border-[var(--accent)]"
           />
         </form>
 
@@ -276,18 +276,18 @@ onMounted(loadScenes)
         当前场景没有符合条件的剧情条目
       </div>
 
-      <div v-else class="max-h-[580px] divide-y divide-zinc-200 overflow-y-auto dark:divide-white/10">
+      <div v-else class="max-h-[580px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
         <div
           v-for="row in entries"
           :key="row.index"
-          class="grid grid-cols-[44px_92px_1fr_1fr_72px] items-start gap-2.5 px-3 py-2.5 text-xs leading-relaxed hover:bg-zinc-50/70 dark:hover:bg-white/[0.02]"
+          class="grid grid-cols-[44px_92px_1fr_1fr_72px] items-start gap-2.5 px-3 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
         >
           <span class="font-mono text-[11px] text-zinc-400">#{{ row.index + 1 }}</span>
 
           <div class="min-w-0">
             <span
               v-if="row.speaker"
-              class="inline-block max-w-full truncate rounded bg-indigo-500/12 px-1.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300"
+              class="inline-block max-w-full truncate rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
               :title="row.speaker"
             >
               {{ row.speaker }}
@@ -296,7 +296,7 @@ onMounted(loadScenes)
           </div>
 
           <!-- 原文 -->
-          <div class="min-w-0 break-words whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
+          <div class="min-w-0 break-words whitespace-pre-wrap kt-text-sec">
             <template v-for="(seg, idx) in splitTokens(row.src)" :key="idx">
               <span
                 v-if="seg.isToken"
@@ -318,14 +318,14 @@ onMounted(loadScenes)
               <textarea
                 v-model="editingDst"
                 rows="2"
-                class="w-full rounded-lg border border-indigo-500 bg-transparent p-1.5 text-xs outline-none"
+                class="kt-elevated w-full rounded-lg border border-[var(--accent)] p-1.5 text-xs outline-none"
                 @keydown.esc="editingIndex = null"
               />
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   :disabled="busyKey !== null"
-                  class="inline-flex items-center gap-1 rounded bg-indigo-600 px-2 py-0.5 text-[11px] text-white hover:bg-indigo-500 disabled:opacity-50"
+                  class="kt-accent-btn inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-50"
                   @click="commitGlobal(row)"
                 >
                   <Check class="h-3 w-3" />
@@ -334,7 +334,7 @@ onMounted(loadScenes)
                 <button
                   type="button"
                   :disabled="busyKey !== null"
-                  class="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[11px] text-white hover:bg-emerald-500 disabled:opacity-50"
+                  class="kt-play-btn inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium disabled:opacity-50"
                   @click="commitContext(row)"
                 >
                   <Layers class="h-3 w-3" />
@@ -342,7 +342,7 @@ onMounted(loadScenes)
                 </button>
                 <button
                   type="button"
-                  class="rounded border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-100 dark:border-white/10 dark:hover:bg-white/5"
+                  class="kt-border rounded border px-2 py-0.5 text-[11px] kt-text-sec hover:bg-[var(--bg-hover)]"
                   @click="editingIndex = null"
                 >
                   取消
@@ -352,11 +352,11 @@ onMounted(loadScenes)
 
             <div
               v-else
-              class="cursor-text break-words whitespace-pre-wrap rounded px-1.5 py-0.5 hover:bg-zinc-100 dark:hover:bg-white/5"
+              class="cursor-text break-words whitespace-pre-wrap rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
               title="双击编辑译文"
               @dblclick="startEdit(row)"
             >
-              <span v-if="row.dst" class="text-zinc-900 dark:text-zinc-100">{{ row.dst }}</span>
+              <span v-if="row.dst">{{ row.dst }}</span>
               <span v-else class="italic text-zinc-400">（未翻译，双击录入）</span>
               <div class="mt-1 flex flex-wrap items-center gap-1.5">
                 <span
@@ -368,7 +368,7 @@ onMounted(loadScenes)
                 </span>
                 <span
                   v-if="row.locked"
-                  class="inline-flex items-center gap-0.5 rounded bg-indigo-500/12 px-1.5 py-0.5 text-[10px] text-indigo-600 dark:text-indigo-400"
+                  class="inline-flex items-center gap-0.5 rounded bg-[var(--accent)]/12 px-1.5 py-0.5 text-[10px] text-[var(--accent)]"
                 >
                   <Lock class="h-2.5 w-2.5" />
                   <span>已锁定</span>
@@ -393,7 +393,7 @@ onMounted(loadScenes)
               type="button"
               :disabled="busyKey !== null"
               title="AI 单句重翻"
-              class="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-indigo-500 disabled:opacity-50 dark:hover:bg-white/5"
+              class="rounded p-1 kt-text-muted hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] disabled:opacity-50"
               @click="handleRetranslate(row)"
             >
               <Loader2 v-if="busyKey === `ai:${row.index}`" class="h-3.5 w-3.5 animate-spin" />
