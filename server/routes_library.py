@@ -215,7 +215,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         id_filter = {str(x).strip() for x in raw_ids if str(x).strip()} if raw_ids else None
         force = bool(body.get("force", False))
         use_online_db = bool(body.get("use_online_db", True))
-        bing_cover_fallback = bool(body.get("bing_cover_fallback", False))
+        bing_cover_fallback = bool(body.get("bing_cover_fallback", True))
         dlsite_bg_upgrade = bool(body.get("dlsite_bg_upgrade", True))
         projs = list_project_objects()
         if id_filter is not None:

@@ -293,10 +293,7 @@ export const useAppStore = defineStore('app', () => {
         }
       }
       const runSegmented = async (ids: string[], collectRetry: boolean) => {
-        const withBing = ids.filter((id) => pendingBingFallbackIds.has(id))
-        const withoutBing = ids.filter((id) => !pendingBingFallbackIds.has(id))
-        if (withBing.length > 0) await runGroup(withBing, true, collectRetry)
-        if (withoutBing.length > 0) await runGroup(withoutBing, false, collectRetry)
+        if (ids.length > 0) await runGroup(ids, true, collectRetry)
       }
       await runSegmented(missingIds, true)
       if (retryQueue.length > 0) {
