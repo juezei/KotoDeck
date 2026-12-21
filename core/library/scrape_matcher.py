@@ -7,7 +7,7 @@ _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _VERSION_RE = re.compile(r"(?:^|[\s_\-\[(（])(?:ver\.?|v)\s*\d+(?:\.\d+)*[a-z]?(?=$|[\s_\-\])）])", re.I)
 _YEAR_RE = re.compile(r"[\[(（]?\b(?:19|20)\d{2}\b[\])）]?")
 _NOISE_TAG_RE = re.compile(
-    r"[\[(（【][^\]\)）】]*(?:pc|win|windows|steam|dl|dlsite|jp|cn|chs|cht|eng|patch|uncensored|rj\d+|vj\d+|bj\d+)[^\]\)）】]*[\])）】]",
+    r"[\[(（【][^\]\)）】]*(?:pc|win|windows|steam|dl|dlsite|jp|cn|chs|cht|eng|patch|uncensored|魔改|整合|rj\d+|vj\d+|bj\d+)[^\]\)）】]*[\])）】]",
     re.I,
 )
 

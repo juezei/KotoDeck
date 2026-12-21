@@ -14,7 +14,11 @@ import zlib
 
 _BUNDLE_VER_RE = re.compile(r"^[vV]?(\d+\.\d+(?:[.\-_][0-9A-Za-z]+)*[A-Za-z]?)$")
 _INLINE_VER_RE = re.compile(r"(?:ver\.?|version|v)\s*(\d+\.\d+(?:\.\d+)?[a-zA-Z]?)", re.I)
-_ENGINE_EXE_VER_RE = re.compile(r"^(?:20\d\d|6000)\.\d+\.\d+")
+_ENGINE_EXE_VER_RE = re.compile(
+    r"^(?:(?:20\d\d|6000)\.\d+\.\d+|\d+\.\d+(?:\.\d+)*\.(?:stable|beta|alpha|rc|dev)\.(?:official|mono|custom))",
+    re.I,
+)
+_ENGINE_PRODUCT_NAME_RE = re.compile(r"\b(?:nw\.js|nwjs|electron|godot\s*engine|unity\s*player|chromium)\b", re.I)
 
 
 def _lz4_decompress_block(src: bytes, uncompressed_size: int) -> bytes:
@@ -190,12 +194,18 @@ def _extract_pe_product_version(exe_path: str) -> str:
         idx = buf.find(pat)
         if idx == -1:
             return ""
+        # 检查同一 VS_VERSION_INFO 块内的 ProductName / FileDescription，拦截 NW.js / Electron / Godot / Unity 外壳版本号
+        ctx_start = max(0, idx - 512)
+        ctx_end = min(len(buf), idx + 512)
+        ctx_txt = buf[ctx_start:ctx_end].decode("utf-16le", "ignore")
+        if _ENGINE_PRODUCT_NAME_RE.search(ctx_txt):
+            return ""
         chunk = buf[idx : idx + 140].decode("utf-16le", "ignore")
         parts = [p.strip() for p in chunk.split("\x00") if p.strip()]
         if len(parts) < 2:
             return ""
         cand = parts[1].split()[0].strip()
-        if _ENGINE_EXE_VER_RE.match(cand) or cand in ("0.0.0.0", "1.0.0.0", "1.0.0"):
+        if _ENGINE_EXE_VER_RE.match(cand) or cand in ("0.0.0.0", "1.0.0.0", "1.0.0", "0.1.0.0"):
             return ""
         m = _BUNDLE_VER_RE.match(cand)
         return m.group(1) if m else ""

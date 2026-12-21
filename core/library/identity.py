@@ -190,6 +190,52 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
         except Exception:
             pass
 
+    # L3.8: 通用引擎同名特征主程序 + 标题前缀包含（如 清掃員伝説 与 清掃員伝説EX 共享 Cleaner_Densetsu.exe）
+    if (engine_name or "").strip().lower() == "generic" and len(nkey) >= 3:
+        from core.library.import_hygiene import find_best_game_exe
+        import re as _re
+
+        _generic_stems = {
+            "game", "nw", "index", "start", "launcher", "play", "run", "main",
+            "app", "client", "setup", "config", "unityplayer", "ue4game", "ue5game",
+            "godot", "krkr", "tyrano", "renpy", "rpg_rt",
+        }
+        cur_exe = find_best_game_exe(abs_dir, "generic")
+        cur_stem = os.path.splitext(os.path.basename(cur_exe))[0].lower() if cur_exe else ""
+        if cur_stem and len(cur_stem) >= 5 and cur_stem not in _generic_stems:
+            for p in projects:
+                if str(p.meta.get("engine") or "").strip().lower() != "generic":
+                    continue
+                p_exes = [p.meta.get("exe_path") or ""]
+                for inst in (p.meta.get("installations") or []):
+                    if isinstance(inst, dict) and inst.get("exe_path"):
+                        p_exes.append(inst["exe_path"])
+                p_stems = {
+                    os.path.splitext(os.path.basename(str(e)))[0].lower()
+                    for e in p_exes
+                    if e
+                }
+                if cur_stem not in p_stems:
+                    continue
+                for pk in _project_title_keys(p):
+                    if len(pk) < 3:
+                        continue
+                    short_k, long_k = (nkey, pk) if len(nkey) <= len(pk) else (pk, nkey)
+                    if long_k.startswith(short_k):
+                        suffix = long_k[len(short_k) :]
+                        # 排除纯数字续作号（如 game 与 game2）
+                        if suffix and not _re.fullmatch(r"\d+", suffix):
+                            return {
+                                "matched": True,
+                                "match_type": "generic_exe_title",
+                                "confidence": 0.85,
+                                "project": p,
+                                "reason": f"通用引擎主程序一致（{os.path.basename(cur_exe)}）且标题为衍生版本",
+                                "fingerprint": hard_fp,
+                                "content_sig": dir_sig,
+                                "parsed": parsed,
+                            }
+
     # 弱兜底：目录名去版本号后指纹一致
     if hard_fp and ":dir:" in hard_fp:
         for p in projects:

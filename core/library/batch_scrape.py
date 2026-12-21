@@ -24,8 +24,14 @@ def _history_dir(projects_dir: str | None = None) -> str:
     return get_batch_scrape_history_dir(root)
 
 
-def compute_safe_meta_patch(proj, candidate: dict, *, apply_cover: bool = True) -> dict:
-    """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段或已有封面。"""
+def compute_safe_meta_patch(
+    proj,
+    candidate: dict,
+    *,
+    apply_cover: bool = True,
+    allow_upgrade_local: bool = False,
+) -> dict:
+    """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段；默认不覆盖本地已有封面（权威库自动升级时可显式开启）。"""
     m = proj.meta
     upd: dict = {}
     if not is_real_chinese_title(m.get("title_zh") or "") and is_real_chinese_title(candidate.get("title_zh") or ""):
@@ -49,7 +55,16 @@ def compute_safe_meta_patch(proj, candidate: dict, *, apply_cover: bool = True) 
         upd["aliases"] = new_aliases
 
     cover_url = ""
-    need_better_cover = not proj.cover_path() or bool(m.get("cover_is_icon", False))
+    is_local_cover = (
+        bool(proj.cover_path())
+        and not bool(m.get("cover_is_icon", False))
+        and not str(m.get("cover_url_remote") or "").strip()
+    )
+    need_better_cover = (
+        not proj.cover_path()
+        or bool(m.get("cover_is_icon", False))
+        or (allow_upgrade_local and is_local_cover)
+    )
     if apply_cover and need_better_cover and (candidate.get("cover_url") or "").strip():
         cover_url = str(candidate["cover_url"]).strip()
 
@@ -161,7 +176,7 @@ def _save_batch_history(records: list[dict], *, projects_dir: str | None = None)
 
 
 _SCRAPE_BRACKET_NOISE_RE = re.compile(
-    r"[\[(（【][^\]\)）】]*(?:dl|汉化|漢化|中文|官中|机翻|精翻|无修|無修|步兵|修正|完整版|正式版|体験版|体验版|pc|win|steam|patch|ver\.?\d|v\d)[^\]\)）】]*[\])）】]",
+    r"[\[(（【][^\]\)）】]*(?:dl|汉化|漢化|中文|官中|机翻|精翻|无修|無修|步兵|修正|魔改|整合|完整版|正式版|体験版|体验版|pc|win|steam|patch|ver\.?\d|v\d)[^\]\)）】]*[\])）】]",
     re.I,
 )
 

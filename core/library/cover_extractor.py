@@ -328,7 +328,8 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
             ext = os.path.splitext(found_real)[1].lower() or ".png"
             fname = f"cover{ext}"
             shutil.copy2(found_real, os.path.join(proj.dir, fname))
-            proj.save_meta(cover=fname, cover_is_icon=bool(q["is_icon"] or is_rpgmaker_default_icon(found_real)))
+            is_ic = bool(q["is_icon"] or is_rpgmaker_default_icon(found_real))
+            proj.save_meta(cover=fname, cover_is_icon=is_ic, cover_source="icon" if is_ic else "local")
             return fname
 
     # 2. 解包 Ren'Py .rpa / Tyrano app.asar 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
@@ -348,7 +349,8 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
             fname = f"cover{ext}"
             with open(os.path.join(proj.dir, fname), "wb") as f:
                 f.write(raw)
-            proj.save_meta(cover=fname, cover_is_icon=bool(q["is_icon"]))
+            is_ic = bool(q["is_icon"])
+            proj.save_meta(cover=fname, cover_is_icon=is_ic, cover_source="icon" if is_ic else "local")
             return fname
 
     if existing and replace_default_icon:
@@ -362,7 +364,7 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         fname = f"cover{ext}"
         shutil.copy2(found_icon, os.path.join(proj.dir, fname))
         is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon))
-        proj.save_meta(cover=fname, cover_is_icon=is_icon)
+        proj.save_meta(cover=fname, cover_is_icon=is_icon, cover_source="icon" if is_icon else "local")
         return fname
 
     # 4. 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标
@@ -372,7 +374,7 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         fname = "cover.png"
         with open(os.path.join(proj.dir, fname), "wb") as f:
             f.write(icon_png)
-        proj.save_meta(cover=fname, cover_is_icon=True)
+        proj.save_meta(cover=fname, cover_is_icon=True, cover_source="icon")
         return fname
 
     return ""

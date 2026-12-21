@@ -409,6 +409,283 @@ class ImportPipelineFixesTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_dlsite_fsr_html_keyword_search(self):
+        """DLsite 关键词搜索优先解析 FSR 结果区 RJ 号，忽略侧边栏推荐且不因 HTML 触发熔断。"""
+        from core.library import metadata_scraper as ms
+
+        fake_html = (
+            '<div id="sidebar"><a href="/maniax/work/=/product_id/RJ99999999.html">侧边栏</a></div>'
+            '<div id="search_result_list">'
+            '<li data-list_item_product_id="RJ01437470"><a href="/maniax/work/=/product_id/RJ01437470.html">清掃員伝説</a></li>'
+            '<li data-list_item_product_id="RJ01760920"><a href="/maniax/work/=/product_id/RJ01760920.html">清掃員伝説EX</a></li>'
+            '</div>'
+        )
+        codes = ms._extract_dlsite_codes_from_html(fake_html, limit=4)
+        self.assertEqual(codes, ["RJ01437470", "RJ01760920"])
+
+        with (
+            patch.object(ms, "_http_get_dlsite_html", return_value=fake_html) as m_html,
+            patch.object(ms, "_http_get_json") as m_json,
+            patch.object(
+                ms,
+                "scrape_dlsite",
+                side_effect=lambda code, timeout=6.0: [{"source": "dlsite", "rj_code": code, "original_title": "清掃員伝説"}],
+            ),
+        ):
+            res = ms.search_dlsite_by_keyword("清掃員伝説", timeout=2.0, limit=2)
+            self.assertEqual([r["rj_code"] for r in res], ["RJ01437470", "RJ01760920"])
+            m_html.assert_called()
+            m_json.assert_not_called()
+
+    def test_bing_images_blocks_noise_domains_and_ranks_preferred(self):
+        """Bing 搜图拦截社区公告/B站/棋牌/PPT 噪声域名与零相关项，并置顶权威商店域名。"""
+        import urllib.parse
+        from core.library import extra_scrapers as es
+
+        def _card(host, path, t):
+            u = urllib.parse.urlunsplit(("https", host, path, "", ""))
+            raw = f'{{"murl":"{u}","t":"{t}","purl":""}}'.replace('"', "&quot;")
+            return f'<a class="iusc" m="{raw}"></a>'
+
+        blocked_clan = es._BING_BLOCKED_HOST_SUFFIXES[0]
+        blocked_chess = es._BING_BLOCKED_HOST_SUFFIXES[2]
+        blocked_bili = es._BING_BLOCKED_HOST_SUFFIXES[6]
+        pref_dlsite = es._BING_PREFERRED_HOST_SUFFIXES[0]
+
+        html_body = "".join([
+            _card(blocked_bili, "/noise.png", "清掃員伝説 动态"),
+            _card(blocked_clan, "/announce.png", "清掃員伝説 公告"),
+            _card(blocked_chess, "/foo.png", "Chess"),
+            _card("unrelated.test", "/scenery.jpg", "完全无关的风景图"),
+            _card("blog.test", "/cleaner.jpg", "清掃員伝説 游戏介绍"),
+            _card(pref_dlsite, "/RJ01437470_img_main.jpg", "清掃員伝説"),
+        ])
+        with patch("core.library.extra_scrapers._http_get_text_retry", return_value=html_body):
+            res = es.scrape_bing_images("清掃員伝説", timeout=2.0, limit=5)
+            urls = [r["cover_url"] for r in res]
+            self.assertEqual(len(urls), 2)
+            self.assertIn(pref_dlsite, urls[0])
+            self.assertIn("blog.test", urls[1])
+
+    def test_generic_exe_and_title_prefix_groups_dlc_versions(self):
+        """通用引擎共享特征 EXE 名且标题为衍生后缀（如 EX）时自动归组，不误合通用 Game.exe 或数字续作。"""
+        from core.library.identity import match_existing_project
+        from core.project import open_or_create_project
+
+        with tempfile.TemporaryDirectory() as td:
+            pdir = os.path.join(td, "projects")
+            base_dir = os.path.join(td, "清掃員伝説")
+            ex_dir = os.path.join(td, "清掃員伝説EX")
+            seq2_dir = os.path.join(td, "清掃員伝説2")
+            gen_a = os.path.join(td, "GameAlpha")
+            gen_b = os.path.join(td, "GameAlphaEX")
+            for d, exe in [
+                (base_dir, "Cleaner_Densetsu.exe"),
+                (ex_dir, "Cleaner_Densetsu.exe"),
+                (seq2_dir, "Cleaner_Densetsu.exe"),
+                (gen_a, "Game.exe"),
+                (gen_b, "Game.exe"),
+            ]:
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, exe), "wb") as f:
+                    f.write(b"MZ" + b"\x00" * 64)
+
+            with patch.object(common_mod, "PROJECTS_DIR", pdir), patch.object(project_mod, "PROJECTS_DIR", pdir):
+                p_base = open_or_create_project(base_dir, "generic", exe_path=os.path.join(base_dir, "Cleaner_Densetsu.exe"))
+                m_ex = match_existing_project(ex_dir, "generic", [p_base])
+                self.assertTrue(m_ex["matched"])
+                self.assertEqual(m_ex["match_type"], "generic_exe_title")
+                self.assertEqual(m_ex["project"].id, p_base.id)
+
+                # 纯数字续作不误合并
+                m_seq2 = match_existing_project(seq2_dir, "generic", [p_base])
+                self.assertFalse(m_seq2["matched"])
+
+                # 通用 Game.exe 不触发该规则
+                p_ga = open_or_create_project(gen_a, "generic", exe_path=os.path.join(gen_a, "Game.exe"))
+                m_gb = match_existing_project(gen_b, "generic", [p_ga])
+                self.assertFalse(m_gb["matched"])
+
+    def test_cover_source_persisted_and_three_track_priority(self):
+        """显式 cover_source 持久化，且三轨封面源优先级与中文标题源解耦。"""
+        from core.library.title_translator import _download_best_cover, _pick_best_zh_title
+
+        proj_root = self.tmp / "projects_3track"
+        proj_root.mkdir()
+        g_jp = self.tmp / "あまえんぼ"
+        g_en = self.tmp / "Amber Horizon"
+        g_jp.mkdir()
+        g_en.mkdir()
+        good_png = _make_rich_png((460, 215))
+        u_steam = _u("shared.akamai.steamstatic.com", "/s.png")
+        u_dlsite = _u("img.dlsite.jp", "/d.png")
+        ev = {
+            "best": {"source": "steam", "title_zh": "Steam简中名", "cover_url": u_steam, "relation": "same"},
+            "candidates": [
+                {"source": "steam", "title_zh": "Steam简中名", "cover_url": u_steam, "relation": "same"},
+                {"source": "dlsite", "title_zh": "DLsite译名", "cover_url": u_dlsite, "relation": "same"},
+            ],
+        }
+        with (
+            patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(project_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(scraper_mod, "_urlopen_read", side_effect=lambda req, **kw: (good_png, "image/png", req.full_url)),
+        ):
+            p_jp = project_mod.open_or_create_project(str(g_jp), "rpgmaker")
+            p_en = project_mod.open_or_create_project(str(g_en), "renpy")
+            # JP 封面优先 DLsite，但中文标题仍独立优先 Steam
+            self.assertTrue(_download_best_cover(p_jp, u_steam, ev, timeout=2.0))
+            self.assertEqual(p_jp.meta.get("cover_source"), "dlsite")
+            self.assertEqual(p_jp.meta.get("cover_url_remote"), u_dlsite)
+            best_zh, zh_src = _pick_best_zh_title(ev)
+            self.assertEqual((best_zh, zh_src), ("Steam简中名", "steam"))
+            # 纯英文封面优先 Steam
+            self.assertTrue(_download_best_cover(p_en, u_dlsite, ev, timeout=2.0))
+            self.assertEqual(p_en.meta.get("cover_source"), "steam")
+            self.assertEqual(p_en.meta.get("cover_url_remote"), u_steam)
+
+    def test_bing_layered_fallback_respects_local_cover_quality(self):
+        """正常本地图仅允许权威 CDN 型 Bing（preferred + rel>=2）覆盖；低信息量本地图允许高置信度 Bing 兜底。"""
+        from core.library.title_translator import _try_bing_layered
+
+        proj_root = self.tmp / "projects_layered"
+        proj_root.mkdir()
+        g_norm = self.tmp / "Normal Local Game"
+        g_low = self.tmp / "Low Info Local Game"
+        g_norm.mkdir()
+        g_low.mkdir()
+        rich_png = _make_rich_png((640, 360))
+        flat_img = Image.new("RGB", (800, 600), (15, 15, 15))
+        flat_buf = io.BytesIO()
+        flat_img.save(flat_buf, format="PNG")
+        flat_png = flat_buf.getvalue()
+
+        u_blog = _u("blog.example.com", "/cover.png")
+        u_cdn = _u("img.dlsite.jp", "/RJ01000001_img_main.png")
+
+        with (
+            patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(project_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(scraper_mod, "_urlopen_read", side_effect=lambda req, **kw: (rich_png, "image/png", req.full_url)),
+        ):
+            p_norm = project_mod.open_or_create_project(str(g_norm), "generic")
+            (Path(p_norm.dir) / "cover.png").write_bytes(rich_png)
+            p_norm.save_meta(cover="cover.png", cover_is_icon=False)
+
+            p_low = project_mod.open_or_create_project(str(g_low), "generic")
+            (Path(p_low.dir) / "cover.png").write_bytes(flat_png)
+            p_low.save_meta(cover="cover.png", cover_is_icon=False)
+
+            # 正常本地图拒绝非权威 CDN Bing
+            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_blog, "preferred": False, "relevance": 3}]):
+                self.assertFalse(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
+            # 正常本地图接受权威 CDN 型 Bing（rel >= 2）
+            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_cdn, "preferred": True, "relevance": 2}]):
+                self.assertTrue(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
+                self.assertEqual(p_norm.meta.get("cover_source"), "bing_cdn")
+            # 低信息量本地图接受高置信度普通 Bing
+            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_blog, "preferred": False, "relevance": 2}]):
+                self.assertTrue(_try_bing_layered(p_low, "Low Info Local Game", timeout=2.0))
+                self.assertEqual(p_low.meta.get("cover_source"), "bing_img")
+
+    def test_bing_blocks_profile_images_and_short_single_token(self):
+        """Bing 搜图拦截 /profile_images/ 等非封面路径，并对剔除通用词后仅剩短单词元的标题限权 rel<=1。"""
+        import urllib.parse
+        from core.library import extra_scrapers as es
+
+        def _card(host, path, t):
+            u = urllib.parse.urlunsplit(("https", host, path, "", ""))
+            raw = f'{{"murl":"{u}","t":"{t}","purl":""}}'.replace('"', "&quot;")
+            return f'<a class="iusc" m="{raw}"></a>'
+
+        html_body = "".join([
+            _card("cdn.test", "/profile_images/12345/avatar_400x400.jpg", "Some Long Game Title"),
+            _card("cdn.test", "/covers/some_long_game_title.jpg", "Some Long Game Title"),
+        ])
+        with patch("core.library.extra_scrapers._http_get_text_retry", return_value=html_body):
+            res = es.scrape_bing_images("Some Long Game Title", timeout=2.0, limit=5)
+            self.assertEqual(len(res), 1)
+            self.assertIn("/covers/", res[0]["cover_url"])
+
+        # 单短词元（Ria game -> ["ria"]）不得给 rel >= 2
+        self.assertLessEqual(
+            es._bing_candidate_relevance(["Ria game"], "https://cdn.test/ria.jpg", "Ria capybara", ""),
+            1,
+        )
+
+    def test_jp_cover_upgrades_from_steam_to_dlsite_preserving_zh(self):
+        """先用 Steam 展示后，DLsite 命中精确 same 时自动换用 DLsite 封面并保留既有 Steam 中文标题。"""
+        from core.library.title_translator import upgrade_jp_covers_from_dlsite
+
+        proj_root = self.tmp / "projects_dl_up"
+        proj_root.mkdir()
+        g_jp = self.tmp / "あまえんぼ"
+        g_en = self.tmp / "Amber Horizon"
+        g_jp.mkdir()
+        g_en.mkdir()
+        good_png = _make_rich_png((560, 420))
+        dl_url = _u("img.dlsite.jp", "/RJ01000002_img_main.png")
+
+        with (
+            patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(project_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(scraper_mod, "_urlopen_read", return_value=(good_png, "image/png", dl_url)),
+            patch(
+                "core.library.metadata_scraper.search_dlsite_by_keyword",
+                return_value=[{
+                    "source": "dlsite",
+                    "external_id": "RJ01000002",
+                    "rj_code": "RJ01000002",
+                    "original_title": "あまえんぼ",
+                    "title_zh": "DLsite译名",
+                    "cover_url": dl_url,
+                }],
+            ) as mock_dl,
+        ):
+            p_jp = project_mod.open_or_create_project(str(g_jp), "rpgmaker")
+            p_jp.save_meta(title_zh="Steam简中名", cover_source="steam", cover_url_remote=_u("shared.akamai.steamstatic.com", "/s.png"))
+            p_en = project_mod.open_or_create_project(str(g_en), "renpy")
+            p_en.save_meta(title_zh="琥珀地平线", cover_source="steam", cover_url_remote=_u("shared.akamai.steamstatic.com", "/e.png"))
+
+            res = upgrade_jp_covers_from_dlsite([p_jp, p_en], timeout=5.0)
+            self.assertEqual(res["checked"], 1)
+            self.assertEqual(res["upgraded"], 1)
+            self.assertEqual(p_jp.meta.get("cover_source"), "dlsite")
+            self.assertEqual(p_jp.meta.get("rj_code"), "RJ01000002")
+            self.assertEqual(p_jp.meta.get("title_zh"), "Steam简中名")
+            self.assertEqual(p_en.meta.get("cover_source"), "steam")
+            mock_dl.assert_called_once()
+
+            # 手动封面保护与 7 天冷却期跳过
+            p_man = project_mod.open_or_create_project(str(self.tmp / "あまえんぼ2"), "rpgmaker")
+            p_man.save_meta(cover_source="manual")
+            p_cool = project_mod.open_or_create_project(str(self.tmp / "あまえんぼ3"), "rpgmaker")
+            p_cool.save_meta(cover_source="steam", dlsite_upgrade_checked_at=time.time())
+            res2 = upgrade_jp_covers_from_dlsite([p_man, p_cool], timeout=5.0)
+            self.assertEqual(res2["checked"], 0)
+            self.assertEqual(res2["skipped_manual"], 1)
+            self.assertEqual(res2["skipped_cooldown"], 1)
+            self.assertEqual(p_man.meta.get("cover_source"), "manual")
+
+    def test_version_detector_filters_godot_and_nwjs_runtime_versions(self):
+        """PE 版本号提取应过滤 Godot 引擎后缀及 NW.js/Electron 外壳版本号，保留真实游戏版本号。"""
+        from core.library.version_detector import _extract_pe_product_version
+
+        def _fake_pe(prod_name: str, prod_ver: str) -> bytes:
+            s = f"ProductName\x00\x00{prod_name}\x00\x00ProductVersion\x00\x00{prod_ver}\x00\x00"
+            return b"\x00" * 64 + s.encode("utf-16le")
+
+        for name, prod, ver, expected in [
+            ("godot.exe", "MyGame", "4.1.2.stable.official", ""),
+            ("nw_game.exe", "nw.js", "0.48.4", ""),
+            ("electron_app.exe", "Electron", "28.1.0", ""),
+            ("placeholder.exe", "SomeGame", "0.1.0.0", ""),
+            ("real_game.exe", "RealGame", "1.2.3", "1.2.3"),
+        ]:
+            p = self.tmp / name
+            p.write_bytes(_fake_pe(prod, ver))
+            self.assertEqual(_extract_pe_product_version(str(p)), expected, name)
+
 
 if __name__ == "__main__":
     unittest.main()

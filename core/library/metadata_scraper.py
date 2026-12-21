@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -21,6 +22,9 @@ USER_AGENT = f"juezei/KotoDeck/{APP_VERSION} ({_REPO_URL})"
 MAX_COVER_BYTES = 10 * 1024 * 1024
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _DLSITE_GEO_BLOCKED_UNTIL = 0.0
+_DLSITE_FSR_LOCK = threading.Lock()
+_DLSITE_LAST_FSR_TS = 0.0
+_DLSITE_MIN_INTERVAL = 0.25
 
 
 def _urlopen_read(req: urllib.request.Request, timeout: float = 8.0, retries: int = 2, max_bytes: int | None = None) -> tuple[bytes, str, str]:
@@ -130,8 +134,60 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     ]
 
 
+_DLSITE_RESULT_SECTION_RE = re.compile(r'id=["\']search_result_(?:list|img_box)["\']', re.I)
+_DLSITE_HTML_CODE_PATS = (
+    re.compile(r'data-list_item_product_id=["\']([RVB]J\d{6,8})["\']', re.I),
+    re.compile(r'data-product_id=["\']([RVB]J\d{6,8})["\']', re.I),
+    re.compile(r'/work/=/product_id/([RVB]J\d{6,8})\.html', re.I),
+)
+
+
+def _http_get_dlsite_html(url: str, timeout: float = 6.0) -> str:
+    """抓取 DLsite 公开搜索页 HTML（带轻量请求间隔限速，仅检测地域封锁重定向）。"""
+    global _DLSITE_LAST_FSR_TS
+    with _DLSITE_FSR_LOCK:
+        wait = _DLSITE_MIN_INTERVAL - (time.monotonic() - _DLSITE_LAST_FSR_TS)
+        if wait > 0:
+            time.sleep(wait)
+        _DLSITE_LAST_FSR_TS = time.monotonic()
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "ja,zh-CN;q=0.9,en;q=0.7",
+        "Referer": "https://www.dlsite.com/",
+    }
+    req = urllib.request.Request(url, headers=hdrs, method="GET")
+    raw, _, final_url = _urlopen_read(req, timeout=timeout, max_bytes=384 * 1024)
+    low_f = str(final_url or "").lower()
+    if (low_f and "dlsite.com" not in urllib.parse.urlparse(low_f).netloc) or "restricted-access-notice" in low_f:
+        global _DLSITE_GEO_BLOCKED_UNTIL
+        _DLSITE_GEO_BLOCKED_UNTIL = time.monotonic() + 300.0
+        source_circuit.trip("dlsite", 300.0)
+        return ""
+    return raw.decode("utf-8", errors="replace")
+
+
+def _extract_dlsite_codes_from_html(body: str, limit: int = 4) -> list[str]:
+    """从 DLsite FSR 搜索页 HTML 的结果区按顺序提取 RJ/VJ/BJ 作品号。"""
+    if not body:
+        return []
+    m_sec = _DLSITE_RESULT_SECTION_RE.search(body)
+    chunk = body[m_sec.start() :] if m_sec else body
+    codes: list[str] = []
+    for pat in _DLSITE_HTML_CODE_PATS:
+        for m in pat.finditer(chunk):
+            code = m.group(1).upper()
+            if code not in codes:
+                codes.append(code)
+                if len(codes) >= limit:
+                    return codes
+        if codes:
+            break
+    return codes
+
+
 def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -> list[dict]:
-    """按游戏名称关键词调用 DLsite 公开联想接口反查 RJ/VJ 号并拉取官方高清主封面。"""
+    """按游戏名称关键词调用 DLsite 公开搜索页（FSR）反查 RJ/VJ 号并拉取官方高清主封面。"""
     if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
         return []
     queries = _query_variants(query)
@@ -139,33 +195,61 @@ def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -
         return []
 
     codes: list[str] = []
-    for cand_q in queries:
+    fsr_ok = False
+    # 1) 主路径：DLsite FSR 搜索页 HTML（/suggest/ 接口已下线返回 404）
+    for cand_q in queries[:3]:
         if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
             return []
-        for site in ("adult-jp", "home"):
+        enc = urllib.parse.quote(cand_q, safe="")
+        for area in ("maniax", "home"):
             if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
                 return []
-            url = (
-                f"https://www.dlsite.com/suggest/?term={urllib.parse.quote(cand_q)}"
-                f"&site={site}&time=1"
-            )
+            url = f"https://www.dlsite.com/{area}/fsr/=/keyword/{enc}/per_page/10"
             try:
-                res = _http_get_json(url, timeout=timeout, headers={"Referer": "https://www.dlsite.com/"})
-                works = res.get("work") if isinstance(res, dict) else []
-                for w in works or []:
-                    if not isinstance(w, dict):
-                        continue
-                    wno = str(w.get("workno") or "").strip().upper()
-                    if wno and _RJ_RE.fullmatch(wno) and wno not in codes:
+                html_body = _http_get_dlsite_html(url, timeout=min(timeout, 5.0))
+                if html_body:
+                    fsr_ok = True
+                for wno in _extract_dlsite_codes_from_html(html_body, limit=limit):
+                    if wno not in codes:
                         codes.append(wno)
                         if len(codes) >= limit:
                             break
-                if len(codes) >= limit:
+                if codes:
                     break
             except Exception:
                 continue
         if codes:
             break
+
+    # 2) 兼容回退：仅当 FSR 请求未返回页面（如离线单元测试 mock）时回退 /suggest/ JSON 接口
+    if not codes and not fsr_ok:
+        for cand_q in queries:
+            if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
+                return []
+            for site in ("adult-jp", "home"):
+                if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
+                    return []
+                url = (
+                    f"https://www.dlsite.com/suggest/?term={urllib.parse.quote(cand_q)}"
+                    f"&site={site}&time=1"
+                )
+                try:
+                    res = _http_get_json(url, timeout=timeout, headers={"Referer": "https://www.dlsite.com/"})
+                    works = res.get("work") if isinstance(res, dict) else []
+                    for w in works or []:
+                        if not isinstance(w, dict):
+                            continue
+                        wno = str(w.get("workno") or "").strip().upper()
+                        if wno and _RJ_RE.fullmatch(wno) and wno not in codes:
+                            codes.append(wno)
+                            if len(codes) >= limit:
+                                break
+                    if len(codes) >= limit:
+                        break
+                except Exception:
+                    continue
+            if codes:
+                break
 
     out: list[dict] = []
     for code in codes[:limit]:
@@ -391,7 +475,8 @@ def search_metadata(
     if "steam" in wanted and q:
         tasks["steam"] = lambda: scrape_steam(q, timeout=timeout)
     if "dlsite" in wanted and (rj or q):
-        tasks["dlsite"] = (lambda: scrape_dlsite(rj, timeout=timeout)) if rj else (lambda: search_dlsite_by_keyword(q, timeout=timeout))
+        dl_to = max(timeout, 8.0)
+        tasks["dlsite"] = (lambda: scrape_dlsite(rj, timeout=dl_to)) if rj else (lambda: search_dlsite_by_keyword(q, timeout=dl_to))
     if "ymgal" in wanted and q:
         tasks["ymgal"] = lambda: scrape_ymgal(q, timeout=min(timeout, 6.0))
     if "bangumi" in wanted and q:
@@ -414,13 +499,19 @@ def search_metadata(
         has_zh = is_real_chinese_title((best or {}).get("title_zh")) or is_real_chinese_title((target_meta or {}).get("title_zh"))
         if not (best and best.get("cover_url") and has_zh):
             run_source_tasks({k: v for k, v in tasks.items() if k not in t1}, results, errors)
+        elif "dlsite" in tasks and "dlsite" not in t1:
+            # 日文标题即使 Steam/Bangumi 已命中，也不短路 DLsite，确保有机会换用 DLsite 高清封面
+            tm = target_meta or {}
+            jp_txt = f"{q} {tm.get('original_title') or ''} {tm.get('name') or ''}"
+            if re.search(r"[\u3040-\u30ff]", jp_txt):
+                run_source_tasks({"dlsite": tasks["dlsite"]}, results, errors)
     elif tasks:
         run_source_tasks(tasks, results, errors)
 
     return {"results": results, "errors": errors, "query": q, "rj_code": rj}
 
 
-def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False) -> str:
+def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False, cover_source: str = "") -> str:
     """安全下载远程封面图到项目目录（支持 Steam 缩略图升高清与自动质检拦截）。"""
     url = _normalize_url(cover_url)
     parsed = urllib.parse.urlparse(url)
@@ -458,5 +549,8 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, re
     fname = f"cover{ext}"
     with open(os.path.join(proj.dir, fname), "wb") as f:
         f.write(raw)
-    proj.save_meta(cover=fname, cover_is_icon=False, cover_url_remote=url)
+    meta_kw = {"cover": fname, "cover_is_icon": False, "cover_url_remote": url}
+    if cover_source:
+        meta_kw["cover_source"] = str(cover_source).strip().lower()
+    proj.save_meta(**meta_kw)
     return fname

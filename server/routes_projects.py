@@ -391,7 +391,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             fname = f"cover{ext}"
             with open(os.path.join(proj.dir, fname), "wb") as f:
                 f.write(raw)
-            proj.save_meta(cover=fname, cover_is_icon=False)
+            proj.save_meta(cover=fname, cover_is_icon=False, cover_source="manual", cover_url_remote="")
             handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         src_img = (body.get("path") or "").strip().strip('"')
@@ -409,7 +409,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
                 pass
         fname = f"cover{ext}"
         shutil.copy2(src_img, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname, cover_is_icon=False)
+        proj.save_meta(cover=fname, cover_is_icon=False, cover_source="manual", cover_url_remote="")
         handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
         return True
 

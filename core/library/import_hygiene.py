@@ -337,6 +337,39 @@ def inspect_cover_quality(source: str | bytes) -> dict:
         return default
 
 
+def is_low_info_local_cover(path: str) -> bool:
+    """判断本地提取的封面是否信息量异常偏低（如大尺寸纯底图/极小体积压缩图），供高置信度 Bing 兜底升级判断。"""
+    if not path or not os.path.isfile(path):
+        return False
+    try:
+        sz = os.path.getsize(path)
+    except OSError:
+        return False
+    if sz <= 0:
+        return True
+    try:
+        from PIL import Image, ImageStat
+    except ImportError:
+        return False
+    try:
+        with Image.open(path) as im:
+            w, h = im.size
+            if w <= 0 or h <= 0:
+                return True
+            if w * h >= 400_000 and sz < 35_000:
+                return True
+            rgba = im.convert("RGBA")
+            if max(w, h) > 256:
+                rgba.thumbnail((256, 256))
+            st = ImageStat.Stat(rgba)
+            rgb_std = sum(st.stddev[:3]) / 3.0
+            if rgb_std < 18.0:
+                return True
+    except Exception:
+        return False
+    return False
+
+
 def purge_deleted_project(proj, *, projects_dir: str | None = None) -> dict:
     """移出项目时删除目录并同步清理对应的无外部 ID 本地名称库记录；若库已空则清空残留空目录。"""
     import shutil

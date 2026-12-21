@@ -274,6 +274,11 @@ export const useAppStore = defineStore('app', () => {
               setProjects(r.projects)
               if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
             }
+            if (r?.result?.dlsite_bg_upgrade_scheduled) {
+              setTimeout(() => {
+                void refreshProjects().then(() => bumpCoverRev()).catch(() => {})
+              }, 8000)
+            }
             const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])
             for (const id of batch) {
               if (retrySet.has(id) && !retryQueue.includes(id)) retryQueue.push(id)
