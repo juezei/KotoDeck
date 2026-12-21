@@ -3,19 +3,44 @@
 零第三方网络依赖，全部使用 Python 标准库 urllib 实现，默认带超时与容错降级。
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from core.common import APP_VERSION
+from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_real_chinese_title
 
 USER_AGENT = f"KotoDeck/{APP_VERSION} (https://github.com/juezei/KotoDeck)"
 MAX_COVER_BYTES = 10 * 1024 * 1024
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
+_DLSITE_GEO_BLOCKED_UNTIL = 0.0
+
+
+def _urlopen_read(req: urllib.request.Request, timeout: float = 8.0, retries: int = 2, max_bytes: int | None = None) -> tuple[bytes, str, str]:
+    """带瞬时 SSL/网络断连重试的安全 HTTP 读取，返回 (bytes, content_type, final_url)。"""
+    last_err = None
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                ctype = resp.headers.get("Content-Type", "") if resp.headers else ""
+                final_url = resp.geturl() if hasattr(resp, "geturl") else req.full_url
+                raw = resp.read(max_bytes) if max_bytes is not None else resp.read()
+                return raw, ctype, str(final_url or "")
+        except urllib.error.HTTPError as e:
+            if 400 <= getattr(e, "code", 0) < 500 and e.code != 429:
+                raise
+            last_err = e
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
+            last_err = e
+        if attempt < retries:
+            time.sleep(0.3 * (attempt + 1))
+    raise last_err or RuntimeError("HTTP 请求失败")
 
 
 def _http_get_json(url: str, timeout: float = 8.0, headers: dict | None = None):
@@ -23,9 +48,12 @@ def _http_get_json(url: str, timeout: float = 8.0, headers: dict | None = None):
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
-    return json.loads(raw)
+    raw, _, final_url = _urlopen_read(req, timeout=timeout)
+    if "dlsite.com" in url and final_url and "dlsite.com" not in urllib.parse.urlparse(final_url).netloc.lower():
+        global _DLSITE_GEO_BLOCKED_UNTIL
+        _DLSITE_GEO_BLOCKED_UNTIL = time.monotonic() + 300.0
+        return None
+    return json.loads(raw.decode("utf-8", errors="replace"))
 
 
 def _http_post_json(url: str, payload: dict, timeout: float = 8.0, headers: dict | None = None):
@@ -38,9 +66,8 @@ def _http_post_json(url: str, payload: dict, timeout: float = 8.0, headers: dict
         hdrs.update(headers)
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=hdrs, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
-    return json.loads(raw)
+    raw, _, _ = _urlopen_read(req, timeout=timeout)
+    return json.loads(raw.decode("utf-8", errors="replace"))
 
 
 def _normalize_url(u: str) -> str:
@@ -117,22 +144,19 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
 
 def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -> list[dict]:
     """按游戏名称关键词调用 DLsite 公开联想接口反查 RJ/VJ 号并拉取官方高清主封面。"""
-    from core.library.extra_scrapers import decircle_censored_jp, extract_core_query_title
-
-    q = str(query or "").strip()
-    if not q:
+    if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
         return []
-    queries = [q]
-    dec_q = decircle_censored_jp(q)
-    if dec_q and dec_q != q:
-        queries.append(dec_q)
-    core_q = extract_core_query_title(dec_q or q)
-    if core_q and core_q not in queries:
-        queries.append(core_q)
+    queries = _query_variants(query)
+    if not queries:
+        return []
 
     codes: list[str] = []
     for cand_q in queries:
+        if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
+            return []
         for site in ("adult-jp", "home"):
+            if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
+                return []
             url = (
                 f"https://www.dlsite.com/suggest/?term={urllib.parse.quote(cand_q)}"
                 f"&site={site}&time=1"
@@ -166,16 +190,20 @@ def search_dlsite_by_keyword(query: str, timeout: float = 6.0, limit: int = 4) -
 
 def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
     """调用 VNDB Kana 公开 API 按标题搜索视觉小说元数据（免 Key）。"""
-    q = str(query or "").strip()
-    if not q:
+    variants = _query_variants(query)
+    if not variants:
         return []
-    payload = {
-        "filters": ["search", "=", q],
-        "fields": "id,title,alttitle,titles.lang,titles.title,image.url,developers.name",
-        "results": max(1, min(12, int(limit))),
-    }
-    res = _http_post_json("https://api.vndb.org/kana/vn", payload, timeout=timeout)
-    items = res.get("results") if isinstance(res, dict) else []
+    items = []
+    for cand_q in variants:
+        payload = {
+            "filters": ["search", "=", cand_q],
+            "fields": "id,title,alttitle,titles.lang,titles.title,image.url,developers.name",
+            "results": max(1, min(12, int(limit))),
+        }
+        res = _http_post_json("https://api.vndb.org/kana/vn", payload, timeout=timeout)
+        items = res.get("results") if isinstance(res, dict) else []
+        if items:
+            break
     out = []
     for it in items or []:
         if not isinstance(it, dict):
@@ -224,16 +252,17 @@ def scrape_vndb(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
 
 def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dict]:
     """调用 Bangumi 番组计划 v0 搜索接口（type=4 游戏，免 Key，重点补全中文译名）。"""
-    q = str(query or "").strip()
-    if not q:
+    variants = _query_variants(query)
+    if not variants:
         return []
-    payload = {
-        "keyword": q,
-        "filter": {"type": [4]},
-    }
     url = f"https://api.bgm.tv/v0/search/subjects?limit={max(1, min(12, int(limit)))}"
-    res = _http_post_json(url, payload, timeout=timeout)
-    items = res.get("data") if isinstance(res, dict) else []
+    items = []
+    for cand_q in variants:
+        payload = {"keyword": cand_q, "filter": {"type": [4]}}
+        res = _http_post_json(url, payload, timeout=timeout)
+        items = res.get("data") if isinstance(res, dict) else []
+        if items:
+            break
     out = []
     for it in items or []:
         if not isinstance(it, dict):
@@ -263,17 +292,24 @@ def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dic
 
 def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:
     """调用 Steam Store 公开搜索接口（cc=US 规避国区锁区，l=schinese 拉取官方公认简体中文译名与横版封面）。"""
-    q = str(query or "").strip()
-    if not q:
+    variants = _query_variants(query)
+    if not variants:
         return []
-    enc_q = urllib.parse.quote(q)
-    zh_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l=schinese&cc=US"
-    res_zh = _http_get_json(zh_url, timeout=timeout)
-    zh_items = (res_zh.get("items") if isinstance(res_zh, dict) else []) or []
+    matched_q = variants[0]
+    zh_items = []
+    for cand_q in variants:
+        enc_q = urllib.parse.quote(cand_q)
+        zh_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l=schinese&cc=US"
+        res_zh = _http_get_json(zh_url, timeout=timeout)
+        zh_items = (res_zh.get("items") if isinstance(res_zh, dict) else []) or []
+        if zh_items:
+            matched_q = cand_q
+            break
     if not zh_items:
         return []
 
-    orig_lang = "japanese" if re.search(r"[\u3040-\u30ff]", q) else "english"
+    enc_q = urllib.parse.quote(matched_q)
+    orig_lang = "japanese" if re.search(r"[\u3040-\u30ff]", matched_q) else "english"
     orig_map: dict[str, str] = {}
     try:
         orig_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l={orig_lang}&cc=US"
@@ -285,14 +321,19 @@ def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]
         pass
 
     out: list[dict] = []
-    for it in zh_items[: max(1, min(10, int(limit)))]:
+    for idx, it in enumerate(zh_items[: max(1, min(10, int(limit)))]):
         if not isinstance(it, dict) or not it.get("id"):
             continue
         aid = str(it["id"]).strip()
         name_sch = str(it.get("name") or "").strip()
         name_orig = orig_map.get(aid) or name_sch
         title_zh = name_sch if is_real_chinese_title(name_sch) else ""
-        cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg"
+        tiny_img = _normalize_url(it.get("tiny_image") or "")
+        # Steam 2025+ 新游戏采用带 40 位哈希的 CDN 路径，旧 /apps/{aid}/header.jpg 会 404；按需通过 appdetails 取真实高清头图
+        if re.search(rf"/steam/apps/{re.escape(aid)}/[0-9a-f]{{40}}/", tiny_img, re.I):
+            cover = (_fetch_steam_header_image(aid, timeout=min(timeout, 4.0)) if idx < 2 else "") or tiny_img
+        else:
+            cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg"
         aliases = list(dict.fromkeys([x for x in (name_orig, name_sch) if x]))
         out.append(
             {
@@ -308,6 +349,23 @@ def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]
             }
         )
     return out
+
+
+def _fetch_steam_header_image(app_id: str, timeout: float = 4.0) -> str:
+    """通过 Steam appdetails 接口解析带哈希路径的高清 header_image（460x215）。"""
+    aid = str(app_id or "").strip()
+    if not aid.isdigit():
+        return ""
+    try:
+        url = f"https://store.steampowered.com/api/appdetails?appids={aid}&l=schinese&cc=US&filters=basic"
+        res = _http_get_json(url, timeout=timeout)
+        entry = res.get(aid) if isinstance(res, dict) else None
+        data = entry.get("data") if isinstance(entry, dict) and entry.get("success") else None
+        if isinstance(data, dict):
+            return _normalize_url(data.get("header_image") or data.get("capsule_image") or "")
+    except Exception:
+        pass
+    return ""
 
 
 def search_metadata(
@@ -409,17 +467,21 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0) -> st
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
-
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        ctype = resp.headers.get("Content-Type", "")
-        raw = resp.read(MAX_COVER_BYTES + 1)
+    try:
+        raw, ctype, _ = _urlopen_read(req, timeout=timeout, max_bytes=MAX_COVER_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        m_aid = re.search(r"/steam/apps/(\d+)/header\.jpg", url, re.I)
+        alt = _fetch_steam_header_image(m_aid.group(1), timeout=min(timeout, 5.0)) if (getattr(e, "code", 0) == 404 and m_aid) else ""
+        if not alt or alt == url:
+            raise
+        url = alt
+        raw, ctype, _ = _urlopen_read(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout, max_bytes=MAX_COVER_BYTES + 1)
     if len(raw) > MAX_COVER_BYTES:
         raise ValueError("远程封面体积超过 10MB 上限")
     ext = _detect_image_ext(raw, ctype, url)
     if not ext:
         raise ValueError("远程资源不是有效的图片格式")
-
     old = proj.cover_path()
     if old and os.path.isfile(old):
         try:
@@ -427,8 +489,7 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0) -> st
         except OSError:
             pass
     fname = f"cover{ext}"
-    dst = os.path.join(proj.dir, fname)
-    with open(dst, "wb") as f:
+    with open(os.path.join(proj.dir, fname), "wb") as f:
         f.write(raw)
     proj.save_meta(cover=fname, cover_is_icon=False, cover_url_remote=url)
     return fname

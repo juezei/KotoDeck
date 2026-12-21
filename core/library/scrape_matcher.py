@@ -24,6 +24,14 @@ _REMAKE_PATTERNS = (
     ),
     re.compile(r"(?:リメイク|リマスター|完全版|決定版|新装版|hd版)"),
 )
+# 派生外传/试玩版/原声集/画集/后缀强化版（严防 NTRaholic 错配 NTRaholic SS、本篇错配 EX/Demo/OST）
+_EXTRA_EDITION_PATTERNS = (
+    ("spinoff_ss", re.compile(r"(?:(?<=\s)|(?<=[\-_]))ss(?=$|[\s\-_!！?？])", re.I)),
+    ("spinoff_ex", re.compile(r"(?:(?<=\s)|(?<=[\-_])|(?<=[\u3040-\u30ff\u4e00-\u9fff]))ex(?=$|[\s\-_!！?？])", re.I)),
+    ("spinoff_sp", re.compile(r"(?:(?<=\s)|(?<=[\-_])|(?<=[\u3040-\u30ff\u4e00-\u9fff]))sp(?=$|[\s\-_!！?？])", re.I)),
+    ("demo", re.compile(r"(?<![a-z0-9])(?:demo|trial|prologue|体験版|体验版|试玩版)(?![a-z0-9])", re.I)),
+    ("ost", re.compile(r"(?<![a-z0-9])(?:ost|soundtrack|art\s*book|artbook|dlc|supporter\s*pack)(?![a-z0-9])", re.I)),
+)
 
 _ROMAN_MAP = {
     "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6", "vii": "7", "viii": "8", "ix": "9", "x": "10",
@@ -80,6 +88,11 @@ def _extract_edition_and_clean(text: str) -> tuple[str, str]:
             if "remake" not in found:
                 found.append("remake")
             cleaned = rx.sub(" ", cleaned)
+    for tag, rx in _EXTRA_EDITION_PATTERNS:
+        if rx.search(cleaned):
+            if tag not in found:
+                found.append(tag)
+            cleaned = rx.sub(" ", cleaned)
     if "fd" in found and "remake" in found:
         return "fd_remake", cleaned
     return (found[0] if found else ""), cleaned
@@ -125,6 +138,8 @@ def parse_work_title(raw_title: str) -> dict:
 
 def extract_work_identity(item: dict) -> dict:
     """从项目 meta 或刮削候选中提取作品身份特征（编号、原名集合、续作标识、版本标识、开发商）。"""
+    from core.library.extra_scrapers import decircle_censored_jp
+
     titles_raw = []
     for k in ("original_title", "canonical_title", "name", "title_zh"):
         v = str(item.get(k) or "").strip()
@@ -134,6 +149,10 @@ def extract_work_identity(item: dict) -> dict:
         s = str(al or "").strip()
         if s and s not in titles_raw:
             titles_raw.append(s)
+    for t in list(titles_raw):
+        dec = decircle_censored_jp(t)
+        if dec and dec != t and dec not in titles_raw:
+            titles_raw.append(dec)
 
     rj = extract_rj_code(item.get("rj_code"), item.get("external_id"), *titles_raw)
     dev_raw = str(item.get("developer") or "").strip()
@@ -186,11 +205,14 @@ def _latin_content_words(raw_title: str) -> list[str]:
 
 def _has_latin_word_conflict(raw_a: str, raw_b: str) -> bool:
     wa, wb = _latin_content_words(raw_a), _latin_content_words(raw_b)
-    if len(wa) < 2 or len(wb) < 2:
+    if not wa or not wb:
         return False
     sa, sb = set(wa), set(wb)
     if sa == sb:
         return False
+    # 单词标题与多词标题对比（如 NTRaholic vs NTRaholic SS / HOME vs HOME Alone）视为冲突
+    if len(wa) == 1 or len(wb) == 1:
+        return True
     diff_a = sorted(sa - sb)
     diff_b = sorted(sb - sa)
     if not diff_a or not diff_b:

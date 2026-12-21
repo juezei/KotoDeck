@@ -127,7 +127,10 @@ def validate(src, dst, engine=None, source_lang="auto"):
 
 
 def google_translate(src, target="zh-CN", timeout=15, engine=None, source_lang="auto"):
-    """Google 翻译兜底：先保护占位符/标签再翻译，译完精确还原。"""
+    """Google 翻译兜底：先保护占位符/标签再翻译，译完精确还原（内置瞬时网络/SSL 断连重试）。"""
+    import time
+    import urllib.error
+
     rx = get_token_regex(engine)
     saved = []
 
@@ -143,8 +146,23 @@ def google_translate(src, target="zh-CN", timeout=15, engine=None, source_lang="
     params = urllib.parse.urlencode({"client": "gtx", "sl": sl, "tl": target, "dt": "t", "q": masked})
     url = f"https://translate.googleapis.com/translate_a/single?{params}"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    data = None
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as e:
+            if 400 <= getattr(e, "code", 0) < 500 and e.code != 429:
+                raise
+            last_err = e
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as e:
+            last_err = e
+        if attempt < 2:
+            time.sleep(0.35 * (attempt + 1))
+    if data is None:
+        raise last_err or RuntimeError("Google 翻译请求失败")
     translated = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0])
     for idx, tok in enumerate(saved):
         translated = re.sub(rf"\s*__RPT{idx}__\s*", lambda _, t=tok: t, translated, count=1)

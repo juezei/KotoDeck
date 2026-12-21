@@ -12,7 +12,10 @@ _RE_NORM = re.compile(r"[^a-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+")
 _RE_RJ = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _RE_BRACKET = re.compile(r"[\[\(【（]([^\]\)】）]{1,64})[\]\)】）]")
 _RE_CAMEL_1 = re.compile(r"([a-z0-9])([A-Z])")
-_RE_CAMEL_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+# 仅当连续大写前缀 >= 2 字符时拆分（如 HSTutor -> HS Tutor），避免误拆 SIster -> S Ister
+_RE_CAMEL_2 = re.compile(r"([A-Z]{2,})([A-Z][a-z])")
+# 剔除末尾 6~8 位构建日期戳（如 苍色之光与魔剑锻造师 25120703 / 20251207）
+_RE_BUILD_DATE = re.compile(r"(?:^|[\s_\-])(?:20)?[12]\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:\d{2})?(?=$|[\s_\-\[\(【（\]\)】）])")
 # 常见游戏/ACG 缩写直接拼接小写后缀时（如 NTRaholic），不把缩写末字母切到后缀里
 _RE_PROTECTED_ACRONYM = re.compile(
     r"\b(?:NTR|RPG|SLG|NSFW|BDSM|DLC|OST|VN|VR|AR|HD|DX|EX|PC|AI|CG|AV|JK|OL)([a-z]{2,})\b"
@@ -72,6 +75,8 @@ _EDITIONS = {
     "compressed": "Compressed",
     "repack": "Repack",
     "portable": "Portable",
+    "premium": "Premium",
+    "bundle": "Bundle",
 }
 
 _NOISE_TOKENS = {
@@ -182,7 +187,7 @@ def parse_release_name(raw_name: str) -> dict:
     if rj_code:
         work = _RE_RJ.sub(" ", work)
 
-    # 2. 抽取版本号（优先带 v/ver 前缀与带小数点的语义化版本，不误伤独立续作号如 "Game 2"）
+    # 2. 抽取版本号与末尾构建日期戳（优先带 v/ver 前缀与带小数点的语义化版本，不误伤独立续作号如 "Game 2"）
     for pat in (_RE_VER_EXPLICIT, _RE_VER_DOTTED, _RE_VER_SINGLE_V):
         m = pat.search(work)
         if m:
@@ -190,6 +195,7 @@ def parse_release_name(raw_name: str) -> dict:
                 version = m.group(1)
             work = work[: m.start()] + " " + work[m.end() :]
             break
+    work = _RE_BUILD_DATE.sub(" ", work)
 
     # 3. 按分隔符拆分并剔除平台/渠道/语言等已知噪声 token（至少保留 1 个核心词）
     tokens = [t for t in re.split(r"[\s_\-]+", work.strip()) if t]

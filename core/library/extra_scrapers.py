@@ -74,6 +74,27 @@ def decircle_censored_jp(text: str) -> str:
     return s
 
 
+_BUNDLE_SUFFIX_RE = re.compile(r"\s+(?:premium\s+bundle|bundle|deluxe\s+edition|dx\s+edition|edition)$", re.I)
+
+
+def build_scrape_query_variants(query: str) -> list[str]:
+    """生成多源刮削降级词：原词 -> 伏字还原 -> 剥离 Premium Bundle/副标题后的主标题。"""
+    q = str(query or "").strip()
+    if not q:
+        return []
+    out = [q]
+    dec_q = decircle_censored_jp(q)
+    if dec_q and dec_q not in out:
+        out.append(dec_q)
+    no_bundle = _BUNDLE_SUFFIX_RE.sub("", dec_q or q).strip()
+    if no_bundle and len(no_bundle) >= 3 and no_bundle not in out:
+        out.append(no_bundle)
+    core_q = extract_core_query_title(no_bundle or dec_q or q)
+    if core_q and len(core_q) >= 3 and core_q not in out:
+        out.append(core_q)
+    return out
+
+
 def extract_core_query_title(query: str) -> str:
     """剥离【魔改版】等前缀与 ～副标题～ 后提取核心主标题，提升 DLsite / Steam 联想命中率。"""
     s = str(query or "").strip()

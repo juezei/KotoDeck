@@ -262,6 +262,7 @@ export const useAppStore = defineStore('app', () => {
       .then((r) => {
         if (Array.isArray(r?.projects)) {
           setProjects(r.projects)
+          if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
           const updatedIds = new Set((r.result?.items || []).map((it: { project_id?: string }) => it.project_id))
           for (const id of missingIds) {
             if (!updatedIds.has(id)) autoTranslatedIds.delete(id)

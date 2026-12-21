@@ -73,6 +73,33 @@ def _llm_translate_titles_batch(items: list[dict], cfg: dict) -> dict[str, str]:
     return out
 
 
+def _upgrade_cover_from_online(proj, raw_title: str, rj: str, catalog, timeout: float) -> bool:
+    """当项目无封面或仅有 EXE 图标时，尝试从多源数据库精确匹配并补齐高清封面与元数据。"""
+    from core.library.batch_scrape import compute_safe_meta_patch
+    from core.library.metadata_scraper import download_cover_to_project
+
+    if not raw_title and not rj:
+        return False
+    need_cover = not proj.cover_path() or bool(proj.meta.get("cover_is_icon", False))
+    if not need_cover:
+        return False
+    try:
+        agg = search_metadata(query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout)
+        ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
+        if ev.get("status") != "matched" or not ev.get("best"):
+            return False
+        patch = compute_safe_meta_patch(proj, ev["best"], apply_cover=True)
+        if patch["meta_updates"]:
+            proj.save_meta(**patch["meta_updates"])
+        if patch["cover_url"]:
+            download_cover_to_project(proj, patch["cover_url"], timeout=8.0)
+            catalog.record_from_project(proj)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def resolve_chinese_titles(
     projects: list,
     settings_cfg: dict | None = None,
@@ -81,77 +108,134 @@ def resolve_chinese_titles(
     use_online_db: bool = True,
     timeout: float = 5.0,
 ) -> dict:
-    """为一组项目补全真实中文显示标题（保留 original_title 不变）。"""
+    """为一组项目并发补全真实中文显示标题与缺失/图标封面（保留 original_title 不变）。"""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from core.library.batch_scrape import compute_safe_meta_patch
+    from core.library.extra_scrapers import decircle_censored_jp, lookup_known_chinese_title
+    from core.library.metadata_scraper import download_cover_to_project
+
     catalog = get_default_catalog()
     updated_items: list[dict] = []
     skipped = 0
+    covers_updated = 0
+    l2_queue: list[tuple[object, str, str]] = []
+    l1_cover_queue: list[tuple[object, str, str]] = []
     pending_ai: list[tuple[object, dict]] = []
 
+    # 1. 本地零耗时层（L1：本地文件提取 / 社区公认译名词典）
     for proj in projects:
         m = proj.meta
         cur_zh = str(m.get("title_zh") or "").strip()
-        if not force and is_real_chinese_title(cur_zh):
-            skipped += 1
-            continue
-
         raw_title, rj = _clean_scrape_query(m)
         if not raw_title:
             raw_title = str(m.get("original_title") or m.get("name") or proj.id).strip()
+        need_cover = not proj.cover_path() or bool(m.get("cover_is_icon", False))
+
+        if not force and is_real_chinese_title(cur_zh):
+            if use_online_db and need_cover:
+                l1_cover_queue.append((proj, raw_title, rj))
+            skipped += 1
+            continue
+
         if is_real_chinese_title(raw_title) and not force:
             proj.save_meta(title_zh=raw_title)
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
+            if use_online_db and need_cover:
+                l1_cover_queue.append((proj, raw_title, rj))
             continue
 
-        # L1: 本地游戏内部配置提取 + 社区高频公认译名表（0ms 命中，避免机翻失真）
         local_zh = extract_local_chinese_title(m.get("game_dir", ""), m.get("engine", ""))
         if is_real_chinese_title(local_zh):
             proj.save_meta(title_zh=local_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": local_zh, "source": "game_files"})
+            if use_online_db and need_cover:
+                l1_cover_queue.append((proj, raw_title, rj))
             continue
 
-        from core.library.extra_scrapers import lookup_known_chinese_title
         known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
         if known_zh:
             proj.save_meta(title_zh=known_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
+            if use_online_db and need_cover:
+                l1_cover_queue.append((proj, raw_title, rj))
             continue
 
-        # L2: 多源公开数据库（Steam 简中 / 本地库 / DLsite zh_CN / Bangumi / VNDB）同作品精确匹配
-        found_db_zh = ""
-        found_src = ""
         if use_online_db and (raw_title or rj):
-            try:
-                agg = search_metadata(query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout)
-                ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
-                if ev.get("status") == "matched" and ev.get("best"):
-                    cand_zh = str(ev["best"].get("title_zh") or "").strip()
-                    if is_real_chinese_title(cand_zh):
-                        found_db_zh = cand_zh
-                        found_src = str(ev["best"].get("source") or "online_db")
-            except Exception:
-                pass
-
-        if found_db_zh:
-            proj.save_meta(title_zh=found_db_zh)
-            catalog.record_from_project(proj)
-            updated_items.append({"project_id": proj.id, "title_zh": found_db_zh, "source": found_src})
-            continue
-
-        pending_ai.append(
-            (
-                proj,
-                {
-                    "id": proj.id,
-                    "raw_title": raw_title,
-                    "developer": str(m.get("developer") or "").strip(),
-                    "rj_code": rj,
-                },
+            l2_queue.append((proj, raw_title, rj))
+        else:
+            pending_ai.append(
+                (
+                    proj,
+                    {
+                        "id": proj.id,
+                        "raw_title": raw_title,
+                        "developer": str(m.get("developer") or "").strip(),
+                        "rj_code": rj,
+                    },
+                )
             )
-        )
 
-    # L3: 大模型（优先社区公认译名）
+    # 2. 并发 L2 多源公开数据库检索（同时保留高清封面、开发商与 RJ 号，不再丢弃封面）
+    def _run_l2(item: tuple[object, str, str]):
+        proj, raw_title, rj = item
+        try:
+            agg = search_metadata(query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout)
+            ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
+            if ev.get("status") == "matched" and ev.get("best"):
+                best = ev["best"]
+                patch = compute_safe_meta_patch(proj, best, apply_cover=True)
+                cov_ok = False
+                if patch["meta_updates"]:
+                    proj.save_meta(**patch["meta_updates"])
+                if patch["cover_url"]:
+                    try:
+                        download_cover_to_project(proj, patch["cover_url"], timeout=8.0)
+                        cov_ok = True
+                    except Exception:
+                        pass
+                cand_zh = str(best.get("title_zh") or "").strip()
+                if is_real_chinese_title(cand_zh):
+                    if proj.meta.get("title_zh") != cand_zh:
+                        proj.save_meta(title_zh=cand_zh)
+                    catalog.record_from_project(proj)
+                    return ("matched", proj, raw_title, rj, cand_zh, str(best.get("source") or "online_db"), cov_ok)
+                if cov_ok:
+                    catalog.record_from_project(proj)
+                return ("cover_only", proj, raw_title, rj, "", "", cov_ok)
+        except Exception:
+            pass
+        return ("miss", proj, raw_title, rj, "", "", False)
+
+    if l2_queue or l1_cover_queue:
+        workers = min(6, max(1, len(l2_queue) + len(l1_cover_queue)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            l2_futs = [pool.submit(_run_l2, it) for it in l2_queue]
+            cov_futs = [pool.submit(_upgrade_cover_from_online, p, rt, rj, catalog, timeout) for p, rt, rj in l1_cover_queue]
+            for fut in as_completed(l2_futs):
+                kind, proj, raw_title, rj, cand_zh, src, cov_ok = fut.result()
+                if cov_ok:
+                    covers_updated += 1
+                if kind == "matched":
+                    updated_items.append({"project_id": proj.id, "title_zh": cand_zh, "source": src})
+                else:
+                    pending_ai.append(
+                        (
+                            proj,
+                            {
+                                "id": proj.id,
+                                "raw_title": raw_title,
+                                "developer": str(proj.meta.get("developer") or "").strip(),
+                                "rj_code": rj,
+                            },
+                        )
+                    )
+            for fut in as_completed(cov_futs):
+                if fut.result():
+                    covers_updated += 1
+
+    # 3. L3: 大模型（优先社区公认译名）
     ai_map: dict[str, str] = {}
     if pending_ai and _has_usable_llm(settings_cfg):
         try:
@@ -159,34 +243,43 @@ def resolve_chinese_titles(
         except Exception:
             ai_map = {}
 
-    # L4: 写入 LLM 结果，未命中的降级使用免 Key 在线翻译兜底
+    # 4. L4: 写入 LLM 结果，未命中的并发降级使用免 Key 在线翻译兜底
     failed = 0
+    gt_queue: list[tuple[object, dict]] = []
     for proj, info in pending_ai:
-        pid = proj.id
-        zh = ai_map.get(pid, "")
-        src_used = "llm"
-        if not is_real_chinese_title(zh):
-            try:
-                from core.library.extra_scrapers import decircle_censored_jp
-                gt_input = decircle_censored_jp(info["raw_title"])
-                gt = _clean_translated_title(google_translate(gt_input, target="zh-CN", timeout=6))
-                if is_real_chinese_title(gt):
-                    zh = gt
-                    src_used = "google_fallback"
-            except Exception:
-                pass
+        zh = ai_map.get(proj.id, "")
         if is_real_chinese_title(zh):
             proj.save_meta(title_zh=zh)
-            # 严禁将低质 Google 机翻兜底结果沉淀回本地 game_catalog.db，避免永久自污染
-            if src_used != "google_fallback":
-                catalog.record_from_project(proj)
-            updated_items.append({"project_id": pid, "title_zh": zh, "source": src_used})
+            catalog.record_from_project(proj)
+            updated_items.append({"project_id": proj.id, "title_zh": zh, "source": "llm"})
         else:
-            failed += 1
+            gt_queue.append((proj, info))
+
+    def _run_gt(item: tuple[object, dict]):
+        proj, info = item
+        try:
+            gt_input = decircle_censored_jp(info["raw_title"])
+            gt = _clean_translated_title(google_translate(gt_input, target="zh-CN", timeout=8))
+            if is_real_chinese_title(gt):
+                return proj, gt
+        except Exception:
+            pass
+        return proj, ""
+
+    if gt_queue:
+        with ThreadPoolExecutor(max_workers=min(6, len(gt_queue))) as pool:
+            for fut in as_completed([pool.submit(_run_gt, it) for it in gt_queue]):
+                proj, gt = fut.result()
+                if is_real_chinese_title(gt):
+                    proj.save_meta(title_zh=gt)
+                    updated_items.append({"project_id": proj.id, "title_zh": gt, "source": "google_fallback"})
+                else:
+                    failed += 1
 
     return {
         "total": len(projects),
         "updated": len(updated_items),
+        "covers_updated": covers_updated,
         "skipped": skipped,
         "failed": failed,
         "items": updated_items,

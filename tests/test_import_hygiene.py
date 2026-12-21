@@ -282,6 +282,89 @@ class ImportHygieneTests(unittest.TestCase):
             self.assertEqual(cat.count(), 0)
             self.assertFalse(orphan.exists())
 
+    def test_scrape_matcher_rejects_spinoff_and_name_parser_cleanups(self):
+        from core.library.name_parser import parse_release_name
+
+        # NTRaholic 本篇严禁错配 Steam 上的 NTRaholic SS 外传；清掃員伝説不错配 EX
+        ev_ntr = evaluate_scrape_candidates(
+            {"name": "NTRaholic", "original_title": "NTRaholic"},
+            [{"source": "steam", "external_id": "999", "original_title": "NTRaholic SS", "title_zh": "NTR狂热 SS"}],
+        )
+        self.assertEqual(ev_ntr["status"], "needs_confirm")
+        self.assertIsNone(ev_ntr["best"])
+
+        ev_ex = evaluate_scrape_candidates(
+            {"name": "清掃員伝説", "original_title": "清掃員伝説"},
+            [{"source": "dlsite", "external_id": "RJ000001", "original_title": "清掃員伝説EX", "title_zh": "清洁工传说EX"}],
+        )
+        self.assertEqual(ev_ex["status"], "needs_confirm")
+
+        # 避免 SIster 误拆为 S Ister；剔除末尾 8 位构建日期戳；剔除 Premium Bundle
+        self.assertEqual(
+            parse_release_name("Living With SIster Monochrome Fantasy")["canonical_name"],
+            "Living With SIster Monochrome Fantasy",
+        )
+        self.assertEqual(
+            parse_release_name("苍色之光与魔剑锻造师 25120703")["canonical_name"],
+            "苍色之光与魔剑锻造师",
+        )
+        self.assertEqual(
+            parse_release_name("Ride Me, Taxi Driver - Premium Bundle")["canonical_name"],
+            "Ride Me, Taxi Driver",
+        )
+
+    def test_resolve_chinese_titles_keeps_matched_cover_and_steam_hashed_header(self):
+        from core.library.metadata_scraper import scrape_steam
+        from core.library.title_translator import resolve_chinese_titles
+
+        # 1. Steam 2025+ 哈希路径 tiny_image 应调用 _fetch_steam_header_image 取真实高清头图，而非拼接会 404 的旧 header.jpg
+        hashed_tiny = (
+            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3668560/"
+            "86fdbdb48f3066257dc169605c12f402353e7759/capsule_231x87.jpg"
+        )
+        real_hdr = (
+            "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3668560/"
+            "abcdef0123456789abcdef0123456789abcdef01/header.jpg"
+        )
+        fake_store_zh = {"items": [{"id": 3668560, "name": "幸福岛幻想", "tiny_image": hashed_tiny}]}
+        fake_store_en = {"items": [{"id": 3668560, "name": "Happy Island Fantasy", "tiny_image": hashed_tiny}]}
+        with (
+            patch("core.library.metadata_scraper._http_get_json", side_effect=[fake_store_zh, fake_store_en]),
+            patch("core.library.metadata_scraper._fetch_steam_header_image", return_value=real_hdr) as mock_hdr,
+        ):
+            items = scrape_steam("Happy Island Fantasy", timeout=3.0)
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["cover_url"], real_hdr)
+            mock_hdr.assert_called_once()
+
+        # 2. resolve_chinese_titles 在 L2 命中在线库时不得丢弃 cover_url
+        proj_root = self.tmp / "projects_title_cov"
+        proj_root.mkdir()
+        gdir = self.tmp / "Immoral-Bathhouse"
+        gdir.mkdir()
+        with patch.object(common_mod, "PROJECTS_DIR", str(proj_root)), patch.object(project_mod, "PROJECTS_DIR", str(proj_root)):
+            p = project_mod.open_or_create_project(str(gdir), "unity")
+            fake_agg = {
+                "results": [
+                    {
+                        "source": "steam",
+                        "external_id": "3734630",
+                        "original_title": "Immoral Bathhouse",
+                        "title_zh": "背德浴场",
+                        "cover_url": real_hdr,
+                    }
+                ],
+                "errors": {},
+            }
+            with (
+                patch("core.library.title_translator.search_metadata", return_value=fake_agg),
+                patch("core.library.metadata_scraper.download_cover_to_project", return_value="cover.jpg") as mock_dl,
+            ):
+                res = resolve_chinese_titles([p], settings_cfg={}, force=False, use_online_db=True)
+                self.assertEqual(p.meta.get("title_zh"), "背德浴场")
+                self.assertEqual(res.get("covers_updated"), 1)
+                mock_dl.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
