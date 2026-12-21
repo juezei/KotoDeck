@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-21 · 10 万句级工作台按需 SQLite 查询、提取源 mtime 缓存与上下文覆盖零截断
+- **SQLite 工作台只读索引查询扩展**：新增 `core/library/cache_query_mixin.py` 并接入 `CacheStore` / `ProjectCache`（`get_nonempty_keys`、`find_dst_matches`、`get_entries_page`、`get_context_by_hashes`），使 `cache_store.py` 降至 `438` 行且词典翻页/场景读取仅按主键 `IN` 拉取当前页，彻底消除 `get_scene_entries` 原 `list_context_entries(limit=5000)` 在大项目下的上下文覆盖截断缺陷。
+- **提取源与 QA/失败字典 `mtime/size` 有界缓存**：新增 `server/workbench_queries.py`（`server/project_helpers.py` 保持兼容导出并由 `439` 行降至 `284` 行，脱离 `>400` 行预警），对 `dialogue_contexts.json`、`ui_texts.json`、`qa_report.json`、`failed_items.json`、`google_fallback.json` 建立 `(st_mtime_ns, st_size)` 有界缓存；10 万条词库实测词典翻页 `9.87 ms`、单场景 200 行加载 `14.87 ms`、全程 `0` 次整表 `load_cache()`。
+- 扩展 `tests/test_scene_proofreader.py`（强制拦截 `load_cache`、验证 `>5,000` 条上下文覆盖不截断及文件更新自动失效）；`.\scripts\check.ps1` 全绿。
+
 ### 2026-12-21 · 桌面端主窗/悬浮窗按需拆包瘦身与局内悬浮窗原子就绪握手
 - **双窗口动态分流与按需懒加载拆包**：`desktop/src/main.ts` 按 `?mode=overlay` 动态加载 `OverlayApp.vue` 与 `App.vue`；`App.vue`、`LibraryView.vue`、`WorkbenchView.vue` 与 `OverlayApp.vue` 将非首屏视图及低频重型弹窗切换为 `defineAsyncComponent`，配合 `vite.config.ts` `manualChunks`（`vendor-vue` / `vendor-icons` / `vendor-tauri`）彻底消除 `> 500 kB` 巨型单包与混合导入告警。
 - **悬浮窗 `notify_overlay_ready` 原子握手**：`desktop/src-tauri/src/lib.rs` 移除首次懒创建悬浮窗时硬编码 `sleep(450ms)` 盲等，改为 `WindowPrefs` 原子标记 `overlay_ready` + `pending_overlay_ocr`；`OverlayApp.vue` 挂载首帧先注册 `listenOcrTrigger` 再在后端连通后调用 `notify_overlay_ready` 零延迟消费积压 `Alt+Q` 截屏请求。

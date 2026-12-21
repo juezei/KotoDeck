@@ -6,6 +6,7 @@ import re
 import sqlite3
 import time
 
+from core.library.cache_query_mixin import CacheQueryMixin
 from core.library.storage_migration import ensure_cache_db_migrated
 
 
@@ -41,7 +42,7 @@ def compute_context_hash(
     ]
     raw = "\x1f".join(parts).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:32]
-class CacheStore:
+class CacheStore(CacheQueryMixin):
     def __init__(self, db_path, legacy_json_path=None):
         self.db_path = db_path
         self.legacy_json_path = legacy_json_path
@@ -429,35 +430,9 @@ class CacheStore:
             return {"dst": glb_row[0], "tier": "global_auto", "source": glb_row[1], "status": glb_row[2]}
         return None
 
-    def list_context_entries(self, src=None, limit=500):
-        self._ensure_init()
-        with self._connect() as conn:
-            if src:
-                rows = conn.execute(
-                    """
-                    SELECT context_hash, engine, source_lang, target_lang, src, speaker, scene_id, prev_src, next_src, dst, source, status, updated_at
-                    FROM context_entries WHERE src = ? ORDER BY updated_at DESC LIMIT ?
-                    """,
-                    (src, int(limit)),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    """
-                    SELECT context_hash, engine, source_lang, target_lang, src, speaker, scene_id, prev_src, next_src, dst, source, status, updated_at
-                    FROM context_entries ORDER BY updated_at DESC LIMIT ?
-                    """,
-                    (int(limit),),
-                ).fetchall()
-        keys = ("context_hash", "engine", "source_lang", "target_lang", "src", "speaker", "scene_id", "prev_src", "next_src", "dst", "source", "status", "updated_at")
-        return [dict(zip(keys, r)) for r in rows]
-
     def delete_context_entry(self, context_hash: str) -> bool:
         self._ensure_init()
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM context_entries WHERE context_hash = ?", (context_hash,))
             return cur.rowcount > 0
 
-    def context_count(self) -> int:
-        self._ensure_init()
-        with self._connect() as conn:
-            return int(conn.execute("SELECT COUNT(*) FROM context_entries").fetchone()[0])

@@ -143,5 +143,90 @@ class TestSceneProofreader(unittest.TestCase):
             srv.server_close()
 
 
+    def test_workbench_queries_never_load_full_cache_and_preserve_over_5000_context_entries(self):
+        from unittest.mock import patch
+        from core.cache_store import compute_context_hash
+
+        proj = project_mod.Project("scale_no_full_load")
+        proj.save_meta(engine="renpy", name="Scale Demo")
+        common_mod.save_json(proj.contexts_path, {
+            "scenes": [
+                {
+                    "id": "sc_target",
+                    "file": "s0.rpy",
+                    "label": "Target Scene",
+                    "entries": [
+                        {"id": "e1", "speaker": "Alice", "type": "dialogue", "text": "Hello %s!"},
+                        {"id": "e2", "speaker": "Bob", "type": "dialogue", "text": "Untranslated line"},
+                    ],
+                }
+            ]
+        })
+        common_mod.save_json(proj.ui_path, {"items": []})
+        proj.update_cache({"Hello %s!": "你好 %s！"}, source="manual", status="locked", return_dict=False)
+
+        # 插入最早的一条目标场景上下文覆盖译文，随后再插入 5,100 条其他场景上下文记录（超过旧版 limit=5000）
+        target_hash = compute_context_hash(
+            "Hello %s!", speaker="Alice", scene_id="sc_target", prev_src="", next_src="Untranslated line", engine="renpy"
+        )
+        proj.update_context_cache([{
+            "src": "Hello %s!",
+            "dst": "上下文专属：你好 %s！",
+            "speaker": "Alice",
+            "scene_id": "sc_target",
+            "prev_src": "",
+            "next_src": "Untranslated line",
+            "context_hash": target_hash,
+        }], source="manual", status="locked", respect_locked=False)
+        bulk_ctx = [
+            {
+                "src": f"Noise {i}",
+                "dst": f"噪声 {i}",
+                "speaker": "NPC",
+                "scene_id": "sc_other",
+                "context_hash": f"noise_hash_{i:05d}",
+            }
+            for i in range(5100)
+        ]
+        proj.update_context_cache(bulk_ctx, source="llm", status="auto", respect_locked=False)
+
+        # 强制断言三类工作台查询全程 0 次调用整表 load_cache()
+        with patch.object(proj, "load_cache", side_effect=AssertionError("禁止调用整表 load_cache")):
+            p_all = search_entries(proj, "", "all", 1, 50)
+            self.assertEqual(p_all["total"], 2)
+            self.assertTrue(p_all["items"][0]["locked"])
+
+            p_pct = search_entries(proj, "%s", "translated", 1, 50)
+            self.assertEqual(p_pct["total"], 1)
+            self.assertEqual(p_pct["items"][0]["dst"], "你好 %s！")
+
+            p_untr = search_entries(proj, "", "untranslated", 1, 50)
+            self.assertEqual(p_untr["total"], 1)
+            self.assertEqual(p_untr["items"][0]["src"], "Untranslated line")
+
+            sc_res = list_project_scenes(proj)
+            self.assertEqual(sc_res["scenes"][0]["translated"], 1)
+
+            ev = get_scene_entries(proj, 0)
+            self.assertEqual(ev["items"][0]["dst"], "上下文专属：你好 %s！")
+            self.assertTrue(ev["items"][0]["has_context_override"])
+
+        # 修改 contexts_path 后 mtime/size 缓存必须立即自动失效并读到新条目
+        common_mod.save_json(proj.contexts_path, {
+            "scenes": [
+                {
+                    "id": "sc_target",
+                    "file": "s0.rpy",
+                    "label": "Target Scene",
+                    "entries": [
+                        {"id": "e1", "speaker": "Alice", "type": "dialogue", "text": "Hello %s!"},
+                        {"id": "e2", "speaker": "Bob", "type": "dialogue", "text": "Untranslated line"},
+                        {"id": "e3", "speaker": "Carol", "type": "dialogue", "text": "Brand new line"},
+                    ],
+                }
+            ]
+        })
+        self.assertEqual(search_entries(proj, "", "all", 1, 50)["total"], 3)
+
 if __name__ == "__main__":
     unittest.main()

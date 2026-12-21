@@ -35,6 +35,22 @@ class ProjectCache:
         with get_cache_lock(self.id):
             return self.cache_store.count_existing(sources)
 
+
+    def get_nonempty_cached_keys(self, sources=None):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_nonempty_keys(sources=sources)
+
+    def find_cached_dst_matches(self, query_text: str):
+        with get_cache_lock(self.id):
+            return self.cache_store.find_dst_matches(query_text)
+
+    def get_cached_entries_page(self, sources):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_entries_page(sources)
+
+    def get_context_entries_by_hashes(self, context_hashes):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_context_by_hashes(context_hashes)
     def save_cache(self, cache):
         with get_cache_lock(self.id):
             self.cache_store.replace_all(cache)
