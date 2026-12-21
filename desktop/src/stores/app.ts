@@ -250,33 +250,36 @@ export const useAppStore = defineStore('app', () => {
     selectedProjectId.value = null
   }
 
-  function autoResolveMissingTitles() {
+  async function autoResolveMissingTitles() {
     if (!autoTranslateTitles.value || autoTranslating || batchImporting.value) return
     const missingIds = projects.value
-      .filter((p) => !hasRealChineseTitle(p.title_zh) && !autoTranslatedIds.has(p.id))
+      .filter((p) => {
+        if (autoTranslatedIds.has(p.id)) return false
+        const needZh = !hasRealChineseTitle(p.title_zh)
+        const needCover = !(p.cover || p.has_cover) || Boolean(p.cover_is_icon)
+        return needZh || needCover
+      })
       .map((p) => p.id)
     if (missingIds.length === 0) return
     autoTranslating = true
     for (const id of missingIds) autoTranslatedIds.add(id)
-    translateLibraryTitles({ project_ids: missingIds, force: false, use_online_db: true })
-      .then((r) => {
-        if (Array.isArray(r?.projects)) {
-          setProjects(r.projects)
-          if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
-          const updatedIds = new Set((r.result?.items || []).map((it: { project_id?: string }) => it.project_id))
-          for (const id of missingIds) {
-            if (!updatedIds.has(id)) autoTranslatedIds.delete(id)
+    try {
+      const CHUNK = 6
+      for (let i = 0; i < missingIds.length; i += CHUNK) {
+        const batch = missingIds.slice(i, i + CHUNK)
+        try {
+          const r = await translateLibraryTitles({ project_ids: batch, force: false, use_online_db: true })
+          if (Array.isArray(r?.projects)) {
+            setProjects(r.projects)
+            if ((r.result?.covers_updated || 0) > 0) bumpCoverRev()
           }
-        } else {
-          for (const id of missingIds) autoTranslatedIds.delete(id)
+        } catch {
+          for (const id of batch) autoTranslatedIds.delete(id)
         }
-      })
-      .catch(() => {
-        for (const id of missingIds) autoTranslatedIds.delete(id)
-      })
-      .finally(() => {
-        autoTranslating = false
-      })
+      }
+    } finally {
+      autoTranslating = false
+    }
   }
 
   async function refreshProjects() {

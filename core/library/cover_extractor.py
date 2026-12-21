@@ -31,6 +31,10 @@ _RPGM_STOCK_TITLES1 = frozenset(
         "sf_night",
         "sf_space",
         "ship",
+        "sky",
+        "clouds",
+        "floatingisland",
+        "ocean",
         "tower1",
         "tower2",
         "universe",
@@ -316,15 +320,16 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
             return ""
     eng = (proj.meta.get("engine") or "").lower()
 
-    # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 抢占 .rpa / .rpgmvp 加密标题图）
+    # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 或纯色占位图抢占封面）
     found_real = find_plain_cover_image(gdir, eng, include_icons=False)
     if found_real:
         q = inspect_cover_quality(found_real)
-        ext = os.path.splitext(found_real)[1].lower() or ".png"
-        fname = f"cover{ext}"
-        shutil.copy2(found_real, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname, cover_is_icon=bool(q["is_icon"] or is_rpgmaker_default_icon(found_real)))
-        return fname
+        if q["usable"]:
+            ext = os.path.splitext(found_real)[1].lower() or ".png"
+            fname = f"cover{ext}"
+            shutil.copy2(found_real, os.path.join(proj.dir, fname))
+            proj.save_meta(cover=fname, cover_is_icon=bool(q["is_icon"] or is_rpgmaker_default_icon(found_real)))
+            return fname
 
     # 2. 解包 Ren'Py .rpa / Tyrano app.asar 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
     extracted = None

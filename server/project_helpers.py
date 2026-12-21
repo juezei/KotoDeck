@@ -9,7 +9,7 @@ import zlib
 from core.common import load_json, save_json, unique_source_texts, validate
 
 _LOG = logging.getLogger("kotodeck")
-_ENRICH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="kt-enrich")
+_ENRICH_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="kt-enrich")
 
 
 def search_entries(proj, q, flt, page, size):

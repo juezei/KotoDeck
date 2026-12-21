@@ -323,8 +323,8 @@ def inspect_cover_quality(source: str | bytes) -> dict:
             alpha_mean = stat.mean[3]
             if alpha_mean < 25:
                 return {"usable": False, "is_icon": False, "width": w, "height": h, "reason": "near_transparent"}
-            if rgb_mean < 12 and rgb_std < 15:
-                return {"usable": False, "is_icon": False, "width": w, "height": h, "reason": "solid_black"}
+            if (max(w, h) >= 400 and rgb_std < 8.0) or (rgb_mean < 12 and rgb_std < 15):
+                return {"usable": False, "is_icon": False, "width": w, "height": h, "reason": "solid_color"}
             if max(w, h) >= 500 and alpha_mean < 145 and rgb_mean < 95:
                 return {"usable": False, "is_icon": False, "width": w, "height": h, "reason": "dark_overlay"}
             is_icon = (

@@ -93,7 +93,7 @@ async function importSelected() {
         game_dir: dir,
         engine: item?.engine,
         force_new: !autoGroupVersions.value,
-        auto_scrape: true,
+        auto_scrape: selectedDirs.value.size <= 2,
       })
       if (autoGroupVersions.value && res.need_confirm && res.matched_project) {
         const merged = await openProject({
@@ -111,14 +111,12 @@ async function importSelected() {
       }
     }
     if (mergedCount > 0) {
-      toast.success(`已入库 ${newCount} 款新游戏，归并 ${mergedCount} 个同作品版本`)
+      toast.success(`已入库 ${newCount} 款新游戏，归并 ${mergedCount} 个同作品版本，正在后台分批补全中文名与封面...`)
     } else {
-      toast.success(`已成功入库 ${newCount} 款游戏`)
+      toast.success(`已成功入库 ${newCount} 款游戏，正在后台分批补全中文名与封面...`)
     }
     app.setBatchImporting(false)
     await app.refreshProjects()
-    window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 4000)
-    window.setTimeout(() => { void app.refreshProjects(); app.bumpCoverRev() }, 10000)
     emit('close')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '批量入库失败')

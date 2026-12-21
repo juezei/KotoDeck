@@ -184,7 +184,14 @@ class ImportHygieneTests(unittest.TestCase):
         q_icon = inspect_cover_quality(_png_bytes((256, 256), (200, 80, 120, 255)))
         self.assertTrue(q_icon["usable"])
         self.assertTrue(q_icon["is_icon"])
-        q_good = inspect_cover_quality(_png_bytes((800, 600), (120, 160, 200, 255)))
+        self.assertFalse(inspect_cover_quality(_png_bytes((800, 600), (110, 120, 130, 255)))["usable"])
+        from PIL import Image
+        import io
+        im = Image.new("RGBA", (800, 600), (40, 80, 160, 255))
+        im.paste((240, 200, 120, 255), (0, 0, 400, 600))
+        buf = io.BytesIO()
+        im.save(buf, format="PNG")
+        q_good = inspect_cover_quality(buf.getvalue())
         self.assertTrue(q_good["usable"])
         self.assertFalse(q_good["is_icon"])
 
