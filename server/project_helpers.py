@@ -172,7 +172,40 @@ def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = F
     }
 
 
-def pick_dialog(kind="folder"):
+def _build_windows_dialog_script(kind: str) -> str:
+    """生成在独立 STA PowerShell 进程中执行的原生 Windows 文件/目录对话框脚本。"""
+    prefix = (
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n"
+        "Add-Type -AssemblyName System.Windows.Forms\n"
+        "$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }\n"
+    )
+    if kind == "folder":
+        body = (
+            "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog\n"
+            "$dlg.Description = '选择游戏目录'\n"
+            "$dlg.ShowNewFolderButton = $false\n"
+            "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }\n"
+        )
+    else:
+        if kind == "exe":
+            title = "选择游戏主程序文件（例如 Game.exe）"
+            flt = "游戏主程序 (*.exe)|*.exe|所有文件 (*.*)|*.*"
+        elif kind == "image":
+            title = "选择游戏封面图片"
+            flt = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|所有文件 (*.*)|*.*"
+        else:
+            title = "选择词库或 MTool 模板文件"
+            flt = "JSON / 词库 (*.json;*.zlib;*.mp3)|*.json;*.zlib;*.mp3|所有文件 (*.*)|*.*"
+        body = (
+            "$dlg = New-Object System.Windows.Forms.OpenFileDialog\n"
+            f"$dlg.Title = '{title}'\n"
+            f"$dlg.Filter = '{flt}'\n"
+            "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.FileName }\n"
+        )
+    return prefix + body + "$owner.Dispose()\n"
+
+
+def _pick_dialog_tkinter_inline(kind: str = "folder") -> str:
     import tkinter as tk
     from tkinter import filedialog
     root = tk.Tk()
@@ -191,9 +224,60 @@ def pick_dialog(kind="folder"):
                 title="选择游戏封面图片",
                 filetypes=[("图片文件", "*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif"), ("所有文件", "*.*")],
             ) or ""
-        return filedialog.askopenfilename(title="选择词库或 MTool 模板文件", filetypes=[("JSON / 词库", "*.json;*.mp3;*.*")]) or ""
+        return filedialog.askopenfilename(
+            title="选择词库或 MTool 模板文件",
+            filetypes=[("JSON / 词库", "*.json;*.zlib;*.mp3"), ("所有文件", "*.*")],
+        ) or ""
     finally:
         root.destroy()
+
+
+def pick_dialog(kind="folder"):
+    """弹出系统文件/目录选择框；避免在 HTTP 工作线程中直接初始化 tkinter 主循环。"""
+    import subprocess
+    import sys
+    import threading
+
+    if threading.current_thread() is threading.main_thread():
+        return _pick_dialog_tkinter_inline(kind)
+
+    if os.name == "nt":
+        script = _build_windows_dialog_script(kind)
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-Command", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=creationflags,
+            timeout=180,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(err or "无法打开系统文件选择对话框")
+        return (proc.stdout or "").strip()
+
+    if not getattr(sys, "frozen", False):
+        code = (
+            "import sys; "
+            "from server.project_helpers import _pick_dialog_tkinter_inline; "
+            "sys.stdout.write(_pick_dialog_tkinter_inline(sys.argv[1]))"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code, str(kind)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(err or "无法打开系统文件选择对话框")
+        return (proc.stdout or "").strip()
+
+    raise RuntimeError("当前运行环境不支持在后台线程中打开 tkinter 对话框")
 
 
 def find_game_exe(game_dir):

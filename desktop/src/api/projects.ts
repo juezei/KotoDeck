@@ -286,7 +286,51 @@ export function cancelTask(taskId: string) {
   })
 }
 
-export function browsePath(kind: 'folder' | 'exe' | 'image' | 'file') {
+export async function browsePath(kind: 'folder' | 'exe' | 'image' | 'file'): Promise<{ path: string }> {
+  const isTauriEnv =
+    typeof window !== 'undefined' &&
+    ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
+  if (isTauriEnv) {
+    try {
+      const mod = await import('@tauri-apps/plugin-dialog')
+      let options: Parameters<typeof mod.open>[0]
+      if (kind === 'folder') {
+        options = { directory: true, multiple: false, title: '选择游戏目录' }
+      } else if (kind === 'exe') {
+        options = {
+          multiple: false,
+          title: '选择游戏主程序文件（例如 Game.exe）',
+          filters: [
+            { name: '游戏主程序', extensions: ['exe'] },
+            { name: '所有文件', extensions: ['*'] },
+          ],
+        }
+      } else if (kind === 'image') {
+        options = {
+          multiple: false,
+          title: '选择游戏封面图片',
+          filters: [
+            { name: '图片文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'] },
+            { name: '所有文件', extensions: ['*'] },
+          ],
+        }
+      } else {
+        options = {
+          multiple: false,
+          title: '选择词库或 MTool 模板文件',
+          filters: [
+            { name: 'JSON / 词库', extensions: ['json', 'zlib', 'mp3'] },
+            { name: '所有文件', extensions: ['*'] },
+          ],
+        }
+      }
+      const picked = await mod.open(options)
+      if (typeof picked === 'string') return { path: picked }
+      if (picked === null) return { path: '' }
+    } catch {
+      // Tauri 对话框不可用时回退到后端接口
+    }
+  }
   return apiRequest<{ path: string }>(`/api/browse-${kind}`, {
     method: 'POST',
     body: JSON.stringify({}),
