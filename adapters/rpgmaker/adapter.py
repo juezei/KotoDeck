@@ -41,6 +41,48 @@ PLUGIN_TEXT_KEYS = {
 }
 RE_SCRIPT_MSG = re.compile(r'\$gameMessage\.add\s*\(\s*([\'"])((?:\\.|(?!\1).)+)\1\s*\)')
 RE_NOTE_TAG = re.compile(r"<(?:desc|help|name|title|subtitle)\s*:\s*([^<>\r\n]+)>", re.I)
+RE_PLUGINS_JS_ARR = re.compile(r"var\s+\$plugins\s*=\s*(\[[\s\S]*\])\s*;?\s*$")
+
+
+def _extract_plugins_js(jdir: str, ui_items: list) -> int:
+    """解析 js/plugins.js 中已启用插件的 parameters，按白名单键提取可翻译界面文本。"""
+    p = os.path.join(jdir, "plugins.js")
+    if not os.path.isfile(p):
+        return 0
+    try:
+        with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
+            raw = f.read()
+    except OSError:
+        return 0
+    m = RE_PLUGINS_JS_ARR.search(raw)
+    if not m:
+        return 0
+    try:
+        plugins = json.loads(m.group(1))
+    except Exception:
+        return 0
+    if not isinstance(plugins, list):
+        return 0
+    added = 0
+    for pl in plugins:
+        if not isinstance(pl, dict) or not pl.get("status"):
+            continue
+        pname = str(pl.get("name") or "plugin").strip()
+        params = pl.get("parameters")
+        if not isinstance(params, dict):
+            continue
+        p_texts = []
+        _walk_plugin_args(params, p_texts)
+        for pi, pt in enumerate(p_texts):
+            ui_items.append({
+                "id": f"plugins.js:{pname}:{pi}",
+                "file": "plugins.js",
+                "type": "plugin_param",
+                "text": pt,
+                "dst": "",
+            })
+            added += 1
+    return added
 
 
 def _walk_plugin_args(obj, out):
@@ -99,6 +141,24 @@ def _extract_event_list(cmds, scene_id, entries):
             if len(params) > 1 and isinstance(params[1], str) and _meaningful(params[1]):
                 entries.append({"id": f"{scene_id}:{idx}#cmd{code}", "type": "ui_rename",
                                 "speaker_var": None, "speaker": None, "text": params[1], "dst": ""})
+        elif code == 356:
+            flush_buf(idx)
+            # MV 插件指令：params = ["CommandName arg1 ..."]，提取带引号的文本或 D_TEXT 类显示文本
+            if params and isinstance(params[0], str):
+                raw_cmd = params[0].strip()
+                parts = raw_cmd.split(None, 1)
+                if len(parts) == 2:
+                    cname, arg_str = parts[0].lower(), parts[1].strip()
+                    if cname in ("d_text", "show_text", "message", "msg", "addtext", "notify", "ticker", "popup"):
+                        if _meaningful(arg_str):
+                            entries.append({"id": f"{scene_id}:{idx}#p356_0", "type": "plugin_text",
+                                            "speaker_var": None, "speaker": None, "text": arg_str, "dst": ""})
+                    else:
+                        for mi, qm in enumerate(re.finditer(r'(["\'])((?:\\.|(?!\1).){2,})\1', arg_str)):
+                            val = qm.group(2).strip()
+                            if _meaningful(val):
+                                entries.append({"id": f"{scene_id}:{idx}#p356_{mi}", "type": "plugin_text",
+                                                "speaker_var": None, "speaker": None, "text": val, "dst": ""})
         elif code == 357:
             flush_buf(idx)
             # MZ 插件指令：params = [pluginName, commandName, commandText, argsDict]
@@ -138,7 +198,7 @@ class RPGMakerAdapter(EngineAdapter):
         return os.path.exists(os.path.join(ddir, "System.json")) and os.path.isdir(jdir)
 
     def extract(self, proj, game_dir: str) -> dict:
-        _, ddir, _ = resolve_rm_dirs(game_dir)
+        _, ddir, jdir = resolve_rm_dirs(game_dir)
         scenes, ui_items = [], []
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, [])}
         glossary = []
@@ -236,11 +296,13 @@ class RPGMakerAdapter(EngineAdapter):
                 if _meaningful(val):
                     ui_items.append({"id": f"System.json:{sec}:{i}", "file": "System.json", "type": f"ui_{sec}", "text": val, "dst": ""})
 
+        plugin_param_count = _extract_plugins_js(jdir, ui_items)
+
         save_json(proj.glossary_path, glossary)
-        save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items)}, "scenes": scenes})
+        save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": 0, "samples": []})
-        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items)}
+        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items), "plugin_params": plugin_param_count}
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         _, ddir, jdir = resolve_rm_dirs(game_dir)

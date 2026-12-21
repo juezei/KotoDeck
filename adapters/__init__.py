@@ -1,17 +1,23 @@
 """引擎插件注册表与自动识别。"""
 from adapters.generic.adapter import GenericAdapter
+from adapters.godot.adapter import GodotAdapter
 from adapters.renpy.adapter import RenPyAdapter, resolve_renpy_game_dir
 from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
 from adapters.renpy.rpyc_reader import IMG_EXTS, list_rpa_images, read_rpa_member
 from adapters.rpgmaker.adapter import RPGMakerAdapter, resolve_rm_dirs
+from adapters.rpgmaker_rgss.adapter import RPGMakerRGSSAdapter
 from adapters.tyrano.adapter import TyranoAdapter
 from adapters.unity.adapter import UnityAdapter
+from adapters.wolf.adapter import WolfAdapter
 
 ADAPTERS = [
     RenPyAdapter(),
     RPGMakerAdapter(),
     TyranoAdapter(),
     UnityAdapter(),
+    GodotAdapter(),
+    RPGMakerRGSSAdapter(),
+    WolfAdapter(),
     GenericAdapter(),
 ]
 BY_NAME = {a.name: a for a in ADAPTERS}

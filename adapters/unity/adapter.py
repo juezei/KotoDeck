@@ -11,8 +11,10 @@
 import configparser
 import hashlib
 import io
+import json
 from pathlib import Path
 import os
+import re
 import shutil
 
 from adapters.base import EngineAdapter
@@ -20,6 +22,152 @@ from core.common import load_json, save_json, unique_source_texts, validate
 
 OUT_REL = os.path.join("BepInEx", "Translation", "zh-CN", "Text", "NextTrans.txt")
 XUNITY_INI_REL = os.path.join("BepInEx", "config", "AutoTranslatorConfig.ini")
+_UNITY_MAX_ASSET_FILES = 80
+_UNITY_MAX_TEXT_BYTES = 2 * 1024 * 1024
+_UNITY_MAX_ITEMS = 20000
+_RE_UNITY_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
+_RE_UNITY_EXT = re.compile(r"\.(?:png|jpg|jpeg|webp|ogg|mp3|wav|mp4|webm|shader|cginc|hlsl|dll|exe|prefab|mat|asset)$", re.I)
+_RE_UNITY_WORDS = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
+_RE_UNITY_CJK_KANA = re.compile(r"[\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]")
+
+
+def _is_meaningful_unity_text(s: str) -> bool:
+    if not isinstance(s, str):
+        return False
+    t = s.strip()
+    if len(t) < 2 or len(t) > 500:
+        return False
+    if t.startswith(("#", "/", "./", "http://", "https://", "Assets/", "Shader ", "SubShader", "CGPROGRAM")):
+        return False
+    if _RE_UNITY_EXT.search(t) or _RE_UNITY_CODE_ID.match(t):
+        return False
+    if re.fullmatch(r"[\d\s\W_]+", t):
+        return False
+    return bool(_RE_UNITY_WORDS.search(t) or _RE_UNITY_CJK_KANA.search(t))
+
+
+def _iter_json_strings(obj, out: list):
+    if isinstance(obj, str):
+        if _is_meaningful_unity_text(obj):
+            out.append(obj.strip())
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _iter_json_strings(v, out)
+    elif isinstance(obj, list):
+        for it in obj:
+            _iter_json_strings(it, out)
+
+
+def _extract_strings_from_text_asset(raw_text: str) -> list[str]:
+    if not raw_text:
+        return []
+    stripped = raw_text.lstrip()
+    if stripped.startswith(("{", "[")):
+        try:
+            data = json.loads(raw_text)
+            found = []
+            _iter_json_strings(data, found)
+            return found
+        except Exception:
+            pass
+    found = []
+    for line in raw_text.splitlines():
+        s = line.strip()
+        if not s or s.startswith(("//", "#", ";", "/*", "*/")):
+            continue
+        if _is_meaningful_unity_text(s):
+            found.append(s)
+    return found
+
+
+def _collect_unity_asset_targets(root: str) -> list[str]:
+    targets = []
+    try:
+        entries = sorted(os.listdir(root))
+    except OSError:
+        return targets
+    for fn in entries:
+        if not fn.endswith("_Data"):
+            continue
+        data_dir = os.path.join(root, fn)
+        if not os.path.isdir(data_dir):
+            continue
+        for sub_fn in sorted(os.listdir(data_dir)):
+            low = sub_fn.lower()
+            full = os.path.join(data_dir, sub_fn)
+            if os.path.isfile(full) and (
+                low == "resources.assets"
+                or (low.startswith("sharedassets") and low.endswith(".assets"))
+                or re.fullmatch(r"level\d+", low)
+            ):
+                targets.append(full)
+        sa_dir = os.path.join(data_dir, "StreamingAssets")
+        if os.path.isdir(sa_dir):
+            for r, dirs, files in os.walk(sa_dir):
+                dirs.sort()
+                for sfn in sorted(files):
+                    low = sfn.lower()
+                    if low.endswith((".bundle", ".ab", ".unity3d", ".assets")):
+                        targets.append(os.path.join(r, sfn))
+    return targets[:_UNITY_MAX_ASSET_FILES]
+
+
+def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_module=None) -> dict:
+    """可选使用 UnityPy 离线直读 TextAsset（JSON/CSV/TXT 文本资产）；未安装时优雅跳过。"""
+    if unitypy_module is None:
+        try:
+            import UnityPy as unitypy_module  # type: ignore
+        except Exception:
+            return {"unitypy_available": False, "text_assets_scanned": 0, "text_asset_items": 0}
+    targets = _collect_unity_asset_targets(root)
+    scanned = 0
+    added = 0
+    for fp in targets:
+        if added >= _UNITY_MAX_ITEMS:
+            break
+        try:
+            env = unitypy_module.load(fp)
+        except Exception:
+            continue
+        rel = os.path.relpath(fp, root).replace("\\", "/")
+        for obj in getattr(env, "objects", ()):
+            if added >= _UNITY_MAX_ITEMS:
+                break
+            t = getattr(obj, "type", None)
+            if getattr(t, "name", "") != "TextAsset":
+                continue
+            try:
+                data = obj.read()
+                name = str(getattr(data, "m_Name", None) or getattr(data, "name", None) or "TextAsset")
+                raw = getattr(data, "m_Script", None)
+                if raw is None:
+                    raw = getattr(data, "script", "")
+                if isinstance(raw, (bytes, bytearray)):
+                    if len(raw) > _UNITY_MAX_TEXT_BYTES:
+                        continue
+                    text = raw.decode("utf-8", errors="ignore")
+                else:
+                    text = str(raw)
+                    if len(text.encode("utf-8", errors="ignore")) > _UNITY_MAX_TEXT_BYTES:
+                        continue
+            except Exception:
+                continue
+            scanned += 1
+            for idx, s in enumerate(_extract_strings_from_text_asset(text), 1):
+                if added >= _UNITY_MAX_ITEMS:
+                    break
+                if s in seen:
+                    continue
+                seen.add(s)
+                ui_items.append({
+                    "id": f"{rel}::{name}:{idx}",
+                    "file": f"{rel}::{name}",
+                    "type": "unity_text_asset",
+                    "text": s,
+                    "dst": "",
+                })
+                added += 1
+    return {"unitypy_available": True, "text_assets_scanned": scanned, "text_asset_items": added}
 
 
 def _esc_xunity(s):
@@ -151,9 +299,12 @@ class UnityAdapter(EngineAdapter):
                             cache[src] = dst
                             imported_existing += 1
 
+        # 3. 可选使用 UnityPy 离线直读 TextAsset（JSON/TXT/CSV 文本资产）
+        ta_info = _extract_unity_text_assets(root, ui_items, seen)
+
         if imported_existing:
             proj.save_cache(cache)
-        save_json(proj.contexts_path, {"engine": "Unity", "total_scenes": 0, "stats": {"ui_text": len(ui_items)}, "scenes": []})
+        save_json(proj.contexts_path, {"engine": "Unity", "total_scenes": 0, "stats": {"ui_text": len(ui_items), "text_asset_items": ta_info["text_asset_items"]}, "scenes": []})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
         save_json(proj.audit_path, {"missed_count": 0, "samples": []})
@@ -163,6 +314,9 @@ class UnityAdapter(EngineAdapter):
             "imported_existing": imported_existing,
             "bepinex_detected": os.path.isdir(os.path.join(root, "BepInEx")),
             "xunity_detected": xunity_detected,
+            "unitypy_available": ta_info["unitypy_available"],
+            "text_assets_scanned": ta_info["text_assets_scanned"],
+            "text_asset_items": ta_info["text_asset_items"],
         }
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, configure_custom_endpoint: bool = True) -> dict:

@@ -91,6 +91,10 @@ class RenPyAdapter(EngineAdapter):
                 res["ui"]["items"].extend(rpyc_res["ui"]["items"])
                 res["ui"]["count"] = len(res["ui"]["items"])
             res["audit"]["rpyc_files"] = rpyc_files
+        rpyc_failed = (rpyc_res.get("audit") or {}).get("failed_files") or []
+        if rpyc_failed:
+            res["audit"]["rpyc_failed"] = rpyc_failed
+            res["audit"]["rpyc_failed_count"] = len(rpyc_failed)
 
         save_json(proj.glossary_path, res["glossary"])
         save_json(proj.contexts_path, res["contexts"])

@@ -1,0 +1,249 @@
+"""Godot 引擎适配器：自动识别 project.godot / .pck，纯 Python 只读提取文本资源。"""
+import csv
+import io
+import os
+import re
+import struct
+
+from adapters.base import EngineAdapter
+from core.common import load_json, save_json
+
+_PCK_MAGIC = b"GDPC"
+_MAX_ENTRY_BYTES = 4 * 1024 * 1024
+_MAX_PCK_ENTRIES = 5000
+_SKIP_DIRS = {".godot", ".import", "__pycache__"}
+_TEXT_EXTS = (".po", ".csv", ".tscn", ".tres", ".gd", ".dtl")
+
+_RE_PO_MSGID = re.compile(r'^\s*msgid\s+"((?:\\.|[^"\\])*)"\s*$')
+_RE_TSCN_PROP = re.compile(
+    r'\b(?:text|dialog_text|tooltip_text|placeholder_text|title)\s*=\s*"((?:\\.|[^"\\])*)"'
+)
+_RE_GD_TR = re.compile(r'\b(?:tr|TranslationServer\.translate)\s*\(\s*(["\'])((?:\\.|(?!\1).)+)\1\s*\)')
+_RE_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
+
+
+def _unescape(s: str) -> str:
+    return s.replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n").replace("\\t", "\t").replace("\\\\", "\\")
+
+
+def _is_meaningful(s: str) -> bool:
+    if not isinstance(s, str):
+        return False
+    t = s.strip()
+    if len(t) < 2 or len(t) > 500:
+        return False
+    if t.startswith(("res://", "user://", "http://", "https://", "#", "/")):
+        return False
+    if _RE_CODE_ID.match(t):
+        return False
+    return not re.fullmatch(r"[\d\s\W_]+", t)
+
+
+def _has_pck_magic(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == _PCK_MAGIC
+    except OSError:
+        return False
+
+
+def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict]]:
+    """只读解析 Godot PCK v1/v2 归档中的文本资源。"""
+    out: list[tuple[str, bytes]] = []
+    failed: list[dict] = []
+    try:
+        with open(pck_path, "rb") as f:
+            if f.read(4) != _PCK_MAGIC:
+                return out, [{"file": os.path.basename(pck_path), "reason": "invalid_magic"}]
+            pack_ver = struct.unpack("<I", f.read(4))[0]
+            _maj, _min, _pat = struct.unpack("<III", f.read(12))
+            if pack_ver >= 2:
+                pack_flags = struct.unpack("<I", f.read(4))[0]
+                file_base = struct.unpack("<Q", f.read(8))[0]
+                if pack_flags & 1:  # PACK_DIR_ENCRYPTED
+                    return out, [{"file": os.path.basename(pck_path), "reason": "encrypted_directory"}]
+            else:
+                file_base = 0
+            f.seek(16 * 4, os.SEEK_CUR)  # reserved[16]
+            file_count = struct.unpack("<I", f.read(4))[0]
+            if file_count > 200000:
+                return out, [{"file": os.path.basename(pck_path), "reason": "invalid_file_count"}]
+
+            meta_entries = []
+            for _ in range(file_count):
+                path_len = struct.unpack("<I", f.read(4))[0]
+                raw_path = f.read(path_len).rstrip(b"\x00").decode("utf-8", errors="replace")
+                offset, size = struct.unpack("<QQ", f.read(16))
+                f.read(16)  # md5
+                eflags = struct.unpack("<I", f.read(4))[0] if pack_ver >= 2 else 0
+                norm_path = raw_path.replace("\\", "/")
+                if norm_path.lower().endswith(_TEXT_EXTS):
+                    if eflags & 1:  # encrypted file
+                        failed.append({"file": norm_path, "reason": "encrypted_entry"})
+                        continue
+                    if size <= _MAX_ENTRY_BYTES:
+                        meta_entries.append((norm_path, file_base + offset, size))
+                        if len(meta_entries) >= _MAX_PCK_ENTRIES:
+                            break
+
+            for norm_path, abs_off, size in meta_entries:
+                f.seek(abs_off)
+                out.append((norm_path, f.read(size)))
+    except Exception as exc:
+        failed.append({"file": os.path.basename(pck_path), "reason": str(exc)[:160]})
+    return out, failed
+
+
+def _extract_text_from_content(rel_path: str, content: str) -> list[tuple[str, str]]:
+    """根据文件扩展名提取 (type, text) 列表。"""
+    low = rel_path.lower()
+    found: list[tuple[str, str]] = []
+    if low.endswith(".po"):
+        for line in content.splitlines():
+            m = _RE_PO_MSGID.match(line)
+            if m:
+                val = _unescape(m.group(1))
+                if _is_meaningful(val):
+                    found.append(("godot_po", val))
+    elif low.endswith(".csv"):
+        reader = csv.reader(io.StringIO(content))
+        for row_idx, row in enumerate(reader):
+            if row_idx == 0 or not row:
+                continue
+            cells = row[1:] if len(row) >= 2 else row
+            for cell in cells:
+                if _is_meaningful(cell):
+                    found.append(("godot_csv", cell.strip()))
+    elif low.endswith((".tscn", ".tres")):
+        for m in _RE_TSCN_PROP.finditer(content):
+            val = _unescape(m.group(1))
+            if _is_meaningful(val):
+                found.append(("godot_scene", val))
+    elif low.endswith(".gd"):
+        for m in _RE_GD_TR.finditer(content):
+            val = _unescape(m.group(2))
+            if _is_meaningful(val):
+                found.append(("godot_gd", val))
+    elif low.endswith(".dtl"):
+        for line in content.splitlines():
+            s = line.strip()
+            if not s or s.startswith(("#", "-", "[", "join ", "leave ", "jump ", "call ", "set ", "if ", "else", "elif")):
+                continue
+            if ":" in s and not s.startswith('"'):
+                _, right = s.split(":", 1)
+                s = right.strip()
+            if _is_meaningful(s):
+                found.append(("godot_dtl", s))
+    return found
+
+
+class GodotAdapter(EngineAdapter):
+    name = "godot"
+    display_name = "Godot Engine"
+    capabilities = {
+        "runtime_translate": False,
+        "live_override": False,
+        "saves_backup": True,
+        "standalone_patch": False,
+        "font_config": False,
+        "tl_export": False,
+    }
+
+    def detect(self, game_dir: str) -> bool:
+        p = os.path.abspath(game_dir)
+        if not os.path.isdir(p):
+            return False
+        if os.path.isfile(os.path.join(p, "project.godot")):
+            return True
+        try:
+            for fn in os.listdir(p):
+                if fn.lower().endswith(".pck"):
+                    full = os.path.join(p, fn)
+                    if os.path.isfile(full) and _has_pck_magic(full):
+                        return True
+        except OSError:
+            return False
+        return False
+
+    def extract(self, proj, game_dir: str) -> dict:
+        root = os.path.abspath(game_dir)
+        ui_items: list[dict] = []
+        seen: set[str] = set()
+        seen_files: set[str] = set()
+        failed: list[dict] = []
+        pck_files = 0
+        pck_entries_read = 0
+
+        def _ingest(rel: str, text: str):
+            for idx, (kind, val) in enumerate(_extract_text_from_content(rel, text), 1):
+                if val in seen:
+                    continue
+                seen.add(val)
+                ui_items.append({
+                    "id": f"{rel}:{idx}",
+                    "file": rel,
+                    "type": kind,
+                    "text": val,
+                    "dst": "",
+                })
+
+        # 1. 先扫散落明文文件（开发态或已解包目录）
+        for r, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+            for fn in sorted(files):
+                if not fn.lower().endswith(_TEXT_EXTS):
+                    continue
+                fp = os.path.join(r, fn)
+                rel = os.path.relpath(fp, root).replace("\\", "/")
+                try:
+                    if os.path.getsize(fp) > _MAX_ENTRY_BYTES:
+                        continue
+                    with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                        content = f.read()
+                    seen_files.add(rel.lower())
+                    _ingest(rel, content)
+                except OSError as exc:
+                    failed.append({"file": rel, "reason": str(exc)[:160]})
+
+        # 2. 再扫根目录 .pck 归档（不覆盖已有散落文件）
+        for fn in sorted(os.listdir(root)):
+            if not fn.lower().endswith(".pck"):
+                continue
+            pck_full = os.path.join(root, fn)
+            if not os.path.isfile(pck_full):
+                continue
+            pck_files += 1
+            entries, pck_failed = _read_pck_entries(pck_full)
+            failed.extend(pck_failed)
+            for rel, raw in entries:
+                norm_rel = rel.removeprefix("res://")
+                if norm_rel.lower() in seen_files:
+                    continue
+                seen_files.add(norm_rel.lower())
+                pck_entries_read += 1
+                _ingest(norm_rel, raw.decode("utf-8-sig", errors="replace"))
+
+        save_json(proj.glossary_path, load_json(proj.glossary_path, []))
+        save_json(proj.contexts_path, {
+            "engine": "Godot",
+            "total_scenes": 0,
+            "stats": {"ui_text": len(ui_items), "pck_files": pck_files, "pck_entries_read": pck_entries_read},
+            "scenes": [],
+        })
+        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
+        save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
+        return {
+            "ui_items": len(ui_items),
+            "pck_files": pck_files,
+            "pck_entries_read": pck_entries_read,
+            "failed_count": len(failed),
+        }
+
+    def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
+        return {"skipped": True, "reason": "Godot 适配器当前专注离线提取，后续支持 override .pck 挂载"}
+
+    def uninstall_hook(self, proj, game_dir: str) -> dict:
+        return {"removed": [], "skipped": True}
+
+    def export_mtool(self, proj, out_path: str = None, template_path: str = None, include_empty: bool = False) -> dict:
+        return {"skipped": True, "total": 0, "translated": 0, "missing": 0}

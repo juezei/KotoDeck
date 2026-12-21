@@ -87,21 +87,32 @@ def _safe_loads_rpa_index(data):
     return _SafeRpaIndexUnpickler(io.BytesIO(data), encoding="latin1").load()
 
 
+def _parse_rpa_header(header: str):
+    """解析 RPA-2.0 / RPA-3.0 / RPA-3.2 归档头，返回 (offset, key) 或 None。"""
+    parts = (header or "").strip().split()
+    if not parts:
+        return None
+    magic = parts[0]
+    try:
+        if magic in ("RPA-3.0", "RPA-3.2") and len(parts) >= 3:
+            return int(parts[1], 16), int(parts[2], 16)
+        if magic == "RPA-2.0" and len(parts) >= 2:
+            return int(parts[1], 16), 0
+    except ValueError:
+        return None
+    return None
+
+
 def read_rpa_archive(rpa_path):
     """读取 .rpa 归档，按需产出 (rel_path, bytes)（仅返回 .rpy 与 .rpyc 文件）。"""
     out = []
     try:
         with open(rpa_path, "rb") as f:
             header = f.readline().decode("ascii", errors="ignore").strip()
-            parts = header.split()
-            if not parts:
+            parsed = _parse_rpa_header(header)
+            if not parsed:
                 return out
-            if parts[0] == "RPA-3.0" and len(parts) >= 3:
-                offset, key = int(parts[1], 16), int(parts[2], 16)
-            elif parts[0] == "RPA-2.0" and len(parts) >= 2:
-                offset, key = int(parts[1], 16), 0
-            else:
-                return out
+            offset, key = parsed
             f.seek(offset)
             index = _safe_loads_rpa_index(zlib.decompress(f.read()))
             if not isinstance(index, dict):
@@ -235,7 +246,12 @@ def _walk_ast(stmts, rel_path, state):
                     if is_meaningful(txt):
                         state["ui"].append({"id": f"{rel_path}:{ln}:py", "file": rel_path, "type": "ui", "text": txt})
                         state["stats"]["ui"] += 1
-        elif short == "Define":
+        elif short == "TranslateString":
+            old_txt = getattr(node, "old", "")
+            if isinstance(old_txt, str) and is_meaningful(old_txt):
+                state["ui"].append({"id": f"{rel_path}:{ln}:ts", "file": rel_path, "type": "ui_ts", "text": old_txt})
+                state["stats"]["ui"] += 1
+        elif short in ("Define", "Default"):
             varname = getattr(node, "varname", "")
             code = getattr(node, "code", None)
             src = getattr(code, "source", "") if isinstance(code, _DummyNode) else ""
@@ -259,6 +275,17 @@ def _walk_ast(stmts, rel_path, state):
                         if is_meaningful(txt):
                             state["ui"].append({"id": f"{rel_path}:{ln}:sl", "file": rel_path, "type": "ui", "text": txt})
                             state["stats"]["ui"] += 1
+            for kw_item in getattr(node, "keyword", None) or []:
+                if not isinstance(kw_item, (tuple, list)) or len(kw_item) < 2:
+                    continue
+                kname, expr = str(kw_item[0] or "").lower(), kw_item[1]
+                if kname in ("tooltip", "prompt", "caption", "text", "alt") and isinstance(expr, str):
+                    m = re.match(r'^\s*(?:_\(\s*)?([\'"])((?:\\.|(?!\1).)*)\1\s*\)?\s*$', expr)
+                    if m:
+                        txt = unescape_renpy(m.group(2))
+                        if is_meaningful(txt):
+                            state["ui"].append({"id": f"{rel_path}:{ln}:sl_{kname}", "file": rel_path, "type": "ui", "text": txt})
+                            state["stats"]["ui"] += 1
             for attr in ("children", "block"):
                 sub = getattr(node, attr, None)
                 if isinstance(sub, list):
@@ -280,6 +307,7 @@ def extract_from_rpyc_and_rpa(game_dir, existing_glossary=None, skip_stems=None)
     rpyc_blobs = {}  # rel_path -> bytes
 
     # 1. 先扫磁盘上的 .rpyc
+    failed_files = []
     for root, dirs, files in os.walk(game_dir):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         for fn in sorted(files):
@@ -291,16 +319,23 @@ def extract_from_rpyc_and_rpa(game_dir, existing_glossary=None, skip_stems=None)
                 if rel[:-5].lower() in skip_stems:
                     continue
                 try:
-                    rpyc_blobs[rel] = open(full, "rb").read()
-                except OSError:
-                    pass
+                    with open(full, "rb") as _rf:
+                        rpyc_blobs[rel] = _rf.read()
+                except OSError as exc:
+                    failed_files.append({"file": rel, "stage": "read", "reason": str(exc)[:160]})
 
     # 2. 再扫 .rpa 归档中的 .rpyc（不覆盖磁盘已有）
     for root, dirs, files in os.walk(game_dir):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         for fn in sorted(files):
             if fn.lower().endswith(".rpa"):
-                for rel, raw in read_rpa_archive(os.path.join(root, fn)):
+                rpa_full = os.path.join(root, fn)
+                rpa_rel = os.path.relpath(rpa_full, game_dir).replace("\\", "/")
+                members = read_rpa_archive(rpa_full)
+                if not members:
+                    failed_files.append({"file": rpa_rel, "stage": "rpa_read", "reason": "empty_or_unsupported_archive"})
+                    continue
+                for rel, raw in members:
                     if rel.lower().endswith(".rpyc") and rel not in rpyc_blobs and rel[:-5].lower() not in skip_stems:
                         rpyc_blobs[rel] = raw
 
@@ -326,6 +361,8 @@ def extract_from_rpyc_and_rpa(game_dir, existing_glossary=None, skip_stems=None)
                     for sub in getattr(node, "block", None) or []:
                         if isinstance(sub, _DummyNode) and getattr(sub, "_renpy_type", "").endswith(".Define"):
                             _walk_ast([sub], rel, state)
+        else:
+            failed_files.append({"file": rel, "stage": "unpickle", "reason": "empty_or_unreadable_rpyc"})
 
     # 第二遍：提取剧情对话、选项与 UI
     for rel, stmts in parsed_files:
@@ -354,7 +391,7 @@ def extract_from_rpyc_and_rpa(game_dir, existing_glossary=None, skip_stems=None)
         "glossary": glossary,
         "contexts": {"total_scenes": len(scenes), "stats": dict(state["stats"]), "scenes": scenes},
         "ui": {"count": len(state["ui"]), "items": state["ui"]},
-        "audit": {"missed_count": 0, "missed": [], "source": "rpyc_rpa"},
+        "audit": {"missed_count": len(failed_files), "missed": failed_files, "failed_files": failed_files, "source": "rpyc_rpa"},
         "rpyc_files": len(parsed_files),
     }
 
@@ -368,15 +405,10 @@ def list_rpa_images(rpa_path):
     try:
         with open(rpa_path, "rb") as f:
             header = f.readline().decode("ascii", errors="ignore").strip()
-            parts = header.split()
-            if not parts:
+            parsed = _parse_rpa_header(header)
+            if not parsed:
                 return out
-            if parts[0] == "RPA-3.0" and len(parts) >= 3:
-                offset = int(parts[1], 16)
-            elif parts[0] == "RPA-2.0" and len(parts) >= 2:
-                offset = int(parts[1], 16)
-            else:
-                return out
+            offset, _ = parsed
             f.seek(offset)
             index = _safe_loads_rpa_index(zlib.decompress(f.read()))
             if not isinstance(index, dict):
@@ -396,15 +428,10 @@ def read_rpa_member(rpa_path, target_rel):
     try:
         with open(rpa_path, "rb") as f:
             header = f.readline().decode("ascii", errors="ignore").strip()
-            parts = header.split()
-            if not parts:
+            parsed = _parse_rpa_header(header)
+            if not parsed:
                 return None
-            if parts[0] == "RPA-3.0" and len(parts) >= 3:
-                offset, key = int(parts[1], 16), int(parts[2], 16)
-            elif parts[0] == "RPA-2.0" and len(parts) >= 2:
-                offset, key = int(parts[1], 16), 0
-            else:
-                return None
+            offset, key = parsed
             f.seek(offset)
             index = _safe_loads_rpa_index(zlib.decompress(f.read()))
             if not isinstance(index, dict):

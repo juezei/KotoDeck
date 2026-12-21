@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-21 · 离线抓取增强与新引擎适配器扩展（Godot / RPG Maker RGSS / Wolf RPG）
+- 增强现有四引擎离线提取：`adapters/rpgmaker/adapter.py` 新增 `js/plugins.js` 参数提取与 MV `code 356` 指令；`adapters/tyrano/adapter.py` 新增 `tyrano/lang(s).js` 提取；`adapters/renpy/rpyc_reader.py` 统一支持 `RPA-2.0/3.0/3.2` 头解析、新增 `TranslateString`/`Default`/`SLDisplayable` 关键字参数提取及 `.rpa`/`.rpyc` 失败审计透传（修复未关闭句柄）；`adapters/unity/adapter.py` 接入可选 `UnityPy`（已安装 `1.25.4`）离线直读 `TextAsset`（无依赖时优雅降级）。
+- 新增三个纯 Python 零新依赖离线提取适配器并注册进 `adapters/__init__.py`：`adapters/godot/adapter.py`（PCK v1/v2 只读解包 + `.po/.csv/.tscn/.tres/.gd/.dtl` 提取）、`adapters/rpgmaker_rgss/`（轻量 Ruby Marshal v4.8 只读解析器 + 未加密 `.rvdata2/.rvdata/.rxdata` 提取，加密 `.rgss*` 归档记入 `audit.json`）、`adapters/wolf/`（`ManualTransFile*.json` 词库桥接 + 解包明文 `Data/*.txt|json` 提取，加密 `.wolf` 记入 `audit.json`）；均关闭未验证的运行期挂载能力。
+- 新增 `tests/test_offline_extract_upgrades.py`、`tests/test_adapter_godot.py`、`tests/test_adapter_rpgmaker_rgss.py`、`tests/test_adapter_wolf.py`；适配器与旗舰流程单测、`ruff --select E9,F63,F7,F82` 与 `check_architecture.py`（142 文件）均通过。下一步：本地终端执行一次 `.\scripts\check.ps1` 全量校验，按需决定 `UnityPy` 是否纳入 Sidecar 打包或进行实机验证。
+
 ### 2026-12-21 · 批量入库与多源刮削链路全面优化
 - **HTTP 连接池、按域名限流与多源熔断**：新增 `core/library/http_client.py`（`SourceCircuitBreaker`、`host_concurrency_slot`、`pooled_direct_request`、`urlopen_read_with_retry`、`run_source_tasks`）并统一接入 `metadata_scraper.py` 与 `extra_scrapers.py`，直连复用 Keep-Alive 连接（空闲断连无感重连回填，代理或单测 mock 自动回退 `urllib`），全源按域名限制并发防 TLS 握手风暴，连续失败 5 次短时熔断 25 秒（DLsite 地理封锁维持 300 秒）；`import_hygiene.py` 封面宽高比上限收紧至 `2.5` 拦截超宽网站横幅。
 - **两级分层短路刮削**：`search_metadata(..., target_meta=..., tiered=True)` 先并发查第一梯队（本地库 / Steam / 月幕 / Bangumi / 有 RJ 号时的 DLsite），已命中带真实中文名与封面的同作品时立即短路，不再请求 VNDB/Booth/itch.io 等第二梯队慢源。

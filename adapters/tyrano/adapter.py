@@ -43,6 +43,35 @@ def _meaningful(s):
     return bool(plain) and not re.fullmatch(r"[\d\s\W_]+", plain)
 
 
+RE_LANGS_ENTRY = re.compile(r'["\']([A-Za-z0-9_.\-]+)["\']\s*:\s*(["\'])((?:\\.|(?!\2).)+)\2')
+
+
+def _extract_tyrano_langs_js(root: str, ui_items: list) -> int:
+    """提取 tyrano/lang.js 或 tyrano/langs.js 中的系统界面文本。"""
+    added = 0
+    for fn in ("lang.js", "langs.js"):
+        p = os.path.join(root, "tyrano", fn)
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
+                raw = f.read()
+        except OSError:
+            continue
+        for idx, m in enumerate(RE_LANGS_ENTRY.finditer(raw), 1):
+            key, val = m.group(1), m.group(3).replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
+            if _meaningful(val):
+                ui_items.append({
+                    "id": f"tyrano/{fn}:{key}:{idx}",
+                    "file": f"tyrano/{fn}",
+                    "type": "tyrano_lang",
+                    "text": val,
+                    "dst": "",
+                })
+                added += 1
+    return added
+
+
 class TyranoAdapter(EngineAdapter):
     name = "tyrano"
     display_name = "TyranoScript"
@@ -212,12 +241,13 @@ class TyranoAdapter(EngineAdapter):
             for rel, content in iter_asar_tyrano_ks(game_dir):
                 self._parse_ks_lines(content.splitlines(), rel, old_g, chars, scenes)
 
+        lang_items_count = _extract_tyrano_langs_js(root, ui_items)
         glossary = list(chars.values())
         save_json(proj.glossary_path, glossary)
-        save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items)}, "scenes": scenes})
+        save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": 0, "samples": []})
-        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items)}
+        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items), "lang_items": lang_items_count}
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         root = resolve_tyrano_root(game_dir)
