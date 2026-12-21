@@ -314,13 +314,7 @@ def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
                     if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
                         return
                     from core.library.batch_scrape import auto_apply_best_online_match
-                    from core.library.title_translator import resolve_chinese_titles
-                    from server.settings_store import load_settings
                     auto_apply_best_online_match(proj)
-                    if not is_real_chinese_title(proj.meta.get("title_zh") or ""):
-                        st = load_settings()
-                        if st.get("auto_translate_titles", True):
-                            resolve_chinese_titles([proj], settings_cfg=st, force=False, use_online_db=False)
                 except Exception as exc:
                     _LOG.warning("后台补齐封面/译名失败 (%s): %s", proj.id, exc)
 

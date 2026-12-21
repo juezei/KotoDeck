@@ -158,7 +158,9 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         tdir = os.path.join(rpgm_dir, "www", "img", "titles1")
         os.makedirs(tdir, exist_ok=True)
         enc_blob = RPGM_ENC_MAGIC + b"\x00" * 8 + b"\xff" * 16 + b"REST_OF_PNG_DATA" * 80
-        with open(os.path.join(tdir, "Castle.rpgmvp"), "wb") as f:
+        with open(os.path.join(tdir, "Book.rpgmvp"), "wb") as f:
+            f.write(RPGM_ENC_MAGIC + b"\x00" * 8 + b"\xff" * 16 + b"STOCK_BOOK_IMG" * 80)
+        with open(os.path.join(tdir, "HeroTitle.rpgmvp"), "wb") as f:
             f.write(enc_blob)
 
         p_rpgm = Project("rpgm_enc_cov")

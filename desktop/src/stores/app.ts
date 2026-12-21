@@ -68,7 +68,7 @@ export const useAppStore = defineStore('app', () => {
   const connecting = ref(false)
   const loadingProjects = ref(false)
   const updateInfo = ref<UpdateCheckResult | null>(null)
-  const autoTranslateTitles = ref(true)
+  const autoTranslateTitles = ref(false)
   const batchImporting = ref(false)
   let autoTranslating = false
   const autoTranslatedIds = new Set<string>()
@@ -251,13 +251,13 @@ export const useAppStore = defineStore('app', () => {
   }
 
   async function autoResolveMissingTitles() {
-    if (!autoTranslateTitles.value || autoTranslating || batchImporting.value) return
+    if (autoTranslating || batchImporting.value) return
     const missingIds = projects.value
       .filter((p) => {
         if (autoTranslatedIds.has(p.id)) return false
-        const needZh = !hasRealChineseTitle(p.title_zh)
         const needCover = !(p.cover || p.has_cover) || Boolean(p.cover_is_icon)
-        return needZh || needCover
+        const needZh = !hasRealChineseTitle(p.title_zh)
+        return needCover || needZh
       })
       .map((p) => p.id)
     if (missingIds.length === 0) return

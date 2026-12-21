@@ -255,7 +255,7 @@ onBeforeUnmount(() => {
               中文游戏名智能补全（当前缺中文名 {{ missingZhCount }} 款）
             </div>
             <div class="text-[11px] text-zinc-500 dark:text-zinc-400">
-              优先匹配内置配置与 Steam/DLsite/Bangumi 玩家公认译名，冷门生肉自动调用 AI 译为中文，原名保留在副标题
+              仅匹配内置公认译名与 Steam/DLsite/Bangumi/月幕权威中文名与封面，未命中则保留原名不做机翻
             </div>
           </div>
           <button

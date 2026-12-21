@@ -106,9 +106,10 @@ def resolve_chinese_titles(
     *,
     force: bool = False,
     use_online_db: bool = True,
+    allow_machine_translate: bool = False,
     timeout: float = 5.0,
 ) -> dict:
-    """为一组项目并发补全真实中文显示标题与缺失/图标封面（保留 original_title 不变）。"""
+    """为一组项目并发补全权威中文显示标题与缺失/图标封面（默认不做机翻，未命中权威库则保留原名）。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from core.library.batch_scrape import compute_safe_meta_patch
     from core.library.extra_scrapers import decircle_censored_jp, lookup_known_chinese_title
@@ -235,46 +236,46 @@ def resolve_chinese_titles(
                 if fut.result():
                     covers_updated += 1
 
-    # 3. L3: 大模型（优先社区公认译名）
-    ai_map: dict[str, str] = {}
-    if pending_ai and _has_usable_llm(settings_cfg):
-        try:
-            ai_map = _llm_translate_titles_batch([info for _, info in pending_ai], settings_cfg or {})
-        except Exception:
-            ai_map = {}
-
-    # 4. L4: 写入 LLM 结果，未命中的并发降级使用免 Key 在线翻译兜底
+    # 3. L3/L4 机翻回退默认关闭：仅当调用方显式传 allow_machine_translate=True 时才启用
     failed = 0
-    gt_queue: list[tuple[object, dict]] = []
-    for proj, info in pending_ai:
-        zh = ai_map.get(proj.id, "")
-        if is_real_chinese_title(zh):
-            proj.save_meta(title_zh=zh)
-            catalog.record_from_project(proj)
-            updated_items.append({"project_id": proj.id, "title_zh": zh, "source": "llm"})
-        else:
-            gt_queue.append((proj, info))
+    if allow_machine_translate and pending_ai:
+        ai_map: dict[str, str] = {}
+        if _has_usable_llm(settings_cfg):
+            try:
+                ai_map = _llm_translate_titles_batch([info for _, info in pending_ai], settings_cfg or {})
+            except Exception:
+                ai_map = {}
 
-    def _run_gt(item: tuple[object, dict]):
-        proj, info = item
-        try:
-            gt_input = decircle_censored_jp(info["raw_title"])
-            gt = _clean_translated_title(google_translate(gt_input, target="zh-CN", timeout=8))
-            if is_real_chinese_title(gt):
-                return proj, gt
-        except Exception:
-            pass
-        return proj, ""
+        gt_queue: list[tuple[object, dict]] = []
+        for proj, info in pending_ai:
+            zh = ai_map.get(proj.id, "")
+            if is_real_chinese_title(zh):
+                proj.save_meta(title_zh=zh)
+                catalog.record_from_project(proj)
+                updated_items.append({"project_id": proj.id, "title_zh": zh, "source": "llm"})
+            else:
+                gt_queue.append((proj, info))
 
-    if gt_queue:
-        with ThreadPoolExecutor(max_workers=min(6, len(gt_queue))) as pool:
-            for fut in as_completed([pool.submit(_run_gt, it) for it in gt_queue]):
-                proj, gt = fut.result()
+        def _run_gt(item: tuple[object, dict]):
+            proj, info = item
+            try:
+                gt_input = decircle_censored_jp(info["raw_title"])
+                gt = _clean_translated_title(google_translate(gt_input, target="zh-CN", timeout=8))
                 if is_real_chinese_title(gt):
-                    proj.save_meta(title_zh=gt)
-                    updated_items.append({"project_id": proj.id, "title_zh": gt, "source": "google_fallback"})
-                else:
-                    failed += 1
+                    return proj, gt
+            except Exception:
+                pass
+            return proj, ""
+
+        if gt_queue:
+            with ThreadPoolExecutor(max_workers=min(6, len(gt_queue))) as pool:
+                for fut in as_completed([pool.submit(_run_gt, it) for it in gt_queue]):
+                    proj, gt = fut.result()
+                    if is_real_chinese_title(gt):
+                        proj.save_meta(title_zh=gt)
+                        updated_items.append({"project_id": proj.id, "title_zh": gt, "source": "google_fallback"})
+                    else:
+                        failed += 1
 
     return {
         "total": len(projects),

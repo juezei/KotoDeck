@@ -131,7 +131,7 @@ def load_settings(settings_path: str = None) -> dict:
             if s.get("title_display_mode") in ("zh_primary", "zh_only", "orig_primary", "orig_only")
             else "zh_primary"
         ),
-        "auto_translate_titles": bool(s.get("auto_translate_titles", True)),
+        "auto_translate_titles": bool(s.get("auto_translate_titles", False)),
         "update_manifest_url": s.get("update_manifest_url") or "",
         "update_channel": s.get("update_channel") or "stable",
         "auto_check_update": bool(s.get("auto_check_update", True)),
