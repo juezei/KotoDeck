@@ -105,6 +105,25 @@ fn show_main_window_ready(app: AppHandle) {
     show_main_window(&app);
 }
 
+#[tauri::command]
+fn window_minimize(window: WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: WebviewWindow) -> Result<(), String> {
+    if window.is_maximized().unwrap_or(false) {
+        window.unmaximize().map_err(|e| e.to_string())
+    } else {
+        window.maximize().map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn window_close(window: WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -124,6 +143,9 @@ pub fn run() {
             hide_overlay,
             register_ocr_hotkey,
             show_main_window_ready,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
         ])
         .setup(|app| {
             // 1. Release 模式自动拉起打包好的 Python Sidecar；

@@ -74,6 +74,16 @@ test('AppShell 采用单层 48px 顶栏主导航，无常驻左侧边栏，并�
   await wrapper.get('[aria-label="全局命令面板"] input').trigger('keydown', { key: 'Escape' })
   await flushPromises()
   expect(wrapper.find('[aria-label="全局命令面板"]').exists()).toBe(false)
+
+  // 顶栏空白拖拽区交由 Tauri data-tauri-drag-region 原生接管，不叠加冲突的 dblclick 切换最大化监听
+  ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke: vi.fn() }
+  try {
+    const invokeSpy = (window as unknown as { __TAURI_INTERNALS__: { invoke: ReturnType<typeof vi.fn> } }).__TAURI_INTERNALS__.invoke
+    await wrapper.get('header div[data-tauri-drag-region]').trigger('dblclick')
+    expect(invokeSpy).not.toHaveBeenCalled()
+  } finally {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  }
   wrapper.unmount()
 })
 

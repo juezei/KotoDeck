@@ -30,3 +30,6 @@ desktop/src-tauri/gen/
 desktop/src-tauri/binaries/*.exe
 desktop/src-tauri/binaries/_internal/
 kotodeck-server.spec
+
+# 本地实机封面/译名验收对照快照（含版权游戏封面，不入库）
+封面名字对照/

@@ -74,13 +74,16 @@ function handleTogglePrivacy() {
 async function handleWinAction(action: 'minimize' | 'maximize' | 'close') {
   if (!isDesktopApp) return
   try {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    const win = getCurrentWindow()
-    if (action === 'minimize') await win.minimize()
-    else if (action === 'maximize') await win.toggleMaximize()
-    else await win.close()
-  } catch {
-    // ignore window control errors outside tauri
+    const { invoke } = await import('@tauri-apps/api/core')
+    const cmd =
+      action === 'minimize'
+        ? 'window_minimize'
+        : action === 'maximize'
+          ? 'window_toggle_maximize'
+          : 'window_close'
+    await invoke(cmd)
+  } catch (err) {
+    toast.error(err instanceof Error ? `窗口操作失败：${err.message}` : `窗口操作失败：${String(err)}`)
   }
 }
 
@@ -177,7 +180,6 @@ onBeforeUnmount(() => {
       <div
         data-tauri-drag-region
         class="h-full min-w-4 flex-1"
-        @dblclick="handleWinAction('maximize')"
       />
 
       <!-- 右侧全局工具区 -->
