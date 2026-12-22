@@ -24,27 +24,48 @@ def _normalize_progress(ev) -> dict:
 
     out = dict(ev)
     if "percent" in out and isinstance(out["percent"], (int, float)):
-        pct = float(out["percent"])
-        out["percent"] = max(0, min(100, int(round(pct * 100 if 0 < pct <= 1 else pct))))
+        raw_p = out["percent"]
+        pct = float(raw_p)
+        if isinstance(raw_p, float) and 0 < pct < 1:
+            pct *= 100
+        out["percent"] = max(0, min(100, int(round(pct))))
         return out
 
     pct = 0
     total_items = out.get("total_items")
     translated = out.get("translated")
+    failed = out.get("failed")
     total_jobs = out.get("total_jobs")
     done_jobs = out.get("done_jobs")
     total = out.get("total")
     done = out.get("done")
-    if isinstance(total_jobs, (int, float)) and total_jobs > 0 and isinstance(done_jobs, (int, float)):
+    if isinstance(total_items, (int, float)) and total_items > 0 and isinstance(translated, (int, float)):
+        processed = float(translated) + (float(failed) if isinstance(failed, (int, float)) else 0.0)
+        if processed >= total_items:
+            pct = 100
+        else:
+            pct = min(99, int(round(processed / total_items * 100)))
+    elif isinstance(total_jobs, (int, float)) and total_jobs > 0 and isinstance(done_jobs, (int, float)):
         pct = int(round(done_jobs / total_jobs * 100))
-    elif isinstance(total_items, (int, float)) and total_items > 0 and isinstance(translated, (int, float)):
-        pct = int(round(translated / total_items * 100))
     elif isinstance(total, (int, float)) and total > 0 and isinstance(done, (int, float)):
         pct = int(round(done / total * 100))
     elif out.get("phase") == "done":
         pct = 100
     out["percent"] = max(0, min(100, pct))
     return out
+
+
+def _is_paused_by_budget(res) -> bool:
+    if not isinstance(res, dict):
+        return False
+    if res.get("paused_by_budget"):
+        return True
+    stages = res.get("stages")
+    if isinstance(stages, dict):
+        tr = stages.get("translate")
+        if isinstance(tr, dict) and tr.get("paused_by_budget"):
+            return True
+    return False
 
 
 def _public_task_view(t: dict) -> dict:
@@ -112,11 +133,14 @@ def start_bg_task(
                     TASKS[tid]["progress"] = norm
         try:
             res = fn(_cb, stop_ev)
-            final_status = "cancelled" if stop_ev.is_set() else "done"
+            paused_budget = _is_paused_by_budget(res)
+            final_status = "cancelled" if (stop_ev.is_set() and not paused_budget) else "done"
             with TASKS_LOCK:
                 if tid in TASKS:
                     prog = dict(TASKS[tid].get("progress") or {})
-                    if final_status == "done":
+                    if paused_budget:
+                        prog["phase"] = "paused_budget"
+                    elif final_status == "done":
                         prog["percent"] = 100
                         prog.setdefault("phase", "done")
                     else:

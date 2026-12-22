@@ -45,6 +45,7 @@ const budgetLimitCny = ref(0)
 const stylePreset = ref('default')
 const showPreserveNames = ref(false)
 const activeTask = ref<TaskItem | null>(null)
+const taskBaseTranslated = ref(0)
 const logs = ref<string[]>([])
 const unityEnv = ref<UnityEnvInfo | null>(null)
 let unsub: (() => void) | null = null
@@ -52,10 +53,22 @@ let unsub: (() => void) | null = null
 const activeReport = computed(() => buildTaskCompletionReport(activeTask.value))
 
 const totalLines = computed(() => getProjectTotalLines(props.project))
-const translatedLines = computed(() => getProjectTranslatedLines(props.project))
+const translatedLines = computed(() => {
+  const base = getProjectTranslatedLines(props.project)
+  const t = activeTask.value
+  if (t?.status === 'running' && t.progress && typeof t.progress === 'object') {
+    const inc = typeof t.progress.translated === 'number' ? t.progress.translated : 0
+    if (inc > 0) {
+      const live = Math.max(base, taskBaseTranslated.value + inc)
+      return totalLines.value > 0 ? Math.min(totalLines.value, live) : live
+    }
+  }
+  return base
+})
 const progressPct = computed(() => {
   if (!totalLines.value) return 0
-  return Math.min(100, Math.round((translatedLines.value / totalLines.value) * 100))
+  if (translatedLines.value >= totalLines.value) return 100
+  return Math.min(99, Math.round((translatedLines.value / totalLines.value) * 100))
 })
 
 function appendLog(msg: string) {
@@ -66,6 +79,7 @@ function appendLog(msg: string) {
 
 function watchTask(taskId: string, label: string) {
   unsub?.()
+  taskBaseTranslated.value = getProjectTranslatedLines(props.project)
   appendLog(`启动任务：${label} (${taskId.slice(0, 8)})`)
   unsub = subscribeTaskStream(
     taskId,

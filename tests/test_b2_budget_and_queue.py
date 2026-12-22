@@ -213,3 +213,38 @@ class B2BudgetAndQueueTests(unittest.TestCase):
                 time.sleep(0.05)
             self.assertEqual(store2.get(item["id"])["status"], "done")
             self.assertEqual(self.proj.get_cached("再開後の文"), "重启续传完成")
+
+    def test_progress_percent_prefers_items_over_jobs_and_budget_pause_not_100(self):
+        """回归问题 55：预算暂停/取消时 done_jobs==total_jobs 不得导致 percent 跳至 100%。"""
+        from server.tasks import _normalize_progress, get_task, start_bg_task
+
+        norm = _normalize_progress({
+            "phase": "running",
+            "total_jobs": 1000,
+            "done_jobs": 1000,
+            "total_items": 58870,
+            "translated": 149,
+            "failed": 0,
+        })
+        self.assertEqual(norm["percent"], 0)
+
+        # 整数 percent=1 表示 1%，不得误乘 100 变成 100%
+        self.assertEqual(_normalize_progress({"percent": 1})["percent"], 1)
+
+        # 预算暂停结束的任务保留真实条目百分比，不强置为 100%
+        def _fake_budget_paused(cb, stop_ev):
+            cb({"phase": "running", "total_jobs": 500, "done_jobs": 500, "total_items": 58870, "translated": 149, "failed": 0})
+            stop_ev.set()
+            return {"translated": 149, "total_items": 58870, "paused_by_budget": True}
+
+        tid = start_bg_task(_fake_budget_paused, task_type="translate", project_id=self.proj.id, title="预算测试")
+        for _ in range(40):
+            t = get_task(tid)
+            if t and t["status"] != "running":
+                break
+            time.sleep(0.02)
+        t = get_task(tid)
+        self.assertEqual(t["status"], "done")
+        self.assertEqual(t["progress"]["phase"], "paused_budget")
+        self.assertLess(t["progress"]["percent"], 5)
+

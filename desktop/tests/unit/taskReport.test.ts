@@ -172,3 +172,26 @@ test('TabPipeline 与 TasksView 一致展示复用/新增/失败/跳过/挂载�
   expect(mocks.startRetranslate).toHaveBeenCalledTimes(2)
   wTasks.unmount()
 })
+
+test('getTaskPercent 在预算暂停或 149/58870 未完成时按条目数计算，不错误显示 100%', async () => {
+  const { getTaskPercent } = await import('@/api/projects')
+  const pausedTask: TaskItem = {
+    id: 't_budget_55',
+    type: 'translate',
+    project_id: 'p1',
+    status: 'done',
+    progress: { phase: 'paused_budget', percent: 0, total_jobs: 500, done_jobs: 500, total_items: 58870, translated: 149, failed: 0 },
+    result: { translated: 149, total_items: 58870, paused_by_budget: true },
+  }
+  expect(getTaskPercent(pausedTask)).toBe(0)
+
+  const cancelledTask: TaskItem = {
+    id: 't_cancel_55',
+    type: 'translate',
+    project_id: 'p1',
+    status: 'cancelled',
+    progress: { phase: 'cancelled', percent: 100, total_jobs: 500, done_jobs: 500, total_items: 58870, translated: 149, failed: 0 },
+  }
+  expect(getTaskPercent(cancelledTask)).toBe(0)
+})
+

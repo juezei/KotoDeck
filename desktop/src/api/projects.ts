@@ -144,22 +144,29 @@ export function getTaskFailureSummary(t?: TaskItem | null): string {
 
 export function getTaskPercent(t?: TaskItem | null): number {
   if (!t) return 0
-  if (t.status === 'done') return 100
+  const res = (t.result ?? {}) as Record<string, unknown>
+  const stages = res.stages as Record<string, unknown> | undefined
+  const trStage = stages?.translate as Record<string, unknown> | undefined
+  const pausedBudget = Boolean(res.paused_by_budget || trStage?.paused_by_budget)
   const p = t.progress
-  if (typeof p === 'number') {
-    const v = p > 1 ? p : p * 100
-    return Math.min(100, Math.max(0, Math.round(v)))
-  }
   if (p && typeof p === 'object') {
+    if (typeof p.total_items === 'number' && p.total_items > 0 && typeof p.translated === 'number') {
+      const done = p.translated + (typeof p.failed === 'number' ? p.failed : 0)
+      if (done >= p.total_items) return 100
+      return Math.min(99, Math.max(0, Math.round((done / p.total_items) * 100)))
+    }
     if (typeof p.percent === 'number') {
+      if (t.status === 'done' && !pausedBudget) return 100
       return Math.min(100, Math.max(0, Math.round(p.percent)))
     }
     if (typeof p.total_jobs === 'number' && p.total_jobs > 0 && typeof p.done_jobs === 'number') {
       return Math.min(100, Math.max(0, Math.round((p.done_jobs / p.total_jobs) * 100)))
     }
-    if (typeof p.total_items === 'number' && p.total_items > 0 && typeof p.translated === 'number') {
-      return Math.min(100, Math.max(0, Math.round((p.translated / p.total_items) * 100)))
-    }
+  }
+  if (t.status === 'done' && !pausedBudget) return 100
+  if (typeof p === 'number') {
+    const v = p > 1 ? p : p * 100
+    return Math.min(100, Math.max(0, Math.round(v)))
   }
   return 0
 }

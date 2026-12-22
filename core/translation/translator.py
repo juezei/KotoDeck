@@ -339,15 +339,15 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     try:
         futs = {pool.submit(tr.run, j): j for j in jobs}
         for fut in as_completed(futs):
-            done += 1
             job = futs[fut]
+            stopped_before = tr.stop.is_set()
             try:
                 fut.result()
             except NonRetryableHTTP:
                 tr.stop.set()
                 raise
             except Exception as exc:
-                label = job.get("label") or job.get("id") or f"job#{done}"
+                label = job.get("label") or job.get("id") or f"job#{done + 1}"
                 _LOGGER.exception("Translation worker failed for %s: %s", label, exc)
                 worker_errors.append({
                     "job": str(label),
@@ -357,8 +357,11 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
                     txt = it.get("text") if isinstance(it, dict) else None
                     if isinstance(txt, str) and txt and txt not in tr.cache:
                         tr.failed.setdefault(txt, f"worker_error: {type(exc).__name__}: {exc}")
-            if progress_cb:
-                progress_cb({"phase": "running", "total_jobs": len(jobs), "total_items": total_items,
+            if not (stopped_before and tr.stop.is_set()):
+                done += 1
+            if progress_cb and not (stopped_before and tr.stop.is_set()):
+                progress_cb({"phase": "paused_budget" if tr.budget.paused else "running",
+                             "total_jobs": len(jobs), "total_items": total_items,
                              "done_jobs": done, "translated": tr.translated, "failed": len(tr.failed),
                              "worker_errors": len(worker_errors),
                              "google_fallback": len(tr.google_used), "usage": dict(tr.usage),

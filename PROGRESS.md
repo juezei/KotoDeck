@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复问题 55：翻译任务进度条百分比误报 100% 与 STEP 3 实时同步
+- **后端进度与预算暂停收口**：`core/translation/translator.py` 在停止信号已置位后不再将短路返回的剩余 futures 计入 `done_jobs` 或刷进度，并在触发预算上限时上报 `phase: "paused_budget"`；`server/tasks.py` 将 `_normalize_progress` 改为优先按 `(translated + failed) / total_items` 计算百分比（未全部完成上限 `99%`），修复整数 `percent=1` 误乘 100 的缺陷，且预算暂停终态不强置 `percent=100`。
+- **前端百分比与 STEP 3 联动**：`desktop/src/api/projects.ts` `getTaskPercent()` 优先按条目数计算并尊重 `paused_by_budget`；`desktop/src/views/workbench/TabPipeline.vue` 运行期间按 `taskBaseTranslated + progress.translated` 实时刷新 STEP 3 已翻句数与百分比，消除与任务进度条不一致。
+- **回归验证**：新增 `tests/test_b2_budget_and_queue.py` 与 `desktop/tests/unit/taskReport.test.ts` 回归单测；`.\scripts\check.ps1`（Ruff、239 文件体积、152 文件架构、全量 Python 单测）、Vitest（18 文件 40/40）与 `vue-tsc` + `vite build` 全绿。下一步：修复问题 54（不支持挂载引擎的开关反馈错乱）。
+
 ### 2026-12-23 · 修复问题 52：局内截屏 OCR 静默空白、选区层取消反馈与伴随窗越界
 - **后端 OCR 链路与日志贯通**：`core/ocr/recognition.py` 保留 WinOCR PowerShell 退出码与单图 `error` 并写入 `logging`；`core/runtime/runtime_translator.py` 将 `source="ocr"` 超时上限放宽至 `60s` 并在全失败时透出 `error`；`core/ocr/screen_ocr.py` 统一输出 `lines[].src`/`text`、规整 Vision 回退 `lines`、通用模式优先走已配置 LLM、透传中文 `warning`，并加固框选遮罩高对比提示条、可点击「取消」按钮与 `bind_all("<Escape>")`。
 - **悬浮窗展示与坐标防越界**：`desktop/src/api/overlay.ts` 与 `desktop/src/OverlayApp.vue` 兼容 `src ?? text` 及 `ocr_text`/`translated` 兜底，持久展示中文 `warning` 并在无译文时给出明确提示；`desktop/src-tauri/src/lib.rs` 默认居中创建 `overlay` 并在每次显示前后按当前/主显示器边界钳制坐标，彻底消除越界出屏。
