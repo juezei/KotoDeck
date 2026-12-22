@@ -41,7 +41,12 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-22；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 修复问题 52：局内截屏 OCR 静默空白、选区层取消反馈与伴随窗越界
+- **后端 OCR 链路与日志贯通**：`core/ocr/recognition.py` 保留 WinOCR PowerShell 退出码与单图 `error` 并写入 `logging`；`core/runtime/runtime_translator.py` 将 `source="ocr"` 超时上限放宽至 `60s` 并在全失败时透出 `error`；`core/ocr/screen_ocr.py` 统一输出 `lines[].src`/`text`、规整 Vision 回退 `lines`、通用模式优先走已配置 LLM、透传中文 `warning`，并加固框选遮罩高对比提示条、可点击「取消」按钮与 `bind_all("<Escape>")`。
+- **悬浮窗展示与坐标防越界**：`desktop/src/api/overlay.ts` 与 `desktop/src/OverlayApp.vue` 兼容 `src ?? text` 及 `ocr_text`/`translated` 兜底，持久展示中文 `warning` 并在无译文时给出明确提示；`desktop/src-tauri/src/lib.rs` 默认居中创建 `overlay` 并在每次显示前后按当前/主显示器边界钳制坐标，彻底消除越界出屏。
+- **回归验证**：新增 `tests/test_d2_live_ocr.py` 与 `desktop/tests/unit/liveOcrOverlay.test.ts` 回归单测；`.\scripts\check.ps1`（Ruff、239 文件体积、152 文件架构与全量 Python 单测）、Vitest（18 文件 39/39）、`vue-tsc` + `vite build` 与 `cargo check --locked` 全绿。下一步：修复问题 55（翻译任务进度条百分比错误）。
 
 ### 2026-12-22 · v0.20.2 真机深测 UI 收口（封面 16:10 铺满、破图兜底与刮削保序）
 - **封面贴合、破图兜底与优先级收口**：`CoverImage.vue`、`LibraryGameCard.vue`、`LibraryToolbar.vue`、`DetailHeroBanner.vue` 将默认横版比例调为 `16:10`、`useContain` 阈值放宽至 `1.42`（`4:3` DLsite 与 `16:9` 封面自动铺满、纯竖版保留氛围留边）并补齐 `@error` 手柄占位兜底；`project.py`/`client.ts`/`dlsite_cover_upgrader.py`/`extra_scrapers.py`/`title_translator.py`/`batch_scrape.py`/`appAutoMetadata.ts` 透出 `cover_source`、打通 `local` 图自动升至高置信权威库封面（7 天冷却 + `manual` 保护），并严禁任何 Bing 搜图覆盖正常本地图。

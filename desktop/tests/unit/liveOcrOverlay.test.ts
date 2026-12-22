@@ -151,3 +151,33 @@ test('OverlayApp 挂载时先注册热键监听，就绪后通过 notifyOverlayR
   expect(w.text()).toContain('我回来了')
   w.unmount()
 })
+
+test('OverlayApp 兼容后端 text 字段并在翻译失败/无译文时展示中文提示而非静默留白', async () => {
+  vi.spyOn(clientApi, 'waitForBackendReady').mockResolvedValue({
+    service: 'KotoDeck API',
+    version: '0.20.2',
+    ok: true,
+    token: 'tok',
+  })
+  vi.spyOn(projectsApi, 'fetchProjects').mockResolvedValue({
+    projects: [{ id: 'g1', name: 'TestGame', engine: 'renpy', game_dir: 'D:\\G1' }],
+  })
+  vi.spyOn(projectsApi, 'fetchRunningGames').mockResolvedValue({ running: [] })
+  mocks.listenOcrTrigger.mockResolvedValue(() => {})
+  mocks.notifyOverlayReady.mockResolvedValue(true)
+  mocks.runScreenOcr.mockResolvedValue({
+    ok: true,
+    engine: 'winocr',
+    lines: [{ text: 'おはよう', dst: '' }],
+    warning: '已识别原文，但翻译失败：模型请求超时',
+  })
+
+  const w = mount(OverlayApp)
+  await flushPromises()
+  await new Promise((r) => setTimeout(r, 140))
+  await flushPromises()
+  expect(w.text()).toContain('おはよう')
+  expect(w.text()).toContain('已识别原文，但翻译失败：模型请求超时')
+  expect(w.text()).toContain('暂无译文')
+  w.unmount()
+})

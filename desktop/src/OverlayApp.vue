@@ -21,7 +21,6 @@ import {
   runScreenOcr,
   showOverlayWindow,
   type LiveRecentItem,
-  type ScreenOcrLine,
 } from '@/api/overlay'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
 import { retranslateSingleLine, saveOverrideEntry } from '@/api/workbench'
@@ -43,8 +42,9 @@ const selectedProjectId = ref('')
 
 // OCR 状态
 const capturing = ref(false)
-const ocrLines = ref<ScreenOcrLine[]>([])
+const ocrLines = ref<Array<{ src: string; dst: string }>>([])
 const ocrEngine = ref('')
+const ocrWarning = ref('')
 const ocrError = ref('')
 
 // 局内实时最近 20 句
@@ -111,8 +111,8 @@ async function handleCaptureOcr() {
   activeTab.value = 'ocr'
   capturing.value = true
   ocrError.value = ''
+  ocrWarning.value = ''
   try {
-    // 截屏前短暂隐藏悬浮窗，避免挡住游戏文字
     await hideOverlayWindow()
     await new Promise((r) => window.setTimeout(r, 120))
     const res = await runScreenOcr(selectedProjectId.value, 'auto', 'erase')
@@ -121,17 +121,23 @@ async function handleCaptureOcr() {
     } else if (res.error) {
       ocrError.value = res.error
     } else {
-      ocrLines.value = res.lines || []
+      const normalized = (res.lines || [])
+        .map((ln) => ({ src: String(ln.src ?? ln.text ?? '').trim(), dst: String(ln.dst ?? '').trim() }))
+        .filter((ln) => ln.src || ln.dst)
+      if (normalized.length === 0 && (res.ocr_text || (res.translated && !res.warning))) {
+        normalized.push({ src: String(res.ocr_text || '').trim(), dst: String(res.translated || '').trim() })
+      }
+      ocrLines.value = normalized
       ocrEngine.value = res.engine || ''
-      if (ocrLines.value.length === 0) {
-        showTip('未识别到有效文本')
+      ocrWarning.value = res.warning || ''
+      if (normalized.length === 0 && !ocrWarning.value) {
+        ocrWarning.value = '未识别到有效文字，请放大框选范围或确认画面清晰度'
       }
     }
   } catch (err) {
     ocrError.value = err instanceof Error ? err.message : '截屏 OCR 失败'
   } finally {
     capturing.value = false
-    // 截屏完成后重新显示悬浮窗（浏览器态下跳过）
     try {
       await showOverlayWindow(false)
     } catch {
@@ -339,46 +345,29 @@ onBeforeUnmount(() => {
           <span>{{ capturing ? '等待框选屏幕区域...' : '框选截屏并翻译（支持全局热键 Alt+Q）' }}</span>
         </button>
 
-        <div v-if="ocrError" class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
-          {{ ocrError }}
-        </div>
+        <div v-if="ocrError" class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{{ ocrError }}</div>
+        <div v-if="ocrWarning" class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">{{ ocrWarning }}</div>
 
         <div v-if="ocrLines.length === 0 && !capturing" class="py-10 text-center text-xs text-zinc-500">
           按下全局热键或点击上方按钮框选游戏画面，<br />识别与译文将显示在这里
         </div>
 
         <div v-else class="space-y-2">
-          <div
-            v-for="(line, idx) in ocrLines"
-            :key="idx"
-            class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-2.5 text-xs"
-          >
-            <p class="break-words text-[11px] text-zinc-400">{{ line.src }}</p>
-            <p class="break-words text-sm leading-relaxed text-zinc-100">{{ line.dst }}</p>
+          <div v-for="(line, idx) in ocrLines" :key="idx" class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-2.5 text-xs">
+            <p v-if="line.src" class="break-words text-[11px] text-zinc-400">{{ line.src }}</p>
+            <p class="break-words text-sm leading-relaxed" :class="line.dst ? 'text-zinc-100' : 'text-amber-300/80 italic'">
+              {{ line.dst || '（暂无译文，请检查上方提示或大模型配置）' }}
+            </p>
             <div class="flex items-center justify-end gap-1.5 pt-1">
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-white/10"
-                @click="copyText(line.dst)"
-              >
-                <Copy class="h-3 w-3" />
-                <span>复制</span>
+              <button v-if="line.dst || line.src" type="button" class="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-white/10" @click="copyText(line.dst || line.src)">
+                <Copy class="h-3 w-3" /><span>复制</span>
               </button>
-              <button
-                v-if="selectedProjectId"
-                type="button"
-                :disabled="busySrc === line.src"
-                class="inline-flex items-center gap-1 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)]/25 disabled:opacity-50"
-                @click="saveToDict(line.src, line.dst)"
-              >
-                <Lock class="h-3 w-3" />
-                <span>写入词库</span>
+              <button v-if="selectedProjectId && line.src && line.dst" type="button" :disabled="busySrc === line.src" class="inline-flex items-center gap-1 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] text-[var(--accent)] hover:bg-[var(--accent)]/25 disabled:opacity-50" @click="saveToDict(line.src, line.dst)">
+                <Lock class="h-3 w-3" /><span>写入词库</span>
               </button>
             </div>
           </div>
-          <p v-if="ocrEngine" class="text-right font-mono text-[10px] text-zinc-500">
-            OCR 引擎：{{ ocrEngine }}
-          </p>
+          <p v-if="ocrEngine" class="text-right font-mono text-[10px] text-zinc-500">OCR 引擎：{{ ocrEngine }}</p>
         </div>
       </div>
 

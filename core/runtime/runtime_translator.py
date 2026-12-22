@@ -1,9 +1,11 @@
 """运行时实时翻译管线：与离线批量翻译解耦，专责低延迟小批量、singleflight、熔断/并发保护与单句重翻。"""
 import json
+import logging
 import sys
 import threading
 import time
 
+_LOG = logging.getLogger(__name__)
 from core.common import detect_source_lang, google_translate, load_json, validate
 from core.llm import call_llm
 from core.rules import apply_post_rules, apply_pre_rules, load_rules
@@ -150,6 +152,7 @@ def translate_runtime_texts(
     new_map = {}
     circuit_open = False
     dropped = 0
+    last_error = ""
     if own_missing:
         acquired = False
         try:
@@ -195,7 +198,8 @@ def translate_runtime_texts(
                             )},
                         ]
                         rt_cfg = dict(cfg)
-                        rt_cfg["timeout"] = min(int(cfg.get("timeout") or 30), 25)
+                        max_timeout = 60 if source == "ocr" else 25
+                        rt_cfg["timeout"] = min(int(cfg.get("timeout") or (45 if source == "ocr" else 30)), max_timeout)
                         from core.translation.prompt_registry import tracked_call
                         raw = tracked_call(proj, rt_cfg, msgs, llm_fn, 'runtime', src_lang)
                         by_id = parse_json_array(raw)
@@ -206,6 +210,8 @@ def translate_runtime_texts(
                                 new_map[src] = dst
                     except Exception as e:
                         llm_failed = True
+                        last_error = str(e)
+                        _LOG.warning("runtime LLM (%s) fallback to google: %s", source, e)
                         sys.stderr.write(f"[NextTrans] runtime LLM fallback to google: {e}\n")
 
                 if cfg.get("google_fallback", True):
@@ -259,6 +265,8 @@ def translate_runtime_texts(
         out["circuit_open"] = True
     if dropped:
         out["dropped"] = dropped
+    if last_error and not new_map:
+        out["error"] = last_error
     return out
 
 

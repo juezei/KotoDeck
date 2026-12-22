@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -10,6 +11,8 @@ import tempfile
 from PIL import Image
 from core.common import load_json
 from core.llm import _http_json, get_llm_adapter
+
+_LOG = logging.getLogger(__name__)
 
 WIN_OCR_PS = r"""
 param([string]$InJson, [string]$OutJson)
@@ -99,7 +102,7 @@ def win_ocr_files(file_paths):
             json.dump([os.path.abspath(p) for p in file_paths], f, ensure_ascii=False)
 
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        subprocess.run(
+        proc = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_path, "-InJson", in_path, "-OutJson", out_path],
             capture_output=True,
             text=True,
@@ -112,10 +115,19 @@ def win_ocr_files(file_paths):
                 raw = [raw]
             for it in raw:
                 if isinstance(it, dict) and it.get("path"):
+                    err_msg = str(it.get("error") or "").strip()
+                    if err_msg:
+                        _LOG.warning("Windows OCR item error (%s): %s", it.get("path"), err_msg)
                     out_map[os.path.abspath(it["path"])] = {
                         "text": it.get("text") or "",
                         "lines": it.get("lines") or [],
+                        "error": err_msg,
                     }
+        elif proc.returncode != 0:
+            err_msg = (proc.stderr or proc.stdout or "").strip() or f"PowerShell 退出码 {proc.returncode}"
+            _LOG.warning("Windows OCR powershell failed (rc=%s): %s", proc.returncode, err_msg)
+            for p in file_paths:
+                out_map[os.path.abspath(p)] = {"text": "", "lines": [], "error": err_msg}
     return out_map
 
 

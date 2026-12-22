@@ -24,6 +24,34 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+fn clamp_overlay_to_monitor(win: &WebviewWindow) {
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let mon_pos = monitor.position();
+    let mon_size = monitor.size();
+    let Ok(win_pos) = win.outer_position() else {
+        return;
+    };
+    let Ok(win_size) = win.outer_size() else {
+        return;
+    };
+    let min_x = mon_pos.x;
+    let min_y = mon_pos.y;
+    let max_x = mon_pos.x + (mon_size.width as i32 - win_size.width as i32).max(0);
+    let max_y = mon_pos.y + (mon_size.height as i32 - win_size.height as i32).max(0);
+    let clamped_x = win_pos.x.clamp(min_x, max_x);
+    let clamped_y = win_pos.y.clamp(min_y, max_y);
+    if clamped_x != win_pos.x || clamped_y != win_pos.y {
+        let _ = win.set_position(tauri::PhysicalPosition::new(clamped_x, clamped_y));
+    }
+}
+
 fn ensure_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(win) = app.get_webview_window("overlay") {
         return Ok(win);
@@ -32,6 +60,7 @@ fn ensure_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .title("KotoDeck 局内悬浮窗")
         .inner_size(440.0, 560.0)
         .min_inner_size(340.0, 360.0)
+        .center()
         .decorations(false)
         .transparent(true)
         .always_on_top(true)
@@ -49,7 +78,9 @@ fn open_overlay_window_unlocked(
 ) -> Result<(), String> {
     let existed = app.get_webview_window("overlay").is_some();
     let win = ensure_overlay_window(app)?;
+    clamp_overlay_to_monitor(&win);
     win.show().map_err(|e| format!("显示局内悬浮窗失败：{}", e))?;
+    clamp_overlay_to_monitor(&win);
     let _ = win.unminimize();
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();

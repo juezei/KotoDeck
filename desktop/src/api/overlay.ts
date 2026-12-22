@@ -3,8 +3,10 @@ import { listen } from '@tauri-apps/api/event'
 import { apiRequest } from './client'
 
 export interface ScreenOcrLine {
-  src: string
+  src?: string
+  text?: string
   dst: string
+  box?: number[]
   bbox?: number[]
   [key: string]: unknown
 }
@@ -13,10 +15,13 @@ export interface ScreenOcrResult {
   ok?: boolean
   cancelled?: boolean
   engine?: string
+  ocr_text?: string
+  translated?: string
   lines?: ScreenOcrLine[]
   full_src?: string
   full_dst?: string
   redrawn_b64?: string
+  warning?: string
   error?: string
   [key: string]: unknown
 }

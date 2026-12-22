@@ -212,3 +212,39 @@ class D2LiveOcrTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(hist["total"], 1)
         self.assertEqual(hist["items"][0]["dst"], "局内精校台词")
+
+    def test_screen_ocr_returns_src_and_warning_on_empty_or_failed_translate(self):
+        """回归问题 52：单次截屏 OCR lines 同时含 src/text，翻译失败与未识出文字均透出明确中文 warning。"""
+        from core.ocr.screen_ocr import ocr_and_translate_image
+
+        raw_img = _make_frame(1)
+        with patch("core.ocr.screen_ocr.win_ocr_bytes", return_value={
+            "text": "おはよう", "lines": [{"text": "おはよう", "box": [0, 0, 40, 20]}], "error": "",
+        }), patch("core.ocr.screen_ocr.translate_runtime_texts", return_value={
+            "translations": {"おはよう": "早上好"}, "newly_translated": 1,
+        }), patch("core.ocr.screen_ocr.render_translated_image", return_value=raw_img):
+            res = ocr_and_translate_image(raw_img, {"engine": "llm", "api_key": "k"}, proj=self.proj)
+        self.assertEqual(res["lines"][0]["src"], "おはよう")
+        self.assertEqual(res["lines"][0]["text"], "おはよう")
+        self.assertEqual(res["lines"][0]["dst"], "早上好")
+        self.assertNotIn("warning", res)
+
+        # 翻译全部失败时仍保留识别原文，并返回明确中文 warning 而非静默留白
+        with patch("core.ocr.screen_ocr.win_ocr_bytes", return_value={
+            "text": "こんばんは", "lines": [{"text": "こんばんは", "box": [0, 0, 40, 20]}], "error": "",
+        }), patch("core.ocr.screen_ocr.translate_runtime_texts", return_value={
+            "translations": {}, "newly_translated": 0, "error": "上游接口超时",
+        }):
+            res_fail = ocr_and_translate_image(raw_img, {"engine": "llm", "api_key": "k"}, proj=self.proj)
+        self.assertEqual(res_fail["lines"][0]["src"], "こんばんは")
+        self.assertEqual(res_fail["lines"][0]["dst"], "")
+        self.assertIn("上游接口超时", res_fail["warning"])
+
+        # WinOCR 异常且无文字时透出中文识别失败原因
+        with patch("core.ocr.screen_ocr.win_ocr_bytes", return_value={
+            "text": "", "lines": [], "error": "未安装日语语言包",
+        }):
+            res_empty = ocr_and_translate_image(raw_img, {"engine": "google"}, proj=None)
+        self.assertEqual(res_empty["lines"], [])
+        self.assertIn("未安装日语语言包", res_empty["warning"])
+
