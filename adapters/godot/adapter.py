@@ -296,9 +296,9 @@ class GodotAdapter(EngineAdapter):
                 sample_reason = _humanize_godot_reason(failed[0].get("reason", ""))
                 ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{sample_reason}）"
             elif pck_files > 0 and pck_entries_read == 0:
-                ret["reason"] = "检测到 .pck 封包但未读出可读文本（可能为加密封包或暂不支持的 PCK 版本）"
+                ret["reason"] = "检测到 .pck 封包但未读出可读文本（可能为加密封包或暂不支持的 PCK 版本），可直接尝试局内截屏/连续 OCR 翻译"
             else:
-                ret["reason"] = "未在散落文件或 .pck 封包中发现可提取的文本资源（.po/.csv/.tscn/.tres/.gd/.dtl）"
+                ret["reason"] = "未在散落文件或 .pck 封包中发现可提取的文本资源（.po/.csv/.tscn/.tres/.gd/.dtl），可直接尝试局内截屏/连续 OCR 翻译"
         return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:

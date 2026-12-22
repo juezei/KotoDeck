@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { BarChart3, Clock, Flame, Gamepad2, Loader2, Trophy, X } from 'lucide-vue-next'
 import { fetchLibraryAnalytics, type LibraryAnalytics } from '@/api/projects'
 import { getPlayStatusMeta } from '@/constants/playStatus'
@@ -72,7 +72,21 @@ function openGame(projectId: string) {
   app.openWorkbench(projectId)
 }
 
-onMounted(() => loadAnalytics())
+function handleKeydown(ev: KeyboardEvent) {
+  if (ev.key === 'Escape') {
+    ev.preventDefault()
+    emit('close')
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  void loadAnalytics()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
 </script>
 
 <template>

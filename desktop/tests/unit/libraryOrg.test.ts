@@ -172,3 +172,35 @@ test('游戏名称显示方式支持突出中文、仅中文、突出原名与�
 
   setTitleDisplayMode('zh_primary')
 })
+
+test('LibraryStatsModal 按 Escape 键关闭弹窗', async () => {
+  const { default: LibraryStatsModal } = await import('@/components/LibraryStatsModal.vue')
+  const projectsApi = await import('@/api/projects')
+  const spy = vi.spyOn(projectsApi, 'fetchLibraryAnalytics').mockResolvedValue({
+    year: 2026,
+    available_years: [2026],
+    overview: {
+      total_games: 1,
+      total_play_seconds: 60,
+      total_launches: 1,
+      translated_games: 0,
+      covered_games: 1,
+      missing_meta_games: 0,
+      active_days: 1,
+      longest_streak: 1,
+      peak_day: '2026-12-23',
+      peak_day_seconds: 60,
+    },
+    status_counts: { unplayed: 1 },
+    engine_counts: { renpy: 1 },
+    top_played: [],
+    heatmap: [],
+  })
+  const w = mount(LibraryStatsModal)
+  await flushPromises()
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  expect(w.emitted('close')?.length).toBe(1)
+  w.unmount()
+  spy.mockRestore()
+})
+

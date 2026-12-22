@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 收口 P2 体验小项：统计弹窗 Esc 关闭与 Godot 零提取 OCR 引导
+- **统计弹窗快捷键补齐**：`desktop/src/components/LibraryStatsModal.vue` 挂载时注册全局 `Escape` 监听并在卸载时清理，修复统计看板按 `Esc` 无法关闭的问题。
+- **Godot 零提取下一步引导**：`adapters/godot/adapter.py` 在未发现可读文本或 `.pck` 未读出文本时的中文 `reason` 中补充「可直接尝试局内截屏/连续 OCR 翻译」引导。
+- **回归验证**：扩展 `tests/test_adapter_godot.py` 与 `desktop/tests/unit/libraryOrg.test.ts`；`.\scripts\check.ps1`、Vitest（19 文件 43/43）与 `vue-tsc` + `vite build` 全绿。
+
 ### 2026-12-23 · 修复问题 53 & 问题 38 残留：自定义模型下拉、测试连接超时与缺 `/v1` 报错中文化
 - **后端容错与慢模型超时放宽**：`core/translation/llm.py` `_http_json()` 捕获 `json.JSONDecodeError`，遇到 HTML 响应立即抛出 `NonRetryableHTTP` 给出中文提示（未含 `/v1` 时明确提示检查是否缺少 `/v1` 路径）并中文化超时/网络错误；`test_connection()` 超时上限由写死 `25s` 放宽至 `15–120s`（默认 `60s`）并同时返回 `ms` 与 `latency_ms`；`server/routes_llm.py` `/api/test-llm` 默认超时同步提升至 `60s`。
 - **自定义模型下拉组件（替换 `<datalist>`）**：新增 `desktop/src/views/settings/ModelComboBox.vue` 并接入 `TabLlm.vue`（与 `desktop/src/api/system.ts` 透传 `timeout`），提供显式下拉箭头、已有文本一键展开全列表、键入过滤、键盘导航与拉取模型后自动展开，彻底解决 WebView2 下 `<datalist>` 点不开的问题。

@@ -85,6 +85,18 @@ class TestGodotAdapter(unittest.TestCase):
             self.assertIn("Exit Game", texts)
             self.assertIn("Welcome back, traveler!", texts)
 
+    def test_zero_extract_reason_includes_ocr_guidance(self):
+        with tempfile.TemporaryDirectory() as td:
+            gdir = os.path.join(td, "empty_godot")
+            pdir = os.path.join(td, "proj")
+            os.makedirs(gdir)
+            os.makedirs(pdir)
+            ad = GodotAdapter()
+            res = ad.extract(_FakeProj(pdir), gdir)
+            self.assertEqual(res["ui_items"], 0)
+            self.assertIn("OCR", res.get("reason", ""))
+
+
 
 if __name__ == "__main__":
     unittest.main()
