@@ -327,8 +327,10 @@ export async function browsePath(kind: 'folder' | 'exe' | 'image' | 'file'): Pro
       const picked = await mod.open(options)
       if (typeof picked === 'string') return { path: picked }
       if (picked === null) return { path: '' }
-    } catch {
-      // Tauri 对话框不可用时回退到后端接口
+    } catch (err) {
+      // 桌面端原生对话框异常时直接抛出中文错误，避免静默回退到后端隐藏 PowerShell 对话框导致按钮卡死
+      const detail = err instanceof Error ? err.message : String(err)
+      throw new Error(`无法打开系统文件选择对话框：${detail}`)
     }
   }
   return apiRequest<{ path: string }>(`/api/browse-${kind}`, {

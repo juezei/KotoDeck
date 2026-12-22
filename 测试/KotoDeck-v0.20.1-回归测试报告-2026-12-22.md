@@ -117,11 +117,17 @@
 ## 八、新问题（本轮发现）
 
 - **问题 44**：Wolf 真实样本假成功（见继续改 2）。
+  - **修复记录** `[已修复 · 2026-12-22]`（提交 `fcf8db7`）：改 `adapters/wolf/binary_reader.py`（新增纯 Python `decompress_lz4_block()` 与 `maybe_decompress_wolf_binary()`，兼容 Wolf v3.5+ LZ4 压缩的 `.mps` 偏移 25 及 `BasicData/*.dat` 偏移 11/10/12）、`adapters/wolf/adapter.py`（当 `scenes == 0` 且扫描到 `.mps` 时强制返回中文 `reason`，禁止假成功）与 `tests/test_adapter_wolf.py`（接入官方样本 `SampleMapA.mps` 单测 `test_official_sample_map_a_lz4_extraction`）。验证：Python 单测全过；第十二章虚拟机官方样本复测 `scenes 5`、对白 `285` 句、`ui 394`。
 - **问题 45**：primary mtime 压过引擎优先级，Ren'Py 镜像更新时选错（见继续改 1）。
+  - **修复记录** `[已修复 · 2026-12-22]`（提交 `fcf8db7`、`3646a5a`）：改 `core/library/save_detection.py` 引入 `_EFFECTIVE_TIER_SOURCES`（`custom` / `renpy_appdata` / `renpy_appdata_guess` / `unity_locallow` / `godot_appdata` / `godot_appdata_guess` / `unreal_local_savegames`），已知生效层级存在且有文件时无条件优先于镜像/父目录，`latest_mtime` 仅在同级比较；补 `tests/test_save_detection_priority.py`（`test_renpy_appdata_beats_newer_local_mirror`）。验证：单测全过；第十二章虚拟机复测 Ren'Py 镜像更新仍选 AppData、RPGM 本地 touch 最新仍选 NW.js；真机 `30 Days of Work` 命中 `AppData\Roaming\Godot\app_userdata\30 Days of Work`（55 文件）。
 - **问题 46**：Unreal 中文/日文目录名漏检 + primary 落 Saved 父目录（见继续改 1、3）。
+  - **修复记录** `[已修复 · 2026-12-22]`（提交 `fcf8db7`、`3646a5a`）：改 `core/library/save_detection.py` 新增 `_unreal_subproject_names()`（提取 `<Proj>/Content/Paks` 与 `<Proj>/Binaries/Win64|Win32` 的 `Proj`）与 `_exe_basenames()` 参与 `%LOCALAPPDATA%` 匹配，且 `SaveGames` 存在时不再把 `Saved` 父目录加入候选竞争；Godot 同步补齐 `project.godot` 与 `.exe` 基名兜底（中文目录名在无英文 `config/name` / exe 名时仍属低优先级残留）；补 `tests/test_save_detection_priority.py`（`test_unreal_subproject_name_matches_localappdata_and_excludes_saved_parent`）。验证：单测与第十二章虚拟机复测通过（中文目录命中 `Cleaner_Densetsu/Saved/SaveGames` 且无 `unreal_local_saved` 竞争）。
 - **问题 47**：Godot reason 英文内部代码直抛用户（见继续改 4）。
+  - **修复记录** `[已修复 · 2026-12-22]`（提交 `fcf8db7` + 本轮清理死代码）：改 `adapters/godot/adapter.py` 新增 `_REASON_MAP` 与 `_humanize_godot_reason()`，将 `encrypted_directory`、`encrypted_entry`、`invalid_magic`、`invalid_file_count` 映射为中文提示（并清理 `_humanize_godot_reason()` 末尾残留的 5 行不可达死代码）。验证：`tests/test_adapter_godot.py` 与第十二章虚拟机复测通过（提示「封包目录已加密，无法离线提取，可走局内 OCR」）。
 - **问题 48**：状态色已译完=翻译中同橙；抽屉 1440 宽常驻 28%。
+  - **修复记录** `[部分修复 · 2026-12-22]`（提交 `fcf8db7`）：改 `desktop/src/components/LibraryGameCard.vue` 将 `pct >= 100` 的「已译完」改为 `text-emerald-400` / `bg-emerald-400`，与「翻译中」（`--amber`）及「含汉化包」（`violet-400`）区分。残留：右侧详情抽屉默认宽度维持现状（已有折叠把手与折叠记忆），保留后续评估。验证：Vitest、`npm run build` 及第十二章虚拟机复测通过。
 - **问题 49**：/api/browse-folder 500 前端中文提示未确认。
+  - **修复记录** `[已修复 · 2026-12-22]`（本轮补落盘）：核查 `server/project_helpers.py` `pick_dialog()` 已抛中文 `RuntimeError`；发现 `desktop/src/api/projects.ts` 的 `browsePath()` 修改因 CRLF 匹配失败在 `fcf8db7` 实际未落盘，本轮已补入 `catch (err)` 直接抛出中文错误（`无法打开系统文件选择对话框：...`），避免 Tauri 原生对话框异常时静默回退后端隐藏 PowerShell 对话框导致按钮卡死。验证：`npm run build` 与 Vitest 通过。
 
 ## 九、未测 / 待真机
 
@@ -140,11 +146,13 @@ Tauri 原生壳全部：问题 30 原生空白页、39 挂载启动游戏、40 �
 ### 新问题 50（高）：安装后游戏库数据全没了
 启动即「已入库 0 款游戏」，安装目录只剩程序文件（desktop/server exe、_internal、uninstall、logs），原 `projects/config/cache/saves` 全部消失——42 款库、提取数据、存档备份 zip 都没了。用户确认是自己卸载重装清的数据，非覆盖安装事故，降级为体验项：卸载时应明确提示会删库/存档备份，或提供保留数据选项；数据放安装目录仍建议迁 %APPDATA%。
 - **修复记录** `[部分修复 · 2026-12-22]`：核查 `.github/workflows/release.yml` 已在发版流程中纳入 `.sha256` 产物；卸载清理逻辑在 `desktop/src-tauri/nsis/hooks.nsh` 仅在勾选清理选项且非覆盖升级时执行，迁移至 `%APPDATA%` 涉及跨版本目录契约与存量兼容，本轮暂不破坏现有路径，仅补充说明与发版校验（P2 #7 Unity `bepinex_detected` 口径已同步对齐为 `unity_env["bepinex_installed"]`）。
+  - **补充修复记录** `[2026-12-22]`：核查 `.github/workflows/release.yml` 原先仅声明上传 `*.sha256` 但未生成校验文件，已补加 `Generate installer SHA256 checksums` 步骤（tag 发版时自动生成 `<setup.exe>.sha256`）。
 
 ### 新问题 51（高）：扫盘入库弹窗真机打不开，添加游戏卡死
 点「扫盘入库」「去扫盘入库」均无弹窗、无提示（助手远程点与用户手动点均复现）；点「添加游戏」按钮变灰卡住，原生选文件夹框不出现。根因定位（代码）：`LibraryView.vue` 的 ScanModal/BatchScrapeModal/LibraryStatsModal/VersionMatchModal 仍是裸 `defineAsyncComponent`，没接入问题 30 修复的 `namedAsync`（加载态/重试/错误兜底）；Tauri 里 chunk 加载失败即静默无反应。App.vue/WorkbenchView 已接入所以存档/任务中心页恢复了，LibraryView 这 4 个弹窗漏了。OverlayApp 的 LiveOcrOverlayPanel 同样是裸 defineAsyncComponent，伴随窗无反应可能同源。
 后果：空库状态下无法扫盘入库，软件真机不可用（只能等修复或手动往数据目录塞项目）。
 - **修复记录** `[已修复 · 2026-12-22]`：将 `desktop/src/views/LibraryView.vue` 四弹窗与 `desktop/src/OverlayApp.vue` `LiveOcrOverlayPanel` 统一改为 `namedAsync`；修复 `desktop/src/api/projects.ts` `browsePath()` 异常静默回退卡死；CDP 实测 `C:\software\KotoDeck\kotodeck-desktop.exe` 点击「扫盘入库」可正常弹出（无 chunk/console 报错），伴随窗 `toggle_overlay` 原生 IPC 超时残留待后续 Windows 窗口级复测。
+  - **补充修复记录** `[已修复 · 2026-12-22]`：提交 `5921d68` 将 `desktop/src-tauri/src/lib.rs` 的 `toggle_overlay` / `show_overlay` 改为 `async fn` + `spawn_blocking` 并加 `overlay_lock` 防重入（同步覆盖 `Alt+Q` 与托盘菜单），第十二章真机复测伴随窗弹出与隐藏已恢复正常；同时勘误并补落盘 `desktop/src/api/projects.ts` `browsePath()` 异常抛出中文错误（该改动此前因 CRLF 未实际合入 `fcf8db7`）。
 
 ### 原生项判定更新
 - 问题 30：存档页 ✅、任务中心 ✅ 真机不再空白；OCR 页因空库未验。
@@ -152,3 +160,23 @@ Tauri 原生壳全部：问题 30 原生空白页、39 挂载启动游戏、40 �
 - 问题 42：检查更新 ✅ 有持久中文反馈（本次 GitHub 403，文案「检查更新失败：GitHub 返回 HTTP 403，请稍后重试或切换更新通道」）；关闭至托盘 ❌ 窗口仍不隐藏。
 - 问题 29：✅ 大模型配置页免费 Google 入口在。
 - 问题 39/43/31/32/33：空库无法验，待扫盘修复后入库再测。
+
+## 十二、修复后复测（2026-12-22 20:49–20:55，提交 fcf8db7/3646a5a/5921d68，版本号仍 0.20.1）
+
+虚拟机：Python Ran 249 / 0 败 / 4 跳；Vitest 34/34；build 无警告。
+- 问题44 Wolf ✅ 官方样本 scenes 5、对白 285 句、ui 394（原 29 条数据库名假成功）。
+- 问题45 存档primary ✅ Ren'Py 镜像更新仍选 AppData；RPGM 本地 touch 最新仍选 NW.js。
+- 问题46 Unreal ✅ 中文目录经子项目名命中 Cleaner_Densetsu/Saved/SaveGames，Saved 父目录不再竞争。
+- 问题47 Godot reason ✅「封包目录已加密，无法离线提取，可走局内 OCR」。
+- 问题48 状态色 ✅ 已译完绿/翻译中橙/含汉化包紫；抽屉宽度未改（P2 残留）。
+- 问题49/51 ✅ 代码级 namedAsync 全覆盖、browsePath 不再卡死。
+
+真机（用户电脑，桌面版）：
+- 问题51 ✅ 扫盘弹窗正常打开；D:\Mygame 发现42入库40，HSTutor、Monmusu 各+1，库恢复 42 款。
+- 问题30 ✅ OCR 页真机渲染（扫描 UI 图片入口在），三页空白全修。
+- 问题39 ✅ HS Tutor 一键挂载→开始游戏正常进年龄确认屏，不再反斜杠崩溃；已零残留卸载还原。
+- 问题40 ✅ 伴随窗弹出悬浮窗（通用模式/单次截屏/连续OCR/Alt+Q 框选），隐藏正常。
+- 问题42 ✅ 关闭至托盘窗口真隐藏，再打开恢复。
+- 问题43 ✅ 30 Days of Work 存档定位 AppData\Roaming\Godot\app_userdata\30 Days of Work，55 文件 2.73MB（原报尚未生成存档）。
+
+残留：Godot 中文文件夹名存档漏检（低）；抽屉宽度；cargo/NSIS 未验；真实 LLM 未测（用户排除）。修复记录只写了问题50/51，44–49 的修复记录缺失，建议补。

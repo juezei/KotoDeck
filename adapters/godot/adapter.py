@@ -83,11 +83,6 @@ def _humanize_godot_reason(raw_reason: str) -> str:
         if code in low:
             return zh
     return r
-    try:
-        with open(path, "rb") as f:
-            return _find_pck_start(f) is not None
-    except OSError:
-        return False
 
 
 def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict]]:
