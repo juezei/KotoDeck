@@ -55,19 +55,37 @@ def pick_best_zh_title(ev: dict, fallback_best: dict | None = None) -> tuple[str
     return "", ""
 
 
-def cover_upgrade_flags(proj) -> tuple[bool, bool, bool]:
+AUTH_COVER_COOLDOWN_SECONDS = 7 * 86400
+
+
+def cover_upgrade_flags(
+    proj,
+    *,
+    ignore_cooldown: bool = False,
+    cooldown_seconds: float = AUTH_COVER_COOLDOWN_SECONDS,
+) -> tuple[bool, bool, bool]:
     """返回 (need_auth_cover, is_local_cover, need_general_bing)。"""
     from core.library.import_hygiene import is_low_info_local_cover
 
     m = proj.meta
     cov_path = proj.cover_path()
     has_cov = bool(cov_path)
+    cur_src = str(m.get("cover_source") or "").strip().lower()
+    if has_cov and cur_src == "manual":
+        return False, False, False
     is_icon = bool(m.get("cover_is_icon", False))
     has_remote = bool(str(m.get("cover_url_remote") or "").strip())
     is_local_cover = has_cov and (not is_icon) and (not has_remote)
     low_info_local = is_local_cover and is_low_info_local_cover(cov_path)
     need_general_bing = (not has_cov) or is_icon or low_info_local
     need_auth = (not has_cov) or is_icon or is_local_cover
+    if need_auth and is_local_cover and not low_info_local and not ignore_cooldown and cooldown_seconds > 0:
+        try:
+            checked_at = float(m.get("auth_cover_checked_at") or 0.0)
+        except (TypeError, ValueError):
+            checked_at = 0.0
+        if checked_at > 0 and (time.time() - checked_at) < cooldown_seconds:
+            need_auth = False
     return need_auth, is_local_cover, need_general_bing
 
 

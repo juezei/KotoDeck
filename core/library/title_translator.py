@@ -4,6 +4,7 @@
 """
 import json
 import re
+import time
 
 from core.common import google_translate
 from core.library.batch_scrape import _clean_scrape_query
@@ -160,12 +161,10 @@ def _fallback_bing_cover(
 
 
 def _try_bing_layered(proj, raw_title: str, timeout: float = 8.0) -> bool:
-    """按分层规则执行 Bing 兜底：正常本地图仅允许权威 CDN 型 Bing 覆盖；无图/图标/低信息量本地图允许高置信度 Bing。"""
-    _, is_local_cover, need_general_bing = _cover_upgrade_flags(proj)
+    """仅无图/图标/低信息量本地图允许高置信度 Bing 兜底；严禁任何 Bing 搜图覆盖正常本地图。"""
+    _, _, need_general_bing = _cover_upgrade_flags(proj)
     if need_general_bing:
         return _fallback_bing_cover(proj, raw_title, timeout=timeout, preferred_only=False)
-    if is_local_cover:
-        return _fallback_bing_cover(proj, raw_title, timeout=timeout, preferred_only=True)
     return False
 
 
@@ -177,13 +176,14 @@ def _upgrade_cover_from_online(
     timeout: float,
     *,
     bing_cover_fallback: bool = False,
+    ignore_cooldown: bool = False,
 ) -> tuple[bool, bool]:
-    """按 权威库 > 权威CDN型Bing > 正常本地图 > 高置信度Bing 优先级补齐或升级封面；返回 (updated, transient_err)。"""
+    """按 手动 > 权威库 > 正常本地图 > 高置信度Bing 优先级补齐或升级封面；返回 (updated, transient_err)。"""
     from core.library.batch_scrape import compute_safe_meta_patch
 
     if not raw_title and not rj:
         return False, False
-    need_auth, _, _ = _cover_upgrade_flags(proj)
+    need_auth, is_local_cover, _ = _cover_upgrade_flags(proj, ignore_cooldown=ignore_cooldown)
     if not need_auth:
         return False, False
     try:
@@ -203,6 +203,8 @@ def _upgrade_cover_from_online(
                 return True, False
         if bing_cover_fallback and _try_bing_layered(proj, raw_title, timeout=timeout):
             return True, False
+        if is_local_cover and not errs:
+            proj.save_meta(auth_cover_checked_at=time.time())
         return False, bool(errs)
     except Exception:
         if bing_cover_fallback and _try_bing_layered(proj, raw_title, timeout=timeout):
@@ -241,7 +243,7 @@ def resolve_chinese_titles(
         raw_title, rj = _clean_scrape_query(m)
         if not raw_title:
             raw_title = str(m.get("original_title") or m.get("name") or proj.id).strip()
-        need_cover, _, _ = _cover_upgrade_flags(proj)
+        need_cover, _, _ = _cover_upgrade_flags(proj, ignore_cooldown=force)
 
         if not force and is_real_chinese_title(cur_zh):
             if use_online_db and need_cover:
@@ -320,8 +322,12 @@ def resolve_chinese_titles(
                     return ("matched", proj, raw_title, rj, cand_zh, zh_src or "online_db", cov_ok, False)
                 if cov_from_auth:
                     catalog.record_from_project(proj)
+                elif not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
+                    proj.save_meta(auth_cover_checked_at=time.time())
                 return ("cover_only", proj, raw_title, rj, "", "", cov_ok, bool(errs))
             cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout) if bing_cover_fallback else False
+            if not cov_ok and not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
+                proj.save_meta(auth_cover_checked_at=time.time())
             return ("miss", proj, raw_title, rj, "", "", cov_ok, bool(errs))
         except Exception:
             cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout) if bing_cover_fallback else False
@@ -340,6 +346,7 @@ def resolve_chinese_titles(
                     catalog,
                     timeout,
                     bing_cover_fallback=bing_cover_fallback,
+                    ignore_cooldown=force,
                 ): p.id
                 for p, rt, rj in l1_cover_queue
             }

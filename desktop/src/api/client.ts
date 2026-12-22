@@ -66,6 +66,8 @@ export interface ProjectSummary {
   cover?: string
   has_cover?: boolean
   cover_is_icon?: boolean
+  cover_source?: string
+  auth_cover_checked_at?: number
   updated_at?: number
   favorite?: boolean
   tags?: string[]

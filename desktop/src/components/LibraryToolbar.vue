@@ -238,7 +238,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
             class="kt-elevated kt-border rounded-md border px-2.5 py-1 font-mono text-[11px]"
             @click="emit('update:portraitMode', !portraitMode)"
           >
-            {{ portraitMode ? '3:4 竖版' : '16:9 横版' }}
+            {{ portraitMode ? '3:4 竖版' : '16:10 横版' }}
           </button>
         </div>
 

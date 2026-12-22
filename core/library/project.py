@@ -192,6 +192,11 @@ class Project(ProjectInstallations, ProjectCache):
             "favorite": bool(m.get("favorite", False)),
             "cover": os.path.basename(cov_path) if has_cov else "",
             "cover_is_icon": bool(m.get("cover_is_icon", False)) if has_cov else False,
+            "cover_source": (
+                str(m.get("cover_source") or "").strip().lower()
+                or ("icon" if m.get("cover_is_icon") else ("remote" if str(m.get("cover_url_remote") or "").strip() else "local"))
+            ) if has_cov else "",
+            "auth_cover_checked_at": float(m.get("auth_cover_checked_at") or 0.0),
             "has_cover": has_cov,
             "cover_url": f"/api/projects/{self.id}/cover?t={upd}" if has_cov else "",
             "created_at": created,

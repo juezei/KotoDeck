@@ -14,6 +14,7 @@ import {
   createAutoTitleResolver,
   isTauriDesktop,
   loadProjectsSnapshot,
+  mergeProjectsInPlace,
   saveProjectsSnapshot,
 } from '@/stores/appAutoMetadata'
 export type NavKey = 'library' | 'tasks' | 'saves' | 'settings'
@@ -208,15 +209,19 @@ export const useAppStore = defineStore('app', () => {
     batchImporting,
     setProjects,
     bumpCoverRev,
-    refreshProjects: () => refreshProjects(),
+    refreshProjects: (opts) => refreshProjects(opts),
   })
 
-  async function refreshProjects(opts?: { bingFallbackIds?: string[] }) {
+  async function refreshProjects(opts?: { bingFallbackIds?: string[]; preserveOrder?: boolean }) {
     rememberBingIds(opts?.bingFallbackIds)
     loadingProjects.value = true
     try {
       const res = await fetchProjects()
-      projects.value = res.projects || []
+      const incoming = res.projects || []
+      projects.value =
+        opts?.preserveOrder && projects.value.length > 0
+          ? mergeProjectsInPlace(projects.value, incoming, { dropMissing: true })
+          : incoming
       saveProjectsSnapshot(projects.value)
       if (!didAutoFillCovers && projects.value.length > 0) {
         didAutoFillCovers = true
@@ -224,7 +229,7 @@ export const useAppStore = defineStore('app', () => {
           .then((r) => {
             const changed = (r.result?.filled || 0) + (r.result?.zh_detected || 0) + (r.result?.titles_fixed || 0)
             if (changed > 0 && Array.isArray(r.projects)) {
-              setProjects(r.projects)
+              mergeProjects(r.projects)
               if ((r.result?.filled || 0) > 0) bumpCoverRev()
             }
           })
@@ -338,6 +343,10 @@ export const useAppStore = defineStore('app', () => {
     saveProjectsSnapshot(projects.value)
   }
 
+  function mergeProjects(list: ProjectSummary[]) {
+    setProjects(mergeProjectsInPlace(projects.value, list))
+  }
+
   return {
     activeNav,
     settingsInitialTab,
@@ -388,6 +397,7 @@ export const useAppStore = defineStore('app', () => {
     stopPolling,
     upsertProject,
     setProjects,
+    mergeProjects,
     removeProject,
   }
 })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Gamepad2 } from 'lucide-vue-next'
 
 const props = withDefaults(
   defineProps<{
@@ -14,7 +15,7 @@ const props = withDefaults(
   }>(),
   {
     isIcon: false,
-    targetRatio: 16 / 9,
+    targetRatio: 16 / 10,
     iconSizeClass: 'h-16 w-16',
     iconOffsetClass: '',
     hoverZoom: false,
@@ -23,31 +24,46 @@ const props = withDefaults(
 )
 
 const naturalRatio = ref<number | null>(null)
+const loadError = ref(false)
 
 watch(
   () => props.src,
   () => {
     naturalRatio.value = null
+    loadError.value = false
   },
 )
 
 function handleLoad(ev: Event) {
+  loadError.value = false
   const img = ev.target as HTMLImageElement | null
   if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
     naturalRatio.value = img.naturalWidth / img.naturalHeight
   }
 }
 
+function handleError() {
+  loadError.value = true
+}
+
 const useContain = computed(() => {
   if (props.isIcon || !naturalRatio.value) return false
-  const target = props.targetRatio > 0 ? props.targetRatio : 16 / 9
+  const target = props.targetRatio > 0 ? props.targetRatio : 16 / 10
   const mismatch = Math.max(naturalRatio.value / target, target / naturalRatio.value)
-  return mismatch > 1.15
+  return mismatch > 1.42
 })
 </script>
 
 <template>
-  <div v-if="isIcon" class="relative isolate flex h-full w-full items-center justify-center overflow-hidden" :class="iconOffsetClass">
+  <div
+    v-if="loadError"
+    class="kt-text-muted flex h-full w-full items-center justify-center"
+    aria-label="封面加载占位"
+  >
+    <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
+  </div>
+
+  <div v-else-if="isIcon" class="relative isolate flex h-full w-full items-center justify-center overflow-hidden" :class="iconOffsetClass">
     <img
       :src="src"
       alt=""
@@ -68,6 +84,7 @@ const useContain = computed(() => {
       class="kt-cover-media relative z-1 rounded-xl object-contain drop-shadow-lg transition-transform"
       :class="[iconSizeClass, hoverZoom ? 'group-hover:scale-105' : '']"
       @load="handleLoad"
+      @error="handleError"
     />
   </div>
 
@@ -88,10 +105,11 @@ const useContain = computed(() => {
       decoding="async"
       class="kt-cover-media relative z-1 h-full w-full transition-all"
       :class="[
-        useContain ? 'object-contain drop-shadow-md' : 'object-cover object-[50%_25%]',
+        useContain ? 'object-contain drop-shadow-md' : 'object-cover object-[50%_35%]',
         hoverZoom ? 'group-hover:scale-[1.02]' : '',
       ]"
       @load="handleLoad"
+      @error="handleError"
     />
   </div>
 </template>

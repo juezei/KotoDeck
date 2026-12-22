@@ -126,7 +126,7 @@ async function handleApplyPreview() {
   applying.value = true
   try {
     const res = await applyBatchScrape({ items: list, apply_cover: applyCover.value })
-    await app.refreshProjects()
+    await app.refreshProjects({ preserveOrder: true })
     app.bumpCoverRev()
     await refreshHistory()
     preview.value = null
@@ -142,7 +142,7 @@ async function handleBatchTranslateTitles() {
   translatingZh.value = true
   try {
     const res = await translateLibraryTitles({ force: !onlyMissing.value, use_online_db: true })
-    if (res.projects) app.setProjects(res.projects)
+    if (res.projects) app.mergeProjects(res.projects)
     toast.success(`中文译名补全完成：更新 ${res.result.updated} 款，跳过 ${res.result.skipped} 款`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '补全中文译名失败')

@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-22；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-22 · v0.20.2 真机深测 UI 收口（封面 16:10 铺满、破图兜底与刮削保序）
+- **封面贴合、破图兜底与优先级收口**：`CoverImage.vue`、`LibraryGameCard.vue`、`LibraryToolbar.vue`、`DetailHeroBanner.vue` 将默认横版比例调为 `16:10`、`useContain` 阈值放宽至 `1.42`（`4:3` DLsite 与 `16:9` 封面自动铺满、纯竖版保留氛围留边）并补齐 `@error` 手柄占位兜底；`project.py`/`client.ts`/`dlsite_cover_upgrader.py`/`extra_scrapers.py`/`title_translator.py`/`batch_scrape.py`/`appAutoMetadata.ts` 透出 `cover_source`、打通 `local` 图自动升至高置信权威库封面（7 天冷却 + `manual` 保护），并严禁任何 Bing 搜图覆盖正常本地图。
+- **刮削保序防重排**：`appAutoMetadata.ts`、`app.ts`、`LibraryView.vue`、`ScanModal.vue`、`BatchScrapeModal.vue` 统一接入 `mergeProjectsInPlace()`、`refreshProjects({ preserveOrder: true })` 与 `dlsite_bg_upgrade_scheduled` 8s 防抖，彻底消除后台刮削导致卡片跳动重排。
+- **引擎归属核验与报告同步**：实查本地《苍色之光》目录为 Electron 封装 RPG Maker MV/MZ（`resources/app/src` + `Save/*.rpgsave`），识别 `rpgmaker` 准确无误；同步回归报告第十三章并新增 `desktop/tests/unit/coverAndMetadataOrder.test.ts`。
+
 ### 2026-12-22 · v0.20.1 回归测试报告 P0–P2 收口、伴随窗防死锁与收尾补齐
 - **P0/P1/P2 修复与验证（`fcf8db7` / `3646a5a` / `5921d68`）**：Wolf v3 LZ4 raw block 解压与防假成功 `reason`（官方样本 `SampleMapA.mps` 实测 `scenes=5`、285 句对白）；`save_detection.py` 已知生效层级优先 + Unreal 子项目名匹配与排除 `Saved` 父目录竞争；Godot 加密/异常 `reason` 中文化；`LibraryView.vue` 四弹窗与 `OverlayApp.vue` 统一接入 `namedAsync`；`LibraryGameCard.vue` 区分「已译完」（绿）与「翻译中」（橙）；Unity `bepinex_detected` 口径对齐；Tauri `lib.rs` 将 `toggle_overlay`/`show_overlay`/热键/托盘移至 `spawn_blocking` + `overlay_lock` 修复 WebView2 死锁。
 - **收尾勘误与补全**：补落盘 `desktop/src/api/projects.ts` `browsePath()` 异常直接抛中文错误（修复此前 CRLF 未命中导致静默回退卡死）；清理 `adapters/godot/adapter.py` `_humanize_godot_reason()` 不可达死代码；`.github/workflows/release.yml` 增加 tag 发版 `.sha256` 生成步骤；同步回归测试报告第十二章与问题 44–49 修复记录（残留：Godot 中文目录名存档漏检（低）、右侧抽屉宽度）。

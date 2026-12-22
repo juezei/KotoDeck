@@ -180,3 +180,21 @@ Tauri 原生壳全部：问题 30 原生空白页、39 挂载启动游戏、40 �
 - 问题43 ✅ 30 Days of Work 存档定位 AppData\Roaming\Godot\app_userdata\30 Days of Work，55 文件 2.73MB（原报尚未生成存档）。
 
 残留：Godot 中文文件夹名存档漏检（低）；抽屉宽度；cargo/NSIS 未验；真实 LLM 未测（用户排除）。修复记录只写了问题50/51，44–49 的修复记录缺失，建议补。
+
+## 十三、v0.20.2 真机深测（2026-12-22 22:14–22:24，用户电脑）
+
+注：v0.20.2 安装后库再次为空（用户重装），助手重新扫三目录恢复 42 款。
+- 命令面板搜 Scarlet ✅ 命中 Scarlet Law（别名搜索修复真机确认）。
+- 详情概览 ✅ 不自动搜封面（封面管理折叠、手动展开）；Scarlet 激活版本 v0.4.2 ✅（问题37真机确认，三版本列表清晰）。
+- 收藏 ✅ 加入后切回库星标持久（问题25真机确认）。
+- Monmusu Quest! RPG 提取 ✅ 107,006 句（原 RGSS 0 句）；校对分页 ✅ 100条/批、批次1/1071、文件筛选200个（问题32大库确认）。
+- HOME 存档 ✅ 根目录 .sav 定位 3 文件 9.59MB；清洁工传说存档 ✅ Local\Cleaner_Densetsu\Saved\SaveGames 4 文件 1.17MB（问题43/46真机确认）；清洁工徽标为未翻译、不再误标官中（问题34确认，需手动标官中）。
+- 统计弹窗 ✅（已有封面41/42、引擎分布）；添加游戏 ✅ 原生选目录框正常弹出、取消正常（问题49/51真机确认）。
+- 观察：刮削进行中库列表持续重排、部分封面先显示破图图标后补齐；41/42 有封面。苍色之光引擎识别为 rpgmaker（此前 unity），待确认是否正确。封面图两侧存在模糊留边不够贴合卡片栏。
+
+### 第十三章观察项核查与修复记录 `[已修复 · 2026-12-22]`
+- **封面贴合度与破图闪现**：改 `desktop/src/components/CoverImage.vue`、`LibraryGameCard.vue`、`LibraryToolbar.vue`、`DetailHeroBanner.vue`，将默认横版卡片比例调为 `16:10`（`aspect-[16/10]`）、`useContain` 阈值从 `1.15` 放宽至 `1.42`（`4:3` DLsite 横版与 `16:9` / Steam 封面自动铺满不留黑边，纯竖版封面继续走氛围模糊底图 + `object-contain` 防截头裁字，焦点微调为 `object-[50%_35%]`），并补充 `@error` 破图状态兜底回退手柄占位图标（`src` 变更自动重置重试）。
+- **刮削进行中库列表持续重排**：改 `desktop/src/stores/appAutoMetadata.ts`、`app.ts`、`LibraryView.vue`、`ScanModal.vue`、`BatchScrapeModal.vue`，抽取 `mergeProjectsInPlace()` 并为 `refreshProjects()` 增加 `preserveOrder` 选项；`autoFillLibraryCovers()`、批量/单曲译名刷新、单游戏后台补全与 `dlsite_bg_upgrade_scheduled`（同时增加防抖合并多次 8s 回调）均改为原地按 ID 合并更新，不再因 `updated_at` 变更导致卡片列表跳动重排。
+- **「苍色之光」引擎归属确认**：实查本机目录 `D:\Mygame\playing\The Shimmering Horizon and Cursed Blacksmith\The Shimmering Horizon and Cursed Blacksmith`，目录为 Electron 壳封装的 RPG Maker MV/MZ（含 `resources/app/src/{Audio,Fonts,Movies,data,img,js,live2D,index.html}` 及根目录 `Save/{common,config,file1,file99,global}.rpgsave`），`detect_adapter()` 判定 `rpgmaker` 完全正确（此前误为其他引擎属旧版未支持 `resources/app/src` 结构）。
+- **验证**：新增 `desktop/tests/unit/coverAndMetadataOrder.test.ts` 覆盖封面 4:3/竖版适配、`@error` 破图兜底重试、原地合并保序与后台升级防抖；Vitest、`npm run build`、文件体积检查全绿。
+- **封面优先级与自动升级收口（2026-12-22）**：改 `core/library/project.py` 与 `desktop/src/api/client.ts` 透出 `cover_source`（存量非图标本地图兼容推导为 `local`）与 `auth_cover_checked_at`；改 `core/library/dlsite_cover_upgrader.py`、`core/library/title_translator.py` 与 `core/library/batch_scrape.py` 落实「手动 > 高置信权威库 > 正常本地图 > Bing 兜底（仅无图/图标/低信息量本地图）」，移除 `_try_bing_layered()` 覆盖正常本地图的分支并从 `_BING_PREFERRED_HOST_SUFFIXES` 移除 `img.itch.zone`/`patreonusercontent.com`，同时为正常 `local` 图接入 7 天权威库升级冷却与 `manual` 保护；改 `desktop/src/stores/appAutoMetadata.ts` 将未冷却 `local` 封面纳入升级队列。扩展 `tests/test_import_pipeline_fixes.py`（Python 250/250）与 `coverAndMetadataOrder.test.ts`（Vitest 38/38）。

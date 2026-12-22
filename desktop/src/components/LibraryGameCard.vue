@@ -66,14 +66,14 @@ function formatHours(sec?: number): string {
   >
     <div
       class="kt-elevated relative overflow-hidden"
-      :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/9]'"
+      :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/10]'"
     >
       <CoverImage
         v-if="(project.cover || project.has_cover) && canLoadCovers"
         :src="getCoverUrl(project.id, `${project.updated_at || 0}_${coverRev}`)"
         :alt="project.name"
         :is-icon="Boolean(project.cover_is_icon)"
-        :target-ratio="portraitMode ? 3 / 4 : 16 / 9"
+        :target-ratio="portraitMode ? 3 / 4 : 16 / 10"
         hover-zoom
       />
       <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">

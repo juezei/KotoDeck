@@ -113,7 +113,7 @@ test('ScanModal 默认跳过已入库项，并将同作品不同版本自动归�
       },
     ],
   })
-  expect(app.refreshProjects).toHaveBeenCalledWith({ bingFallbackIds: ['scarlet_law_1'] })
+  expect(app.refreshProjects).toHaveBeenCalledWith({ bingFallbackIds: ['scarlet_law_1'], preserveOrder: true })
   w.unmount()
 })
 

@@ -545,15 +545,21 @@ class ImportPipelineFixesTests(unittest.TestCase):
             self.assertEqual(p_en.meta.get("cover_url_remote"), u_steam)
 
     def test_bing_layered_fallback_respects_local_cover_quality(self):
-        """正常本地图仅允许权威 CDN 型 Bing（preferred + rel>=2）覆盖；低信息量本地图允许高置信度 Bing 兜底。"""
+        """严禁任何 Bing 搜图（含 preferred CDN rel=3）覆盖正常本地图；仅无图/图标/低信息量本地图允许 Bing 兜底。"""
+        from core.library import extra_scrapers as es
         from core.library.title_translator import _try_bing_layered
+
+        self.assertNotIn("img.itch.zone", es._BING_PREFERRED_HOST_SUFFIXES)
+        self.assertNotIn("patreonusercontent.com", es._BING_PREFERRED_HOST_SUFFIXES)
 
         proj_root = self.tmp / "projects_layered"
         proj_root.mkdir()
         g_norm = self.tmp / "Normal Local Game"
         g_low = self.tmp / "Low Info Local Game"
+        g_icon = self.tmp / "Icon Only Game"
         g_norm.mkdir()
         g_low.mkdir()
+        g_icon.mkdir()
         rich_png = _make_rich_png((640, 360))
         flat_img = Image.new("RGB", (800, 600), (15, 15, 15))
         flat_buf = io.BytesIO()
@@ -570,23 +576,120 @@ class ImportPipelineFixesTests(unittest.TestCase):
         ):
             p_norm = project_mod.open_or_create_project(str(g_norm), "generic")
             (Path(p_norm.dir) / "cover.png").write_bytes(rich_png)
-            p_norm.save_meta(cover="cover.png", cover_is_icon=False)
+            p_norm.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local")
 
             p_low = project_mod.open_or_create_project(str(g_low), "generic")
             (Path(p_low.dir) / "cover.png").write_bytes(flat_png)
-            p_low.save_meta(cover="cover.png", cover_is_icon=False)
+            p_low.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local")
 
-            # 正常本地图拒绝非权威 CDN Bing
+            p_icon = project_mod.open_or_create_project(str(g_icon), "generic")
+            (Path(p_icon.dir) / "cover.png").write_bytes(rich_png)
+            p_icon.save_meta(cover="cover.png", cover_is_icon=True, cover_source="icon")
+
+            # 正常本地图严禁被任何 Bing 候选覆盖（即使 preferred=True 且 relevance=3）
             with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_blog, "preferred": False, "relevance": 3}]):
                 self.assertFalse(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
-            # 正常本地图接受权威 CDN 型 Bing（rel >= 2）
-            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_cdn, "preferred": True, "relevance": 2}]):
-                self.assertTrue(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
-                self.assertEqual(p_norm.meta.get("cover_source"), "bing_cdn")
-            # 低信息量本地图接受高置信度普通 Bing
+            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_cdn, "preferred": True, "relevance": 3}]) as mock_bing:
+                self.assertFalse(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
+                mock_bing.assert_not_called()
+            self.assertEqual(p_norm.meta.get("cover_source"), "local")
+
+            # 低信息量本地图与图标兜底仍允许高置信度 Bing
             with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_blog, "preferred": False, "relevance": 2}]):
                 self.assertTrue(_try_bing_layered(p_low, "Low Info Local Game", timeout=2.0))
                 self.assertEqual(p_low.meta.get("cover_source"), "bing_img")
+            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_cdn, "preferred": True, "relevance": 2}]):
+                self.assertTrue(_try_bing_layered(p_icon, "Icon Only Game", timeout=2.0))
+                self.assertEqual(p_icon.meta.get("cover_source"), "bing_cdn")
+
+    def test_cover_source_stats_local_auto_upgrade_cooldown_and_manual_guard(self):
+        """stats() 透出 cover_source；local 封面可自动升至高置信权威库，未命中写冷却，manual 绝不覆盖。"""
+        from core.library.batch_scrape import auto_apply_best_online_match, compute_safe_meta_patch
+
+        proj_root = self.tmp / "projects_cov_prio"
+        proj_root.mkdir()
+        g_jp = self.tmp / "【魔改版】あまえんぼ"
+        g_jp2 = self.tmp / "あまえんぼ_单款"
+        g_miss = self.tmp / "Unlisted Local VN"
+        g_man = self.tmp / "Manual Cover Game"
+        for d in (g_jp, g_jp2, g_miss, g_man):
+            d.mkdir()
+        rich_png = _make_rich_png((560, 420))
+        dl_url = _u("img.dlsite.jp", "/RJ258362_img_main.png")
+        dl_agg = {
+            "results": [{
+                "source": "dlsite",
+                "external_id": "RJ258362",
+                "rj_code": "RJ258362",
+                "original_title": "あまえんぼ",
+                "title_zh": "夏日狂想曲",
+                "cover_url": dl_url,
+            }],
+            "errors": {},
+        }
+
+        with (
+            patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(project_mod, "PROJECTS_DIR", str(proj_root)),
+            patch.object(scraper_mod, "_urlopen_read", return_value=(rich_png, "image/png", dl_url)),
+            patch.dict(os.environ, {"KOTODECK_DISABLE_AUTO_SCRAPE": "0"}),
+        ):
+            p_jp = project_mod.open_or_create_project(str(g_jp), "rpgmaker")
+            (Path(p_jp.dir) / "cover.png").write_bytes(rich_png)
+            p_jp.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local", title_zh="夏日狂想曲")
+            self.assertEqual(p_jp.stats().get("cover_source"), "local")
+
+            p_jp2 = project_mod.open_or_create_project(str(g_jp2), "rpgmaker")
+            (Path(p_jp2.dir) / "cover.png").write_bytes(rich_png)
+            p_jp2.save_meta(cover="cover.png", cover_is_icon=False, title_zh="夏日狂想曲")
+            # 存量未显式写 cover_source 的正常本地图在 stats() 中兼容推导为 local
+            self.assertEqual(p_jp2.stats().get("cover_source"), "local")
+
+            p_miss = project_mod.open_or_create_project(str(g_miss), "renpy")
+            (Path(p_miss.dir) / "cover.png").write_bytes(rich_png)
+            p_miss.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local", title_zh="未收录作品")
+
+            p_man = project_mod.open_or_create_project(str(g_man), "renpy")
+            (Path(p_man.dir) / "cover.png").write_bytes(rich_png)
+            p_man.save_meta(cover="cover.png", cover_is_icon=False, cover_source="manual", title_zh="手动封面")
+            self.assertEqual(p_man.stats().get("cover_source"), "manual")
+
+            # 1) resolve_chinese_titles 升级 local -> dlsite，且保护 manual 不动
+            with patch("core.library.title_translator.search_metadata", return_value=dl_agg) as mock_search:
+                res = resolve_chinese_titles([p_jp, p_man], settings_cfg={}, use_online_db=True)
+                self.assertEqual(res["covers_updated"], 1)
+                self.assertEqual(p_jp.meta.get("cover_source"), "dlsite")
+                self.assertEqual(p_jp.stats().get("cover_source"), "dlsite")
+                self.assertEqual(p_man.meta.get("cover_source"), "manual")
+                mock_search.assert_called_once()
+
+            # compute_safe_meta_patch 即使 allow_upgrade_local=True 也不得覆盖 manual
+            man_patch = compute_safe_meta_patch(p_man, dl_agg["results"][0], apply_cover=True, allow_upgrade_local=True)
+            self.assertEqual(man_patch["cover_url"], "")
+
+            # 2) 单款后台自动补全 auto_apply_best_online_match 同样可升级 local -> dlsite
+            with patch("core.library.batch_scrape.search_metadata", return_value=dl_agg):
+                self.assertTrue(auto_apply_best_online_match(p_jp2, timeout=2.0))
+                self.assertEqual(p_jp2.meta.get("cover_source"), "dlsite")
+
+            # 3) 权威库无匹配且无瞬时错误 -> 记录冷却，非 force 跳过，force=True 重新查询
+            with (
+                patch("core.library.title_translator.search_metadata", return_value={"results": [], "errors": {}}) as mock_miss,
+                patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": dl_url, "preferred": True, "relevance": 3}]) as mock_bing,
+            ):
+                resolve_chinese_titles([p_miss], settings_cfg={}, use_online_db=True, bing_cover_fallback=True)
+                self.assertEqual(mock_miss.call_count, 1)
+                mock_bing.assert_not_called()
+                self.assertGreater(float(p_miss.meta.get("auth_cover_checked_at") or 0.0), 0.0)
+                self.assertEqual(p_miss.meta.get("cover_source"), "local")
+
+                # 冷却期内非 force 不再重复查询
+                resolve_chinese_titles([p_miss], settings_cfg={}, use_online_db=True, force=False)
+                self.assertEqual(mock_miss.call_count, 1)
+
+                # force=True 忽略冷却重新查询
+                resolve_chinese_titles([p_miss], settings_cfg={}, use_online_db=True, force=True)
+                self.assertEqual(mock_miss.call_count, 2)
 
     def test_bing_blocks_profile_images_and_short_single_token(self):
         """Bing 搜图拦截 /profile_images/ 等非封面路径，并对剔除通用词后仅剩短单词元的标题限权 rel<=1。"""

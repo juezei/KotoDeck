@@ -54,14 +54,40 @@ export function applyPrivacyDom(on: boolean) {
   }
 }
 
+export function mergeProjectsInPlace(
+  current: ProjectSummary[],
+  incoming: ProjectSummary[],
+  opts?: { dropMissing?: boolean },
+): ProjectSummary[] {
+  if (current.length === 0) return incoming
+  const incomingById = new Map(incoming.map((p) => [p.id, p]))
+  const merged: ProjectSummary[] = []
+  const existingIds = new Set<string>()
+  for (const cur of current) {
+    const next = incomingById.get(cur.id)
+    if (next) {
+      merged.push(next)
+      existingIds.add(cur.id)
+    } else if (!opts?.dropMissing) {
+      merged.push(cur)
+      existingIds.add(cur.id)
+    }
+  }
+  for (const p of incoming) {
+    if (!existingIds.has(p.id)) merged.push(p)
+  }
+  return merged
+}
+
 export function createAutoTitleResolver(deps: {
   projects: Ref<ProjectSummary[]>
   batchImporting: Ref<boolean>
   setProjects: (list: ProjectSummary[]) => void
   bumpCoverRev: () => void
-  refreshProjects: () => Promise<void>
+  refreshProjects: (opts?: { preserveOrder?: boolean }) => Promise<void>
 }) {
   let autoTranslating = false
+  let bgUpgradeTimer: ReturnType<typeof setTimeout> | null = null
   const autoTranslatedIds = new Set<string>()
   const pendingBingFallbackIds = new Set<string>()
 
@@ -78,10 +104,21 @@ export function createAutoTitleResolver(deps: {
       }
     }
     if (autoTranslating || deps.batchImporting.value) return
+    const nowSec = Date.now() / 1000
+    const AUTH_COVER_COOLDOWN_SEC = 7 * 86400
     const missingIds = deps.projects.value
       .filter((p) => {
         if (autoTranslatedIds.has(p.id)) return false
-        return !(p.cover || p.has_cover) || Boolean(p.cover_is_icon) || !hasRealChineseTitle(p.title_zh)
+        const covSrc = String(p.cover_source || '').trim().toLowerCase()
+        const checkedAt = Number(p.auth_cover_checked_at || 0)
+        const needLocalUpgrade =
+          covSrc === 'local' && (!checkedAt || nowSec - checkedAt >= AUTH_COVER_COOLDOWN_SEC)
+        return (
+          !(p.cover || p.has_cover) ||
+          Boolean(p.cover_is_icon) ||
+          needLocalUpgrade ||
+          !hasRealChineseTitle(p.title_zh)
+        )
       })
       .map((p) => p.id)
     if (missingIds.length === 0) return
@@ -102,18 +139,14 @@ export function createAutoTitleResolver(deps: {
               bing_cover_fallback: useBing,
             })
             if (Array.isArray(r?.projects)) {
-              const incomingById = new Map(r.projects.map((p) => [p.id, p]))
-              const merged = deps.projects.value.map((cur) => incomingById.get(cur.id) ?? cur)
-              const existingIds = new Set(deps.projects.value.map((cur) => cur.id))
-              for (const p of r.projects) {
-                if (!existingIds.has(p.id)) merged.push(p)
-              }
-              deps.setProjects(merged)
+              deps.setProjects(mergeProjectsInPlace(deps.projects.value, r.projects))
               if ((r.result?.covers_updated || 0) > 0) deps.bumpCoverRev()
             }
             if (r?.result?.dlsite_bg_upgrade_scheduled) {
-              setTimeout(() => {
-                void deps.refreshProjects().then(() => deps.bumpCoverRev()).catch(() => {})
+              if (bgUpgradeTimer !== null) clearTimeout(bgUpgradeTimer)
+              bgUpgradeTimer = setTimeout(() => {
+                bgUpgradeTimer = null
+                void deps.refreshProjects({ preserveOrder: true }).then(() => deps.bumpCoverRev()).catch(() => {})
               }, 8000)
             }
             const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])

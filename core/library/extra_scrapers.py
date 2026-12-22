@@ -368,13 +368,11 @@ _BING_PREFERRED_HOST_SUFFIXES = (
     "shared.akamai.steamstatic.com",
     "shared.fastly.steamstatic.com",
     "cdn.akamai.steamstatic.com",
-    "img.itch.zone",
     "vndb.org",
     "lain.bgm.tv",
     "pics.dmm.co.jp",
     "booth.pximg.net",
     "ymgal.games",
-    "patreonusercontent.com",
     "images.igdb.com",
 )
 

@@ -157,13 +157,13 @@ async function handleStatusChange(ev: Event) {
   <section class="kt-surface kt-border overflow-hidden rounded-xl border p-5">
     <div class="flex flex-col gap-5 md:flex-row">
       <!-- 左侧高清封面 -->
-      <div class="group relative aspect-[16/9] w-full shrink-0 overflow-hidden rounded-lg border kt-border kt-elevated md:w-72">
+      <div class="group relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-lg border kt-border kt-elevated md:w-72">
         <CoverImage
           v-if="project.cover || project.has_cover"
           :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
           :alt="project.name"
           :is-icon="Boolean(project.cover_is_icon)"
-          :target-ratio="16 / 9"
+          :target-ratio="16 / 10"
           icon-size-class="h-20 w-20"
           eager
         />

@@ -171,7 +171,7 @@ async function handleAddSingleGame() {
       toast.success(`已入库：${getProjectDisplayTitle(res.project)}`)
       if (!res.project.cover || res.project.cover_is_icon || !res.project.title_zh) {
         window.setTimeout(() => {
-          void app.refreshProjects()
+          void app.refreshProjects({ preserveOrder: true })
           app.bumpCoverRev()
         }, 3500)
       }
@@ -189,7 +189,7 @@ async function handleRefreshZhTitles() {
   translatingZh.value = true
   try {
     const res = await translateLibraryTitles({ project_ids: ids, force: true, use_online_db: true })
-    if (res.projects) app.setProjects(res.projects)
+    if (res.projects) app.mergeProjects(res.projects)
     toast.success(`已刷新 ${res.result.updated} 款作品的公认中文译名`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '刷新中文译名失败')

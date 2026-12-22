@@ -55,15 +55,14 @@ def compute_safe_meta_patch(
         upd["aliases"] = new_aliases
 
     cover_url = ""
+    has_cov = bool(proj.cover_path())
+    is_manual_cover = has_cov and str(m.get("cover_source") or "").strip().lower() == "manual"
     is_local_cover = (
-        bool(proj.cover_path())
-        and not bool(m.get("cover_is_icon", False))
+        has_cov and not is_manual_cover and not bool(m.get("cover_is_icon", False))
         and not str(m.get("cover_url_remote") or "").strip()
     )
-    need_better_cover = (
-        not proj.cover_path()
-        or bool(m.get("cover_is_icon", False))
-        or (allow_upgrade_local and is_local_cover)
+    need_better_cover = (not is_manual_cover) and (
+        not has_cov or bool(m.get("cover_is_icon", False)) or (allow_upgrade_local and is_local_cover)
     )
     if apply_cover and need_better_cover and (candidate.get("cover_url") or "").strip():
         cover_url = str(candidate["cover_url"]).strip()
@@ -109,39 +108,33 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         if known_zh and proj.meta.get("title_zh") != known_zh and not is_real_chinese_title(proj.meta.get("title_zh") or ""):
             proj.save_meta(title_zh=known_zh)
             known_updated = True
-        has_real_cover = bool(proj.cover_path()) and not bool(proj.meta.get("cover_is_icon", False))
+        from core.library.dlsite_cover_upgrader import cover_upgrade_flags
+        from core.library.title_translator import _download_best_cover
+        need_auth_cover, is_local_cover, _ = cover_upgrade_flags(proj)
         has_real_zh = bool(known_zh) or is_real_chinese_title(proj.meta.get("title_zh") or "")
-        if has_real_cover and has_real_zh:
+        if not need_auth_cover and has_real_zh:
             return known_updated
         q, rj = _clean_scrape_query(proj.meta)
         if not q and not rj:
-            return False
+            return known_updated
         catalog = get_default_catalog()
         agg = search_metadata(query=q, rj_code=rj, catalog=catalog, timeout=timeout)
+        errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
         best = ev.get("best")
         top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
         if ev.get("status") != "matched" or not best or (not rj and top_score < 80):
-            return False
-        patch = compute_safe_meta_patch(proj, best, apply_cover=True)
+            if is_local_cover and not errs:
+                proj.save_meta(auth_cover_checked_at=time.time())
+            return known_updated
+        patch = compute_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
         if patch["meta_updates"]:
             proj.save_meta(**patch["meta_updates"])
-        cov_ok = False
-        if patch["cover_url"]:
-            urls = [patch["cover_url"]] + [
-                str(c.get("cover_url") or "").strip()
-                for c in (ev.get("candidates") or [])
-                if isinstance(c, dict) and c.get("relation") == "same" and c.get("cover_url")
-            ]
-            for u in dict.fromkeys(urls):
-                try:
-                    download_cover_to_project(proj, u, timeout=8.0, reject_low_quality=True)
-                    cov_ok = True
-                    break
-                except Exception:
-                    continue
+        cov_ok = bool(patch["cover_url"]) and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
+        if not cov_ok and is_local_cover and not errs:
+            proj.save_meta(auth_cover_checked_at=time.time())
         catalog.record_from_project(proj)
-        return bool(patch["meta_updates"] or cov_ok)
+        return bool(known_updated or patch["meta_updates"] or cov_ok)
     except Exception:
         return False
 
