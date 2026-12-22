@@ -54,9 +54,11 @@ const emit = defineEmits<{
       <div class="kt-elevated kt-border flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
         <div class="flex items-center gap-2">
           <CheckCircle2 class="h-4 w-4" :class="isStored ? 'text-emerald-500' : 'text-zinc-300 dark:text-zinc-600'" />
-          <span class="font-medium">已入库</span>
+          <span class="font-medium">词库已入库</span>
         </div>
-        <span class="font-mono tabular-nums text-zinc-500">{{ isStored ? `${cacheSize} 条` : '未入库' }}</span>
+        <span class="font-mono tabular-nums text-zinc-500" title="包含内置 UI 译文、已导入词典与人工修改">
+          {{ isStored ? `${cacheSize} 条（含内置/已有）` : '未入库' }}
+        </span>
       </div>
 
       <div class="kt-elevated kt-border flex items-center justify-between rounded-lg border px-3 py-2 text-xs">

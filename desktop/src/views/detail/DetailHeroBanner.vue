@@ -1,0 +1,328 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import {
+  Clock,
+  Gamepad2,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Pencil,
+  Play,
+  PlugZap,
+  Star,
+  Unplug,
+} from 'lucide-vue-next'
+import {
+  getCoverUrl,
+  getProjectTotalLines,
+  getProjectTranslatedLines,
+  type ProjectSummary,
+} from '@/api/client'
+import {
+  formatInstallLabel,
+  getProjectDisplayTitle,
+  getProjectSubtitle,
+  launchProject,
+  manageProjectInstallations,
+  mountProject,
+  unmountProject,
+  updateProjectMeta,
+} from '@/api/projects'
+import CoverImage from '@/components/CoverImage.vue'
+import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
+import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
+
+const props = defineProps<{
+  project: ProjectSummary
+  favorite: boolean
+}>()
+
+const emit = defineEmits<{
+  'toggle-favorite': []
+  'open-meta': []
+  'open-cover': []
+}>()
+
+const app = useAppStore()
+const toast = useToastStore()
+
+const launching = ref(false)
+const togglingMount = ref(false)
+const switchingInstall = ref(false)
+const updatingStatus = ref(false)
+
+const installations = computed(() => props.project.installations || [])
+const activeInstallId = computed(
+  () => props.project.active_installation_id || installations.value[0]?.id || '',
+)
+const activeInstallLabel = computed(() => {
+  const cur = installations.value.find((x) => x.id === activeInstallId.value) || installations.value[0]
+  return cur ? formatInstallLabel(cur) : ''
+})
+const currentPlayStatus = computed<PlayStatusKey>(() => normalizePlayStatus(props.project.play_status))
+const canMount = computed(() => {
+  const eng = (props.project.engine || '').toLowerCase()
+  return props.project.translation_mode !== 'official_zh' && !['generic', 'godot', 'wolf'].includes(eng)
+})
+
+const progressLabel = computed(() => {
+  if (props.project.translation_mode === 'official_zh') return '官方中文'
+  const total = getProjectTotalLines(props.project)
+  const translated = getProjectTranslatedLines(props.project)
+  if (total > 0) {
+    const pct = Math.min(100, Math.round((translated / total) * 100))
+    return `译文 ${pct}% (${translated.toLocaleString()}/${total.toLocaleString()})`
+  }
+  return props.project.has_external_translation ? '含汉化包' : '尚未提取文本'
+})
+
+function formatHours(sec?: number): string {
+  if (!sec || sec <= 0) return '0.0h'
+  return `${(sec / 3600).toFixed(1)}h`
+}
+
+async function handleLaunch(vanilla = false) {
+  launching.value = true
+  try {
+    const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
+    if (res.project) app.upsertProject(res.project)
+    const title = getProjectDisplayTitle(props.project)
+    toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
+    app.refreshStatus()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '启动游戏失败')
+  } finally {
+    launching.value = false
+  }
+}
+
+async function handleToggleMount() {
+  togglingMount.value = true
+  try {
+    const res = props.project.hook_installed
+      ? await unmountProject(props.project.id)
+      : await mountProject(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    const okMsg = res.project?.hook_installed ? '已挂载非侵入式汉化补丁' : '已零残留卸载还原'
+    const result = res.result as Record<string, unknown> | undefined
+    const warn = String(result?.bepinex_warning || result?.font_warning || '')
+    if (warn) {
+      toast.info(`${okMsg}（${warn}）`)
+    } else {
+      toast.success(okMsg)
+    }
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '挂载操作失败')
+  } finally {
+    togglingMount.value = false
+  }
+}
+
+async function handleSwitchVersion(ev: Event) {
+  const nextId = (ev.target as HTMLSelectElement).value
+  if (!nextId || nextId === activeInstallId.value) return
+  switchingInstall.value = true
+  try {
+    const res = await manageProjectInstallations(props.project.id, {
+      action: 'activate',
+      install_id: nextId,
+    })
+    if (res.project) app.upsertProject(res.project)
+    toast.success('已切换激活版本')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '切换版本失败')
+  } finally {
+    switchingInstall.value = false
+  }
+}
+
+async function handleStatusChange(ev: Event) {
+  const next = (ev.target as HTMLSelectElement).value as PlayStatusKey
+  updatingStatus.value = true
+  try {
+    const res = await updateProjectMeta(props.project.id, { play_status: next })
+    if (res.project) app.upsertProject(res.project)
+    const label = PLAY_STATUS_LIST.find((x) => x.key === next)?.label || next
+    toast.success(`游玩状态已设为「${label}」`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '更新游玩状态失败')
+  } finally {
+    updatingStatus.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="kt-surface kt-border overflow-hidden rounded-xl border p-5">
+    <div class="flex flex-col gap-5 md:flex-row">
+      <!-- 左侧高清封面 -->
+      <div class="group relative aspect-[16/9] w-full shrink-0 overflow-hidden rounded-lg border kt-border kt-elevated md:w-72">
+        <CoverImage
+          v-if="project.cover || project.has_cover"
+          :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
+          :alt="project.name"
+          :is-icon="Boolean(project.cover_is_icon)"
+          :target-ratio="16 / 9"
+          icon-size-class="h-20 w-20"
+          eager
+        />
+        <div v-else class="kt-text-muted flex h-full w-full flex-col items-center justify-center gap-1.5">
+          <Gamepad2 class="h-10 w-10" :stroke-width="1.5" />
+          <span class="text-xs">暂无封面（支持 Ctrl+V 粘贴）</span>
+        </div>
+        <button
+          type="button"
+          class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 hover:bg-black/85"
+          @click="emit('open-cover')"
+        >
+          <ImageIcon class="h-3 w-3" />
+          <span>更换封面</span>
+        </button>
+      </div>
+
+      <!-- 右侧标题、元数据与核心操作区 -->
+      <div class="flex min-w-0 flex-1 flex-col justify-between gap-4">
+        <div class="space-y-2">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h2 class="truncate text-lg font-bold tracking-tight">
+                {{ getProjectDisplayTitle(project) }}
+              </h2>
+              <p v-if="getProjectSubtitle(project)" class="kt-text-muted mt-0.5 truncate text-xs">
+                {{ getProjectSubtitle(project) }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-colors"
+              :class="
+                favorite
+                  ? 'border-[var(--amber)]/40 bg-[var(--amber)]/12 text-[var(--amber)]'
+                  : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
+              "
+              @click="emit('toggle-favorite')"
+            >
+              <Star class="h-3.5 w-3.5" :class="favorite ? 'fill-current' : ''" />
+              <span>{{ favorite ? '已收藏' : '收藏' }}</span>
+            </button>
+          </div>
+
+          <!-- 元数据徽章条 -->
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="kt-elevated kt-border rounded-md border px-2 py-0.5 font-mono text-[11px]">
+              {{ project.engine || 'unknown' }}
+            </span>
+            <span
+              v-if="project.developer"
+              class="kt-elevated kt-border kt-text-sec rounded-md border px-2 py-0.5 text-[11px]"
+            >
+              {{ project.developer }}
+            </span>
+            <span
+              v-if="project.rj_code"
+              class="kt-elevated kt-border rounded-md border px-2 py-0.5 font-mono text-[11px] text-[var(--accent)]"
+            >
+              {{ project.rj_code }}
+            </span>
+            <span class="kt-text-muted inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
+              <Clock class="h-3 w-3" />
+              {{ formatHours(project.play_seconds) }}
+            </span>
+            <span
+              class="rounded-md px-2 py-0.5 text-[11px] font-medium"
+              :class="
+                project.translation_mode === 'official_zh'
+                  ? 'bg-[var(--emerald)]/15 text-[var(--emerald)]'
+                  : project.hook_installed
+                    ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : 'kt-elevated kt-text-sec'
+              "
+            >
+              {{ progressLabel }}
+            </span>
+          </div>
+
+          <p v-if="project.note" class="kt-text-sec line-clamp-2 text-xs">
+            {{ project.note }}
+          </p>
+        </div>
+
+        <!-- 主操作栏：开始游戏 + 挂载开关 + 版本切换 + 状态切换 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            :disabled="launching"
+            class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold shadow-xs disabled:opacity-60"
+            @click="handleLaunch(false)"
+          >
+            <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />
+            <Play v-else class="h-3.5 w-3.5 fill-current" />
+            <span>{{ launching ? '启动中...' : '开始游戏' }}</span>
+          </button>
+
+          <button
+            v-if="canMount"
+            type="button"
+            :disabled="togglingMount"
+            class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-50"
+            :class="
+              project.hook_installed
+                ? 'border-[var(--rose)]/35 bg-[var(--rose)]/10 text-[var(--rose)] hover:bg-[var(--rose)]/16'
+                : 'border-[var(--emerald)]/40 bg-[var(--emerald)]/10 text-[var(--emerald)] hover:bg-[var(--emerald)]/16'
+            "
+            @click="handleToggleMount"
+          >
+            <Loader2 v-if="togglingMount" class="h-3.5 w-3.5 animate-spin" />
+            <Unplug v-else-if="project.hook_installed" class="h-3.5 w-3.5" />
+            <PlugZap v-else class="h-3.5 w-3.5" />
+            <span>{{ project.hook_installed ? '卸载补丁' : '挂载汉化' }}</span>
+          </button>
+
+          <label
+            v-if="installations.length > 1"
+            class="kt-elevated kt-border inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
+          >
+            <Layers class="kt-text-muted h-3.5 w-3.5 shrink-0" />
+            <select
+              :value="activeInstallId"
+              :disabled="switchingInstall"
+              class="max-w-[180px] bg-transparent font-mono text-xs outline-none"
+              @change="handleSwitchVersion"
+            >
+              <option v-for="inst in installations" :key="inst.id" :value="inst.id">
+                {{ formatInstallLabel(inst) }}
+              </option>
+            </select>
+          </label>
+          <span
+            v-else-if="activeInstallLabel"
+            class="kt-elevated kt-border kt-text-muted inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-mono text-[11px]"
+          >
+            <Layers class="h-3 w-3" />
+            {{ activeInstallLabel }}
+          </span>
+
+          <select
+            :value="currentPlayStatus"
+            :disabled="updatingStatus"
+            aria-label="游玩状态"
+            class="kt-elevated kt-border rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+            @change="handleStatusChange"
+          >
+            <option v-for="s in PLAY_STATUS_LIST" :key="s.key" :value="s.key">{{ s.label }}</option>
+          </select>
+
+          <button
+            type="button"
+            class="kt-border kt-text-sec ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            @click="emit('open-meta')"
+          >
+            <Pencil class="h-3 w-3" />
+            <span>编辑资料</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

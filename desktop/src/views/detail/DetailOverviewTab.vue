@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ClipboardPaste, Gamepad2, Image as ImageIcon, Link2, Loader2, Save, Sparkles, Star, Trash2 } from 'lucide-vue-next'
-import { getCoverUrl, type ProjectSummary } from '@/api/client'
+import { ClipboardPaste, Image as ImageIcon, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-vue-next'
+import type { ProjectSummary } from '@/api/client'
 import {
   autoFindProjectCover,
   browsePath,
@@ -12,9 +12,9 @@ import {
 import { setProjectCoverData, translateLibraryTitles } from '@/api/libraryOrg'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
-import CoverImage from '@/components/CoverImage.vue'
 import { useToastStore } from '@/stores/toast'
 import CoverScrapeGallery from './CoverScrapeGallery.vue'
+import DetailHeroBanner from './DetailHeroBanner.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
 
@@ -36,6 +36,8 @@ const coverUrlInput = ref('')
 const savingMeta = ref(false)
 const coverBusy = ref(false)
 const translatingTitle = ref(false)
+const metaOpen = ref(false)
+const coverPanelOpen = ref(false)
 
 const SOURCE_NAMES: Record<string, string> = {
   game_files: '游戏内置配置',
@@ -114,6 +116,19 @@ async function handleSaveMeta() {
     toast.error(err instanceof Error ? err.message : '保存失败')
   } finally {
     savingMeta.value = false
+  }
+}
+
+async function handleToggleFavorite() {
+  const next = !favorite.value
+  favorite.value = next
+  try {
+    const res = await updateProjectMeta(props.project.id, { favorite: next })
+    if (res.project) app.upsertProject(res.project)
+    toast.success(next ? '已加入收藏' : '已取消收藏')
+  } catch (err) {
+    favorite.value = !next
+    toast.error(err instanceof Error ? err.message : '更新收藏状态失败')
   }
 }
 
@@ -234,105 +249,30 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
 </script>
 
 <template>
-  <div class="space-y-5">
-    <div class="grid gap-5 lg:grid-cols-[300px_1fr]">
-      <!-- 左栏：高清封面管理卡 -->
-      <section class="kt-surface kt-border space-y-3 rounded-xl border p-4">
-        <div class="kt-elevated kt-border aspect-[16/9] w-full overflow-hidden rounded-lg border">
-          <CoverImage
-            v-if="project.cover || project.has_cover"
-            :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
-            :alt="project.name"
-            :is-icon="Boolean(project.cover_is_icon)"
-            :target-ratio="16 / 9"
-            icon-size-class="h-20 w-20"
-            eager
-          />
-          <div v-else class="kt-text-muted flex h-full w-full flex-col items-center justify-center gap-2">
-            <Gamepad2 class="h-10 w-10" :stroke-width="1.5" />
-            <span class="text-xs">暂无封面（支持 Ctrl+V 直接粘贴图片）</span>
-          </div>
-        </div>
+  <div class="space-y-4">
+    <!-- 顶部游戏 Hero：封面 + 标题 + 开始游戏 + 挂载开关 + 版本切换 -->
+    <DetailHeroBanner
+      :project="project"
+      :favorite="favorite"
+      @toggle-favorite="handleToggleFavorite"
+      @open-meta="metaOpen = true"
+      @open-cover="coverPanelOpen = true"
+    />
 
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <button
-            type="button"
-            :disabled="coverBusy"
-            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            @click="handlePickCover"
-          >
-            <ImageIcon class="h-3.5 w-3.5" />
-            <span>选择本地图片</span>
-          </button>
-          <button
-            type="button"
-            :disabled="coverBusy"
-            title="在浏览器右键“复制图像”或截图后点此（也可直接按 Ctrl+V）"
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-2.5 py-1.5 text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-50"
-            @click="handlePasteClipboardButton"
-          >
-            <ClipboardPaste class="h-3.5 w-3.5" />
-            <span>粘贴剪贴板图</span>
-          </button>
-          <button
-            type="button"
-            :disabled="coverBusy"
-            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            @click="handleAutoExtractCover"
-          >
-            <Sparkles class="h-3.5 w-3.5 text-[var(--amber)]" />
-            <span>提取目录/EXE图</span>
-          </button>
-          <button
-            type="button"
-            :disabled="coverBusy || !(project.cover || project.has_cover)"
-            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40"
-            @click="handleClearCover"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-            <span>清除封面</span>
-          </button>
-        </div>
+    <!-- 折叠区 1：作品资料与标签编辑 -->
+    <details
+      :open="metaOpen"
+      class="kt-surface kt-border rounded-xl border"
+      @toggle="metaOpen = ($event.target as HTMLDetailsElement).open"
+    >
+      <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-5 py-3 text-xs font-semibold hover:text-[var(--text-primary)]">
+        <span>作品资料与标签编辑（译名 / 原名 / 社团 / 别名 / 备注）</span>
+        <span class="kt-text-muted font-normal">
+          {{ metaOpen ? '点击收起' : '点击展开编辑' }}
+        </span>
+      </summary>
 
-        <div class="flex gap-1.5">
-          <input
-            v-model="coverUrlInput"
-            type="text"
-            placeholder="或粘贴任意网页图片 URL..."
-            class="kt-border min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
-            @keydown.enter.prevent="handleApplyCoverUrl"
-          />
-          <button
-            type="button"
-            :disabled="coverBusy || !coverUrlInput.trim()"
-            class="kt-elevated kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-40"
-            @click="handleApplyCoverUrl"
-          >
-            <Link2 class="h-3 w-3" />
-            <span>设为封面</span>
-          </button>
-        </div>
-      </section>
-
-      <!-- 右栏：作品资料表单 -->
-      <section class="kt-surface kt-border space-y-3 rounded-xl border p-5">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold">作品资料与标签</h3>
-          <button
-            type="button"
-            class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs transition-colors"
-            :class="
-              favorite
-                ? 'border-[var(--amber)]/40 bg-[var(--amber)]/12 text-[var(--amber)]'
-                : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
-            "
-            @click="favorite = !favorite"
-          >
-            <Star class="h-3.5 w-3.5" :class="favorite ? 'fill-current' : ''" />
-            <span>{{ favorite ? '已收藏' : '加入收藏' }}</span>
-          </button>
-        </div>
-
+      <div class="kt-border space-y-3 border-t p-5">
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
@@ -407,10 +347,83 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             <span>保存作品资料</span>
           </button>
         </div>
-      </section>
-    </div>
+      </div>
+    </details>
 
-    <!-- 下半区：可视化大图封面与资料在线搜刮画廊 -->
-    <CoverScrapeGallery :project="project" @applied="syncFromProject" />
+    <!-- 折叠区 2：封面管理与多源在线搜图画廊 -->
+    <details
+      :open="coverPanelOpen"
+      class="kt-surface kt-border rounded-xl border"
+      @toggle="coverPanelOpen = ($event.target as HTMLDetailsElement).open"
+    >
+      <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-5 py-3 text-xs font-semibold hover:text-[var(--text-primary)]">
+        <span>封面管理与多源在线搜图（支持页面内直接 Ctrl+V 粘贴图片）</span>
+        <span class="kt-text-muted font-normal">
+          {{ coverPanelOpen ? '点击收起' : '点击展开换图 / 搜图' }}
+        </span>
+      </summary>
+
+      <div class="kt-border space-y-4 border-t p-5">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            :disabled="coverBusy"
+            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            @click="handlePickCover"
+          >
+            <ImageIcon class="h-3.5 w-3.5" />
+            <span>选择本地图片</span>
+          </button>
+          <button
+            type="button"
+            :disabled="coverBusy"
+            title="在浏览器右键“复制图像”或截图后点此（也可直接按 Ctrl+V）"
+            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-3 py-1.5 text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-50"
+            @click="handlePasteClipboardButton"
+          >
+            <ClipboardPaste class="h-3.5 w-3.5" />
+            <span>粘贴剪贴板图</span>
+          </button>
+          <button
+            type="button"
+            :disabled="coverBusy"
+            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            @click="handleAutoExtractCover"
+          >
+            <Sparkles class="h-3.5 w-3.5 text-[var(--amber)]" />
+            <span>提取目录/EXE图</span>
+          </button>
+          <button
+            type="button"
+            :disabled="coverBusy || !(project.cover || project.has_cover)"
+            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40"
+            @click="handleClearCover"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+            <span>清除封面</span>
+          </button>
+          <div class="flex min-w-[220px] flex-1 gap-1.5">
+            <input
+              v-model="coverUrlInput"
+              type="text"
+              placeholder="或粘贴任意网页图片 URL..."
+              class="kt-border min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+              @keydown.enter.prevent="handleApplyCoverUrl"
+            />
+            <button
+              type="button"
+              :disabled="coverBusy || !coverUrlInput.trim()"
+              class="kt-elevated kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-40"
+              @click="handleApplyCoverUrl"
+            >
+              <Link2 class="h-3 w-3" />
+              <span>设为封面</span>
+            </button>
+          </div>
+        </div>
+
+        <CoverScrapeGallery :project="project" @applied="syncFromProject" />
+      </div>
+    </details>
   </div>
 </template>

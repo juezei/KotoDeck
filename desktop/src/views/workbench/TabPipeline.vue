@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, CheckCircle2, FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
+import { FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
 import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
+import PipelineStepsGrid from '@/views/workbench/PipelineStepsGrid.vue'
 import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import QualityControlsCard from '@/views/workbench/QualityControlsCard.vue'
 import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.vue'
+import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityEnvGuideBanner.vue'
 import {
   cancelTask,
   getTaskFailureSummary,
@@ -44,6 +46,7 @@ const stylePreset = ref('default')
 const showPreserveNames = ref(false)
 const activeTask = ref<TaskItem | null>(null)
 const logs = ref<string[]>([])
+const unityEnv = ref<UnityEnvInfo | null>(null)
 let unsub: (() => void) | null = null
 
 const activeReport = computed(() => buildTaskCompletionReport(activeTask.value))
@@ -102,20 +105,48 @@ function watchTask(taskId: string, label: string) {
   )
 }
 
+function syncUnityEnv(result: Record<string, unknown> | undefined) {
+  const raw = result?.unity_env as UnityEnvInfo | undefined
+  if (raw && typeof raw === 'object' && 'backend_label' in raw) {
+    unityEnv.value = raw
+  }
+}
+
+function reportMountOutcome(result: Record<string, unknown> | undefined, okMsg: string) {
+  syncUnityEnv(result)
+  const warn = String(result?.bepinex_warning || result?.font_warning || '')
+  if (warn) {
+    appendLog(`挂载提醒：${warn}`)
+    toast.info(`${okMsg}（${warn}）`)
+  } else {
+    toast.success(okMsg)
+  }
+}
+
 async function handleExtract() {
   busyStep.value = 'extract'
   try {
     const res = await extractProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
+    syncUnityEnv(res.result as Record<string, unknown> | undefined)
     if (res.result?.skipped) {
       appendLog(String(res.result.reason || '当前游戏模式无需提取文本'))
+      toast.info(String(res.result.reason || '当前游戏模式无需提取文本'))
     } else {
       const count = getProjectTotalLines(res.project)
-      appendLog(
-        `文本提取完成，共 ${count} 句（已保存至项目数据目录 dialogue_contexts.json / ui_texts.json；如需单文件词典可在「导出与存档」导出 MTool JSON）`
-      )
+      if (count === 0) {
+        const why = String(
+          res.result?.reason || '未找到可提取的明文文本资源（可能为加密封包、缺少翻译插件或暂不支持的资源格式）'
+        )
+        appendLog(`提取到 0 句：${why}`)
+        toast.info(`提取到 0 句：${why}`)
+      } else {
+        appendLog(
+          `文本提取完成，共 ${count} 句（已保存至项目数据目录 dialogue_contexts.json / ui_texts.json；如需单文件词典可在「导出与存档」导出 MTool JSON）`
+        )
+        toast.success(`静态文本提取完成（共 ${count} 句）`)
+      }
     }
-    toast.success('静态文本提取完成')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '提取失败')
   } finally {
@@ -147,7 +178,7 @@ async function handleToggleMount() {
     if (res.project) app.upsertProject(res.project)
     const msg = res.project?.hook_installed ? '已挂载汉化补丁' : '已卸载还原游戏目录'
     appendLog(msg)
-    toast.success(msg)
+    reportMountOutcome(res.result as Record<string, unknown> | undefined, msg)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载操作失败')
   } finally {
@@ -194,7 +225,7 @@ async function handleContinueMount() {
     const res = await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
     appendLog('已手动完成挂载')
-    toast.success('已挂载汉化补丁')
+    reportMountOutcome(res.result as Record<string, unknown> | undefined, '已挂载汉化补丁')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载失败')
   } finally {
@@ -263,112 +294,38 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-    <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" :refresh-key="totalLines" />
-    <QualityControlsCard
-      v-model="stylePreset"
-      :project-id="project.id"
-      :budget-limit-cny="budgetLimitCny"
-      :disabled="busyStep !== null || activeTask?.status === 'running'"
-      @started="watchTask"
+    <UnityEnvGuideBanner v-if="unityEnv" :env="unityEnv" @dismiss="unityEnv = null" />
+    <PipelineStepsGrid
+      :project="project"
+      :total-lines="totalLines"
+      :translated-lines="translatedLines"
+      :progress-pct="progressPct"
+      :busy-step="busyStep"
+      :running="activeTask?.status === 'running'"
+      @extract="handleExtract"
+      @translate="handleTranslate"
+      @toggle-mount="handleToggleMount"
     />
 
-    <!-- 4 步横排流水线卡片 -->
-    <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
-      <!-- 1. 识别 -->
-      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-4">
-        <div>
-          <div class="kt-text-sec flex items-center justify-between text-xs">
-            <span class="font-mono">STEP 1</span>
-            <CheckCircle2 class="h-4 w-4 text-[var(--emerald)]" />
-          </div>
-          <h3 class="mt-1.5 text-sm font-semibold">识别引擎</h3>
-          <p class="kt-text-sec mt-1 font-mono text-xs">
-            已识别：{{ project.engine || 'unknown' }}
-          </p>
-        </div>
-        <div class="kt-text-muted mt-4 flex items-center justify-between text-xs">
-          <span class="truncate">{{ project.id }}</span>
-          <ArrowRight class="hidden h-3.5 w-3.5 md:block" />
-        </div>
-      </div>
-
-      <!-- 2. 提取 -->
-      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-4">
-        <div>
-          <div class="kt-text-sec flex items-center justify-between text-xs">
-            <span class="font-mono">STEP 2</span>
-            <CheckCircle2 v-if="totalLines > 0" class="h-4 w-4 text-[var(--emerald)]" />
-          </div>
-          <h3 class="mt-1.5 text-sm font-semibold">提取文本</h3>
-          <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums">
-            {{ totalLines > 0 ? `已提取 ${totalLines.toLocaleString()} 句` : '尚未提取文本' }}
-          </p>
-        </div>
-        <button
-          type="button"
-          :disabled="busyStep !== null"
-          class="kt-border mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
-          @click="handleExtract"
-        >
-          <Loader2 v-if="busyStep === 'extract'" class="h-3.5 w-3.5 animate-spin" />
-          <span>{{ totalLines > 0 ? '重新提取' : '提取文本' }}</span>
-        </button>
-      </div>
-
-      <!-- 3. 翻译 -->
-      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-4">
-        <div>
-          <div class="kt-text-sec flex items-center justify-between text-xs">
-            <span class="font-mono">STEP 3</span>
-            <CheckCircle2 v-if="progressPct >= 100 && totalLines > 0" class="h-4 w-4 text-[var(--emerald)]" />
-          </div>
-          <h3 class="mt-1.5 text-sm font-semibold">智能翻译</h3>
-          <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums">
-            进度 {{ progressPct }}% ({{ translatedLines }}/{{ totalLines }})
-          </p>
-        </div>
-        <button
-          type="button"
+    <!-- 费用预估、预算上限与文风/质量控制折叠区（避免首次进入被大量参数劝退） -->
+    <details class="kt-surface kt-border rounded-xl border">
+      <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-4 py-2.5 text-xs font-medium hover:text-[var(--text-primary)]">
+        <span>预算估算、文风预设与多模型分工设置（点击展开）</span>
+        <span class="kt-text-muted font-mono text-[11px]">
+          文风：{{ stylePreset }}<template v-if="budgetLimitCny"> · 预算上限 ¥{{ budgetLimitCny }}</template>
+        </span>
+      </summary>
+      <div class="kt-border space-y-4 border-t p-4">
+        <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" :refresh-key="totalLines" />
+        <QualityControlsCard
+          v-model="stylePreset"
+          :project-id="project.id"
+          :budget-limit-cny="budgetLimitCny"
           :disabled="busyStep !== null || activeTask?.status === 'running'"
-          class="kt-accent-btn mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-          @click="handleTranslate"
-        >
-          <Loader2 v-if="busyStep === 'translate'" class="h-3.5 w-3.5 animate-spin" />
-          <span>开始翻译</span>
-        </button>
+          @started="watchTask"
+        />
       </div>
-
-      <!-- 4. 挂载 -->
-      <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-4">
-        <div>
-          <div class="kt-text-sec flex items-center justify-between text-xs">
-            <span class="font-mono">STEP 4</span>
-            <CheckCircle2 v-if="project.hook_installed" class="h-4 w-4 text-[var(--emerald)]" />
-          </div>
-          <h3 class="mt-1.5 text-sm font-semibold">挂载生效</h3>
-          <p
-            class="mt-1 text-xs"
-            :class="project.hook_installed ? 'text-[var(--emerald)]' : 'kt-text-sec'"
-          >
-            {{ project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
-          </p>
-        </div>
-        <button
-          type="button"
-          :disabled="busyStep !== null"
-          class="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
-          :class="
-            project.hook_installed
-              ? 'border-[var(--rose)]/35 text-[var(--rose)] hover:bg-[var(--rose)]/10'
-              : 'border-[var(--emerald)]/35 text-[var(--emerald)] hover:bg-[var(--emerald)]/10'
-          "
-          @click="handleToggleMount"
-        >
-          <Loader2 v-if="busyStep === 'mount'" class="h-3.5 w-3.5 animate-spin" />
-          <span>{{ project.hook_installed ? '卸载还原' : '一键挂载' }}</span>
-        </button>
-      </div>
-    </div>
+    </details>
 
     <!-- 一键全自动流水线 + 实时日志 -->
     <div class="kt-surface kt-border rounded-xl border p-4">

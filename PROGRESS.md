@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **242 项 Python 单测、34 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、230 文件体积检查、149 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **242 项 Python 单测、34 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、232 文件体积检查、149 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -41,7 +41,22 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-21；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-22；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-22 · 2026-12-20 详细测试报告遗留项批量修复（共四批 27 项）
+- **第一批（14 项）**：弹窗 `Escape` 关闭与 `Ctrl+K` 遮罩防叠加（`ScanModal` / `ProjectHealthModal` / `ProjectInfoModal` / `App.vue`）；质检 0 问题不自动切换至空白异常筛选（`TabDict.vue`）；校对编辑框双击自动聚焦并显示快捷键提示（`VirtualDictTable.vue`）；扫盘入库自动回填 `exe_path`（`core/library/project.py`）；存档快照时间戳格式化与 `zip_size` 展示（`SavesView.vue` / `api/system.ts`）；导出 CSV 改名「导出质检 CSV」并提示 0 行先跑质检；导出补丁/tl/`.ntpack` Toast 补全条数与路径（`TabExport.vue`）；任务中心空状态注明仅记后台长任务（`TasksView.vue`）；Wolf 0 句返回中文 `reason`（`adapters/wolf/adapter.py`）；引擎筛选器补全 Godot/RGSS/Wolf（`LibraryToolbar.vue` / `LibraryView.vue`）；收藏按钮点击即持久化（`DetailOverviewTab.vue` / `ProjectInfoModal.vue`）；`server/app.py` 静默忽略 `BrokenPipeError`/`ConnectionResetError`；顶栏 `shrink-0 whitespace-nowrap` 响应式防挤压（`App.vue`）；RGSS 根目录 `Save*.rvdata2/rvdata/rxdata` 检测与顶层安全压缩（`save_detection.py` / `saves.py`）。
+- **第二批（7 项）**：Ren'Py 挂载启用自动字体时检测本机 CJK 字体缺失并返回 `font_warning`（`adapters/renpy/adapter.py` / `TabPipeline.vue`）；校对右侧人设抽屉新增 `compact` 单列模式防止 1440px 下标题竖排挤压（`TabMeta.vue` / `WorkbenchView.vue`）；已有译文页徽章口径明确为「词库已入库 / N 条（含内置/已有）」（`ExistingStatusBanner.vue`）；非 Windows/WinRT OCR 不可用时显式报中文错误，空状态区分「已扫描 N 张无外文」与「尚未扫描」（`core/ocr/image_ocr.py` / `TabOcr.vue`）；译文包条数标注「快照 N 条」（`TranslationPacksManager.vue`）；跨版本一键升级未配 API Key 时自动降级关闭补翻并返回中文 `warning` 提示（`server/routes_translate.py` / `DetailVersionsTab.vue` / `ProjectInfoModal.vue`）。
+- **第三批（4 项）**：修复 2 处非 Windows 环境单测路径假设（`core/ocr/screen_ocr.py` `_exe_basename` + `tests/test_c4_health_check.py` 临时字体桩）；`CommandPaletteModal.vue` 命令面板支持按原名、别名、`original_title` 与 RJ 号检索；`appAutoMetadata.ts` 原地合并后台刮削结果避免列表重排、`LibraryView.vue` 锁定 `drawerProjectId` 防止右侧详情抽屉跳转；`core/library/asar_probe.py` + `adapters/tyrano/adapter.py` 支持 TyranoBuilder Windows NW.js 打包 `.exe`/`package.nw` 识别与只读 `.ks` 提取。
+- **第四批（2 项核心中等级）**：`core/library/cache_store.py` 统一覆盖率与校对页非空译文口径、`adapters/renpy/adapter.py` 提取时同步导入内置 `tl/<zh>` 字符串译文、`TabDict.vue` 监听词库变化自动刷新；`batch_scrape.py` 与 `title_translator.py` 收紧无 RJ 号静默刮削落库阈值（`score >= 80`）与非权威 Bing 搜图门槛（`relevance >= 3`）。
+- **第五批（专项推进：Godot PCK v3 + §十四界面布局优化）**：`adapters/godot/adapter.py` 新增 `_find_pck_start` 与 PCK v3/v4 `dir_offset` 解析，支持 Godot 4.5+/4.6 PCK v3 及 `.exe` 内嵌 PCK 只读提取；抽离 `desktop/src/components/LibraryGameCard.vue`（同时将 `LibraryView.vue` 从 492 行降至 368 行）消除封面徽标重叠、固定标题行高并落地 5 档语义状态色（官中/已挂载/翻译中 x%/含汉化包/未翻译）；`LibraryView.vue` 右侧详情抽屉支持一键折叠与 `< 1200px` 窄窗默认收起；`TabPipeline.vue` 将四步卡置顶、预算与文风设置折叠收拢为一行摘要；新增 `desktop/src/views/detail/DetailHeroBanner.vue` 并将 `DetailOverviewTab.vue` 改造为顶部游戏 Hero（封面 + 标题 + 开始游戏 + 挂载开关 + 版本切换）加下方折叠作品资料/封面管理面板。
+- **第六批（RGSS `rgss3a` + Unity BepInEx 引导 + Wolf 二进制提取专项）**：新增 `adapters/rpgmaker_rgss/rgss_archive.py` 并在 `adapters/rpgmaker_rgss/adapter.py` 接入 `Game.rgss3a`（v3）/ `Game.rgss2a` / `Game.rgssad`（v1）纯 Python 内存只读解包；新增 `adapters/unity/bepinex_probe.py` 识别 Unity `Mono/IL2CPP + x64/x86` 及 BepInEx/XUnity 就绪态，配合 `UnityEnvGuideBanner.vue` / `PipelineStepsGrid.vue`（`TabPipeline.vue` 降至 421 行）与 `DetailHeroBanner.vue` 透传挂载提醒；新增 `adapters/wolf/binary_reader.py` 并在 `adapters/wolf/adapter.py` 接入未加密 `Data/MapData/*.mps`、`CommonEvent.dat`（101/102 事件指令）与 `BasicData/*.dat`（UTF-8/CP932）二进制只读提取，同步补全 RGSS/Unity/Wolf 单测。
+- 验证：全量通过 `.\scripts\check.ps1 -Full -SkipNpmCi`（全部 Python 单测、Vitest 34/34、Playwright E2E 2/2、`vue-tsc` + `vite build`、`cargo check --locked`、Ruff、239 文件体积检查 0 超 500 行、152 文件架构边界检查 0 违例）。
+
+### 2026-12-22 · 2026-12-21 实测报告 P0–P2 全量修复收口（10 组问题）
+- **P0 核心链路**：修复 Ren'Py 挂载脚本 Windows 字体反斜杠路径崩溃（`adapters/renpy/loader_template.rpy`）；新增 `desktop/src/components/asyncView.ts` 为懒加载页面补齐加载态、错误重试与超时兜底，消除图片 OCR/存档/任务中心白屏；扩展 `core/library/save_detection.py` 与 `saves.py` 补全 Godot / Tyrano 打包版根目录 `*.sav` / Unreal 存档检测并按 `(latest_mtime, 引擎优先级)` 选定 `primary`。
+- **P1 可用性与反馈**：Unity/Godot/RGSS 提取 0 句返回明确中文 `reason` 并在 `TabPipeline.vue` 提示；修复 `TabLlm.vue` 预设下拉字段映射、补全 Gemini 原生协议及默认翻译引擎（LLM / 免费 Google）切换；`server/app.py` / `project_helpers.py` / `routes_system.py` 实现报错中文化与堆栈仅入日志；`desktop/src-tauri/src/lib.rs` 伴随窗错误透传至前端 Toast、`UpdateCard.vue` 增加持久化检查更新反馈条。
+- **P2 体验与数据可信度**：`CoverScrapeGallery.vue` 改为手动触发封面搜索；`workbench_queries.py` / `TabDict.vue` 新增按文件筛选、50/100/200 条切换与页码跳转；新增 `SceneGroupSidebar.vue` 实现场景按文件分组折叠与 1–2 句碎场景聚合；`project.py` 移除 `generic` 无条件官中误判、`import_hygiene.py`/`metadata_scraper.py`/`cover_extractor.py` 归一封面尺寸体积、`version_detector.py` 过滤 Unity 默认占位版本、`installations.py` 防止多版本合并降级激活旧版。
+- 验证：`.\scripts\check.ps1`（242 项 Python 单测、Ruff、232 文件体积、149 文件架构）、`npx vitest run tests/unit`（34/34）、`npm run build`、`cargo check --locked` 全绿。
 
 ### 2026-12-21 · 代码防腐烂治理：高密度模块预防性拆分与 Ruff `F401/F841/B023` 门禁升级
 - **7 个逼近 500 行红线高密度模块预防性拆分**：

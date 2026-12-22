@@ -37,6 +37,13 @@ class C4HealthCheckTests(unittest.TestCase):
         (self.save_dir / "slot1.save").write_bytes(b"SAVE_1")
         self.vault = str(self.tmp / "vault")
 
+        import core.runtime.health_check as health_mod
+
+        fake_font = self.tmp / "FakeCJK.ttc"
+        fake_font.write_bytes(b"FONT")
+        if not any(Path(p).is_file() for p in health_mod._FONT_CANDIDATES):
+            self.enterContext(patch.object(health_mod, "_FONT_CANDIDATES", (str(fake_font),)))
+
         self.proj = project_mod.open_or_create_project(
             str(self.gdir), "renpy", exe_path=str(self.gdir / "RenPySample.exe")
         )

@@ -17,6 +17,8 @@ const props = defineProps<{ project: ProjectSummary }>()
 const toast = useToastStore()
 
 const items = ref<ImageOcrItem[]>([])
+const scannedAt = ref(0)
+const checkedCount = ref(0)
 const selectedId = ref<string | null>(null)
 const previewKind = ref<'orig' | 'preview'>('orig')
 const loading = ref(false)
@@ -30,8 +32,10 @@ const selectedItem = computed(() =>
 async function loadImages() {
   loading.value = true
   try {
-    const res = await fetchProjectImages(props.project.id)
+    const res = await fetchProjectImages(props.project.id) as { items?: ImageOcrItem[]; scanned_at?: number; checked?: number }
     items.value = res.items || []
+    scannedAt.value = Number(res.scanned_at || 0)
+    checkedCount.value = Number(res.checked || 0)
     if (items.value.length > 0 && !selectedItem.value) {
       selectImage(items.value[0])
     }
@@ -128,7 +132,10 @@ onMounted(loadImages)
       class="kt-border flex flex-col items-center justify-center rounded-xl border border-dashed py-14 text-center"
     >
       <ImageIcon class="kt-text-muted h-9 w-9" :stroke-width="1.5" />
-      <p class="kt-text-sec mt-2.5 text-sm">尚未扫描游戏图片，点击上方「扫描 UI 图片」开始</p>
+      <p v-if="scannedAt > 0" class="kt-text-sec mt-2.5 text-sm">
+        已扫描 {{ checkedCount }} 张候选图片，未检测到需要翻译的外文 UI 图片
+      </p>
+      <p v-else class="kt-text-sec mt-2.5 text-sm">尚未扫描游戏图片，点击上方「扫描 UI 图片」开始</p>
     </div>
 
     <!-- 左右分栏 -->

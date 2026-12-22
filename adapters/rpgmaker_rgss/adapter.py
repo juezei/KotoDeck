@@ -1,4 +1,4 @@
-"""RPG Maker XP / VX / VX Ace（RGSS1/2/3）适配器：离线提取未加密 Data/*.rxdata|rvdata|rvdata2。"""
+"""RPG Maker XP / VX / VX Ace（RGSS1/2/3）适配器：支持未加密 Data/* 及 Game.rgss3a/rgss2a/rgssad 只读解包提取。"""
 from __future__ import annotations
 
 import os
@@ -6,9 +6,9 @@ import re
 
 from adapters.base import EngineAdapter
 from adapters.rpgmaker_rgss.marshal_reader import RubyObject, load_ruby_marshal, to_text
+from adapters.rpgmaker_rgss.rgss_archive import find_rgss_archive, read_rgss_data_files
 from core.common import load_json, save_json
 
-_RGSS_ARCHIVES = ("Game.rgss3a", "Game.rgss2a", "Game.rgssad")
 _EXT_PRIORITY = (".rvdata2", ".rvdata", ".rxdata")
 
 
@@ -25,6 +25,17 @@ def _detect_rgss_ext(game_dir: str) -> str:
         return ""
     for ext in _EXT_PRIORITY:
         if os.path.isfile(os.path.join(data_dir, f"System{ext}")):
+            return ext
+    return ""
+
+
+def _infer_ext_from_names(names) -> str:
+    low_set = {n.lower() for n in names}
+    for ext in _EXT_PRIORITY:
+        if f"system{ext}" in low_set:
+            return ext
+    for ext in _EXT_PRIORITY:
+        if any(n.endswith(ext) for n in low_set):
             return ext
     return ""
 
@@ -105,35 +116,77 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             return False
         if _detect_rgss_ext(p):
             return True
-        return any(os.path.isfile(os.path.join(p, fn)) for fn in _RGSS_ARCHIVES)
+        return bool(find_rgss_archive(p))
 
     def extract(self, proj, game_dir: str) -> dict:
         root = os.path.abspath(game_dir)
         data_dir = os.path.join(root, "Data")
         ext = _detect_rgss_ext(root)
+        archive_files: dict[str, bytes] = {}
+        archive_name = ""
         scenes: list[dict] = []
         ui_items: list[dict] = []
         glossary: list[dict] = []
         failed: list[dict] = []
 
         if not ext:
-            has_arch = any(os.path.isfile(os.path.join(root, fn)) for fn in _RGSS_ARCHIVES)
-            if has_arch:
-                failed.append({"file": "Game.rgss*", "reason": "encrypted_rgss_archive"})
+            arch_path = find_rgss_archive(root)
+            if arch_path:
+                archive_name = os.path.basename(arch_path)
+                try:
+                    archive_files = read_rgss_data_files(arch_path)
+                    ext = _infer_ext_from_names(archive_files.keys())
+                except Exception as exc:
+                    failed.append({"file": archive_name, "reason": f"encrypted_rgss_archive: {exc}"})
+                if not ext and not failed:
+                    failed.append({"file": archive_name, "reason": "encrypted_rgss_archive: no_data_entries"})
+
+        if not ext:
+            has_arch = bool(archive_name)
             save_json(proj.glossary_path, load_json(proj.glossary_path, []))
             save_json(proj.contexts_path, {"engine": "RPG Maker RGSS", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": 0}, "scenes": []})
             save_json(proj.ui_path, {"count": 0, "items": []})
             save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed})
-            return {"characters": 0, "scenes": 0, "ui_items": 0, "encrypted_only": has_arch, "failed_count": len(failed)}
+            reason = (
+                f"无法解析加密归档 {archive_name}（{failed[0]['reason'][:100]}）"
+                if failed
+                else "未找到未加密的 .rvdata2/.rvdata/.rxdata 或有效 .rgss* 归档数据"
+            )
+            return {
+                "characters": 0,
+                "scenes": 0,
+                "ui_items": 0,
+                "encrypted_only": has_arch,
+                "failed_count": len(failed),
+                "reason": reason,
+            }
+
+        arch_lower = {k.lower(): k for k in archive_files}
+
+        def _has_file(fn: str) -> bool:
+            if archive_files:
+                return fn.lower() in arch_lower
+            return os.path.isfile(os.path.join(data_dir, fn))
+
+        def _load_data(fn: str):
+            if archive_files:
+                real = arch_lower[fn.lower()]
+                return load_ruby_marshal(archive_files[real])
+            return _load_data_file(os.path.join(data_dir, fn))
+
+        def _list_data_files() -> list[str]:
+            if archive_files:
+                return sorted(archive_files.keys())
+            return sorted(os.listdir(data_dir))
 
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
 
         # 1. 地图事件
-        for fn in sorted(os.listdir(data_dir)):
+        for fn in _list_data_files():
             if not re.fullmatch(rf"Map\d+{re.escape(ext)}", fn, re.I):
                 continue
             try:
-                mp = _load_data_file(os.path.join(data_dir, fn))
+                mp = _load_data(fn)
             except Exception as exc:
                 failed.append({"file": fn, "reason": str(exc)[:160]})
                 continue
@@ -159,11 +212,10 @@ class RPGMakerRGSSAdapter(EngineAdapter):
 
         # 2. 公共事件与战斗事件
         for fn, prefix in ((f"CommonEvents{ext}", "ce"), (f"Troops{ext}", "tr")):
-            fp = os.path.join(data_dir, fn)
-            if not os.path.isfile(fp):
+            if not _has_file(fn):
                 continue
             try:
-                arr = _load_data_file(fp)
+                arr = _load_data(fn)
             except Exception as exc:
                 failed.append({"file": fn, "reason": str(exc)[:160]})
                 continue
@@ -172,7 +224,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                     continue
                 iid = it.get("@id", 0)
                 if prefix == "ce":
-                    ents: list[dict] = []
+                    ents = []
                     sid = f"{fn}::ce{iid}"
                     _extract_event_list(it.get("@list"), sid, ents)
                     if ents:
@@ -192,11 +244,10 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         db_fields = ("@name", "@nickname", "@profile", "@description", "@message1", "@message2", "@message3", "@message4")
         for base in db_names:
             fn = f"{base}{ext}"
-            fp = os.path.join(data_dir, fn)
-            if not os.path.isfile(fp):
+            if not _has_file(fn):
                 continue
             try:
-                arr = _load_data_file(fp)
+                arr = _load_data(fn)
             except Exception as exc:
                 failed.append({"file": fn, "reason": str(exc)[:160]})
                 continue
@@ -225,31 +276,32 @@ class RPGMakerRGSSAdapter(EngineAdapter):
 
         # 4. System 词条
         sys_fn = f"System{ext}"
-        try:
-            sys_obj = _load_data_file(os.path.join(data_dir, sys_fn))
-            if isinstance(sys_obj, RubyObject):
-                title = to_text(sys_obj.get("@game_title"))
-                if _meaningful(title):
-                    ui_items.append({"id": f"{sys_fn}:game_title", "file": sys_fn, "type": "ui_title", "text": title, "dst": ""})
-                for sec in ("@elements", "@skill_types", "@weapon_types", "@armor_types", "@equip_types"):
-                    for i, v in enumerate(sys_obj.get(sec) or []):
-                        vt = to_text(v)
-                        if _meaningful(vt):
-                            ui_items.append({"id": f"{sys_fn}:{sec[1:]}:{i}", "file": sys_fn, "type": f"ui_{sec[1:]}", "text": vt, "dst": ""})
-                terms = sys_obj.get("@terms")
-                if isinstance(terms, RubyObject):
-                    for k, v in terms.ivars.items():
-                        if isinstance(v, list):
-                            for i, item in enumerate(v):
-                                vt = to_text(item)
-                                if _meaningful(vt):
-                                    ui_items.append({"id": f"{sys_fn}:terms:{k[1:]}:{i}", "file": sys_fn, "type": "ui_term", "text": vt, "dst": ""})
-                        else:
+        if _has_file(sys_fn):
+            try:
+                sys_obj = _load_data(sys_fn)
+                if isinstance(sys_obj, RubyObject):
+                    title = to_text(sys_obj.get("@game_title"))
+                    if _meaningful(title):
+                        ui_items.append({"id": f"{sys_fn}:game_title", "file": sys_fn, "type": "ui_title", "text": title, "dst": ""})
+                    for sec in ("@elements", "@skill_types", "@weapon_types", "@armor_types", "@equip_types"):
+                        for i, v in enumerate(sys_obj.get(sec) or []):
                             vt = to_text(v)
                             if _meaningful(vt):
-                                ui_items.append({"id": f"{sys_fn}:terms:{k[1:]}", "file": sys_fn, "type": "ui_term", "text": vt, "dst": ""})
-        except Exception as exc:
-            failed.append({"file": sys_fn, "reason": str(exc)[:160]})
+                                ui_items.append({"id": f"{sys_fn}:{sec[1:]}:{i}", "file": sys_fn, "type": f"ui_{sec[1:]}", "text": vt, "dst": ""})
+                    terms = sys_obj.get("@terms")
+                    if isinstance(terms, RubyObject):
+                        for k, v in terms.ivars.items():
+                            if isinstance(v, list):
+                                for i, item in enumerate(v):
+                                    vt = to_text(item)
+                                    if _meaningful(vt):
+                                        ui_items.append({"id": f"{sys_fn}:terms:{k[1:]}:{i}", "file": sys_fn, "type": "ui_term", "text": vt, "dst": ""})
+                            else:
+                                vt = to_text(v)
+                                if _meaningful(vt):
+                                    ui_items.append({"id": f"{sys_fn}:terms:{k[1:]}", "file": sys_fn, "type": "ui_term", "text": vt, "dst": ""})
+            except Exception as exc:
+                failed.append({"file": sys_fn, "reason": str(exc)[:160]})
 
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {
@@ -260,7 +312,21 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
-        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items), "failed_count": len(failed)}
+        ret = {
+            "characters": len(glossary),
+            "scenes": len(scenes),
+            "ui_items": len(ui_items),
+            "failed_count": len(failed),
+            "from_archive": bool(archive_files),
+        }
+        if archive_name and archive_files:
+            ret["archive_file"] = archive_name
+        if not scenes and not ui_items:
+            if failed:
+                ret["reason"] = f"共 {len(failed)} 个数据文件读取失败（示例：{failed[0].get('reason', '未知错误')}）"
+            else:
+                ret["reason"] = "未在数据文件中发现可提取的对白或词条"
+        return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {"skipped": True, "reason": "RPG Maker XP/VX/VX Ace 适配器当前专注离线提取"}

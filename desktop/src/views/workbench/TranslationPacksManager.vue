@@ -302,7 +302,7 @@ onMounted(() => {
           <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
             <span>作者：{{ pack.author || '未填写' }}</span>
             <span>来源：{{ pack.source || '外部文件' }}</span>
-            <span class="font-mono tabular-nums">{{ pack.entries_count }} 条</span>
+            <span class="font-mono tabular-nums" title="保存该译文包快照时的词条总数">快照 {{ pack.entries_count }} 条</span>
             <span v-if="pack.file_digest" class="font-mono">摘要 {{ pack.file_digest.slice(0, 8) }}</span>
           </div>
         </div>

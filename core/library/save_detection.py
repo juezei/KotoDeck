@@ -5,19 +5,39 @@ import re
 import zlib
 
 
-def _dir_stats(path):
+def _dir_stats_with_mtime(path):
+    """Return (file_count, total_bytes, latest_mtime) for a directory tree."""
     if not path or not os.path.isdir(path):
-        return 0, 0
-    cnt, total = 0, 0
+        return 0, 0, 0.0
+    cnt, total, latest = 0, 0, 0.0
     for root, _, files in os.walk(path):
         for fn in files:
             fp = os.path.join(root, fn)
             try:
-                total += os.path.getsize(fp)
+                st = os.stat(fp)
+                total += st.st_size
+                if st.st_mtime > latest:
+                    latest = st.st_mtime
                 cnt += 1
             except OSError:
                 pass
+    return cnt, total, latest
+
+
+def _dir_stats(path):
+    cnt, total, _ = _dir_stats_with_mtime(path)
     return cnt, total
+
+
+def _clean_game_key(raw_name):
+    if not raw_name:
+        return ""
+    cleaned = re.sub(
+        r"(?i)(?:[-_.\s]*(?:pc|win|win64|mac|linux|standard|final|market|public|patreon|v?\d+(?:\.\d+)+))+$",
+        "",
+        raw_name.strip(),
+    )
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", (cleaned or raw_name).lower())
 
 
 def _renpy_save_directory_name(game_dir):
@@ -52,6 +72,7 @@ def _renpy_save_directory_name(game_dir):
             pass
     return ""
 
+
 def _unity_app_info(game_dir):
     try:
         for fn in os.listdir(game_dir):
@@ -66,8 +87,85 @@ def _unity_app_info(game_dir):
     return "", ""
 
 
+def _godot_project_name(game_dir):
+    proj_file = os.path.join(game_dir, "project.godot")
+    if os.path.isfile(proj_file):
+        try:
+            txt = open(proj_file, "r", encoding="utf-8", errors="ignore").read()
+            m = re.search(r'^\s*config/name\s*=\s*"([^"]+)"', txt, re.MULTILINE)
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+    return ""
+
+
+def _tyrano_root_sav_stats(game_dir):
+    """Detect top-level *.sav files in packed TyranoScript game root."""
+    if not game_dir or not os.path.isdir(game_dir):
+        return 0, 0, 0.0
+    cnt, total, latest = 0, 0, 0.0
+    try:
+        for fn in os.listdir(game_dir):
+            if fn.lower().endswith(".sav"):
+                fp = os.path.join(game_dir, fn)
+                if os.path.isfile(fp):
+                    st = os.stat(fp)
+                    total += st.st_size
+                    if st.st_mtime > latest:
+                        latest = st.st_mtime
+                    cnt += 1
+    except OSError:
+        pass
+    return cnt, total, latest
+
+
+def _looks_like_unreal(game_dir):
+    if not game_dir or not os.path.isdir(game_dir):
+        return False
+    if os.path.isdir(os.path.join(game_dir, "Engine")):
+        return True
+    try:
+        for fn in os.listdir(game_dir):
+            sub = os.path.join(game_dir, fn)
+            if os.path.isdir(sub) and (
+                os.path.isdir(os.path.join(sub, "Content", "Paks"))
+                or os.path.isdir(os.path.join(sub, "Binaries", "Win64"))
+            ):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+_SOURCE_PRIORITY = {
+    "custom": 100,
+    "renpy_appdata": 80,
+    "renpy_appdata_guess": 75,
+    "unity_locallow": 80,
+    "unity_mygames": 72,
+    "unity_roaming": 70,
+    "godot_appdata": 80,
+    "godot_appdata_guess": 75,
+    "unreal_local_savegames": 80,
+    "unreal_local_saved": 75,
+    "rpgm_nwjs": 65,
+    "rpgm_nwjs_root": 60,
+    "tyrano_electron": 68,
+    "tyrano_root_sav": 66,
+    "rgss_root_save": 65,
+    "rpgm_mz": 55,
+    "rpgm_mv": 55,
+    "tyrano_local": 52,
+    "unity_local": 50,
+    "unity_data_save": 50,
+    "renpy_local": 40,
+    "generic_local": 40,
+}
+
+
 def detect_save_dirs(proj):
-    """自动识别游戏存档目录候选列表，优先返回用户自定义目录。"""
+    """自动识别游戏存档目录候选列表，优先返回用户自定义目录；默认按最新修改时间选出主目录。"""
     m = proj.meta
     gdir = m.get("game_dir", "")
     eng = m.get("engine", "unknown")
@@ -75,24 +173,31 @@ def detect_save_dirs(proj):
 
     seen, cands = set(), []
 
-    def add(path, label, source):
+    def add(path, label, source, override_stats=None, files_only=False):
         if not path:
             return
         norm = os.path.abspath(path)
-        key = norm.lower()
+        key = (norm.lower(), source if files_only else "")
         if key in seen:
             return
         seen.add(key)
         exists = os.path.isdir(norm)
-        cnt, sz = _dir_stats(norm) if exists else (0, 0)
-        cands.append({
+        if override_stats is not None:
+            cnt, sz, mtime = override_stats
+        else:
+            cnt, sz, mtime = _dir_stats_with_mtime(norm) if exists else (0, 0, 0.0)
+        item = {
             "path": norm,
             "label": label,
             "source": source,
             "exists": exists,
             "file_count": cnt,
             "size": sz,
-        })
+            "latest_mtime": mtime,
+        }
+        if files_only:
+            item["files_only"] = True
+        cands.append(item)
 
     if custom:
         add(custom, "手动指定存档目录", "custom")
@@ -105,14 +210,12 @@ def detect_save_dirs(proj):
         # 若未精确解析到，按剥离 -pc/版本号后的核心名匹配 %APPDATA%\RenPy\（优先排在 game/saves 之前）
         if not sdir_name and appdata:
             rp_root = os.path.join(appdata, "RenPy")
-            raw_name = os.path.basename(gdir)
-            cleaned = re.sub(r"(?i)(?:[-_.\s]*(?:pc|win|win64|mac|linux|standard|final|market|public|patreon|v?\d+(?:\.\d+)+))+$", "", raw_name)
-            gbase = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", (cleaned or raw_name).lower())
+            gbase = _clean_game_key(os.path.basename(gdir))
             if os.path.isdir(rp_root) and len(gbase) >= 3:
                 for fn in sorted(os.listdir(rp_root)):
                     full = os.path.join(rp_root, fn)
                     fcore = re.sub(r"-\d{6,}$", "", fn)
-                    fbase = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", fcore.lower())
+                    fbase = _clean_game_key(fcore)
                     if os.path.isdir(full) and fbase and (gbase in fbase or fbase in gbase):
                         add(full, f"Ren'Py 主存档 [推荐] ({fn})", "renpy_appdata_guess")
         add(os.path.join(gdir, "game", "saves"), "游戏内本地镜像 (game/saves)", "renpy_local")
@@ -171,6 +274,15 @@ def detect_save_dirs(proj):
             sp = os.path.join(gdir, sub)
             if os.path.isdir(sp):
                 add(sp, f"Tyrano 本地存档 ({sub})", "tyrano_local")
+        sav_cnt, sav_sz, sav_mtime = _tyrano_root_sav_stats(gdir)
+        if sav_cnt > 0:
+            add(
+                gdir,
+                f"Tyrano 根目录存档文件 ({sav_cnt} 个 .sav)",
+                "tyrano_root_sav",
+                override_stats=(sav_cnt, sav_sz, sav_mtime),
+                files_only=True,
+            )
         appdata = os.getenv("APPDATA", "")
         pj = os.path.join(gdir, "package.json")
         if appdata and os.path.isfile(pj):
@@ -185,21 +297,84 @@ def detect_save_dirs(proj):
                             break
             except Exception:
                 pass
+    elif eng == "godot" and gdir:
+        appdata = os.getenv("APPDATA", "")
+        gd_root = os.path.join(appdata, "Godot", "app_userdata") if appdata else ""
+        pname = _godot_project_name(gdir)
+        if gd_root and pname:
+            add(os.path.join(gd_root, pname), f"Godot 主存档 [推荐] ({pname})", "godot_appdata")
+        if gd_root and os.path.isdir(gd_root):
+            gbase = _clean_game_key(pname or os.path.basename(gdir))
+            if len(gbase) >= 3:
+                for fn in sorted(os.listdir(gd_root)):
+                    full = os.path.join(gd_root, fn)
+                    fbase = _clean_game_key(fn)
+                    if os.path.isdir(full) and fbase and (gbase in fbase or fbase in gbase):
+                        add(full, f"Godot 主存档 [推荐] ({fn})", "godot_appdata_guess")
+        for sub in ("save", "saves", "userdata"):
+            sp = os.path.join(gdir, sub)
+            if os.path.isdir(sp):
+                add(sp, f"Godot 本地存档 ({sub})", "generic_local")
+    elif eng == "rpgmaker_rgss" and gdir:
+        rgss_cnt, rgss_sz, rgss_mtime = 0, 0, 0.0
+        try:
+            for fn in os.listdir(gdir):
+                low = fn.lower()
+                if low.startswith("save") and low.endswith((".rvdata2", ".rvdata", ".rxdata")):
+                    fp = os.path.join(gdir, fn)
+                    if os.path.isfile(fp):
+                        st = os.stat(fp)
+                        rgss_cnt += 1
+                        rgss_sz += st.st_size
+                        if st.st_mtime > rgss_mtime:
+                            rgss_mtime = st.st_mtime
+        except OSError:
+            pass
+        if rgss_cnt > 0:
+            add(
+                gdir,
+                f"RGSS 根目录存档文件 ({rgss_cnt} 个 Save*.rvdata2/rxdata)",
+                "rgss_root_save",
+                override_stats=(rgss_cnt, rgss_sz, rgss_mtime),
+                files_only=True,
+            )
+        for sub in ("save", "saves", "Save", "Saves"):
+            sp = os.path.join(gdir, sub)
+            if os.path.isdir(sp):
+                add(sp, f"RGSS 本地存档目录 ({sub})", "generic_local")
     elif gdir:
+        # Unreal Engine：%LOCALAPPDATA%\<名>\Saved（优先 SaveGames）
+        local_app = os.getenv("LOCALAPPDATA", "")
+        if local_app and (eng == "unreal" or _looks_like_unreal(gdir)):
+            gbase = _clean_game_key(os.path.basename(gdir))
+            if os.path.isdir(local_app) and len(gbase) >= 3:
+                for fn in sorted(os.listdir(local_app)):
+                    fbase = _clean_game_key(fn)
+                    if not fbase or (gbase not in fbase and fbase not in gbase):
+                        continue
+                    saved_dir = os.path.join(local_app, fn, "Saved")
+                    if os.path.isdir(saved_dir):
+                        sg = os.path.join(saved_dir, "SaveGames")
+                        if os.path.isdir(sg):
+                            add(sg, f"Unreal 主存档 [推荐] ({fn}/Saved/SaveGames)", "unreal_local_savegames")
+                        add(saved_dir, f"Unreal Saved 目录 ({fn}/Saved)", "unreal_local_saved")
         for sub in ("save", "saves", "Save", "Saves", "SaveData", "userdata", "UserData"):
             sp = os.path.join(gdir, sub)
             if os.path.isdir(sp):
                 add(sp, f"游戏目录存档 ({sub})", "generic_local")
 
-    # 选出最佳默认目录：优先自定义 > 存在且有文件的 > 第一个候选
+    # 选出最佳默认目录：自定义 > 存在且有文件时按 (最新修改时间, 引擎优先级) 降序 > 第一个候选
     primary = ""
     if custom:
         primary = os.path.abspath(custom)
     else:
-        for c in cands:
-            if c["exists"] and c["file_count"] > 0:
-                primary = c["path"]
-                break
-        if not primary and cands:
+        populated = [c for c in cands if c["exists"] and c["file_count"] > 0]
+        if populated:
+            best = max(
+                populated,
+                key=lambda c: (float(c.get("latest_mtime") or 0.0), _SOURCE_PRIORITY.get(c["source"], 0)),
+            )
+            primary = best["path"]
+        elif cands:
             primary = cands[0]["path"]
     return {"primary": primary, "candidates": cands}

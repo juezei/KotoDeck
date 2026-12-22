@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, type AsyncComponentLoader, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Archive,
   BarChart3,
@@ -25,9 +25,7 @@ import { useAppStore, type NavKey, type ThemePresetKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import LibraryView from '@/views/LibraryView.vue'
 
-function namedAsync<T extends Component>(name: string, loader: AsyncComponentLoader<T>): T {
-  return Object.assign(defineAsyncComponent(loader), { name }) as unknown as T
-}
+import { namedAsync } from '@/components/asyncView'
 
 const WorkbenchView = namedAsync('WorkbenchView', () => import('@/views/WorkbenchView.vue'))
 const SavesView = namedAsync('SavesView', () => import('@/views/SavesView.vue'))
@@ -76,6 +74,18 @@ function handleTogglePrivacy() {
   toast.info(app.privacyMode ? '已开启封面隐私模糊 (Ctrl+Shift+H)' : '已恢复显示游戏封面')
 }
 
+async function handleToggleOverlay() {
+  if (!isDesktopApp) {
+    toast.info('局内伴随窗仅在桌面客户端中可用')
+    return
+  }
+  try {
+    await toggleOverlayWindow()
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : `伴随窗操作失败：${String(err)}`)
+  }
+}
+
 async function handleWinAction(action: 'minimize' | 'maximize' | 'close') {
   if (!isDesktopApp) return
   try {
@@ -94,6 +104,7 @@ async function handleWinAction(action: 'minimize' | 'maximize' | 'close') {
 function onGlobalKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
+    if (!app.showCommandPalette && document.querySelector('.fixed.inset-0')) return
     showThemePop.value = false
     app.showCommandPalette = !app.showCommandPalette
   } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') {
@@ -133,20 +144,20 @@ onBeforeUnmount(() => {
       <button
         type="button"
         title="返回游戏库首页"
-        class="mr-1.5 inline-flex items-center gap-2 rounded-lg px-2 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--bg-hover)]"
+        class="mr-1 inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--bg-hover)]"
         @click="handleNavClick('library')"
       >
         <img src="/favicon.svg" alt="" class="h-6 w-6 shrink-0 rounded-md shadow-2xs" />
-        <span>KotoDeck</span>
+        <span class="hidden sm:inline">KotoDeck</span>
       </button>
 
       <!-- 4 个一级平铺入口 -->
-      <nav aria-label="主导航" class="flex items-center gap-1">
+      <nav aria-label="主导航" class="flex shrink-0 items-center gap-1">
         <button
           v-for="item in topNavItems"
           :key="item.key"
           type="button"
-          class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors"
+          class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors"
           :class="
             app.activeNav === item.key
               ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-2xs'
@@ -174,7 +185,7 @@ onBeforeUnmount(() => {
       <!-- 单游戏页上下文面包屑 -->
       <div
         v-if="app.activeNav === 'library' && app.selectedProject"
-        class="ml-1 hidden max-w-[220px] items-center gap-1.5 truncate rounded-md bg-[var(--accent)]/12 px-2.5 py-1 text-xs font-medium text-[var(--accent)] md:inline-flex"
+        class="ml-1 hidden max-w-[200px] items-center gap-1.5 truncate rounded-md bg-[var(--accent)]/12 px-2.5 py-1 text-xs font-medium text-[var(--accent)] xl:inline-flex"
       >
         <span class="opacity-60">/</span>
         <span class="truncate">{{ getProjectDisplayTitle(app.selectedProject) }}</span>
@@ -183,19 +194,19 @@ onBeforeUnmount(() => {
       <!-- 空白拖拽区（双击切换最大化） -->
       <div
         data-tauri-drag-region
-        class="h-full min-w-4 flex-1"
+        class="h-full min-w-2 flex-1"
       />
 
       <!-- 右侧全局工具区 -->
       <button
         type="button"
         title="全局命令面板 (Ctrl+K)"
-        class="kt-surface kt-border kt-text-muted hover:kt-border-strong inline-flex h-7.5 items-center gap-2 rounded-lg border px-2.5 text-xs transition-colors hover:text-[var(--text-secondary)]"
+        class="kt-surface kt-border kt-text-muted hover:kt-border-strong inline-flex h-7.5 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 text-xs transition-colors hover:text-[var(--text-secondary)]"
         @click="app.showCommandPalette = true"
       >
         <Search class="h-3.5 w-3.5 shrink-0" :stroke-width="1.75" />
-        <span class="hidden sm:inline">搜游戏、跳模块…</span>
-        <kbd class="kt-elevated kt-border ml-2 rounded border px-1.5 py-0.5 font-mono text-[10px]">
+        <span class="hidden xl:inline">搜游戏、跳模块…</span>
+        <kbd class="kt-elevated kt-border hidden rounded border px-1.5 py-0.5 font-mono text-[10px] lg:inline">
           Ctrl K
         </kbd>
       </button>
@@ -229,7 +240,7 @@ onBeforeUnmount(() => {
         type="button"
         title="唤起/隐藏局内连续 OCR 伴随窗 (Alt+Q)"
         class="kt-text-sec inline-flex h-7.5 items-center gap-1.5 rounded-lg px-2 text-xs transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-        @click="toggleOverlayWindow()"
+        @click="handleToggleOverlay"
       >
         <ScanText class="h-3.5 w-3.5" :stroke-width="1.75" />
         <span class="hidden lg:inline">伴随窗</span>

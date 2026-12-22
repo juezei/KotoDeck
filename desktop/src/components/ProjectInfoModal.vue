@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ArrowUpCircle,
   FilePlus2,
@@ -32,6 +32,12 @@ import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const emit = defineEmits<{ close: [] }>()
+
+function onEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape') emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onEsc))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEsc))
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -91,6 +97,19 @@ async function handleSaveMeta() {
     toast.error(err instanceof Error ? err.message : '保存失败')
   } finally {
     savingMeta.value = false
+  }
+}
+
+async function handleToggleFavorite() {
+  const next = !favorite.value
+  favorite.value = next
+  try {
+    const res = await updateProjectMeta(props.project.id, { favorite: next })
+    if (res.project) app.upsertProject(res.project)
+    toast.success(next ? '已加入收藏' : '已取消收藏')
+  } catch (err) {
+    favorite.value = !next
+    toast.error(err instanceof Error ? err.message : '更新收藏状态失败')
   }
 }
 
@@ -154,12 +173,15 @@ async function handleUpgradeVersion() {
   }
   upgrading.value = true
   try {
-    await upgradeProjectVersion(props.project.id, {
+    const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
       auto_translate: autoTranslate.value,
       auto_mount: autoMount.value,
     })
+    if (res?.warning) {
+      toast.info(res.warning)
+    }
     toast.success('已启动跨版本升级任务（保留旧词库并迁移存档），请到「任务中心」查看进度')
     await app.refreshStatus()
     emit('close')
@@ -219,7 +241,7 @@ async function handleImportMissed() {
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
                   : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
               "
-              @click="favorite = !favorite"
+              @click="handleToggleFavorite"
             >
               <Star class="h-3.5 w-3.5" :class="{ 'fill-current': favorite }" />
               <span>{{ favorite ? '已收藏' : '加入收藏' }}</span>

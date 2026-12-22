@@ -119,9 +119,10 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         catalog = get_default_catalog()
         agg = search_metadata(query=q, rj_code=rj, catalog=catalog, timeout=timeout)
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
-        if ev.get("status") != "matched" or not ev.get("best"):
+        best = ev.get("best")
+        top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
+        if ev.get("status") != "matched" or not best or (not rj and top_score < 80):
             return False
-        best = ev["best"]
         patch = compute_safe_meta_patch(proj, best, apply_cover=True)
         if patch["meta_updates"]:
             proj.save_meta(**patch["meta_updates"])

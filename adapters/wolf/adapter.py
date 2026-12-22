@@ -5,11 +5,14 @@ import os
 import re
 
 from adapters.base import EngineAdapter
+from adapters.wolf.binary_reader import extract_wolf_dat_strings, extract_wolf_event_entries
 from core.common import load_json, save_json, validate
 
 _MAX_FILE_BYTES = 2 * 1024 * 1024
+_MAX_BINARY_BYTES = 16 * 1024 * 1024
 _MAX_ITEMS = 20000
 _MAX_SCAN_FILES = 400
+_BASIC_DAT_TARGETS = ("game.dat", "database.dat", "cdatabase.dat", "sysdatabase.dat")
 _SKIP_MEDIA_DIRS = {
     "bgm", "se", "sound", "voice", "movie", "video",
     "cg", "picture", "pictures", "cutin", "systemgraphic",
@@ -91,6 +94,7 @@ class WolfAdapter(EngineAdapter):
 
     def extract(self, proj, game_dir: str) -> dict:
         root = os.path.abspath(game_dir)
+        scenes: list[dict] = []
         ui_items: list[dict] = []
         seen: set[str] = set()
         failed: list[dict] = []
@@ -148,9 +152,75 @@ class WolfAdapter(EngineAdapter):
                         seen.add(val)
                         ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "wolf_text", "text": val, "dst": ""})
 
+        # 2.5 只读解析未加密 Wolf 二进制数据（MapData/*.mps + BasicData/CommonEvent.dat + BasicData/*.dat）
+        binary_scanned = 0
+        map_dir = os.path.join(data_dir, "MapData")
+        if os.path.isdir(map_dir):
+            for fn in sorted(os.listdir(map_dir)):
+                if binary_scanned >= _MAX_SCAN_FILES:
+                    break
+                if not fn.lower().endswith(".mps"):
+                    continue
+                fp = os.path.join(map_dir, fn)
+                if not os.path.isfile(fp) or os.path.getsize(fp) > _MAX_BINARY_BYTES:
+                    continue
+                binary_scanned += 1
+                rel = os.path.relpath(fp, root).replace("\\", "/")
+                try:
+                    with open(fp, "rb") as f:
+                        raw = f.read()
+                    ents = extract_wolf_event_entries(raw, rel)
+                    if ents:
+                        scenes.append({
+                            "scene_id": rel,
+                            "file": rel,
+                            "label": os.path.splitext(fn)[0],
+                            "count": len(ents),
+                            "entries": ents,
+                        })
+                except OSError as exc:
+                    failed.append({"file": rel, "reason": str(exc)[:160]})
+
+        basic_dir = os.path.join(data_dir, "BasicData")
+        if os.path.isdir(basic_dir):
+            for fn in sorted(os.listdir(basic_dir)):
+                low = fn.lower()
+                fp = os.path.join(basic_dir, fn)
+                if not os.path.isfile(fp) or os.path.getsize(fp) > _MAX_BINARY_BYTES:
+                    continue
+                rel = os.path.relpath(fp, root).replace("\\", "/")
+                if low == "commonevent.dat":
+                    binary_scanned += 1
+                    try:
+                        with open(fp, "rb") as f:
+                            raw = f.read()
+                        ents = extract_wolf_event_entries(raw, rel)
+                        if ents:
+                            scenes.append({
+                                "scene_id": rel,
+                                "file": rel,
+                                "label": "CommonEvent",
+                                "count": len(ents),
+                                "entries": ents,
+                            })
+                    except OSError as exc:
+                        failed.append({"file": rel, "reason": str(exc)[:160]})
+                elif low in _BASIC_DAT_TARGETS and len(ui_items) < _MAX_ITEMS:
+                    binary_scanned += 1
+                    try:
+                        with open(fp, "rb") as f:
+                            raw = f.read()
+                        for idx, val in enumerate(extract_wolf_dat_strings(raw, max_items=_MAX_ITEMS - len(ui_items)), 1):
+                            if val in seen or len(ui_items) >= _MAX_ITEMS:
+                                continue
+                            seen.add(val)
+                            ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "wolf_dat", "text": val, "dst": ""})
+                    except OSError as exc:
+                        failed.append({"file": rel, "reason": str(exc)[:160]})
+
         # 3. 检测未解包的加密 .wolf 归档，写入审计提示用户走局内 OCR 或外部解包
         wolf_archives = _find_wolf_archives(root)
-        if wolf_archives and not ui_items:
+        if wolf_archives and not ui_items and not scenes:
             for arch in wolf_archives:
                 failed.append({"file": arch, "reason": "encrypted_wolf_archive"})
 
@@ -159,17 +229,34 @@ class WolfAdapter(EngineAdapter):
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
         save_json(proj.contexts_path, {
             "engine": "Wolf RPG Editor",
-            "total_scenes": 0,
-            "stats": {"ui_text": len(ui_items), "wolf_archives": len(wolf_archives)},
-            "scenes": [],
+            "total_scenes": len(scenes),
+            "stats": {
+                "scenes": len(scenes),
+                "ui_text": len(ui_items),
+                "wolf_archives": len(wolf_archives),
+                "binary_files_scanned": binary_scanned,
+            },
+            "scenes": scenes,
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
+        reason = ""
+        if not ui_items and not scenes:
+            if wolf_archives:
+                reason = (
+                    f"检测到 {len(wolf_archives)} 个加密 .wolf 封包（{', '.join(wolf_archives[:3])}），"
+                    "当前仅支持未加密 Data/BasicData/*.dat、MapData/*.mps、明文或 MTool 词库，建议先解包或使用局内 OCR 伴随窗"
+                )
+            else:
+                reason = "未在 Data/BasicData/*.dat、MapData/*.mps、明文或 ManualTransFile*.json 中发现可提取文本"
         return {
+            "scenes": len(scenes),
             "ui_items": len(ui_items),
             "imported_existing": imported_existing,
             "wolf_archives": len(wolf_archives),
+            "binary_files_scanned": binary_scanned,
             "failed_count": len(failed),
+            "reason": reason,
         }
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:

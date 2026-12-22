@@ -155,6 +155,8 @@ def scan_game_images(proj, game_dir, scope="ui", max_images=220, progress_cb=Non
         if progress_cb:
             progress_cb({"phase": "ocr", "message": f"正在使用 Windows 离线 OCR 识别 {len(ocr_paths)} 张图片..."})
 
+        if ocr_paths and os.name != "nt":
+            raise RuntimeError("当前系统不支持 Windows WinRT 离线 OCR，请在 Windows 环境中扫描游戏 UI 图片")
         # 分批跑 WinRT OCR（每批 60 张，避免单次过长）
         ocr_res = {}
         for i in range(0, len(ocr_paths), 60):

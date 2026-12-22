@@ -14,7 +14,7 @@ import {
 import RulesPanel from '@/views/workbench/RulesPanel.vue'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ project: ProjectSummary }>()
+const props = defineProps<{ project: ProjectSummary; compact?: boolean }>()
 const toast = useToastStore()
 
 const glossary = ref<GlossaryItem[]>([])
@@ -115,13 +115,13 @@ onMounted(loadData)
   </div>
 
   <div v-else class="space-y-5">
-  <!-- 左右双栏 -->
-  <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+  <!-- 左右双栏（在同屏抽屉 compact 模式下纵向堆叠，避免窄栏挤压竖排） -->
+  <div class="grid grid-cols-1 gap-5" :class="compact ? '' : 'lg:grid-cols-2'">
     <!-- 左栏：角色人设卡 -->
     <section class="kt-surface kt-border flex flex-col rounded-xl border">
-      <div class="kt-border flex items-center justify-between gap-2 border-b px-4 py-3">
-        <h3 class="text-sm font-semibold">角色人设卡 ({{ glossary.length }})</h3>
-        <div class="flex items-center gap-1.5">
+      <div class="kt-border flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+        <h3 class="whitespace-nowrap text-sm font-semibold">角色人设卡 ({{ glossary.length }})</h3>
+        <div class="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"

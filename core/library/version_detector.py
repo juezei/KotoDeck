@@ -221,13 +221,14 @@ def detect_binary_game_version(game_dir: str, engine: str = "", main_exe: str = 
     eng = (engine or "").lower()
 
     if eng == "unity":
+        _unity_placeholders = frozenset({"0.0", "0.0.0", "0.0.1", "0.1", "0.1.0", "1.0", "1.0.0"})
         try:
             for fn in os.listdir(norm_dir):
                 if fn.lower().endswith("_data"):
                     ddir = os.path.join(norm_dir, fn)
                     if os.path.isdir(ddir):
                         ver = extract_unity_bundle_version(ddir)
-                        if ver:
+                        if ver and ver.strip().lstrip("vV") not in _unity_placeholders:
                             return ver
         except OSError:
             pass

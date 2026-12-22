@@ -5,7 +5,7 @@ import pickle
 import shutil
 import zlib
 
-from core.library.import_hygiene import inspect_cover_quality
+from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 PNG_FIXED_HEADER_16 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
@@ -326,8 +326,11 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         q = inspect_cover_quality(found_real)
         if q["usable"]:
             ext = os.path.splitext(found_real)[1].lower() or ".png"
+            with open(found_real, "rb") as rf:
+                raw, ext = normalize_cover_bytes(rf.read(), ext)
             fname = f"cover{ext}"
-            shutil.copy2(found_real, os.path.join(proj.dir, fname))
+            with open(os.path.join(proj.dir, fname), "wb") as wf:
+                wf.write(raw)
             is_ic = bool(q["is_icon"] or is_rpgmaker_default_icon(found_real))
             proj.save_meta(cover=fname, cover_is_icon=is_ic, cover_source="icon" if is_ic else "local")
             return fname
@@ -346,6 +349,7 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         raw, ext = extracted
         q = inspect_cover_quality(raw)
         if q["usable"]:
+            raw, ext = normalize_cover_bytes(raw, ext)
             fname = f"cover{ext}"
             with open(os.path.join(proj.dir, fname), "wb") as f:
                 f.write(raw)

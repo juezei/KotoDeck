@@ -208,6 +208,8 @@ console.log(JSON.stringify({{ lines: $gameMessage.lines, mvFont: wb.standardFont
         self.assertIn("_NT_ORIG_SAY_FILTER", code)
         self.assertIn("invoke_in_main_thread", code)
         self.assertIn("name_text_font", code)
+        self.assertIn("C:/Windows/Fonts/msyh.ttc", code)
+        self.assertNotIn(r"C:\Windows\Fonts", code)
 
     def test_updater_sha256_verification(self):
         buf = io.BytesIO()

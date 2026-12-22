@@ -40,22 +40,42 @@ def _is_meaningful(s: str) -> bool:
     return not re.fullmatch(r"[\d\s\W_]+", t)
 
 
+def _find_pck_start(f) -> int | None:
+    """定位独立 .pck（偏移 0）或内嵌于 Godot .exe 尾部的 PCK 起始字节偏移。"""
+    f.seek(0)
+    if f.read(4) == _PCK_MAGIC:
+        return 0
+    f.seek(0, os.SEEK_END)
+    total = f.tell()
+    if total < 16:
+        return None
+    f.seek(total - 12)
+    tail_size, tail_magic = struct.unpack("<Q4s", f.read(12))
+    if tail_magic != _PCK_MAGIC or tail_size < 16 or tail_size + 12 > total:
+        return None
+    start = total - tail_size - 12
+    f.seek(start)
+    return start if f.read(4) == _PCK_MAGIC else None
+
+
 def _has_pck_magic(path: str) -> bool:
     try:
         with open(path, "rb") as f:
-            return f.read(4) == _PCK_MAGIC
+            return _find_pck_start(f) is not None
     except OSError:
         return False
 
 
 def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict]]:
-    """只读解析 Godot PCK v1/v2 归档中的文本资源。"""
+    """只读解析 Godot PCK v1/v2/v3/v4（含 .exe 内嵌 PCK）归档中的文本资源。"""
     out: list[tuple[str, bytes]] = []
     failed: list[dict] = []
     try:
         with open(pck_path, "rb") as f:
-            if f.read(4) != _PCK_MAGIC:
+            pck_start = _find_pck_start(f)
+            if pck_start is None:
                 return out, [{"file": os.path.basename(pck_path), "reason": "invalid_magic"}]
+            f.seek(pck_start + 4)
             pack_ver = struct.unpack("<I", f.read(4))[0]
             _maj, _min, _pat = struct.unpack("<III", f.read(12))
             if pack_ver >= 2:
@@ -63,9 +83,19 @@ def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict
                 file_base = struct.unpack("<Q", f.read(8))[0]
                 if pack_flags & 1:  # PACK_DIR_ENCRYPTED
                     return out, [{"file": os.path.basename(pck_path), "reason": "encrypted_directory"}]
+                if pack_ver >= 3:
+                    # Godot 4.5+/4.6 PCK v3+: dir_offset 紧跟 file_base，目录表位于封包尾部，且始终启用相对偏移
+                    dir_offset = struct.unpack("<Q", f.read(8))[0]
+                    file_base += pck_start
+                    f.seek(pck_start + dir_offset)
+                else:
+                    if pack_flags & 2:  # PACK_REL_FILEBASE
+                        file_base += pck_start
+                    f.seek(16 * 4, os.SEEK_CUR)  # reserved[16]
             else:
                 file_base = 0
-            f.seek(16 * 4, os.SEEK_CUR)  # reserved[16]
+                f.seek(16 * 4, os.SEEK_CUR)  # reserved[16]
+
             file_count = struct.unpack("<I", f.read(4))[0]
             if file_count > 200000:
                 return out, [{"file": os.path.basename(pck_path), "reason": "invalid_file_count"}]
@@ -159,7 +189,8 @@ class GodotAdapter(EngineAdapter):
             return True
         try:
             for fn in os.listdir(p):
-                if fn.lower().endswith(".pck"):
+                low = fn.lower()
+                if low.endswith((".pck", ".exe")):
                     full = os.path.join(p, fn)
                     if os.path.isfile(full) and _has_pck_magic(full):
                         return True
@@ -207,12 +238,13 @@ class GodotAdapter(EngineAdapter):
                 except OSError as exc:
                     failed.append({"file": rel, "reason": str(exc)[:160]})
 
-        # 2. 再扫根目录 .pck 归档（不覆盖已有散落文件）
+        # 2. 再扫根目录 .pck 归档与内嵌 PCK 的 .exe（不覆盖已有散落文件）
         for fn in sorted(os.listdir(root)):
-            if not fn.lower().endswith(".pck"):
+            low = fn.lower()
+            if not low.endswith((".pck", ".exe")):
                 continue
             pck_full = os.path.join(root, fn)
-            if not os.path.isfile(pck_full):
+            if not os.path.isfile(pck_full) or not _has_pck_magic(pck_full):
                 continue
             pck_files += 1
             entries, pck_failed = _read_pck_entries(pck_full)
@@ -234,12 +266,20 @@ class GodotAdapter(EngineAdapter):
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
-        return {
+        ret = {
             "ui_items": len(ui_items),
             "pck_files": pck_files,
             "pck_entries_read": pck_entries_read,
             "failed_count": len(failed),
         }
+        if not ui_items:
+            if failed:
+                ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{failed[0].get('reason', '未知错误')}）"
+            elif pck_files > 0 and pck_entries_read == 0:
+                ret["reason"] = "检测到 .pck 封包但未读出可读文本（可能为加密封包或暂不支持的 PCK 版本）"
+            else:
+                ret["reason"] = "未在散落文件或 .pck 封包中发现可提取的文本资源（.po/.csv/.tscn/.tres/.gd/.dtl）"
+        return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {"skipped": True, "reason": "Godot 适配器当前专注离线提取，后续支持 override .pck 挂载"}

@@ -102,7 +102,13 @@ export function createAutoTitleResolver(deps: {
               bing_cover_fallback: useBing,
             })
             if (Array.isArray(r?.projects)) {
-              deps.setProjects(r.projects)
+              const incomingById = new Map(r.projects.map((p) => [p.id, p]))
+              const merged = deps.projects.value.map((cur) => incomingById.get(cur.id) ?? cur)
+              const existingIds = new Set(deps.projects.value.map((cur) => cur.id))
+              for (const p of r.projects) {
+                if (!existingIds.has(p.id)) merged.push(p)
+              }
+              deps.setProjects(merged)
               if ((r.result?.covers_updated || 0) > 0) deps.bumpCoverRev()
             }
             if (r?.result?.dlsite_bg_upgrade_scheduled) {

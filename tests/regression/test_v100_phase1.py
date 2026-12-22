@@ -293,7 +293,7 @@ class TestV100Phase1(unittest.TestCase):
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
         try:
-            # 1) 打开普通单机 .exe 自动归类为 generic + official_zh
+            # 1) 打开无中文实据的普通单机 .exe 自动归类为 generic + auto（有实据才标 official_zh）
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             conn.request(
                 "POST",
@@ -306,7 +306,7 @@ class TestV100Phase1(unittest.TestCase):
             self.assertEqual(r.status, 200)
             proj_info = data["project"]
             self.assertEqual(proj_info["engine"], "generic")
-            self.assertEqual(proj_info["translation_mode"], "official_zh")
+            self.assertEqual(proj_info["translation_mode"], "auto")
             self.assertEqual(proj_info["play_status"], "unplayed")
             conn.close()
 

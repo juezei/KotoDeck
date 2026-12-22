@@ -201,7 +201,7 @@ class Project(ProjectInstallations, ProjectCache):
             "play_seconds": int(m.get("play_seconds") or 0),
             "launch_count": int(m.get("launch_count") or 0),
             "running": self._is_running(),
-            "translation_mode": m.get("translation_mode") or ("official_zh" if m.get("engine") == "generic" else "auto"),
+            "translation_mode": m.get("translation_mode") or "auto",
             "chinese_detect_reason": str(m.get("chinese_detect_reason") or ""),
             "has_external_translation": bool(ext_tr_hint),
             "external_translation_hint": ext_tr_hint,
@@ -368,7 +368,7 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             "added_at": now,
         }
         zh_det = detect_bundled_chinese(norm_dir, engine_name)
-        init_mode = "official_zh" if (engine_name == "generic" or zh_det["has_chinese"]) else "auto"
+        init_mode = "official_zh" if zh_det["has_chinese"] else "auto"
         from core.library.extra_scrapers import lookup_known_chinese_title
         init_title_zh = (
             extract_local_chinese_title(norm_dir, engine_name)
@@ -406,6 +406,11 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         upd = {"game_dir": os.path.abspath(game_dir), "engine": engine_name}
         if exe_path:
             upd["exe_path"] = os.path.abspath(exe_path)
+        elif not proj.meta.get("exe_path"):
+            from core.library.import_hygiene import find_best_game_exe
+            found_exe = find_best_game_exe(norm_dir, engine_name)
+            if found_exe:
+                upd["exe_path"] = found_exe
         if fp:
             upd["fingerprint"] = fp
         if csig:

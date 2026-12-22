@@ -319,14 +319,14 @@ init 999 python:
         try:
             _nt_font = None
             for _fp in (
-                r"C:\Windows\Fonts\msyh.ttc",
-                r"C:\Windows\Fonts\msyh.ttf",
-                r"C:\Windows\Fonts\simhei.ttf",
+                "C:/Windows/Fonts/msyh.ttc",
+                "C:/Windows/Fonts/msyh.ttf",
+                "C:/Windows/Fonts/simhei.ttf",
                 "/System/Library/Fonts/PingFang.ttc",
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
             ):
                 if os.path.exists(_fp):
-                    _nt_font = _fp
+                    _nt_font = _fp.replace("\\", "/")
                     break
             if _nt_font:
                 style.default.font = _nt_font

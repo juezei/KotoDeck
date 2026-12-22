@@ -115,7 +115,8 @@ class CacheStore(CacheQueryMixin):
                 placeholders = ",".join("?" for _ in chunk)
                 total += int(
                     conn.execute(
-                        f"SELECT COUNT(*) FROM entries WHERE src IN ({placeholders})",
+                        f"SELECT COUNT(*) FROM entries WHERE src IN ({placeholders}) "
+                        "AND dst IS NOT NULL AND TRIM(dst) != ''",
                         chunk,
                     ).fetchone()[0]
                 )

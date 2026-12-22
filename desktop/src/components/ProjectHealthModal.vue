@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -27,6 +27,12 @@ const emit = defineEmits<{
   close: []
   navigate: [target: 'info' | 'saves' | 'settings' | 'workbench']
 }>()
+
+function onEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape') emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onEsc))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEsc))
 
 const app = useAppStore()
 const toast = useToastStore()

@@ -18,6 +18,7 @@ import re
 import shutil
 
 from adapters.base import EngineAdapter
+from adapters.unity.bepinex_probe import probe_unity_bepinex_env
 from core.common import load_json, save_json, unique_source_texts, validate
 
 OUT_REL = os.path.join("BepInEx", "Translation", "zh-CN", "Text", "NextTrans.txt")
@@ -312,19 +313,37 @@ class UnityAdapter(EngineAdapter):
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
         save_json(proj.audit_path, {"missed_count": 0, "samples": []})
         _, _, xunity_detected = _resolve_xunity_layout(root)
-        return {
+        unity_env = probe_unity_bepinex_env(root)
+        bepinex_detected = unity_env["bepinex_installed"] or os.path.isdir(os.path.join(root, "BepInEx"))
+        ret = {
             "ui_items": len(ui_items),
             "imported_existing": imported_existing,
-            "bepinex_detected": os.path.isdir(os.path.join(root, "BepInEx")),
+            "bepinex_detected": bepinex_detected,
             "xunity_detected": xunity_detected,
+            "unity_env": unity_env,
             "unitypy_available": ta_info["unitypy_available"],
             "text_assets_scanned": ta_info["text_assets_scanned"],
             "text_asset_items": ta_info["text_asset_items"],
         }
+        if not ui_items:
+            if not unity_env["ready_for_runtime_hook"]:
+                tail = (
+                    "UnityPy 已扫描资产但未发现可直读文本"
+                    if ta_info["unitypy_available"]
+                    else "可选依赖 UnityPy 未安装，无法离线直读 TextAsset"
+                )
+                ret["reason"] = (
+                    f"检测到 {unity_env['backend_label']}，尚未就绪 BepInEx + XUnity.AutoTranslator"
+                    f"（推荐：{unity_env['recommended_bepinex']} + {unity_env['recommended_xunity']}）；{tail}"
+                )
+            else:
+                ret["reason"] = "已检测到 XUnity.AutoTranslator，但字典目录暂无可提取条目（可先运行一次游戏生成待翻字典）"
+        return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, configure_custom_endpoint: bool = True) -> dict:
         root = os.path.abspath(game_dir)
         out_rel, ini_rel, xunity_detected = _resolve_xunity_layout(root)
+        unity_env = probe_unity_bepinex_env(root)
         out_p = os.path.join(root, out_rel)
         os.makedirs(os.path.dirname(out_p), exist_ok=True)
         cache = proj.load_cache(exclude_sources=("ocr",))
@@ -374,13 +393,17 @@ class UnityAdapter(EngineAdapter):
             ini_configured = True
 
         proj.save_meta(hook_installed=True)
-        return {
+        ret = {
             "out": out_p,
             "entries": count,
-            "bepinex_detected": os.path.isdir(os.path.join(root, "BepInEx")),
+            "bepinex_detected": unity_env["bepinex_installed"] or os.path.isdir(os.path.join(root, "BepInEx")),
             "xunity_detected": xunity_detected,
             "custom_endpoint_configured": ini_configured,
+            "unity_env": unity_env,
         }
+        if unity_env["warning"]:
+            ret["bepinex_warning"] = unity_env["warning"]
+        return ret
 
     def uninstall_hook(self, proj, game_dir: str) -> dict:
         root = os.path.abspath(game_dir)

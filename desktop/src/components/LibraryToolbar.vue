@@ -60,8 +60,11 @@ const engineFilters = [
   { key: 'all', label: '全部' },
   { key: 'renpy', label: "Ren'Py" },
   { key: 'rpgmaker', label: 'RPGM' },
+  { key: 'rpgmaker_rgss', label: 'RGSS' },
   { key: 'unity', label: 'Unity' },
   { key: 'tyrano', label: 'Tyrano' },
+  { key: 'godot', label: 'Godot' },
+  { key: 'wolf', label: 'Wolf' },
   { key: 'generic', label: '通用' },
 ]
 

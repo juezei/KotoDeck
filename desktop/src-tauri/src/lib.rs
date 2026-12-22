@@ -23,9 +23,9 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn ensure_overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
+fn ensure_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(win) = app.get_webview_window("overlay") {
-        return Some(win);
+        return Ok(win);
     }
     WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html?mode=overlay".into()))
         .title("KotoDeck 局内悬浮窗")
@@ -38,17 +38,16 @@ fn ensure_overlay_window(app: &AppHandle) -> Option<WebviewWindow> {
         .skip_taskbar(true)
         .shadow(false)
         .build()
-        .ok()
+        .map_err(|e| format!("创建局内悬浮窗失败：{}", e))
 }
 
-fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) {
+fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) -> Result<(), String> {
     let existed = app.get_webview_window("overlay").is_some();
-    if let Some(win) = ensure_overlay_window(app) {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_always_on_top(true);
-        let _ = win.set_focus();
-    }
+    let win = ensure_overlay_window(app)?;
+    win.show().map_err(|e| format!("显示局内悬浮窗失败：{}", e))?;
+    let _ = win.unminimize();
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_focus();
     if trigger_ocr {
         let prefs = app.state::<WindowPrefs>();
         if existed && prefs.overlay_ready.load(Ordering::Acquire) {
@@ -57,6 +56,7 @@ fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) {
             prefs.pending_overlay_ocr.store(true, Ordering::Release);
         }
     }
+    Ok(())
 }
 
 fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
@@ -68,7 +68,7 @@ fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     app.global_shortcut()
         .on_shortcut(trimmed, |app_handle, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                open_overlay_window(app_handle, true);
+                let _ = open_overlay_window(app_handle, true);
             }
         })
         .map_err(|e| format!("注册全局快捷键「{}」失败：{}", trimmed, e))
@@ -78,17 +78,17 @@ fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
 fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
     if let Some(win) = app.get_webview_window("overlay") {
         if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
+            win.hide().map_err(|e| format!("隐藏局内悬浮窗失败：{}", e))?;
             return Ok(false);
         }
     }
-    open_overlay_window(&app, false);
+    open_overlay_window(&app, false)?;
     Ok(true)
 }
 
 #[tauri::command]
-fn show_overlay(app: AppHandle, trigger_ocr: bool) {
-    open_overlay_window(&app, trigger_ocr);
+fn show_overlay(app: AppHandle, trigger_ocr: bool) -> Result<(), String> {
+    open_overlay_window(&app, trigger_ocr)
 }
 
 #[tauri::command]
@@ -211,7 +211,9 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
                     "show" => show_main_window(app_handle),
-                    "overlay" => open_overlay_window(app_handle, false),
+                    "overlay" => {
+                        let _ = open_overlay_window(app_handle, false);
+                    }
                     "hide" => {
                         if let Some(win) = app_handle.get_webview_window("main") {
                             let _ = win.hide();

@@ -128,7 +128,25 @@ class ProjectInstallations:
         if parsed.get("rj_code") and not m.get("rj_code"):
             upd["rj_code"] = parsed["rj_code"]
 
-        if activate or len(insts) == 1:
+        should_activate = activate or len(insts) == 1
+        if should_activate and len(insts) > 1:
+            cur_id = m.get("active_installation_id") or ""
+            cur_inst = next((x for x in insts if x.get("id") == cur_id), None)
+            if cur_inst and cur_inst.get("id") != target["id"]:
+                cur_ver = str(cur_inst.get("version") or "").strip()
+                new_ver = str(target.get("version") or "").strip()
+                if cur_ver and new_ver:
+                    def _vkey(v: str):
+                        import re as _re
+                        parts = [int(x) for x in _re.findall(r"\d+", v)]
+                        tail = _re.search(r"([a-z]+)$", v.lower())
+                        return (parts, tail.group(1) if tail else "")
+                    if _vkey(new_ver) < _vkey(cur_ver):
+                        should_activate = False
+                elif cur_ver and not new_ver:
+                    should_activate = False
+
+        if should_activate:
             fp = compute_game_fingerprint(norm_dir, eng) or m.get("fingerprint", "")
             csig = compute_content_signature_from_dir(norm_dir, eng)
             upd.update({

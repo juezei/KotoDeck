@@ -309,7 +309,7 @@ onMounted(() => {
         v-if="historyTasks.length === 0"
         class="kt-surface kt-border kt-text-muted rounded-xl border py-10 text-center text-xs"
       >
-        暂无历史任务记录
+        暂无后台任务历史记录（仅记录翻译、批量刮削等异步长任务）
       </div>
 
       <div

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, History, Loader2, Lock, RotateCw } from 'lucide-vue-next'
 import type { DictEntry } from '@/api/workbench'
 
@@ -33,6 +33,7 @@ const measuredHeights = new Map<string, number>()
 
 const editingSrc = ref<string | null>(null)
 const editingDst = ref('')
+const editTextareaRef = ref<HTMLTextAreaElement | null>(null)
 
 // 引擎控制符无状态匹配与缓存拆分
 const TOKEN_PART_RE = /^(\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\\{}]|\[[^\[\]]*\]|\{[^{}]*\}|<\/?[A-Za-z][^>]*>)$/
@@ -122,6 +123,11 @@ function startEdit(entry: DictEntry) {
   editingSrc.value = entry.src
   editingDst.value = entry.dst || ''
   heightRev.value += 1
+  void nextTick(() => {
+    const el = Array.isArray(editTextareaRef.value) ? editTextareaRef.value[0] : editTextareaRef.value
+    el?.focus()
+    el?.select()
+  })
 }
 
 function submitEdit(entry: DictEntry) {
@@ -216,23 +222,27 @@ onBeforeUnmount(() => {
 
             <!-- 译文（双击编辑） -->
             <div class="min-w-0" @dblclick="startEdit(entry)">
-              <div v-if="editingSrc === entry.src" class="flex items-start gap-1.5">
-                <textarea
-                  v-model="editingDst"
-                  rows="2"
-                  class="min-w-0 flex-1 rounded-lg border border-[var(--accent)] bg-transparent p-1.5 text-xs outline-none"
-                  @keydown.ctrl.enter="submitEdit(entry)"
-                  @keydown.esc="editingSrc = null; heightRev++"
-                />
-                <button
-                  type="button"
-                  :disabled="savingSrc === entry.src"
-                  class="kt-accent-btn rounded-lg p-1.5 disabled:opacity-50"
-                  title="保存并锁定 (Ctrl+Enter)"
-                  @click="submitEdit(entry)"
-                >
-                  <Check class="h-3.5 w-3.5" />
-                </button>
+              <div v-if="editingSrc === entry.src" class="space-y-1">
+                <div class="flex items-start gap-1.5">
+                  <textarea
+                    ref="editTextareaRef"
+                    v-model="editingDst"
+                    rows="2"
+                    class="min-w-0 flex-1 rounded-lg border border-[var(--accent)] bg-transparent p-1.5 text-xs outline-none"
+                    @keydown.ctrl.enter="submitEdit(entry)"
+                    @keydown.esc="editingSrc = null; heightRev++"
+                  />
+                  <button
+                    type="button"
+                    :disabled="savingSrc === entry.src"
+                    class="kt-accent-btn rounded-lg p-1.5 disabled:opacity-50"
+                    title="保存并锁定 (Ctrl+Enter)"
+                    @click="submitEdit(entry)"
+                  >
+                    <Check class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p class="kt-text-muted text-[10px]">Ctrl+Enter 保存锁定 · Esc 取消</p>
               </div>
               <div v-else class="cursor-text break-words whitespace-pre-wrap">
                 <span v-if="entry.dst">{{ entry.dst }}</span>

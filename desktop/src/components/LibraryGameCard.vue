@@ -1,0 +1,147 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { Check, Gamepad2, Play, Star } from 'lucide-vue-next'
+import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
+import CoverImage from '@/components/CoverImage.vue'
+import { getPlayStatusMeta } from '@/constants/playStatus'
+
+const props = defineProps<{
+  project: ProjectSummary
+  portraitMode: boolean
+  canLoadCovers: boolean
+  coverRev: number
+  selected: boolean
+  batchMode: boolean
+  launching: boolean
+}>()
+
+const emit = defineEmits<{
+  click: []
+  dblclick: []
+  launch: []
+}>()
+
+const versionCount = computed(() => props.project.installations?.length || props.project.version_count || 0)
+
+const statusBadge = computed(() => {
+  const p = props.project
+  if (p.translation_mode === 'official_zh') {
+    return { label: '官中', textClass: 'text-[var(--emerald)]', dotClass: 'bg-[var(--emerald)]' }
+  }
+  if (p.hook_installed) {
+    return { label: '已挂载', textClass: 'text-[var(--accent)]', dotClass: 'bg-[var(--accent)]' }
+  }
+  const total = getProjectTotalLines(p)
+  const translated = getProjectTranslatedLines(p)
+  if (total > 0 && translated > 0) {
+    const pct = Math.min(100, Math.round((translated / total) * 100))
+    return {
+      label: pct >= 100 ? '已译完' : `翻译中 ${pct}%`,
+      textClass: 'text-[var(--amber)]',
+      dotClass: 'bg-[var(--amber)]',
+    }
+  }
+  if (p.has_external_translation) {
+    return { label: '含汉化包', textClass: 'text-violet-400', dotClass: 'bg-violet-400' }
+  }
+  return { label: '未翻译', textClass: 'kt-text-muted', dotClass: 'bg-[var(--text-muted)]/50' }
+})
+
+function formatHours(sec?: number): string {
+  if (!sec || sec <= 0) return '0.0h'
+  return `${(sec / 3600).toFixed(1)}h`
+}
+</script>
+
+<template>
+  <article
+    class="kt-surface kt-card-lazy group cursor-pointer overflow-hidden rounded-xl border transition-all"
+    :class="selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'kt-border hover:kt-border-strong'"
+    @click="emit('click')"
+    @dblclick="emit('dblclick')"
+  >
+    <div
+      class="kt-elevated relative overflow-hidden"
+      :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/9]'"
+    >
+      <CoverImage
+        v-if="(project.cover || project.has_cover) && canLoadCovers"
+        :src="getCoverUrl(project.id, `${project.updated_at || 0}_${coverRev}`)"
+        :alt="project.name"
+        :is-icon="Boolean(project.cover_is_icon)"
+        :target-ratio="portraitMode ? 3 / 4 : 16 / 9"
+        hover-zoom
+      />
+      <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
+        <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
+      </div>
+
+      <!-- 左上仅保留游玩状态与收藏星标，避免徽标在封面上打架 -->
+      <div class="absolute top-2 left-2 flex items-center gap-1">
+        <span
+          class="rounded-md px-2 py-0.5 text-[10.5px] font-medium backdrop-blur-xs"
+          :class="getPlayStatusMeta(project.play_status).badgeClass"
+        >
+          {{ getPlayStatusMeta(project.play_status).label }}
+        </span>
+        <span
+          v-if="project.favorite"
+          class="flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-xs"
+        >
+          <Star class="h-3 w-3 fill-current" />
+        </span>
+      </div>
+
+      <div
+        v-if="batchMode"
+        class="absolute right-2.5 bottom-2.5 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs"
+        :class="
+          selected
+            ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+            : 'border-white/60 bg-black/50 text-transparent'
+        "
+      >
+        <Check class="h-3.5 w-3.5" :stroke-width="2.75" />
+      </div>
+
+      <div
+        v-else
+        class="absolute right-2 bottom-2 flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100"
+      >
+        <button
+          type="button"
+          :disabled="launching"
+          class="kt-play-btn inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold shadow-md disabled:opacity-60"
+          @click.stop="emit('launch')"
+        >
+          <Play class="h-3 w-3 fill-current" />
+          <span>{{ launching ? '启动中' : '启动' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 固定高度标题区 + 引擎/版本/RJ 元数据行 + 语义分级状态 -->
+    <div class="space-y-1 p-2.5">
+      <h2 class="line-clamp-1 text-xs font-semibold leading-4">
+        {{ getProjectDisplayTitle(project) }}
+      </h2>
+      <p class="kt-text-muted min-h-[15px] truncate text-[11px] leading-[15px]">
+        {{ getProjectSubtitle(project) || '\u00A0' }}
+      </p>
+      <div class="kt-text-muted flex items-center justify-between gap-2 pt-0.5 font-mono text-[10.5px] tabular-nums">
+        <span class="truncate">
+          {{ project.engine || 'unknown' }}<template v-if="versionCount > 1"> · {{ versionCount }}版</template><template v-if="project.rj_code"> · {{ project.rj_code }}</template><template v-else-if="project.play_seconds"> · {{ formatHours(project.play_seconds) }}</template>
+        </span>
+        <span
+          class="inline-flex shrink-0 items-center gap-1"
+          :class="statusBadge.textClass"
+          :title="project.external_translation_hint || undefined"
+        >
+          <span class="inline-block h-1.5 w-1.5 rounded-full" :class="statusBadge.dotClass" />
+          {{ statusBadge.label }}
+        </span>
+      </div>
+    </div>
+  </article>
+</template>

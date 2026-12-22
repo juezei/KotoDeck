@@ -22,6 +22,7 @@ import {
   type SceneEntry,
   type SceneSummary,
 } from '@/api/workbench'
+import SceneGroupSidebar from '@/views/workbench/SceneGroupSidebar.vue'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
@@ -190,58 +191,15 @@ onMounted(loadScenes)
 
 <template>
   <div class="grid grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
-    <!-- 左侧场景目录 -->
-    <aside class="kt-surface kt-border flex flex-col overflow-hidden rounded-xl border">
-      <div class="kt-border border-b p-2.5">
-        <form class="relative" @submit.prevent="loadScenes">
-          <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-          <input
-            v-model="sceneSearch"
-            type="text"
-            placeholder="筛选场景名或文件（回车）"
-            class="kt-elevated kt-border w-full rounded-lg border py-1.5 pr-2.5 pl-8 text-xs outline-none focus:border-[var(--accent)]"
-          />
-        </form>
-      </div>
-
-      <div v-if="loadingScenes" class="flex items-center justify-center py-10 text-xs text-zinc-500">
-        <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
-        <span>加载场景...</span>
-      </div>
-
-      <div v-else-if="scenes.length === 0" class="px-3 py-10 text-center text-xs text-zinc-400">
-        暂无剧情场景（请先执行文本提取，或当前游戏仅含 UI 文本）
-      </div>
-
-      <div v-else class="max-h-[580px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
-        <button
-          v-for="sc in scenes"
-          :key="sc.index"
-          type="button"
-          class="flex w-full flex-col gap-1 px-3 py-2.5 text-left transition-colors"
-          :class="
-            activeSceneIndex === sc.index
-              ? 'bg-[var(--accent)]/12 text-[var(--accent)]'
-              : 'hover:bg-[var(--bg-hover)]'
-          "
-          @click="selectScene(sc.index)"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="truncate text-xs font-medium">{{ sc.label }}</span>
-            <span
-              v-if="sc.qa_count > 0"
-              class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400"
-            >
-              QA {{ sc.qa_count }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between text-[11px] text-zinc-400">
-            <span class="truncate">{{ sc.file || sc.id }}</span>
-            <span class="shrink-0 font-mono">{{ sc.translated }}/{{ sc.total }}</span>
-          </div>
-        </button>
-      </div>
-    </aside>
+    <!-- 左侧场景目录（按文件分组折叠 + 碎场景聚合） -->
+    <SceneGroupSidebar
+      v-model="sceneSearch"
+      :scenes="scenes"
+      :loading="loadingScenes"
+      :active-scene-index="activeSceneIndex"
+      @search="loadScenes"
+      @select="selectScene"
+    />
 
     <!-- 右侧按剧情顺序的上下文校对表 -->
     <section class="kt-surface kt-border flex flex-col overflow-hidden rounded-xl border">

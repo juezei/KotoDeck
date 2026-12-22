@@ -100,7 +100,8 @@ def pick_dialog(kind="folder"):
         )
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout or "").strip()
-            raise RuntimeError(err or "无法打开系统文件选择对话框")
+            _LOG.warning("System file dialog failed (rc=%s): %s", proc.returncode, err)
+            raise RuntimeError("无法打开系统文件选择对话框，请尝试手动粘贴路径或确认桌面环境可用")
         return (proc.stdout or "").strip()
 
     if not getattr(sys, "frozen", False):

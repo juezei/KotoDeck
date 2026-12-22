@@ -68,6 +68,20 @@ function formatSize(bytes?: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
+function formatBackupTime(val?: number | string): string {
+  if (val === undefined || val === null || val === '') return '--'
+  const num = typeof val === 'number' ? val : /^\d{9,13}$/.test(String(val).trim()) ? Number(val) : NaN
+  if (Number.isFinite(num)) {
+    const ms = num < 1e12 ? num * 1000 : num
+    const d = new Date(ms)
+    if (!Number.isNaN(d.getTime())) {
+      const p = (n: number) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+    }
+  }
+  return String(val)
+}
+
 async function loadAllBackups() {
   loading.value = true
   try {
@@ -424,13 +438,13 @@ onMounted(async () => {
               class="grid grid-cols-[150px_1fr_90px_130px] items-center gap-2 px-4 py-2.5 text-xs"
             >
               <span class="truncate font-mono tabular-nums text-zinc-500">
-                {{ snap.created_at || snap.id }}
+                {{ formatBackupTime(snap.created_at) || snap.id }}
               </span>
               <span class="truncate">
                 {{ snap.note || (snap.auto ? '自动备份' : '手动备份') }}
               </span>
               <span class="font-mono tabular-nums text-zinc-500">
-                {{ formatSize(snap.size_bytes) }}
+                {{ formatSize(snap.zip_size ?? snap.size_bytes ?? snap.raw_size) }}
               </span>
               <div class="flex items-center justify-end gap-1.5">
                 <button

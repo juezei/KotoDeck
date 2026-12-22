@@ -17,6 +17,7 @@ export interface EntriesPage {
   total: number
   page: number
   size: number
+  files?: string[]
   [key: string]: unknown
 }
 
@@ -216,11 +217,12 @@ export function deleteContextOverride(projectId: string, contextHash: string) {
 
 export function fetchEntries(
   projectId: string,
-  params: { q?: string; filter?: string; page?: number; size?: number }
+  params: { q?: string; filter?: string; file?: string; page?: number; size?: number }
 ) {
   const qs = new URLSearchParams()
   if (params.q) qs.set('q', params.q)
   if (params.filter) qs.set('filter', params.filter)
+  if (params.file) qs.set('file', params.file)
   qs.set('page', String(params.page || 1))
   qs.set('size', String(params.size || 50))
   return apiRequest<EntriesPage>(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { Check, Globe, Image as ImageIcon, Loader2, Search } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { applyProjectMetadata, searchProjectMetadata, type MetadataCandidate } from '@/api/projects'
@@ -39,7 +39,6 @@ const results = ref<MetadataCandidate[]>([])
 const errors = ref<Record<string, string>>({})
 const hasSearched = ref(false)
 const enableExperimentalBing = ref(true)
-let didAutoApply = false
 
 const sourceOptions = [
   { key: 'ymgal', label: '月幕 Galgame', tag: '直连', tagClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
@@ -118,15 +117,7 @@ async function handleSearch(silent = false) {
     if (!silent && results.value.length === 0) {
       toast.info('未找到匹配候选，可尝试缩短日文原名或填写 RJ 号')
     }
-    // 若当前缺真实封面或缺真实中文译名，且排第一位的候选为高置信度同作品匹配，直接自动采用！
-    const needRealCover = !(props.project.cover || props.project.has_cover) || Boolean(props.project.cover_is_icon)
-    const needZh = !hasRealChineseTitle(props.project.title_zh)
-    const first = results.value[0]
-    const canImprove = (needRealCover && Boolean(first?.cover_url)) || (needZh && hasRealChineseTitle(first?.title_zh))
-    if (silent && !didAutoApply && first && first.relation === 'same' && canImprove) {
-      didAutoApply = true
-      await handleApplyFull(first, true)
-    }
+    void hasRealChineseTitle
   } catch (err) {
     if (!silent) toast.error(err instanceof Error ? err.message : '搜索封面与资料失败')
   } finally {
@@ -179,26 +170,13 @@ async function handleApplyCoverOnly(item: MetadataCandidate) {
 watch(
   () => props.project.id,
   () => {
-    didAutoApply = false
     query.value = cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || '')
     rjCode.value = props.project.rj_code || ''
     results.value = []
+    errors.value = {}
     hasSearched.value = false
-    const needSearch =
-      !(props.project.cover || props.project.has_cover) ||
-      Boolean(props.project.cover_is_icon) ||
-      !hasRealChineseTitle(props.project.title_zh)
-    if (needSearch && (query.value || rjCode.value)) void handleSearch(true)
   }
 )
-
-onMounted(() => {
-  const needSearch =
-    !(props.project.cover || props.project.has_cover) ||
-    Boolean(props.project.cover_is_icon) ||
-    !hasRealChineseTitle(props.project.title_zh)
-  if (needSearch && (query.value || rjCode.value)) void handleSearch(true)
-})
 </script>
 
 <template>

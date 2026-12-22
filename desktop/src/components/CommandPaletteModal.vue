@@ -26,19 +26,24 @@ interface CmdItem {
   id: string
   label: string
   meta: string
+  searchText?: string
   icon: typeof Gamepad2
   run: () => void
 }
 
 const commands = computed<CmdItem[]>(() => {
   const q = query.value.trim().toLowerCase()
-  const gameItems: CmdItem[] = app.projects.map((p) => ({
-    id: `proj:${p.id}`,
-    label: `打开作品：${getProjectDisplayTitle(p)}`,
-    meta: [p.rj_code, p.engine].filter(Boolean).join(' · ') || p.name,
-    icon: Gamepad2,
-    run: () => app.openWorkbench(p.id, 'overview'),
-  }))
+  const gameItems: CmdItem[] = app.projects.map((p) => {
+    const aliasStr = Array.isArray(p.aliases) ? p.aliases.join(' ') : ''
+    return {
+      id: `proj:${p.id}`,
+      label: `打开作品：${getProjectDisplayTitle(p)}`,
+      meta: [p.rj_code, p.engine].filter(Boolean).join(' · ') || p.name,
+      searchText: `${getProjectDisplayTitle(p)} ${p.title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.engine || ''} ${p.id || ''}`,
+      icon: Gamepad2,
+      run: () => app.openWorkbench(p.id, 'overview'),
+    }
+  })
 
   const actionItems: CmdItem[] = [
     {
@@ -122,7 +127,7 @@ const commands = computed<CmdItem[]>(() => {
 
   const all = [...gameItems, ...actionItems]
   if (!q) return all.slice(0, 24)
-  return all.filter((x) => `${x.label} ${x.meta}`.toLowerCase().includes(q)).slice(0, 24)
+  return all.filter((x) => `${x.label} ${x.meta} ${x.searchText || ''}`.toLowerCase().includes(q)).slice(0, 24)
 })
 
 watch(query, () => {

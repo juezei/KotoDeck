@@ -36,13 +36,15 @@ async function handleUpgradeVersion() {
   }
   upgrading.value = true
   try {
-    await upgradeProjectVersion(props.project.id, {
+    const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
       auto_translate: autoTranslate.value,
       auto_mount: autoMount.value,
     })
-    toast.success('已启动跨版本升级任务（保留旧词库并迁移存档），可到「任务中心」查看进度')
+    const warn = (res as { warning?: string }).warning
+    if (warn) toast.info(warn)
+    else toast.success('已启动跨版本升级任务（保留旧词库并迁移存档），可到「任务中心」查看进度')
     await app.refreshStatus()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动版本升级失败')

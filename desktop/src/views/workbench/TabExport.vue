@@ -34,21 +34,29 @@ async function runAction(key: string, fn: () => Promise<void>) {
 function handleExportPatch() {
   return runAction('patch', async () => {
     const res = await exportStandalonePatch(props.project.id)
-    toast.success(`独立补丁 ZIP 已导出：${String(res.result.zip_path || res.result.path || '完成')}`)
+    const outPath = String(res.result.out || res.result.zip_path || res.result.path || '完成')
+    const cnt = res.result.entries ?? res.result.count
+    const cntHint = cnt !== undefined ? `（${Number(cnt)} 条）` : ''
+    toast.success(`独立补丁 ZIP 已导出${cntHint}：${outPath}`)
   })
 }
 
 function handleExportRenpyTl() {
   return runAction('renpy', async () => {
     const res = await exportRenpyTl(props.project.id, 'schinese')
-    toast.success(`Ren'Py tl/schinese 导出完成（${String(res.result.count ?? '')} 条）`)
+    const outPath = String(res.result.out || res.result.path || '')
+    const cnt = Number(res.result.entries ?? res.result.count ?? 0)
+    toast.success(`Ren'Py tl/schinese 已导出（${cnt} 条）${outPath ? `：${outPath}` : ''}`)
   })
 }
 
 function handleExportNtpack() {
   return runAction('ntpack_out', async () => {
     const res = await exportNtpack(props.project.id)
-    toast.success(`译文包已导出：${String(res.result.path || '完成')}`)
+    const outPath = String(res.result.out || res.result.path || '完成')
+    const cnt = res.result.entries ?? res.result.count
+    const cntHint = cnt !== undefined ? `（${Number(cnt)} 条）` : ''
+    toast.success(`译文包已导出${cntHint}：${outPath}`)
   })
 }
 

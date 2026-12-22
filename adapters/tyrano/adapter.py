@@ -5,7 +5,12 @@ import shutil
 
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
-from core.library.asar_probe import asar_is_tyrano, iter_asar_tyrano_ks
+from core.library.asar_probe import (
+    asar_is_tyrano,
+    iter_asar_tyrano_ks,
+    iter_nwjs_tyrano_ks,
+    nwjs_exe_is_tyrano,
+)
 
 LOADER_REL = os.path.join("tyrano", "nexttrans_loader.js")
 DICT_REL = os.path.join("data", "nexttrans_dict.json")
@@ -92,7 +97,7 @@ class TyranoAdapter(EngineAdapter):
             and os.path.isfile(os.path.join(root, "index.html"))
         ):
             return True
-        return asar_is_tyrano(game_dir)
+        return asar_is_tyrano(game_dir) or nwjs_exe_is_tyrano(game_dir)
 
     def _parse_ks_lines(self, lines: list[str], rel: str, old_g: dict, chars: dict, scenes: list):
         cur_label = "start"
@@ -240,6 +245,9 @@ class TyranoAdapter(EngineAdapter):
         elif asar_is_tyrano(game_dir):
             for rel, content in iter_asar_tyrano_ks(game_dir):
                 self._parse_ks_lines(content.splitlines(), rel, old_g, chars, scenes)
+        elif nwjs_exe_is_tyrano(game_dir):
+            for rel, content in iter_nwjs_tyrano_ks(game_dir):
+                self._parse_ks_lines(content.splitlines(), rel, old_g, chars, scenes)
 
         lang_items_count = _extract_tyrano_langs_js(root, ui_items)
         glossary = list(chars.values())
@@ -251,11 +259,17 @@ class TyranoAdapter(EngineAdapter):
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         root = resolve_tyrano_root(game_dir)
-        if not os.path.isfile(os.path.join(root, "index.html")) and asar_is_tyrano(game_dir):
-            raise ValueError(
-                "该 TyranoScript 游戏封装为 Electron app.asar，为保护游戏原文件不直接改写封包；"
-                "可导出 MTool 词典或使用局内连续 OCR"
-            )
+        if not os.path.isfile(os.path.join(root, "index.html")):
+            if asar_is_tyrano(game_dir):
+                raise ValueError(
+                    "该 TyranoScript 游戏封装为 Electron app.asar，为保护游戏原文件不直接改写封包；"
+                    "可导出 MTool 词典或使用局内连续 OCR"
+                )
+            if nwjs_exe_is_tyrano(game_dir):
+                raise ValueError(
+                    "该 TyranoBuilder 游戏封装为 NW.js 单文件 exe，为保护游戏原文件不直接改写可执行文件；"
+                    "可导出 MTool 词典、使用局内连续 OCR，或使用解包后的散文件目录挂载"
+                )
         cache = proj.load_cache(exclude_sources=("ocr",))
         merged = {s: d for s, d in cache.items() if not validate(s, d, engine="tyrano")}
         for ch in load_json(proj.glossary_path, []):

@@ -53,3 +53,54 @@ class UnityAdapterReiPatcherTests(unittest.TestCase):
         self.assertFalse(os.path.exists(hook["out"]))
         self.assertEqual(ini_file.read_text(encoding="utf-8"), orig_ini)
         self.assertTrue(unhook["removed"])
+
+    def test_unity_bepinex_env_probe_il2cpp_missing_and_mono_ready(self):
+        import struct
+        from adapters.unity.bepinex_probe import probe_unity_bepinex_env
+
+        def _fake_pe(machine: int) -> bytes:
+            buf = bytearray(0x90)
+            buf[0:2] = b"MZ"
+            struct.pack_into("<I", buf, 0x3C, 0x80)
+            buf[0x80:0x84] = b"PE\x00\x00"
+            struct.pack_into("<H", buf, 0x84, machine)
+            return bytes(buf)
+
+        # 1. IL2CPP x64 未安装 BepInEx/XUnity
+        g_il2cpp = self.root / "il2cpp_game"
+        g_il2cpp.mkdir(parents=True)
+        (g_il2cpp / "UnityPlayer.dll").write_bytes(_fake_pe(0x8664))
+        (g_il2cpp / "GameAssembly.dll").write_bytes(b"MZ")
+
+        env = probe_unity_bepinex_env(str(g_il2cpp))
+        self.assertEqual(env["backend"], "il2cpp")
+        self.assertEqual(env["arch"], "x64")
+        self.assertFalse(env["ready_for_runtime_hook"])
+        self.assertIn("IL2CPP", env["recommended_bepinex"])
+        self.assertTrue(env["warning"])
+
+        ad = UnityAdapter()
+        proj = Project("il2cpp_test")
+        ext = ad.extract(proj, str(g_il2cpp))
+        self.assertIn("IL2CPP (x64)", ext.get("reason", ""))
+        hook = ad.install_hook(proj, str(g_il2cpp))
+        self.assertTrue(hook.get("bepinex_warning"))
+        self.assertFalse(hook["unity_env"]["ready_for_runtime_hook"])
+
+        # 2. Mono x86 已完整安装 BepInEx + XUnity
+        g_mono = self.root / "mono_game"
+        (g_mono / "MonoBleedingEdge").mkdir(parents=True)
+        (g_mono / "BepInEx" / "core").mkdir(parents=True)
+        (g_mono / "BepInEx" / "plugins" / "XUnity.AutoTranslator").mkdir(parents=True)
+        (g_mono / "UnityPlayer.dll").write_bytes(_fake_pe(0x014C))
+        (g_mono / "winhttp.dll").write_bytes(b"MZ")
+        (g_mono / "BepInEx" / "core" / "BepInEx.dll").write_bytes(b"MZ")
+
+        env_m = probe_unity_bepinex_env(str(g_mono))
+        self.assertEqual(env_m["backend"], "mono")
+        self.assertEqual(env_m["arch"], "x86")
+        self.assertTrue(env_m["ready_for_runtime_hook"])
+        self.assertEqual(env_m["warning"], "")
+        proj_m = Project("mono_test")
+        hook_m = ad.install_hook(proj_m, str(g_mono))
+        self.assertNotIn("bepinex_warning", hook_m)

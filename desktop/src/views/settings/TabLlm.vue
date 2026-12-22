@@ -101,13 +101,16 @@ function handleCreateNew() {
 }
 
 function applyPreset(ev: Event) {
-  const idx = Number((ev.target as HTMLSelectElement).value)
-  const p = props.presets[idx]
+  const rawVal = (ev.target as HTMLSelectElement).value
+  if (rawVal === '') return
+  const p = props.presets[Number(rawVal)]
   if (!p) return
-  if (p.name && isNewDraft.value) draft.value.name = p.name
+  const label = p.label || p.name || p.id || ''
+  const model = p.model || p.default_model || ''
+  if (label && isNewDraft.value) draft.value.name = label
   if (p.protocol) draft.value.protocol = p.protocol
   if (p.api_base) draft.value.api_base = p.api_base
-  if (p.default_model) draft.value.model = p.default_model
+  if (model) draft.value.model = model
 }
 
 async function handleSaveProfile(activate = false) {
@@ -239,6 +242,21 @@ function useLocalService(svc: LocalLlmService) {
 
 <template>
   <div class="space-y-4">
+    <!-- 默认翻译引擎模式（支持免 Key 免费 Google 机翻） -->
+    <div class="kt-surface kt-border flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+      <div>
+        <h3 class="text-sm font-semibold">默认翻译引擎</h3>
+        <p class="text-xs text-zinc-500">无 API Key 时可切换为免费 Google 机翻直出，无需配置密钥或本地模型</p>
+      </div>
+      <select
+        v-model="form.engine"
+        class="kt-elevated kt-border rounded-lg border px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+      >
+        <option value="llm">大模型 AI 翻译（需 Key 或本地 Ollama）</option>
+        <option value="google">免费 Google 机翻（免 Key）</option>
+      </select>
+    </div>
+
     <LlmProfileBar
       :profiles="profiles"
       :editing-id="editingId"
@@ -297,7 +315,7 @@ function useLocalService(svc: LocalLlmService) {
             @change="applyPreset"
           >
             <option value="">-- 选择预设 --</option>
-            <option v-for="(p, idx) in presets" :key="idx" :value="idx">{{ p.name }}</option>
+            <option v-for="(p, idx) in presets" :key="p.id || idx" :value="idx">{{ p.label || p.name || p.id }}</option>
           </select>
         </label>
 
@@ -308,8 +326,9 @@ function useLocalService(svc: LocalLlmService) {
             class="kt-elevated kt-border w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
           >
             <option value="openai">OpenAI 兼容</option>
+            <option value="anthropic">Anthropic (Claude 原生)</option>
+            <option value="gemini">Gemini (原生)</option>
             <option value="ollama">本地 Ollama / SakuraLLM</option>
-            <option value="anthropic">Anthropic</option>
           </select>
         </label>
       </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch, type AsyncComponentLoader, type Component } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ArrowLeft,
   Loader2,
@@ -33,9 +33,7 @@ import DetailHealthTab from '@/views/detail/DetailHealthTab.vue'
 import DetailOverviewTab from '@/views/detail/DetailOverviewTab.vue'
 import DetailVersionsTab from '@/views/detail/DetailVersionsTab.vue'
 import ProjectSavesCard from '@/views/detail/ProjectSavesCard.vue'
-function namedAsync<T extends Component>(name: string, loader: AsyncComponentLoader<T>): T {
-  return Object.assign(defineAsyncComponent(loader), { name }) as unknown as T
-}
+import { namedAsync } from '@/components/asyncView'
 
 const ProjectHealthModal = namedAsync('ProjectHealthModal', () => import('@/components/ProjectHealthModal.vue'))
 const TabDict = namedAsync('TabDict', () => import('@/views/workbench/TabDict.vue'))
@@ -371,7 +369,7 @@ async function handleToggleMount() {
             <span class="text-xs font-semibold">人设 · 术语 · 条件规则速查</span>
             <span class="kt-text-muted text-[11px]">同屏联动</span>
           </div>
-          <TabMeta :project="project" />
+          <TabMeta :project="project" compact />
         </aside>
       </div>
 

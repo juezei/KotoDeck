@@ -152,13 +152,19 @@ def get_foreground_process_info() -> dict:
         return {"pid": 0, "exe_name": ""}
 
 
+def _exe_basename(path: str) -> str:
+    """跨平台提取可执行文件名（兼容 Windows 反斜杠路径在 Linux/macOS 单测中解析）。"""
+    raw = str(path or "").strip()
+    if not raw:
+        return ""
+    return raw.replace("\\", "/").rsplit("/", 1)[-1].lower()
+
+
 def is_project_window_focused(proj, running_map: dict | None = None, fg_info: dict | None = None) -> bool:
     """判断指定游戏窗口当前是否处于前台聚焦状态。"""
-    import os
-
     info = fg_info if isinstance(fg_info, dict) else get_foreground_process_info()
     fg_pid = int(info.get("pid") or 0)
-    fg_exe = str(info.get("exe_name") or "").strip().lower()
+    fg_exe = _exe_basename(str(info.get("exe_name") or ""))
     if not fg_pid and not fg_exe:
         return False
 
@@ -173,11 +179,11 @@ def is_project_window_focused(proj, running_map: dict | None = None, fg_info: di
     if isinstance(rec, dict):
         if rec.get("pid") and int(rec["pid"]) == fg_pid:
             return True
-        rec_exe = os.path.basename(str(rec.get("exe_path") or "")).lower()
+        rec_exe = _exe_basename(str(rec.get("exe_path") or ""))
         if rec_exe and fg_exe and rec_exe == fg_exe:
             return True
 
-    meta_exe = os.path.basename(str((proj.meta or {}).get("exe_path") or "")).lower()
+    meta_exe = _exe_basename(str((proj.meta or {}).get("exe_path") or ""))
     if meta_exe and fg_exe and meta_exe == fg_exe:
         return True
     return False

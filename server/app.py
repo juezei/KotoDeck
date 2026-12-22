@@ -1,12 +1,34 @@
 """本地纯 HTTP/SSE API 服务（供 Tauri 2 + Vue 3 桌面端及游戏运行期 Hook 统一调用）。"""
 import http.server
 import json
+import logging
 import mimetypes
 import os
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.parse
+
+_LOG = logging.getLogger("kotodeck")
+
+
+def _humanize_server_error(exc: Exception) -> str:
+    """将未捕获异常转换为中文可读提示，完整堆栈只写入日志文件。"""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"远端服务返回异常（HTTP {exc.code}），请检查网络、仓库配置或稍后重试"
+    if isinstance(exc, (urllib.error.URLError, ConnectionError)):
+        return "网络连接失败，请检查网络连接或代理设置后重试"
+    if isinstance(exc, TimeoutError):
+        return "请求超时，请检查网络连接或稍后重试"
+    if isinstance(exc, PermissionError):
+        return "文件或目录无访问权限，请确认未被其他程序占用或以管理员权限重试"
+    if isinstance(exc, FileNotFoundError):
+        return "找不到指定的文件或目录，请确认路径是否有效"
+    msg = str(exc).strip()
+    if msg and any("\u4e00" <= ch <= "\u9fff" for ch in msg) and "Traceback" not in msg:
+        return msg[:240]
+    return "服务内部处理异常，详细信息已记录到日志，请稍后重试"
 
 from core.common import APP_VERSION, load_dotenv
 from server.settings_store import (
@@ -252,12 +274,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _send_json(self, code, data):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self._send_cors_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def _read_json(self, max_bytes=None):
         limit = max_bytes if max_bytes is not None else (
@@ -285,13 +310,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = f.read()
         if not ctype:
             ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
-        self.send_response(200)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
-        self._send_cors_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self._send_cors_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def _send_handshake(self):
         """纯 API 握手端点：仅对本机回环客户端返回 API Token，LAN 访问绝不暴露 Token。"""
@@ -426,12 +454,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
 
             self._send_json(404, {"error": "unknown endpoint"})
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
         except PayloadTooLargeError as e:
             self._send_json(413, {"error": str(e)})
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
         except Exception as e:
-            self._send_json(500, {"error": str(e)})
+            _LOG.exception("Unhandled API error on %s", path)
+            self._send_json(500, {"error": _humanize_server_error(e)})
 
 
 def _warmup_background():

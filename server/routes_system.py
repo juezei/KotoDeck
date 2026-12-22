@@ -1,7 +1,9 @@
 """系统、任务、更新与文件对话框路由模块（从 server/app.py 解耦）。"""
 import json
+import logging
 import sys
 import time
+import urllib.error
 import urllib.parse
 
 from core.common import APP_VERSION
@@ -101,7 +103,26 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
     if path == "/api/update/check":
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None}}
-        handler._send_json(200, check_update(cfg))
+        local_v = str(cfg.get("current_version") or "").strip().lstrip("vV")
+        try:
+            handler._send_json(200, check_update(cfg))
+        except Exception as exc:
+            logging.getLogger("kotodeck").warning("Update check failed: %s", exc)
+            if isinstance(exc, urllib.error.HTTPError):
+                msg = f"检查更新失败：GitHub 返回 HTTP {exc.code}，请稍后重试或切换更新通道"
+            elif isinstance(exc, (urllib.error.URLError, ConnectionError)):
+                msg = "检查更新失败：无法连接更新服务器，请检查网络连接或代理设置"
+            elif isinstance(exc, TimeoutError):
+                msg = "检查更新失败：请求超时，请检查网络连接后重试"
+            else:
+                raw = str(exc).strip()
+                msg = raw if (raw and any("\u4e00" <= ch <= "\u9fff" for ch in raw) and "Traceback" not in raw) else "检查更新失败，请稍后重试（详情见日志）"
+            handler._send_json(200, {
+                "current_version": local_v,
+                "latest_version": local_v,
+                "has_update": False,
+                "error": msg,
+            })
         return True
 
     if path == "/api/update/apply":

@@ -422,7 +422,7 @@ export function upgradeProjectVersion(
     auto_mount?: boolean
   }
 ) {
-  return apiRequest<{ task_id: string }>(
+  return apiRequest<{ task_id: string; warning?: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/upgrade-version`,
     {
       method: 'POST',

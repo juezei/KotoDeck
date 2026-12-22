@@ -143,7 +143,7 @@ def _fallback_bing_cover(
         if not url:
             continue
         is_pref = bool(it.get("preferred", False))
-        # 无论是否权威 CDN 域名，均需完整匹配标题词元 rel >= 2
+        # 需满足 relevance >= 2（短单词元已在 extra_scrapers 限权为 rel<=1），严防陌生/缩写游戏名错配封面
         if "relevance" in it or "preferred" in it:
             if int(it.get("relevance") or 0) < 2:
                 continue
@@ -192,8 +192,10 @@ def _upgrade_cover_from_online(
         )
         errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
-        if ev.get("status") == "matched" and ev.get("best"):
-            patch = compute_safe_meta_patch(proj, ev["best"], apply_cover=True, allow_upgrade_local=True)
+        best_cand = ev.get("best")
+        top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
+        if ev.get("status") == "matched" and best_cand and (rj or top_score >= 80):
+            patch = compute_safe_meta_patch(proj, best_cand, apply_cover=True, allow_upgrade_local=True)
             if patch["meta_updates"]:
                 proj.save_meta(**patch["meta_updates"])
             if patch["cover_url"] and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0):
@@ -296,8 +298,9 @@ def resolve_chinese_titles(
             )
             errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
             ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
-            if ev.get("status") == "matched" and ev.get("best"):
-                best = ev["best"]
+            best = ev.get("best")
+            top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
+            if ev.get("status") == "matched" and best and (rj or top_score >= 80):
                 patch = compute_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
                 cov_ok = False
                 cov_from_auth = False

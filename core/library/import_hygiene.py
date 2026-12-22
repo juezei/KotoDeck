@@ -337,6 +337,34 @@ def inspect_cover_quality(source: str | bytes) -> dict:
         return default
 
 
+def normalize_cover_bytes(raw: bytes, ext: str = ".jpg", *, max_edge: int = 1200, max_bytes: int = 512 * 1024) -> tuple[bytes, str]:
+    """对过大或超高分辨率封面进行等比缩放与压缩归一，避免数 MB 原图拖慢游戏库加载。"""
+    if not raw or len(raw) <= max_bytes:
+        try:
+            from PIL import Image
+            with Image.open(io.BytesIO(raw)) as im:
+                if max(im.size) <= max_edge:
+                    return raw, ext
+        except Exception:
+            return raw, ext
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(raw)) as im:
+            if max(im.size) > max_edge:
+                im.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
+            if has_alpha:
+                im.convert("RGBA").save(out, format="WEBP", quality=85, method=4)
+                norm = out.getvalue()
+                return (norm, ".webp") if len(norm) < len(raw) or max(im.size) <= max_edge else (raw, ext)
+            im.convert("RGB").save(out, format="JPEG", quality=85, optimize=True)
+            norm = out.getvalue()
+            return (norm, ".jpg") if len(norm) < len(raw) or max(im.size) <= max_edge else (raw, ext)
+    except Exception:
+        return raw, ext
+
+
 def is_low_info_local_cover(path: str) -> bool:
     """判断本地提取的封面是否信息量异常偏低（如大尺寸纯底图/极小体积压缩图），供高置信度 Bing 兜底升级判断。"""
     if not path or not os.path.isfile(path):

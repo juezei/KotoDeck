@@ -4,10 +4,12 @@ export interface SaveBackupItem {
   id: string
   project_id: string
   project_name?: string
-  created_at?: string
+  created_at?: number | string
   note?: string
   file_count?: number
   size_bytes?: number
+  zip_size?: number
+  raw_size?: number
   auto?: boolean
   [key: string]: unknown
 }
@@ -82,10 +84,13 @@ export interface AppSettings {
 
 export interface ProviderPreset {
   id?: string
-  name: string
+  label?: string
+  name?: string
   protocol?: string
   api_base: string
+  model?: string
   default_model?: string
+  need_key?: boolean
   [key: string]: unknown
 }
 

@@ -121,6 +121,7 @@ async function handleSave() {
     const rawVault = (form.value.save_backup_dir || '').trim()
     const customVault = !rawVault || rawVault === defaultVaultDir.value ? '' : rawVault
     const res = await saveSettings({
+      engine: form.value.engine || 'llm',
       fallback_profile_id: form.value.fallback_profile_id,
       font_family: form.value.font_family,
       hotkey_ocr: form.value.hotkey_ocr,

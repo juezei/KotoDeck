@@ -6,7 +6,7 @@ from core.cache_store import compute_context_hash
 from core.common import load_json, unique_source_texts
 
 _CACHE_LOCK = threading.Lock()
-_EXTRACTED_CACHE: dict[str, tuple[tuple[tuple[int, int], tuple[int, int]], list, tuple[str, ...]]] = {}
+_EXTRACTED_CACHE: dict[str, tuple[tuple[tuple[int, int], tuple[int, int]], list, tuple[str, ...], dict[str, frozenset[str]], tuple[str, ...]]] = {}
 _EXTRACTED_CACHE_MAX = 16
 _AUX_MAP_CACHE: dict[str, tuple[tuple[int, int], dict]] = {}
 _AUX_CACHE_MAX = 48
@@ -24,7 +24,7 @@ def _norm_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
-def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...]]:
+def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...], dict[str, frozenset[str]], tuple[str, ...]]:
     ctx_sig = _stat_sig(proj.contexts_path)
     ui_sig = _stat_sig(proj.ui_path)
     sig = (ctx_sig, ui_sig)
@@ -32,16 +32,34 @@ def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...]]:
     with _CACHE_LOCK:
         hit = _EXTRACTED_CACHE.get(key)
         if hit is not None and hit[0] == sig:
-            return hit[1], hit[2]
+            return hit[1], hit[2], hit[3], hit[4]
     dc = load_json(proj.contexts_path, {"scenes": []})
     ui = load_json(proj.ui_path, {"items": []})
     scenes = dc.get("scenes") if isinstance(dc, dict) and isinstance(dc.get("scenes"), list) else []
     srcs = tuple(unique_source_texts(dc, ui))
+    file_sets: dict[str, set[str]] = {}
+    for sc in scenes:
+        if not isinstance(sc, dict):
+            continue
+        fn = str(sc.get("file") or "").strip()
+        if not fn:
+            continue
+        bucket = file_sets.setdefault(fn, set())
+        for e in sc.get("entries") or []:
+            if isinstance(e, dict) and e.get("text"):
+                bucket.add(str(e["text"]))
+    for it in (ui.get("items") if isinstance(ui, dict) else []) or []:
+        if isinstance(it, dict) and it.get("text"):
+            fn = str(it.get("file") or "").strip()
+            if fn:
+                file_sets.setdefault(fn, set()).add(str(it["text"]))
+    file_index = {k: frozenset(v) for k, v in file_sets.items()}
+    files = tuple(sorted(file_index.keys()))
     with _CACHE_LOCK:
         if key not in _EXTRACTED_CACHE and len(_EXTRACTED_CACHE) >= _EXTRACTED_CACHE_MAX:
             _EXTRACTED_CACHE.pop(next(iter(_EXTRACTED_CACHE)), None)
-        _EXTRACTED_CACHE[key] = (sig, scenes, srcs)
-    return scenes, srcs
+        _EXTRACTED_CACHE[key] = (sig, scenes, srcs, file_index, files)
+    return scenes, srcs, file_index, files
 
 
 def _load_cached_json_dict(path: str) -> dict:
@@ -85,31 +103,38 @@ def _load_cached_qa_map(qa_path: str) -> dict[str, str]:
     return qa_map
 
 
-def search_entries(proj, q, flt, page, size):
+def search_entries(proj, q, flt, page, size, file_filter: str = ""):
     """分页检索项目词典条目（按需访问 SQLite 索引与当前分页行，不加载整表译文）。"""
-    _, srcs = _load_extracted_bundle(proj)
+    _, srcs, file_index, files = _load_extracted_bundle(proj)
     gf = _load_cached_json_dict(proj.google_path)
     fl = _load_cached_json_dict(proj.failed_path)
     qa_map = _load_cached_qa_map(proj.qa_path)
     ql = str(q or "").strip().lower()
+    ff = str(file_filter or "").strip()
+
+    if ff:
+        fset = file_index.get(ff, frozenset())
+        base_srcs = [s for s in srcs if s in fset]
+    else:
+        base_srcs = srcs
 
     if flt == "google":
-        cands = [s for s in srcs if s in gf]
+        cands = [s for s in base_srcs if s in gf]
     elif flt == "failed":
-        cands = [s for s in srcs if s in fl]
+        cands = [s for s in base_srcs if s in fl]
     elif flt == "qa":
-        cands = [s for s in srcs if s in qa_map]
+        cands = [s for s in base_srcs if s in qa_map]
     elif flt == "locked":
         locked_set = proj.get_locked_keys() if hasattr(proj, "get_locked_keys") else set()
-        cands = [s for s in srcs if s in locked_set]
+        cands = [s for s in base_srcs if s in locked_set]
     elif flt == "translated":
         nonempty = proj.get_nonempty_cached_keys()
-        cands = [s for s in srcs if s in nonempty]
+        cands = [s for s in base_srcs if s in nonempty]
     elif flt == "untranslated":
         nonempty = proj.get_nonempty_cached_keys()
-        cands = [s for s in srcs if s not in nonempty]
+        cands = [s for s in base_srcs if s not in nonempty]
     else:
-        cands = list(srcs)
+        cands = list(base_srcs)
 
     if ql and cands:
         dst_hits = proj.find_cached_dst_matches(ql)
@@ -126,12 +151,12 @@ def search_entries(proj, q, flt, page, size):
         tag = "failed" if s in fl else ("qa" if s in qa_map else ("google" if s in gf else ("ok" if d else "todo")))
         note = str(fl.get(s) or qa_map.get(s) or "")
         items.append({"src": s, "dst": d, "tag": tag, "note": note, "locked": is_locked})
-    return {"total": total, "page": page, "size": size, "items": items}
+    return {"total": total, "page": page, "size": size, "items": items, "files": list(files[:200])}
 
 
 def list_project_scenes(proj, q: str = "", page: int = 1, size: int = 100) -> dict:
     """汇总项目剧情场景目录（仅查询非空主键集合，无需加载全部译文字符串）。"""
-    scenes, _ = _load_extracted_bundle(proj)
+    scenes, _, _, _ = _load_extracted_bundle(proj)
     qa_map = _load_cached_qa_map(proj.qa_path)
     ql = str(q or "").strip().lower()
 
@@ -179,7 +204,7 @@ def list_project_scenes(proj, q: str = "", page: int = 1, size: int = 100) -> di
 
 def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = False) -> dict:
     """按剧情顺序返回单场景上下文校对行（仅按需查询本场景原文与上下文哈希，无 5000 条截断）。"""
-    scenes, _ = _load_extracted_bundle(proj)
+    scenes, _, _, _ = _load_extracted_bundle(proj)
     if not isinstance(scenes, list) or scene_index < 0 or scene_index >= len(scenes):
         raise ValueError(f"场景索引越界：{scene_index}")
 

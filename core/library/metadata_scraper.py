@@ -431,11 +431,12 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, re
     ext = _detect_image_ext(raw, ctype, url)
     if not ext:
         raise ValueError("远程资源不是有效的图片格式")
+    from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
     if reject_low_quality:
-        from core.library.import_hygiene import inspect_cover_quality
         q = inspect_cover_quality(raw)
-        if not q.get("usable", True):
-            raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason')}）")
+        if not q.get("usable", True) or q.get("is_icon"):
+            raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
+    raw, ext = normalize_cover_bytes(raw, ext)
     old = proj.cover_path()
     if old and os.path.isfile(old):
         try:

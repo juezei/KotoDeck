@@ -101,14 +101,51 @@ class RenPyAdapter(EngineAdapter):
         save_json(proj.ui_path, res["ui"])
         save_json(proj.audit_path, res["audit"])
 
-        # 注入 Ren'Py 引擎内置系统弹窗译文（仅补空缺，不覆盖人工修改）
+        # 注入 Ren'Py 引擎内置系统弹窗译文及已有中文 tl/ 字符串译文（仅补空缺，不覆盖人工修改）
         cache = proj.load_cache()
         added_builtin = 0
         for k, v in RENPY_BUILTIN_ZH.items():
-            if k not in cache:
+            if k not in cache or not str(cache.get(k) or "").strip():
                 cache[k] = v
                 added_builtin += 1
-        if added_builtin:
+
+        tl_imported = 0
+        tl_root = os.path.join(gdir, "tl")
+        if os.path.isdir(tl_root):
+            _zh_dirs = ("schinese", "chinese", "zh_cn", "zh-cn", "zh", "chs", "simplified_chinese")
+            old_re = re.compile(r'^\s*old\s+"((?:\\.|[^"\\])*)"\s*$')
+            new_re = re.compile(r'^\s*new\s+"((?:\\.|[^"\\])*)"\s*$')
+            for sub in sorted(os.listdir(tl_root)):
+                if sub.lower() not in _zh_dirs:
+                    continue
+                sub_dir = os.path.join(tl_root, sub)
+                if not os.path.isdir(sub_dir):
+                    continue
+                for r, _dirs, files in os.walk(sub_dir):
+                    for fn in sorted(files):
+                        if not fn.lower().endswith(".rpy"):
+                            continue
+                        try:
+                            with open(os.path.join(r, fn), "r", encoding="utf-8-sig", errors="replace") as f:
+                                pending_old = None
+                                for line in f:
+                                    mo = old_re.match(line)
+                                    if mo:
+                                        pending_old = mo.group(1).replace('\\"', '"').replace("\\n", "\n")
+                                        continue
+                                    if pending_old is not None:
+                                        mn = new_re.match(line)
+                                        if mn:
+                                            dst = mn.group(1).replace('\\"', '"').replace("\\n", "\n")
+                                            if dst.strip() and dst != pending_old and not validate(pending_old, dst):
+                                                if not str(cache.get(pending_old) or "").strip():
+                                                    cache[pending_old] = dst
+                                                    tl_imported += 1
+                                        pending_old = None
+                        except OSError:
+                            continue
+
+        if added_builtin or tl_imported:
             proj.save_cache(cache)
 
         return {
@@ -117,6 +154,7 @@ class RenPyAdapter(EngineAdapter):
             "stats": res["contexts"]["stats"],
             "audit_missed": res["audit"]["missed_count"],
             "builtin_added": added_builtin,
+            "tl_imported": tl_imported,
             "rpyc_files": rpyc_files,
         }
 
@@ -183,8 +221,25 @@ class RenPyAdapter(EngineAdapter):
         with open(loader_path, "w", encoding="utf-8") as f:
             f.write(code)
 
+        font_warning = ""
+        if auto_font:
+            cjk_cands = [
+                "C:/Windows/Fonts/msyh.ttc",
+                "C:/Windows/Fonts/simhei.ttf",
+                "C:/Windows/Fonts/msyhbd.ttc",
+                "C:/Windows/Fonts/simsun.ttc",
+                "C:/Windows/Fonts/NotoSansCJK-Regular.ttc",
+                "/System/Library/Fonts/PingFang.ttc",
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            ]
+            if not any(os.path.isfile(fp) for fp in cjk_cands):
+                font_warning = "当前系统未检测到常用中文字体，游戏内中文可能显示为方框（□□），建议安装思源黑体或微软雅黑"
         proj.save_meta(hook_installed=True, auto_font=auto_font)
-        return {"loader": loader_path, "dict": dict_path, "entries": len(merged), "bytes": len(packed), "auto_font": auto_font}
+        out = {"loader": loader_path, "dict": dict_path, "entries": len(merged), "bytes": len(packed), "auto_font": auto_font}
+        if font_warning:
+            out["font_warning"] = font_warning
+        return out
     def uninstall_hook(self, proj, game_dir: str) -> dict:
         _, gdir = resolve_renpy_game_dir(game_dir)
         removed = []

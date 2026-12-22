@@ -70,9 +70,10 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         params = urllib.parse.parse_qs(qs)
         q = (params.get("q") or [""])[0].strip().lower()
         flt = (params.get("filter") or ["all"])[0]
+        file_filter = (params.get("file") or [""])[0].strip()
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(200, max(10, int((params.get("size") or ["40"])[0])))
-        handler._send_json(200, _search_entries(proj, q, flt, page, size))
+        handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter))
         return True
     if sub == "scenes":
         params = urllib.parse.parse_qs(qs)
@@ -390,8 +391,13 @@ def handle_project_translate_post(
         st = load_settings_fn()
         cfg = _build_translate_cfg(proj, body, st)
         eng, proto = cfg["engine"], cfg["protocol"]
-        need_llm_key = not (action == "upgrade-version" and not bool(body.get("auto_translate", True)))
-        if need_llm_key and eng != "google" and proto != "ollama" and not cfg["api_key"]:
+        no_llm_key = eng != "google" and proto != "ollama" and not cfg["api_key"]
+        upgrade_warning = ""
+        if action == "upgrade-version":
+            if bool(body.get("auto_translate", True)) and no_llm_key:
+                body = {**body, "auto_translate": False}
+                upgrade_warning = "未配置 API Key，已自动跳过补译新增文本，仅执行版本切换与词库继承"
+        elif no_llm_key:
             handler._send_json(400, {"error": "请先在「大模型配置」中填写 API Key，或切换为本地 Ollama / 免费 Google 模式"})
             return True
 
@@ -452,6 +458,8 @@ def handle_project_translate_post(
         resp_body = {"task_id": tid}
         if qid:
             resp_body["queue_id"] = qid
+        if upgrade_warning:
+            resp_body["warning"] = upgrade_warning
         handler._send_json(200, resp_body)
         return True
 

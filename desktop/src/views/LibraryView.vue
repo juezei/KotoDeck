@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
-import { Check, FolderSearch, Gamepad2, Loader2, Play, Star } from 'lucide-vue-next'
-import { getCoverUrl, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
+import type { ProjectSummary } from '@/api/client'
 import {
   fetchSmartCollections,
   translateLibraryTitles,
@@ -11,12 +11,11 @@ import {
   browsePath,
   deleteProject,
   getProjectDisplayTitle,
-  getProjectSubtitle,
   launchProject,
   openProject,
 } from '@/api/projects'
-import CoverImage from '@/components/CoverImage.vue'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
+import LibraryGameCard from '@/components/LibraryGameCard.vue'
 import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
 import LibraryToolbar, {
   type MountFilterKey,
@@ -28,7 +27,7 @@ const BatchScrapeModal = Object.assign(defineAsyncComponent(() => import('@/comp
 const LibraryStatsModal = Object.assign(defineAsyncComponent(() => import('@/components/LibraryStatsModal.vue')), { name: 'LibraryStatsModal' })
 const ScanModal = Object.assign(defineAsyncComponent(() => import('@/components/ScanModal.vue')), { name: 'ScanModal' })
 const VersionMatchModal = Object.assign(defineAsyncComponent(() => import('@/components/VersionMatchModal.vue')), { name: 'VersionMatchModal' })
-import { getPlayStatusMeta, normalizePlayStatus } from '@/constants/playStatus'
+import { normalizePlayStatus } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -44,6 +43,20 @@ const smartCollections = ref<SmartCollectionItem[]>([])
 const batchMode = ref(false)
 const selectedBatchIds = ref<string[]>([])
 const portraitMode = ref(false)
+const DRAWER_COLLAPSE_KEY = 'kotodeck_library_drawer_collapsed_v1'
+const drawerCollapsed = ref(
+  typeof window !== 'undefined'
+    ? localStorage.getItem(DRAWER_COLLAPSE_KEY) === '1' || window.innerWidth < 1200
+    : false,
+)
+function toggleDrawerCollapsed() {
+  drawerCollapsed.value = !drawerCollapsed.value
+  try {
+    localStorage.setItem(DRAWER_COLLAPSE_KEY, drawerCollapsed.value ? '1' : '0')
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const showScanModal = ref(false)
 const showStatsModal = ref(false)
@@ -83,7 +96,7 @@ const filteredProjects = computed(() => {
     const eng = (p.engine || '').toLowerCase()
     if (selectedEngine.value !== 'all') {
       if (selectedEngine.value === 'rpgmaker') {
-        if (!eng.startsWith('rpgmaker')) return false
+        if (eng !== 'rpgmaker' && eng !== 'rpgmaker_mv' && eng !== 'rpgmaker_mz') return false
       } else if (eng !== selectedEngine.value) {
         return false
       }
@@ -105,6 +118,17 @@ const drawerProject = computed<ProjectSummary | null>(() => {
   )
 })
 
+watch(
+  filteredProjects,
+  (list) => {
+    if (list.length === 0) return
+    if (!app.drawerProjectId || !list.some((p) => p.id === app.drawerProjectId)) {
+      app.drawerProjectId = list[0].id
+    }
+  },
+  { immediate: true },
+)
+
 async function loadCollections() {
   try {
     const res = await fetchSmartCollections()
@@ -112,19 +136,6 @@ async function loadCollections() {
   } catch {
     smartCollections.value = []
   }
-}
-
-function formatHours(sec?: number): string {
-  if (!sec || sec <= 0) return '0.0h'
-  return `${(sec / 3600).toFixed(1)}h`
-}
-
-function getMountStatus(p: ProjectSummary): string {
-  if (p.translation_mode === 'official_zh') return '官中'
-  if (p.hook_installed) return '已挂载'
-  if (getProjectTranslatedLines(p) > 0 || (p.cache_size || 0) > 0) return '已翻译'
-  if (p.has_external_translation) return '含汉化包'
-  return '未翻译'
 }
 
 function resetAllFilters() {
@@ -337,137 +348,43 @@ onMounted(() => {
               : 'grid-cols-[repeat(auto-fill,minmax(236px,1fr))]'
           "
         >
-          <article
+          <LibraryGameCard
             v-for="proj in filteredProjects"
             :key="proj.id"
-            class="kt-surface kt-card-lazy group cursor-pointer overflow-hidden rounded-xl border transition-all"
-            :class="
-              (batchMode ? selectedBatchIds.includes(proj.id) : drawerProject?.id === proj.id)
-                ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
-                : 'kt-border hover:kt-border-strong'
-            "
+            :project="proj"
+            :portrait-mode="portraitMode"
+            :can-load-covers="app.canLoadCovers"
+            :cover-rev="app.coverRev"
+            :selected="batchMode ? selectedBatchIds.includes(proj.id) : drawerProject?.id === proj.id"
+            :batch-mode="batchMode"
+            :launching="launchingId === proj.id"
             @click="handleCardClick(proj)"
             @dblclick="!batchMode && app.openWorkbench(proj.id, 'overview')"
-          >
-            <div
-              class="kt-elevated relative overflow-hidden"
-              :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/9]'"
-            >
-              <CoverImage
-                v-if="(proj.cover || proj.has_cover) && app.canLoadCovers"
-                :src="getCoverUrl(proj.id, `${proj.updated_at || 0}_${app.coverRev}`)"
-                :alt="proj.name"
-                :is-icon="Boolean(proj.cover_is_icon)"
-                :target-ratio="portraitMode ? 3 / 4 : 16 / 9"
-                hover-zoom
-              />
-              <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
-                <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
-              </div>
-
-              <div class="absolute top-2 left-2 flex items-center gap-1">
-                <span
-                  class="rounded-md px-2 py-0.5 text-[10.5px] font-medium backdrop-blur-xs"
-                  :class="getPlayStatusMeta(proj.play_status).badgeClass"
-                >
-                  {{ getPlayStatusMeta(proj.play_status).label }}
-                </span>
-                <span
-                  v-if="proj.favorite"
-                  class="flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-xs"
-                >
-                  <Star class="h-3 w-3 fill-current" />
-                </span>
-              </div>
-
-              <div class="absolute top-2 right-2 flex items-center gap-1">
-                <span
-                  v-if="(proj.installations?.length || proj.version_count || 0) > 1"
-                  class="rounded-md bg-black/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300 backdrop-blur-xs"
-                >
-                  {{ proj.installations?.length || proj.version_count }}版本
-                </span>
-                <span
-                  class="rounded-md bg-black/65 px-2 py-0.5 font-mono text-[10.5px] text-slate-100 backdrop-blur-xs"
-                >
-                  {{ proj.engine || 'unknown' }}
-                </span>
-              </div>
-
-              <div
-                v-if="batchMode"
-                class="absolute right-2.5 bottom-2.5 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs"
-                :class="
-                  selectedBatchIds.includes(proj.id)
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                    : 'border-white/60 bg-black/50 text-transparent'
-                "
-              >
-                <Check class="h-3.5 w-3.5" :stroke-width="2.75" />
-              </div>
-
-              <div
-                v-else
-                class="absolute right-2 bottom-2 flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100"
-              >
-                <button
-                  type="button"
-                  :disabled="launchingId === proj.id"
-                  class="kt-play-btn inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold shadow-md disabled:opacity-60"
-                  @click.stop="handleLaunch(proj)"
-                >
-                  <Play class="h-3 w-3 fill-current" />
-                  <span>{{ launchingId === proj.id ? '启动中' : '启动' }}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="space-y-0.5 p-2.5">
-              <h2 class="line-clamp-1 text-xs font-semibold">
-                {{ getProjectDisplayTitle(proj) }}
-              </h2>
-              <p v-if="getProjectSubtitle(proj)" class="kt-text-muted truncate text-[11px]">
-                {{ getProjectSubtitle(proj) }}
-              </p>
-              <div
-                class="kt-text-muted flex items-center justify-between pt-1 font-mono text-[11px] tabular-nums"
-              >
-                <span class="truncate">{{ proj.rj_code || formatHours(proj.play_seconds) }}</span>
-                <span
-                  class="inline-flex items-center gap-1"
-                  :class="
-                    proj.hook_installed || proj.translation_mode === 'official_zh'
-                      ? 'text-[var(--emerald)]'
-                      : proj.has_external_translation
-                        ? 'text-[var(--amber)]'
-                        : ''
-                  "
-                  :title="proj.external_translation_hint || undefined"
-                >
-                  <span
-                    class="inline-block h-1.5 w-1.5 rounded-full"
-                    :class="
-                      proj.hook_installed || proj.translation_mode === 'official_zh'
-                        ? 'bg-[var(--emerald)]'
-                        : proj.has_external_translation
-                          ? 'bg-[var(--amber)]'
-                          : 'bg-[var(--text-muted)]/50'
-                    "
-                  />
-                  {{ getMountStatus(proj) }}
-                </span>
-              </div>
-            </div>
-          </article>
+            @launch="handleLaunch(proj)"
+          />
         </div>
       </div>
     </div>
 
-    <LibraryQuickDrawer
+    <div
       v-if="drawerProject && !batchMode"
-      :project="drawerProject"
-      @delete-project="handleDeleteCard"
-    />
+      class="kt-border hidden shrink-0 border-l lg:flex"
+    >
+      <button
+        type="button"
+        class="kt-bar kt-text-muted flex w-6 items-center justify-center transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+        :title="drawerCollapsed ? '展开右侧详情抽屉' : '折叠右侧详情抽屉（查看更多卡片）'"
+        @click="toggleDrawerCollapsed"
+      >
+        <PanelRightOpen v-if="drawerCollapsed" class="h-3.5 w-3.5" />
+        <PanelRightClose v-else class="h-3.5 w-3.5" />
+      </button>
+      <LibraryQuickDrawer
+        v-if="!drawerCollapsed"
+        :project="drawerProject"
+        @delete-project="handleDeleteCard"
+      />
+    </div>
 
     <ScanModal v-if="showScanModal" @close="showScanModal = false" />
     <LibraryStatsModal v-if="showStatsModal" @close="showStatsModal = false" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { FolderSearch, Loader2, X } from 'lucide-vue-next'
 import { browsePath, scanGamesRoot, type ScannedGameItem } from '@/api/projects'
 import { batchOpenProjects, type BatchOpenItem } from '@/api/libraryOrg'
@@ -7,6 +7,12 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
 const emit = defineEmits<{ close: [] }>()
+
+function onEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape') emit('close')
+}
+onMounted(() => window.addEventListener('keydown', onEsc))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEsc))
 
 const app = useAppStore()
 const toast = useToastStore()

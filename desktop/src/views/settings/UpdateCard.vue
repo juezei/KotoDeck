@@ -148,6 +148,26 @@ onBeforeUnmount(() => {
       <span>启动软件时自动静默检查新版本</span>
     </label>
 
+    <div
+      v-if="checking"
+      class="kt-elevated kt-border kt-text-muted flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
+    >
+      <Loader2 class="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+      <span>正在连接更新服务器检查新版本…</span>
+    </div>
+    <div
+      v-else-if="result?.error"
+      class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300"
+    >
+      {{ result.error }}
+    </div>
+    <div
+      v-else-if="result && !result.has_update"
+      class="rounded-lg border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300"
+    >
+      当前已是最新版本（v{{ result.latest_version || app.appVersion }}）
+    </div>
+
     <!-- 发现新版本提示卡片 -->
     <div
       v-if="result?.has_update"

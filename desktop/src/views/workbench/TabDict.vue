@@ -30,9 +30,12 @@ const viewMode = ref<'dict' | 'scene' | 'history'>('dict')
 const historyInspectSrc = ref('')
 const searchQuery = ref('')
 const filterKey = ref('all')
+const fileFilter = ref('')
+const availableFiles = ref<string[]>([])
 const startPage = ref(1)
 const loadedEndPage = ref(1)
-const pageSize = 100
+const pageSize = ref(100)
+const jumpPageInput = ref('')
 const total = ref(0)
 const items = ref<DictEntry[]>([])
 const loading = ref(false)
@@ -51,8 +54,16 @@ const filters = [
   { key: 'qa', label: 'QA 异常' },
 ]
 
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
-const hasMoreAfter = computed(() => loadedEndPage.value * pageSize < total.value)
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+const hasMoreAfter = computed(() => loadedEndPage.value * pageSize.value < total.value)
+
+function handleJumpPage() {
+  const n = Number.parseInt(jumpPageInput.value, 10)
+  if (!Number.isFinite(n)) return
+  const clamped = Math.min(totalPages.value, Math.max(1, n))
+  jumpPageInput.value = ''
+  void loadEntries(clamped)
+}
 
 async function loadEntries(targetStartPage = 1) {
   loading.value = true
@@ -62,11 +73,13 @@ async function loadEntries(targetStartPage = 1) {
     const res = await fetchEntries(props.project.id, {
       q: searchQuery.value.trim(),
       filter: filterKey.value,
+      file: fileFilter.value || undefined,
       page: startPage.value,
-      size: pageSize,
+      size: pageSize.value,
     })
     items.value = res.items || []
     total.value = Number(res.total || 0)
+    if (Array.isArray(res.files)) availableFiles.value = res.files
     tableRef.value?.resetScrollTop()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '加载词典失败')
@@ -83,8 +96,9 @@ async function handleLoadMore() {
     const res = await fetchEntries(props.project.id, {
       q: searchQuery.value.trim(),
       filter: filterKey.value,
+      file: fileFilter.value || undefined,
       page: nextPage,
-      size: pageSize,
+      size: pageSize.value,
     })
     const incoming = res.items || []
     if (incoming.length > 0) {
@@ -145,8 +159,10 @@ async function handleRunQa() {
     const issueSum = Object.values(res.counts || {}).reduce((a, b) => a + b, 0)
     const scoreHint = res.summary ? `，质量分 ${res.summary.score} (${res.summary.grade})` : ''
     toast.success(`质检完成：检查 ${res.total_checked} 条，发现 ${issueSum} 处问题${scoreHint}`)
-    filterKey.value = 'qa'
-    await loadEntries(1)
+    if (issueSum > 0) {
+      filterKey.value = 'qa'
+      await loadEntries(1)
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '质检失败')
   } finally {
@@ -157,7 +173,11 @@ async function handleRunQa() {
 async function handleExportCsv() {
   try {
     const res = await exportReviewCsv(props.project.id)
-    toast.success(`已导出 ${res.result.rows} 行至 ${res.result.csv}`)
+    if (!res.result.rows) {
+      toast.info(`当前暂无质检异常可导出（已生成空表 ${res.result.csv}），可先运行质检`)
+    } else {
+      toast.success(`已导出 ${res.result.rows} 条质检记录至 ${res.result.csv}`)
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '导出 CSV 失败')
   }
@@ -176,15 +196,27 @@ async function handleImportCsv() {
   }
 }
 
-watch([filterKey], () => {
+watch([filterKey, fileFilter, pageSize], () => {
   void loadEntries(1)
 })
 
 watch(
   () => props.project.id,
   () => {
+    fileFilter.value = ''
+    availableFiles.value = []
     void loadEntries(1)
     void loadQaSummary()
+  },
+)
+
+watch(
+  () => [props.project.cache_size, props.project.translated, props.project.total_lines],
+  (next, prev) => {
+    if (!prev || (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2])) return
+    if (!loading.value && savingSrc.value === null) {
+      void loadEntries(startPage.value)
+    }
   },
 )
 
@@ -238,6 +270,16 @@ onMounted(() => {
         </button>
       </div>
 
+      <select
+        v-if="viewMode === 'dict' && availableFiles.length > 0"
+        v-model="fileFilter"
+        aria-label="按文件筛选"
+        class="kt-elevated kt-border max-w-[180px] rounded-lg border px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+      >
+        <option value="">全部文件 ({{ availableFiles.length }})</option>
+        <option v-for="fn in availableFiles" :key="fn" :value="fn">{{ fn }}</option>
+      </select>
+
       <form v-if="viewMode === 'dict'" class="relative min-w-[200px] max-w-xs flex-1" @submit.prevent="loadEntries(1)">
         <Search class="kt-text-muted pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2" />
         <input
@@ -265,7 +307,7 @@ onMounted(() => {
           @click="handleExportCsv"
         >
           <Download class="h-3.5 w-3.5" />
-          <span>导出 CSV</span>
+          <span>导出质检 CSV</span>
         </button>
         <button
           type="button"
@@ -309,7 +351,16 @@ onMounted(() => {
       <span class="font-mono tabular-nums">
         虚拟列表已缓冲 {{ items.length.toLocaleString() }} 条 · 共 {{ total.toLocaleString() }} 条
       </span>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <select
+          v-model.number="pageSize"
+          aria-label="每页条数"
+          class="kt-elevated kt-border rounded-lg border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
+        >
+          <option :value="50">50 条/批</option>
+          <option :value="100">100 条/批</option>
+          <option :value="200">200 条/批</option>
+        </select>
         <button
           type="button"
           :disabled="startPage <= 1 || loading"
@@ -329,6 +380,23 @@ onMounted(() => {
         >
           下一批
         </button>
+        <form class="flex items-center gap-1" @submit.prevent="handleJumpPage">
+          <input
+            v-model="jumpPageInput"
+            type="number"
+            :min="1"
+            :max="totalPages"
+            placeholder="页码"
+            class="kt-elevated kt-border w-16 rounded-lg border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
+          />
+          <button
+            type="submit"
+            :disabled="loading || !jumpPageInput"
+            class="kt-border rounded-lg border px-2 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-40"
+          >
+            跳转
+          </button>
+        </form>
       </div>
     </div>
   </div>

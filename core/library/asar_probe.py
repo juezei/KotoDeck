@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import zipfile
 
 _MAX_ASAR_HEADER_BYTES = 16 * 1024 * 1024
 _MAX_FILE_READ_BYTES = 10 * 1024 * 1024
@@ -206,3 +207,77 @@ def extract_asar_tyrano_cover(game_dir: str) -> tuple[bytes, str] | None:
         if raw and len(raw) >= 4096:
             return raw, ext
     return None
+
+
+_NWJS_SKIP_EXE = ("unins", "crash", "nwjc", "notification_helper", "chromedriver")
+
+
+def _find_nwjs_tyrano_exe(game_dir: str) -> str:
+    """检测 TyranoBuilder Windows 打包版（NW.js 尾部附加 ZIP 的单文件 .exe 或 package.nw）。"""
+    if not game_dir or not os.path.isdir(game_dir):
+        return ""
+    root = os.path.abspath(game_dir)
+    candidates: list[str] = []
+    pkg_nw = os.path.join(root, "package.nw")
+    if os.path.isfile(pkg_nw):
+        candidates.append(pkg_nw)
+    try:
+        entries = sorted(os.listdir(root))
+    except OSError:
+        return ""
+    for fn in entries:
+        low = fn.lower()
+        if not low.endswith(".exe"):
+            continue
+        if any(tok in low for tok in _NWJS_SKIP_EXE):
+            continue
+        fp = os.path.join(root, fn)
+        if os.path.isfile(fp):
+            candidates.append(fp)
+    for cand in candidates:
+        try:
+            if not zipfile.is_zipfile(cand):
+                continue
+            with zipfile.ZipFile(cand, "r") as zf:
+                names = zf.namelist()
+                has_tyrano = any(n.startswith("tyrano/") or "/tyrano/" in n for n in names)
+                has_scen = any(n.startswith("data/scenario/") or "/data/scenario/" in n for n in names)
+                if has_tyrano and has_scen:
+                    return cand
+        except (OSError, zipfile.BadZipFile):
+            continue
+    return ""
+
+
+def nwjs_exe_is_tyrano(game_dir: str) -> bool:
+    """判断目录是否为 TyranoBuilder Windows NW.js 打包版（exe 尾部 ZIP 或 package.nw）。"""
+    return bool(_find_nwjs_tyrano_exe(game_dir))
+
+
+def iter_nwjs_tyrano_ks(game_dir: str, max_files: int = 5000) -> list[tuple[str, str]]:
+    """只读遍历 TyranoBuilder NW.js 打包 exe/package.nw 中的 data/scenario/*.ks 文件。"""
+    pkg = _find_nwjs_tyrano_exe(game_dir)
+    if not pkg:
+        return []
+    out: list[tuple[str, str]] = []
+    try:
+        with zipfile.ZipFile(pkg, "r") as zf:
+            for info in sorted(zf.infolist(), key=lambda x: x.filename):
+                if len(out) >= max_files:
+                    break
+                name = info.filename.replace("\\", "/")
+                if info.is_dir() or not name.lower().endswith(".ks"):
+                    continue
+                idx = name.lower().find("data/scenario/")
+                if idx < 0:
+                    continue
+                if info.file_size > 4 * 1024 * 1024:
+                    continue
+                rel = name[idx + len("data/scenario/"):]
+                if not rel:
+                    continue
+                raw = zf.read(info)
+                out.append((rel, raw.decode("utf-8-sig", errors="replace")))
+    except (OSError, zipfile.BadZipFile):
+        return []
+    return out
