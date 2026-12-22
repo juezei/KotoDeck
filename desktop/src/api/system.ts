@@ -244,8 +244,9 @@ export function testLlmConnection(cfg: {
   api_base?: string
   api_key?: string
   model?: string
+  timeout?: number
 }) {
-  return apiRequest<{ ok?: boolean; latency_ms?: number; reply?: string; error?: string }>(
+  return apiRequest<{ ok?: boolean; ms?: number; latency_ms?: number; reply?: string; error?: string }>(
     '/api/test-llm',
     { method: 'POST', body: JSON.stringify(cfg) }
   )

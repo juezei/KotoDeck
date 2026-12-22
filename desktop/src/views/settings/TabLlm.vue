@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Check, CheckCircle2, Cpu, Loader2, RefreshCw, Save } from 'lucide-vue-next'
 import LlmProfileBar from '@/views/settings/LlmProfileBar.vue'
+import ModelComboBox from '@/views/settings/ModelComboBox.vue'
 import {
   activateLlmProfile,
   deleteLlmProfile,
@@ -48,6 +49,7 @@ const fetchingModels = ref(false)
 const detectingLocal = ref(false)
 const availableModels = ref<string[]>([])
 const localServices = ref<LocalLlmService[]>([])
+const modelComboRef = ref<InstanceType<typeof ModelComboBox> | null>(null)
 
 const profiles = computed<LlmProfile[]>(() => props.form.llm_profiles || [])
 const activeId = computed(() => props.form.active_profile_id || profiles.value[0]?.id || '')
@@ -182,11 +184,13 @@ async function handleTestLlm() {
       api_base: draft.value.api_base,
       api_key: draft.value.api_key,
       model: draft.value.model,
+      timeout: draft.value.timeout,
     })
     if (res.ok === false || res.error) {
       toast.error(res.error || '连接测试失败')
     } else {
-      toast.success(`大模型连通正常${res.latency_ms ? ` (${res.latency_ms}ms)` : ''}`)
+      const ms = res.latency_ms ?? res.ms
+      toast.success(`大模型连通正常${ms ? ` (${ms}ms)` : ''}`)
     }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '测试连接失败')
@@ -205,6 +209,9 @@ async function handleFetchModels() {
     })
     availableModels.value = res.models || []
     toast.success(`已拉取 ${availableModels.value.length} 个可用模型`)
+    if (availableModels.value.length > 0) {
+      modelComboRef.value?.openDropdown(true)
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '拉取模型列表失败')
   } finally {
@@ -355,15 +362,11 @@ function useLocalService(svc: LocalLlmService) {
       <div class="space-y-1 text-xs">
         <span class="text-zinc-500">模型名称</span>
         <div class="flex gap-2">
-          <input
+          <ModelComboBox
+            ref="modelComboRef"
             v-model="draft.model"
-            type="text"
-            list="kotodeck-models"
-            class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
+            :models="availableModels"
           />
-          <datalist id="kotodeck-models">
-            <option v-for="m in availableModels" :key="m" :value="m" />
-          </datalist>
           <button
             type="button"
             :disabled="fetchingModels"

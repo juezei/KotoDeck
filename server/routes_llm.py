@@ -39,7 +39,7 @@ def handle_llm_post(handler, path, body, *, load_settings_fn, save_settings_fn) 
             "api_base": body.get("api_base") or st["api_base"],
             "api_key": _resolve_secret(body.get("api_key"), st["api_key"]) if "api_key" in body else st["api_key"],
             "model": body.get("model") or st["model"],
-            "timeout": int(body.get("timeout") or st.get("timeout", 25)),
+            "timeout": int(body.get("timeout") or st.get("timeout") or 60),
         }
         handler._send_json(200, llm_test_connection(cfg))
         return True

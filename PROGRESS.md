@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复问题 53 & 问题 38 残留：自定义模型下拉、测试连接超时与缺 `/v1` 报错中文化
+- **后端容错与慢模型超时放宽**：`core/translation/llm.py` `_http_json()` 捕获 `json.JSONDecodeError`，遇到 HTML 响应立即抛出 `NonRetryableHTTP` 给出中文提示（未含 `/v1` 时明确提示检查是否缺少 `/v1` 路径）并中文化超时/网络错误；`test_connection()` 超时上限由写死 `25s` 放宽至 `15–120s`（默认 `60s`）并同时返回 `ms` 与 `latency_ms`；`server/routes_llm.py` `/api/test-llm` 默认超时同步提升至 `60s`。
+- **自定义模型下拉组件（替换 `<datalist>`）**：新增 `desktop/src/views/settings/ModelComboBox.vue` 并接入 `TabLlm.vue`（与 `desktop/src/api/system.ts` 透传 `timeout`），提供显式下拉箭头、已有文本一键展开全列表、键入过滤、键盘导航与拉取模型后自动展开，彻底解决 WebView2 下 `<datalist>` 点不开的问题。
+- **回归验证**：新增 `tests/test_llm_client.py` 与 `desktop/tests/unit/modelComboBox.test.ts`；`.\scripts\check.ps1`（Ruff、240 文件体积、152 文件架构与全量 Python 单测）、Vitest（19 文件 42/42）与 `vue-tsc` + `vite build` 全绿。下一步：收口 P2 小项（统计弹窗 `Esc` 关闭与 Godot 零提取下一步引导）。
+
 ### 2026-12-23 · 修复问题 54：不支持挂载引擎禁用开关并透传 skipped 中文说明
 - **统一挂载能力与反馈解析**：`desktop/src/api/projectMetadata.ts` 新增 `isEngineMountSupported()`、`getMountUnsupportedReason()` 与 `describeMountResponse()`，将 `wolf`、`godot`、`rpgmaker_rgss`、`generic` 统一归为暂不支持运行期挂载；挂载返回 `skipped` 时优先透传后端 `reason`（`toast.info`），不再误弹「已零残留卸载还原」。
 - **全站 7 处挂载入口收口**：`LibraryQuickDrawer.vue`、`DetailHeroBanner.vue`、`WorkbenchView.vue`、`PipelineStepsGrid.vue`、`TabPipeline.vue`、`ExistingTranslationPanel.vue` 与 `TasksView.vue` 统一接入，不支持引擎隐藏/禁用开关并显示离线提取/OCR 引导。

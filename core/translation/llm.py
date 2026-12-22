@@ -69,8 +69,29 @@ def _http_json(url, method="GET", body=None, headers=None, timeout=90, retries=5
         try:
             req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
             with _opener_for(url).open(req, timeout=timeout) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").lower() if resp.headers else ""
                 raw = resp.read().decode("utf-8", errors="replace")
-            return json.loads(raw) if raw.strip() else {}
+            if not raw.strip():
+                return {}
+            try:
+                return json.loads(raw)
+            except json.JSONDecodeError as je:
+                head = raw.lstrip()[:200].lower()
+                is_html = "text/html" in ctype or head.startswith(("<!doctype", "<html"))
+                if is_html:
+                    low_url = (url or "").lower()
+                    if "/v1" not in low_url and "/api/" not in low_url:
+                        raise NonRetryableHTTP(
+                            "接口返回了网页 (HTML) 而非 JSON，请检查 API Base URL 是否缺少 /v1 路径（例如 https://你的域名/v1）"
+                        ) from je
+                    raise NonRetryableHTTP(
+                        "接口返回了网页 (HTML) 而非 JSON，请检查 API Base URL、代理或服务商状态"
+                    ) from je
+                raise NonRetryableHTTP(
+                    "接口返回内容不是有效的 JSON，请检查 API Base URL 与接口协议是否正确"
+                ) from je
+        except NonRetryableHTTP:
+            raise
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:300]
             last_err = f"HTTP {e.code}: {detail}"
@@ -79,6 +100,14 @@ def _http_json(url, method="GET", body=None, headers=None, timeout=90, retries=5
             ra = e.headers.get("Retry-After") if e.headers else None
             if ra and ra.isdigit():
                 wait = max(wait, int(ra))
+        except TimeoutError:
+            last_err = f"请求超时（超过 {timeout} 秒），若模型响应较慢请稍后重试或调大超时时间"
+        except urllib.error.URLError as e:
+            reason = getattr(e, "reason", e)
+            if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+                last_err = f"请求超时（超过 {timeout} 秒），若模型响应较慢请稍后重试或调大超时时间"
+            else:
+                last_err = f"网络连接失败（{reason}），请检查 API Base URL、网络或代理设置"
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"
         if attempt < retries - 1:
@@ -369,6 +398,8 @@ def test_connection(cfg):
     if proto != "ollama" and not (cfg.get("api_key") or "").strip():
         raise ValueError("请先填写 API Key")
     t0 = time.time()
-    test_cfg = {**cfg, "http_retries": 1, "timeout": min(25, int(cfg.get("timeout") or 25)), "temperature": 0}
+    req_timeout = max(15, min(120, int(cfg.get("timeout") or 60)))
+    test_cfg = {**cfg, "http_retries": 1, "timeout": req_timeout, "temperature": 0}
     reply = call_llm(test_cfg, [{"role": "user", "content": "Reply OK"}])
-    return {"ok": True, "ms": int((time.time() - t0) * 1000), "reply": (reply or "")[:80]}
+    elapsed_ms = int((time.time() - t0) * 1000)
+    return {"ok": True, "ms": elapsed_ms, "latency_ms": elapsed_ms, "reply": (reply or "")[:80]}
