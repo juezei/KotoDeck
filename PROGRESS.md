@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.0`（已完成桌面端 UI v2 无边框 `48px` 一体化顶栏壳、单行工具栏、右侧快启抽屉、单游戏 5 Tab 压平、三套语义主题、底层二进制版本号提取与大模型联网查公认译名）
+- **当前基线版本**：`v0.20.1`（已完成 12-20/12-21 测试报告全量修复、四引擎提取/引导升级、详情页 Hero 化与游戏库卡片/抽屉优化）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
