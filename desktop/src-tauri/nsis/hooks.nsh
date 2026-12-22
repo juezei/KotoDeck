@@ -1,4 +1,4 @@
-!macro NSIS_HOOK_POSTINSTALL
+﻿!macro NSIS_HOOK_POSTINSTALL
   ; Notify Windows Shell to refresh desktop/taskbar icon cache after install/upgrade
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend

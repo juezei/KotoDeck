@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.2`（已完成 12-20/12-21 测试报告全量修复、四引擎提取/引导升级、详情页 Hero 化与游戏库卡片/抽屉优化）
+- **当前基线版本**：`v0.20.3`（已完成 v0.20.2 回归深测问题 52–55 全量修复、代码深度审查收口与 P2 体验优化）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
@@ -42,6 +42,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 版本基线升级至 v0.20.3 与 Release 打包前置检查
+- **全栈版本同步至 `0.20.3`**：统一更新 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/Cargo.lock` 与 `PROGRESS.md` 基线版本。
+- **Release 打包前置加固**：补齐 `desktop/src-tauri/nsis/hooks.nsh` UTF-8 BOM（避免英文 Windows CI 下 `makensis` 按 ACP 解码导致卸载提示中文乱码），并以本机 `NSIS-3.13/makensis.exe` 实测通过；核验 `.github/workflows/release.yml`、`.gitignore` 与 `build_exe.py` 无遗漏资源。
+- **全量门禁通过**：`.\scripts\check.ps1`、`npx vitest run tests/unit`、`npm run build` 与 `cargo check --locked` 全绿。
 
 ### 2026-12-23 · 收口 3 项 P2 体验优化：Godot 中文目录存档、快启抽屉收窄与记忆、NSIS 卸载数据确认
 - **Godot 中文目录名存档命中与模块拆分**：新增 `core/library/save_engine_probes.py` 承接各引擎存档探测（`core/library/save_detection.py` 由 438 行降至 ~320 行、脱离体积预警）；支持纯 Python 只读解析 Godot `.pck` / `.exe` 内嵌 `project.binary`（`ECFG`）与 `project.godot` 中的 `application/config/name`，并在候选匹配补充 `.pck` 基名与作品原名/别名。
