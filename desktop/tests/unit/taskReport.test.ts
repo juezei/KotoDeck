@@ -195,3 +195,41 @@ test('getTaskPercent 在预算暂停或 149/58870 未完成时按条目数计算
   expect(getTaskPercent(cancelledTask)).toBe(0)
 })
 
+test('不支持挂载的引擎（wolf/godot/rpgmaker_rgss/generic）禁用挂载按钮并透传 skipped reason', async () => {
+  const { describeMountResponse, isEngineMountSupported } = await import('@/api/projects')
+  for (const eng of ['wolf', 'godot', 'rpgmaker_rgss', 'generic']) {
+    expect(isEngineMountSupported(eng)).toBe(false)
+  }
+  for (const eng of ['renpy', 'rpgmaker', 'tyrano', 'unity']) {
+    expect(isEngineMountSupported(eng)).toBe(true)
+  }
+
+  const fb = describeMountResponse(
+    {
+      result: { skipped: true, reason: 'Wolf RPG 适配器当前专注离线提取与词库桥接' },
+      project: { id: 'p_wolf', name: 'WolfGame', engine: 'wolf', game_dir: 'D:/W', hook_installed: false },
+    },
+    false,
+    'wolf'
+  )
+  expect(fb.kind).toBe('info')
+  expect(fb.message).toContain('Wolf RPG')
+  expect(fb.message).not.toContain('卸载')
+
+  const wolfProj: ProjectSummary = {
+    id: 'p_wolf',
+    name: 'WolfGame',
+    engine: 'wolf',
+    game_dir: 'D:/W',
+    total_lines: 20,
+    translated_lines: 0,
+    hook_installed: false,
+  }
+  const wPipe = mount(TabPipeline, { props: { project: wolfProj } })
+  const mountBtn = wPipe.findAll('button').find((b) => b.text().includes('暂不支持挂载'))
+  expect(mountBtn).toBeTruthy()
+  expect(mountBtn!.attributes('disabled')).toBeDefined()
+  wPipe.unmount()
+})
+
+

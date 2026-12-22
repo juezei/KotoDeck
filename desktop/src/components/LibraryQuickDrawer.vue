@@ -16,8 +16,11 @@ import {
 } from 'lucide-vue-next'
 import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import {
+  describeMountResponse,
+  getMountUnsupportedReason,
   getProjectDisplayTitle,
   getProjectSubtitle,
+  isEngineMountSupported,
   launchProject,
   mountProject,
   unmountProject,
@@ -78,15 +81,26 @@ async function handleLaunch(vanilla = false) {
   }
 }
 
+const canMount = computed(
+  () => !isOfficialZh.value && isEngineMountSupported(props.project.engine)
+)
+
 async function handleToggleMount() {
-  if (isOfficialZh.value || props.project.engine === 'generic') return
+  if (isOfficialZh.value) return
+  if (!isEngineMountSupported(props.project.engine)) {
+    toast.info(getMountUnsupportedReason(props.project.engine))
+    return
+  }
+  const wasInstalled = Boolean(props.project.hook_installed)
   togglingMount.value = true
   try {
-    const res = props.project.hook_installed
+    const res = wasInstalled
       ? await unmountProject(props.project.id)
       : await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    toast.success(res.project?.hook_installed ? '汉化补丁已非侵入式挂载' : '已零残留卸载还原')
+    const fb = describeMountResponse(res, wasInstalled, props.project.engine)
+    if (fb.kind === 'info') toast.info(fb.message)
+    else toast.success(fb.message)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '切换挂载状态失败')
   } finally {
@@ -228,7 +242,7 @@ function jumpTab(tab: WorkbenchTabKey) {
       </div>
 
       <div
-        v-else-if="project.engine !== 'generic'"
+        v-else-if="canMount"
         class="kt-surface kt-border flex items-center justify-between gap-3 rounded-lg border p-3"
       >
         <div class="min-w-0">
@@ -269,6 +283,16 @@ function jumpTab(tab: WorkbenchTabKey) {
             "
           />
         </button>
+      </div>
+
+      <div
+        v-else-if="project.engine && project.engine !== 'generic'"
+        class="kt-surface kt-border rounded-lg border p-3 text-xs"
+      >
+        <div class="font-medium">暂不支持运行期挂载</div>
+        <div class="kt-text-muted mt-0.5 text-[11px]">
+          {{ getMountUnsupportedReason(project.engine) }}
+        </div>
       </div>
 
       <!-- 三格等宽指标 -->

@@ -13,9 +13,11 @@ import {
 } from 'lucide-vue-next'
 import { getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import {
+  describeMountResponse,
   formatInstallLabel,
   getProjectDisplayTitle,
   getProjectSubtitle,
+  isEngineMountSupported,
   launchProject,
   manageProjectInstallations,
   mountProject,
@@ -142,13 +144,16 @@ async function handleLaunch(vanilla = false) {
 }
 
 async function handleToggleMount() {
+  const wasInstalled = Boolean(props.project.hook_installed)
   togglingMount.value = true
   try {
-    const res = props.project.hook_installed
+    const res = wasInstalled
       ? await unmountProject(props.project.id)
       : await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    toast.success(res.project?.hook_installed ? '已挂载汉化补丁' : '已零残留卸载还原')
+    const fb = describeMountResponse(res, wasInstalled, props.project.engine)
+    if (fb.kind === 'info') toast.info(fb.message)
+    else toast.success(fb.message)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载操作失败')
   } finally {
@@ -243,7 +248,7 @@ async function handleToggleMount() {
         </button>
 
         <button
-          v-if="project.engine !== 'generic' && !isOfficialZh"
+          v-if="isEngineMountSupported(project.engine) && !isOfficialZh"
           type="button"
           :disabled="togglingMount"
           class="kt-elevated inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50"

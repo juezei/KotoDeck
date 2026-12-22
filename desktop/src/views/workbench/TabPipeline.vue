@@ -11,6 +11,7 @@ import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.v
 import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityEnvGuideBanner.vue'
 import {
   cancelTask,
+  describeMountResponse,
   getTaskFailureSummary,
   getTaskPercent,
   getTaskProgressDetail,
@@ -126,17 +127,6 @@ function syncUnityEnv(result: Record<string, unknown> | undefined) {
   }
 }
 
-function reportMountOutcome(result: Record<string, unknown> | undefined, okMsg: string) {
-  syncUnityEnv(result)
-  const warn = String(result?.bepinex_warning || result?.font_warning || '')
-  if (warn) {
-    appendLog(`挂载提醒：${warn}`)
-    toast.info(`${okMsg}（${warn}）`)
-  } else {
-    toast.success(okMsg)
-  }
-}
-
 async function handleExtract() {
   busyStep.value = 'extract'
   try {
@@ -184,15 +174,18 @@ async function handleTranslate() {
 }
 
 async function handleToggleMount() {
+  const wasInstalled = Boolean(props.project.hook_installed)
   busyStep.value = 'mount'
   try {
-    const res = props.project.hook_installed
+    const res = wasInstalled
       ? await unmountProject(props.project.id)
       : await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    const msg = res.project?.hook_installed ? '已挂载汉化补丁' : '已卸载还原游戏目录'
-    appendLog(msg)
-    reportMountOutcome(res.result as Record<string, unknown> | undefined, msg)
+    syncUnityEnv(res.result as Record<string, unknown> | undefined)
+    const fb = describeMountResponse(res, wasInstalled, props.project.engine)
+    appendLog(fb.message)
+    if (fb.kind === 'info') toast.info(fb.message)
+    else toast.success(fb.message)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载操作失败')
   } finally {
@@ -238,8 +231,11 @@ async function handleContinueMount() {
   try {
     const res = await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    appendLog('已手动完成挂载')
-    reportMountOutcome(res.result as Record<string, unknown> | undefined, '已挂载汉化补丁')
+    syncUnityEnv(res.result as Record<string, unknown> | undefined)
+    const fb = describeMountResponse(res, false, props.project.engine)
+    appendLog(fb.message)
+    if (fb.kind === 'info') toast.info(fb.message)
+    else toast.success(fb.message)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载失败')
   } finally {

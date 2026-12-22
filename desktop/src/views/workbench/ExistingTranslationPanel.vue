@@ -218,9 +218,9 @@ async function handleMount() {
   try {
     const res = await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    const skipped = Boolean((res.result as Record<string, unknown> | null)?.skipped)
-    if (skipped) {
-      toast.info('当前引擎已跳过挂载，未生成挂载文件')
+    const resultObj = res.result as Record<string, unknown> | null
+    if (Boolean(resultObj?.skipped)) {
+      toast.info(String(resultObj?.reason || '当前引擎暂不支持运行期挂载，未生成挂载文件'))
       return
     }
     toast.success('已生成挂载文件，可启动游戏验证显示效果')

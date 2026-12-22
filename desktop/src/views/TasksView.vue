@@ -21,6 +21,7 @@ import {
 } from '@/api/budgetQueue'
 import {
   cancelTask,
+  describeMountResponse,
   getTaskDisplayTitle,
   getTaskFailureSummary,
   getTaskPercent,
@@ -157,7 +158,9 @@ async function handleContinueMount(t: TaskItem) {
   try {
     const res = await mountProject(t.project_id)
     if (res.project) app.upsertProject(res.project)
-    toast.success('已挂载汉化补丁')
+    const fb = describeMountResponse(res, false, res.project?.engine)
+    if (fb.kind === 'info') toast.info(fb.message)
+    else toast.success(fb.message)
     await app.refreshProjects()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载失败')

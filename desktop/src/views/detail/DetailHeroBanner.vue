@@ -19,9 +19,11 @@ import {
   type ProjectSummary,
 } from '@/api/client'
 import {
+  describeMountResponse,
   formatInstallLabel,
   getProjectDisplayTitle,
   getProjectSubtitle,
+  isEngineMountSupported,
   launchProject,
   manageProjectInstallations,
   mountProject,
@@ -62,8 +64,7 @@ const activeInstallLabel = computed(() => {
 })
 const currentPlayStatus = computed<PlayStatusKey>(() => normalizePlayStatus(props.project.play_status))
 const canMount = computed(() => {
-  const eng = (props.project.engine || '').toLowerCase()
-  return props.project.translation_mode !== 'official_zh' && !['generic', 'godot', 'wolf'].includes(eng)
+  return props.project.translation_mode !== 'official_zh' && isEngineMountSupported(props.project.engine)
 })
 
 const progressLabel = computed(() => {
@@ -98,20 +99,16 @@ async function handleLaunch(vanilla = false) {
 }
 
 async function handleToggleMount() {
+  const wasInstalled = Boolean(props.project.hook_installed)
   togglingMount.value = true
   try {
-    const res = props.project.hook_installed
+    const res = wasInstalled
       ? await unmountProject(props.project.id)
       : await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    const okMsg = res.project?.hook_installed ? '已挂载非侵入式汉化补丁' : '已零残留卸载还原'
-    const result = res.result as Record<string, unknown> | undefined
-    const warn = String(result?.bepinex_warning || result?.font_warning || '')
-    if (warn) {
-      toast.info(`${okMsg}（${warn}）`)
-    } else {
-      toast.success(okMsg)
-    }
+    const fb = describeMountResponse(res, wasInstalled, props.project.engine)
+    if (fb.kind === 'info') toast.info(fb.message)
+    else toast.success(fb.message)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '挂载操作失败')
   } finally {

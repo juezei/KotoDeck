@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
+import { getMountUnsupportedReason, isEngineMountSupported } from '@/api/projects'
 
-defineProps<{
+const props = defineProps<{
   project: ProjectSummary
   totalLines: number
   translatedLines: number
@@ -10,6 +12,9 @@ defineProps<{
   busyStep: string | null
   running: boolean
 }>()
+
+const canMount = computed(() => isEngineMountSupported(props.project.engine))
+const mountUnsupportedTip = computed(() => getMountUnsupportedReason(props.project.engine))
 
 const emit = defineEmits<{
   (e: 'extract'): void
@@ -97,22 +102,25 @@ const emit = defineEmits<{
           class="mt-1 text-xs"
           :class="project.hook_installed ? 'text-[var(--emerald)]' : 'kt-text-sec'"
         >
-          {{ project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
+          {{ !canMount ? '暂不支持运行期挂载（可离线提取/OCR）' : project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
         </p>
       </div>
       <button
         type="button"
-        :disabled="busyStep !== null"
+        :disabled="busyStep !== null || !canMount"
+        :title="canMount ? '' : mountUnsupportedTip"
         class="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-50"
         :class="
-          project.hook_installed
-            ? 'border-[var(--rose)]/35 text-[var(--rose)] hover:bg-[var(--rose)]/10'
-            : 'border-[var(--emerald)]/35 text-[var(--emerald)] hover:bg-[var(--emerald)]/10'
+          !canMount
+            ? 'kt-border kt-text-muted cursor-not-allowed'
+            : project.hook_installed
+              ? 'border-[var(--rose)]/35 text-[var(--rose)] hover:bg-[var(--rose)]/10'
+              : 'border-[var(--emerald)]/35 text-[var(--emerald)] hover:bg-[var(--emerald)]/10'
         "
         @click="emit('toggle-mount')"
       >
         <Loader2 v-if="busyStep === 'mount'" class="h-3.5 w-3.5 animate-spin" />
-        <span>{{ project.hook_installed ? '卸载还原' : '一键挂载' }}</span>
+        <span>{{ !canMount ? '暂不支持挂载' : project.hook_installed ? '卸载还原' : '一键挂载' }}</span>
       </button>
     </div>
   </div>

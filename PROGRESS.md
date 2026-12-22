@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复问题 54：不支持挂载引擎禁用开关并透传 skipped 中文说明
+- **统一挂载能力与反馈解析**：`desktop/src/api/projectMetadata.ts` 新增 `isEngineMountSupported()`、`getMountUnsupportedReason()` 与 `describeMountResponse()`，将 `wolf`、`godot`、`rpgmaker_rgss`、`generic` 统一归为暂不支持运行期挂载；挂载返回 `skipped` 时优先透传后端 `reason`（`toast.info`），不再误弹「已零残留卸载还原」。
+- **全站 7 处挂载入口收口**：`LibraryQuickDrawer.vue`、`DetailHeroBanner.vue`、`WorkbenchView.vue`、`PipelineStepsGrid.vue`、`TabPipeline.vue`、`ExistingTranslationPanel.vue` 与 `TasksView.vue` 统一接入，不支持引擎隐藏/禁用开关并显示离线提取/OCR 引导。
+- **回归验证**：`desktop/tests/unit/taskReport.test.ts` 新增问题 54 单测；Vitest（18 文件 41/41）、`vue-tsc` + `vite build` 与 `check_file_sizes.py`（239 文件 0 超限）全绿。下一步：修复问题 53（大模型自定义下拉、测试连接超时与缺 `/v1` HTML 报错中文化）。
+
 ### 2026-12-23 · 修复问题 55：翻译任务进度条百分比误报 100% 与 STEP 3 实时同步
 - **后端进度与预算暂停收口**：`core/translation/translator.py` 在停止信号已置位后不再将短路返回的剩余 futures 计入 `done_jobs` 或刷进度，并在触发预算上限时上报 `phase: "paused_budget"`；`server/tasks.py` 将 `_normalize_progress` 改为优先按 `(translated + failed) / total_items` 计算百分比（未全部完成上限 `99%`），修复整数 `percent=1` 误乘 100 的缺陷，且预算暂停终态不强置 `percent=100`。
 - **前端百分比与 STEP 3 联动**：`desktop/src/api/projects.ts` `getTaskPercent()` 优先按条目数计算并尊重 `paused_by_budget`；`desktop/src/views/workbench/TabPipeline.vue` 运行期间按 `taskBaseTranslated + progress.translated` 实时刷新 STEP 3 已翻句数与百分比，消除与任务进度条不一致。
