@@ -13,6 +13,7 @@ struct WindowPrefs {
     minimize_to_tray: AtomicBool,
     overlay_ready: AtomicBool,
     pending_overlay_ocr: AtomicBool,
+    overlay_lock: Mutex<()>,
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -41,7 +42,11 @@ fn ensure_overlay_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .map_err(|e| format!("创建局内悬浮窗失败：{}", e))
 }
 
-fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) -> Result<(), String> {
+fn open_overlay_window_unlocked(
+    app: &AppHandle,
+    prefs: &WindowPrefs,
+    trigger_ocr: bool,
+) -> Result<(), String> {
     let existed = app.get_webview_window("overlay").is_some();
     let win = ensure_overlay_window(app)?;
     win.show().map_err(|e| format!("显示局内悬浮窗失败：{}", e))?;
@@ -49,7 +54,6 @@ fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) -> Result<(), String>
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
     if trigger_ocr {
-        let prefs = app.state::<WindowPrefs>();
         if existed && prefs.overlay_ready.load(Ordering::Acquire) {
             let _ = app.emit("kotodeck://trigger-ocr", ());
         } else {
@@ -57,6 +61,25 @@ fn open_overlay_window(app: &AppHandle, trigger_ocr: bool) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+fn open_overlay_window_blocking(app: &AppHandle, trigger_ocr: bool) -> Result<(), String> {
+    let prefs = app.state::<WindowPrefs>();
+    let _guard = prefs.overlay_lock.lock().unwrap_or_else(|e| e.into_inner());
+    open_overlay_window_unlocked(app, &prefs, trigger_ocr)
+}
+
+fn toggle_overlay_blocking(app: &AppHandle) -> Result<bool, String> {
+    let prefs = app.state::<WindowPrefs>();
+    let _guard = prefs.overlay_lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(win) = app.get_webview_window("overlay") {
+        if win.is_visible().unwrap_or(false) {
+            win.hide().map_err(|e| format!("隐藏局内悬浮窗失败：{}", e))?;
+            return Ok(false);
+        }
+    }
+    open_overlay_window_unlocked(app, &prefs, false)?;
+    Ok(true)
 }
 
 fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
@@ -68,27 +91,29 @@ fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     app.global_shortcut()
         .on_shortcut(trimmed, |app_handle, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                let _ = open_overlay_window(app_handle, true);
+                let handle = app_handle.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(err) = open_overlay_window_blocking(&handle, true) {
+                        eprintln!("[KotoDeck] hotkey open_overlay failed: {}", err);
+                    }
+                });
             }
         })
         .map_err(|e| format!("注册全局快捷键「{}」失败：{}", trimmed, e))
 }
 
 #[tauri::command]
-fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
-    if let Some(win) = app.get_webview_window("overlay") {
-        if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| format!("隐藏局内悬浮窗失败：{}", e))?;
-            return Ok(false);
-        }
-    }
-    open_overlay_window(&app, false)?;
-    Ok(true)
+async fn toggle_overlay(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || toggle_overlay_blocking(&app))
+        .await
+        .map_err(|e| format!("调度局内悬浮窗线程失败：{}", e))?
 }
 
 #[tauri::command]
-fn show_overlay(app: AppHandle, trigger_ocr: bool) -> Result<(), String> {
-    open_overlay_window(&app, trigger_ocr)
+async fn show_overlay(app: AppHandle, trigger_ocr: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_overlay_window_blocking(&app, trigger_ocr))
+        .await
+        .map_err(|e| format!("调度局内悬浮窗线程失败：{}", e))?
 }
 
 #[tauri::command]
@@ -165,6 +190,7 @@ pub fn run() {
             minimize_to_tray: AtomicBool::new(true),
             overlay_ready: AtomicBool::new(false),
             pending_overlay_ocr: AtomicBool::new(false),
+            overlay_lock: Mutex::new(()),
         })
         .invoke_handler(tauri::generate_handler![
             toggle_overlay,
@@ -212,7 +238,12 @@ pub fn run() {
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
                     "show" => show_main_window(app_handle),
                     "overlay" => {
-                        let _ = open_overlay_window(app_handle, false);
+                        let handle = app_handle.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if let Err(err) = open_overlay_window_blocking(&handle, false) {
+                                eprintln!("[KotoDeck] tray open_overlay failed: {}", err);
+                            }
+                        });
                     }
                     "hide" => {
                         if let Some(win) = app_handle.get_webview_window("main") {
