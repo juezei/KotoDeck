@@ -43,6 +43,12 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 收口 3 项 P2 体验优化：Godot 中文目录存档、快启抽屉收窄与记忆、NSIS 卸载数据确认
+- **Godot 中文目录名存档命中与模块拆分**：新增 `core/library/save_engine_probes.py` 承接各引擎存档探测（`core/library/save_detection.py` 由 438 行降至 ~320 行、脱离体积预警）；支持纯 Python 只读解析 Godot `.pck` / `.exe` 内嵌 `project.binary`（`ECFG`）与 `project.godot` 中的 `application/config/name`，并在候选匹配补充 `.pck` 基名与作品原名/别名。
+- **右侧快启抽屉收窄与折叠记忆修复**：`LibraryQuickDrawer.vue` 宽度由 `340px` 收窄至 `w-[292px] xl:w-[308px]` 并加固主操作按钮防换行；`LibraryView.vue` 修复 `localStorage` 显式保存 `'0'` 时被窄窗默认折叠覆盖的问题，默认窄窗阈值调为 `< 1280px`。
+- **卸载删除数据二次确认（问题 50）**：`desktop/src-tauri/nsis/hooks.nsh` 在交互式卸载勾选删除应用数据且非覆盖升级时弹出中文警示确认框（明列 `projects/`、`saves/`、`config/`、`cache/`、`logs/`），默认聚焦「否」防误清数据，同时保留 `IfSilent` 静默路径兼容 F12 发布门禁。
+- **回归验证**：扩展 `tests/test_save_detection_priority.py` 与 `desktop/tests/unit/libraryOrg.test.ts`；`.\scripts\check.ps1`、Vitest（19 文件 44/44）与 `vue-tsc` + `vite build` 全绿。
+
 ### 2026-12-23 · 深度代码审查（Review）缺陷收口：OCR 参数/全屏遮罩、预算进度竞态、401/404 中文化与悬浮窗工作区钳制
 - **OCR 与悬浮窗加固**：`core/ocr/screen_ocr.py` 修正通用模式 `call_llm(rt_cfg, msgs)` 参数顺序、恢复选区遮罩全屏 `geometry`/`cursor="cross"` 与清理死代码；`core/ocr/recognition.py` 将 Vision OCR 超时上限放宽至 `90s`；`desktop/src-tauri/src/lib.rs` 改用 `monitor.work_area()` 避开任务栏并先 `unminimize()` 再钳制坐标。
 - **预算暂停与进度竞态修复**：`core/translation/translation_worker.py` `run()` 返回实际执行标志、`translator.py` 按 `ran is not False` 计数并在末尾补发终态 `progress_cb`；`server/tasks.py` 与 `desktop/src/api/projects.ts` 递归兼容嵌套 `pipeline` 预算暂停且 `getTaskStatusLabel()` 显示「预算暂停」；`TabPipeline.vue` 切换项目时重置活跃任务。

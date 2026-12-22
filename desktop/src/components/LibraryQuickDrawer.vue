@@ -129,7 +129,7 @@ function jumpTab(tab: WorkbenchTabKey) {
 <template>
   <aside
     aria-label="快速启动与作品详情"
-    class="kt-bar kt-border hidden w-[340px] shrink-0 flex-col overflow-y-auto border-l lg:flex"
+    class="kt-bar kt-border hidden w-[292px] shrink-0 flex-col overflow-y-auto border-l lg:flex xl:w-[308px]"
   >
     <!-- 顶部氛围封面头图 -->
     <div class="kt-elevated relative h-44 shrink-0 overflow-hidden">
@@ -138,7 +138,7 @@ function jumpTab(tab: WorkbenchTabKey) {
         :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
         :alt="project.name"
         :is-icon="Boolean(project.cover_is_icon)"
-        :target-ratio="340 / 176"
+        :target-ratio="308 / 176"
         icon-size-class="h-16 w-16"
         icon-offset-class="pb-12"
         eager
@@ -197,7 +197,7 @@ function jumpTab(tab: WorkbenchTabKey) {
         <button
           type="button"
           :disabled="launching"
-          class="kt-play-btn inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold disabled:opacity-50"
+          class="kt-play-btn inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap disabled:opacity-50"
           @click="handleLaunch(false)"
         >
           <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />
@@ -210,7 +210,7 @@ function jumpTab(tab: WorkbenchTabKey) {
           type="button"
           :disabled="launching"
           title="临时卸载补丁启动原版，退出后自动恢复"
-          class="kt-elevated kt-border hover:kt-border-strong h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          class="kt-elevated kt-border hover:kt-border-strong h-9 shrink-0 rounded-lg border px-2 text-xs font-medium whitespace-nowrap transition-colors"
           @click="handleLaunch(true)"
         >
           原版
@@ -219,7 +219,7 @@ function jumpTab(tab: WorkbenchTabKey) {
         <button
           type="button"
           title="进入单游戏管理与工作台"
-          class="kt-elevated kt-border hover:kt-border-strong inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors"
+          class="kt-elevated kt-border hover:kt-border-strong inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-medium whitespace-nowrap transition-colors"
           @click="jumpTab('overview')"
         >
           <SlidersHorizontal class="h-3.5 w-3.5" />

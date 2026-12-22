@@ -2,7 +2,18 @@
 import json
 import os
 import re
-import zlib
+
+from core.library.save_engine_probes import (
+    _exe_basenames as _exe_basenames,
+    _godot_name_from_pck as _godot_name_from_pck,
+    _godot_project_name as _godot_project_name,
+    _looks_like_unreal as _looks_like_unreal,
+    _parse_godot_config_name as _parse_godot_config_name,
+    _renpy_save_directory_name as _renpy_save_directory_name,
+    _tyrano_root_sav_stats as _tyrano_root_sav_stats,
+    _unity_app_info as _unity_app_info,
+    _unreal_subproject_names as _unreal_subproject_names,
+)
 
 
 def _dir_stats_with_mtime(path):
@@ -38,141 +49,6 @@ def _clean_game_key(raw_name):
         raw_name.strip(),
     )
     return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", (cleaned or raw_name).lower())
-
-
-def _renpy_save_directory_name(game_dir):
-    opt = os.path.join(game_dir, "game", "options.rpy")
-    if os.path.isfile(opt):
-        try:
-            txt = open(opt, "r", encoding="utf-8", errors="ignore").read()
-            m = re.search(r'config\.save_directory\s*=\s*["\']([^"\']+)["\']', txt)
-            if m:
-                return m.group(1).strip()
-        except OSError:
-            pass
-    # 无明文 options.rpy 时，直接从编译后的 options.rpyc 字节码提取 <Name>-<timestamp>
-    optc = os.path.join(game_dir, "game", "options.rpyc")
-    if os.path.isfile(optc):
-        try:
-            raw = open(optc, "rb").read()
-            chunks = [raw]
-            for sig in (b"\x78\x9c", b"\x78\xda", b"\x78\x01"):
-                idx = raw.find(sig)
-                while idx != -1:
-                    try:
-                        chunks.append(zlib.decompress(raw[idx:]))
-                    except Exception:
-                        pass
-                    idx = raw.find(sig, idx + 2)
-            for blob in chunks:
-                m = re.search(rb"([A-Za-z][A-Za-z0-9_ .-]{1,48}-\d{8,12})", blob)
-                if m:
-                    return m.group(1).decode("utf-8", "ignore").strip()
-        except OSError:
-            pass
-    return ""
-
-
-def _unity_app_info(game_dir):
-    try:
-        for fn in os.listdir(game_dir):
-            if fn.endswith("_Data") and os.path.isdir(os.path.join(game_dir, fn)):
-                info = os.path.join(game_dir, fn, "app.info")
-                if os.path.isfile(info):
-                    lines = [x.strip() for x in open(info, "r", encoding="utf-8", errors="ignore").read().splitlines() if x.strip()]
-                    if len(lines) >= 2:
-                        return lines[0], lines[1]
-    except OSError:
-        pass
-    return "", ""
-
-
-def _godot_project_name(game_dir):
-    proj_file = os.path.join(game_dir, "project.godot")
-    if os.path.isfile(proj_file):
-        try:
-            txt = open(proj_file, "r", encoding="utf-8", errors="ignore").read()
-            m = re.search(r'^\s*config/name\s*=\s*"([^"]+)"', txt, re.MULTILINE)
-            if m:
-                return m.group(1).strip()
-        except OSError:
-            pass
-    return ""
-
-
-def _tyrano_root_sav_stats(game_dir):
-    """Detect top-level *.sav files in packed TyranoScript game root."""
-    if not game_dir or not os.path.isdir(game_dir):
-        return 0, 0, 0.0
-    cnt, total, latest = 0, 0, 0.0
-    try:
-        for fn in os.listdir(game_dir):
-            if fn.lower().endswith(".sav"):
-                fp = os.path.join(game_dir, fn)
-                if os.path.isfile(fp):
-                    st = os.stat(fp)
-                    total += st.st_size
-                    if st.st_mtime > latest:
-                        latest = st.st_mtime
-                    cnt += 1
-    except OSError:
-        pass
-    return cnt, total, latest
-
-
-def _looks_like_unreal(game_dir):
-    if not game_dir or not os.path.isdir(game_dir):
-        return False
-    if os.path.isdir(os.path.join(game_dir, "Engine")):
-        return True
-    try:
-        for fn in os.listdir(game_dir):
-            sub = os.path.join(game_dir, fn)
-            if os.path.isdir(sub) and (
-                os.path.isdir(os.path.join(sub, "Content", "Paks"))
-                or os.path.isdir(os.path.join(sub, "Binaries", "Win64"))
-            ):
-                return True
-    except OSError:
-        pass
-    return False
-
-
-def _unreal_subproject_names(game_dir):
-    """提取 Unreal 子项目目录名（如 <Proj>/Content/Paks 或 <Proj>/Binaries/Win64 的 Proj）。"""
-    names = []
-    skip = {"engine", "binaries", "content", "saved", "plugins", "config", "_commonredist"}
-    try:
-        for fn in sorted(os.listdir(game_dir)):
-            if fn.lower() in skip:
-                continue
-            sub = os.path.join(game_dir, fn)
-            if os.path.isdir(sub) and (
-                os.path.isdir(os.path.join(sub, "Content", "Paks"))
-                or os.path.isdir(os.path.join(sub, "Binaries", "Win64"))
-                or os.path.isdir(os.path.join(sub, "Binaries", "Win32"))
-            ):
-                names.append(fn)
-    except OSError:
-        pass
-    return names
-
-
-def _exe_basenames(game_dir):
-    """提取游戏根目录下的主程序 .exe 基名，用于 Godot/Unreal 中文目录名兜底匹配。"""
-    skip_prefix = ("unitycrashhandler", "unins", "crashreport", "ue4prereq", "dxsetup", "vc_redist")
-    names = []
-    try:
-        for fn in sorted(os.listdir(game_dir)):
-            low = fn.lower()
-            if not low.endswith(".exe") or low.startswith(skip_prefix):
-                continue
-            if os.path.isfile(os.path.join(game_dir, fn)):
-                names.append(os.path.splitext(fn)[0])
-    except OSError:
-        pass
-    return names
-
 
 _SOURCE_PRIORITY = {
     "custom": 100,
@@ -351,8 +227,14 @@ def detect_save_dirs(proj):
         if gd_root and pname:
             add(os.path.join(gd_root, pname), f"Godot 主存档 [推荐] ({pname})", "godot_appdata")
         if gd_root and os.path.isdir(gd_root):
+            pck_names = []
+            try:
+                pck_names = [os.path.splitext(fn)[0] for fn in sorted(os.listdir(gdir)) if fn.lower().endswith(".pck")]
+            except OSError:
+                pass
+            meta_names = [m.get("original_title"), m.get("name"), *(m.get("aliases") or [])]
             guess_keys = []
-            for raw_cand in [pname, *_exe_basenames(gdir), os.path.basename(gdir)]:
+            for raw_cand in [pname, *pck_names, *_exe_basenames(gdir), *meta_names, os.path.basename(gdir)]:
                 ck = _clean_game_key(raw_cand)
                 if len(ck) >= 3 and ck not in guess_keys:
                     guess_keys.append(ck)

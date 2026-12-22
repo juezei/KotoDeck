@@ -204,3 +204,29 @@ test('LibraryStatsModal 按 Escape 键关闭弹窗', async () => {
   spy.mockRestore()
 })
 
+test('LibraryView 抽屉折叠偏好显式保存为 0 时即使窄窗也不被覆盖，点击把手切换并落盘', async () => {
+  const { default: LibraryView } = await import('@/views/LibraryView.vue')
+  mocks.fetchSmartCollections.mockResolvedValue({ collections: [] })
+  const origWidth = window.innerWidth
+  Object.defineProperty(window, 'innerWidth', { value: 1100, configurable: true })
+  localStorage.setItem('kotodeck_library_drawer_collapsed_v1', '0')
+  try {
+    const app = useAppStore()
+    app.projects = [
+      { id: 'g1', name: 'Demo', engine: 'renpy', game_dir: 'D:/Demo', total_lines: 10, translated_lines: 0 },
+    ]
+    const w = mount(LibraryView)
+    await flushPromises()
+    expect(w.find('aside[aria-label="快速启动与作品详情"]').exists()).toBe(true)
+
+    await w.get('button[title*="折叠右侧详情抽屉"]').trigger('click')
+    expect(localStorage.getItem('kotodeck_library_drawer_collapsed_v1')).toBe('1')
+    expect(w.find('aside[aria-label="快速启动与作品详情"]').exists()).toBe(false)
+    w.unmount()
+  } finally {
+    localStorage.removeItem('kotodeck_library_drawer_collapsed_v1')
+    Object.defineProperty(window, 'innerWidth', { value: origWidth, configurable: true })
+  }
+})
+
+

@@ -45,11 +45,18 @@ const batchMode = ref(false)
 const selectedBatchIds = ref<string[]>([])
 const portraitMode = ref(false)
 const DRAWER_COLLAPSE_KEY = 'kotodeck_library_drawer_collapsed_v1'
-const drawerCollapsed = ref(
-  typeof window !== 'undefined'
-    ? localStorage.getItem(DRAWER_COLLAPSE_KEY) === '1' || window.innerWidth < 1200
-    : false,
-)
+function readInitialDrawerCollapsed(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const saved = localStorage.getItem(DRAWER_COLLAPSE_KEY)
+    if (saved === '1') return true
+    if (saved === '0') return false
+  } catch {
+    // ignore storage errors
+  }
+  return window.innerWidth < 1280
+}
+const drawerCollapsed = ref(readInitialDrawerCollapsed())
 function toggleDrawerCollapsed() {
   drawerCollapsed.value = !drawerCollapsed.value
   try {
