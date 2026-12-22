@@ -93,8 +93,20 @@ def _http_json(url, method="GET", body=None, headers=None, timeout=90, retries=5
         except NonRetryableHTTP:
             raise
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")[:300]
-            last_err = f"HTTP {e.code}: {detail}"
+            detail_raw = e.read().decode("utf-8", "replace")[:300]
+            detail_low = detail_raw.lstrip().lower()
+            is_html_err = detail_low.startswith(("<!doctype", "<html"))
+            detail_clean = "" if is_html_err else detail_raw.strip()
+            low_url = (url or "").lower()
+            if e.code == 401:
+                last_err = f"HTTP 401 认证失败，请检查 API Key 是否正确或已过期{f'（{detail_clean}）' if detail_clean else ''}"
+            elif e.code == 403:
+                last_err = f"HTTP 403 拒绝访问，请检查 API Key 权限、额度或地区限制{f'（{detail_clean}）' if detail_clean else ''}"
+            elif e.code == 404:
+                hint = "，请检查 API Base URL 是否缺少 /v1 路径或模型名称是否正确" if ("/v1" not in low_url and "/api/" not in low_url) else "，请检查 API Base URL 或模型名称是否正确"
+                last_err = f"HTTP 404 接口地址不存在{hint}{f'（{detail_clean}）' if detail_clean else ''}"
+            else:
+                last_err = f"HTTP {e.code}: {detail_clean or '服务端返回了异常网页响应'}"
             if e.code in (400, 401, 403, 404):
                 raise NonRetryableHTTP(last_err) from e
             ra = e.headers.get("Retry-After") if e.headers else None

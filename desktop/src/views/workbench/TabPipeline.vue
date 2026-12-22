@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
 import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
@@ -57,7 +57,12 @@ const totalLines = computed(() => getProjectTotalLines(props.project))
 const translatedLines = computed(() => {
   const base = getProjectTranslatedLines(props.project)
   const t = activeTask.value
-  if (t?.status === 'running' && t.progress && typeof t.progress === 'object') {
+  if (
+    t?.status === 'running' &&
+    (!t.project_id || t.project_id === props.project.id) &&
+    t.progress &&
+    typeof t.progress === 'object'
+  ) {
     const inc = typeof t.progress.translated === 'number' ? t.progress.translated : 0
     if (inc > 0) {
       const live = Math.max(base, taskBaseTranslated.value + inc)
@@ -66,6 +71,16 @@ const translatedLines = computed(() => {
   }
   return base
 })
+
+watch(
+  () => props.project.id,
+  () => {
+    unsub?.()
+    unsub = null
+    activeTask.value = null
+    taskBaseTranslated.value = getProjectTranslatedLines(props.project)
+  }
+)
 const progressPct = computed(() => {
   if (!totalLines.value) return 0
   if (translatedLines.value >= totalLines.value) return 100

@@ -160,7 +160,7 @@ def vision_ocr_translate(img_bytes, cfg, glossary_hint=""):
     proto = (cfg.get("protocol") or "openai").lower()
     ad = get_llm_adapter(cfg)
     headers = ad._headers()
-    timeout = min(int(cfg.get("timeout") or 35), 40)
+    timeout = min(int(cfg.get("timeout") or 60), 90)
 
     if proto == "anthropic":
         body = {

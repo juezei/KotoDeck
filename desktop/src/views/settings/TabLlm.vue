@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Check, CheckCircle2, Cpu, Loader2, RefreshCw, Save } from 'lucide-vue-next'
 import LlmProfileBar from '@/views/settings/LlmProfileBar.vue'
 import ModelComboBox from '@/views/settings/ModelComboBox.vue'
@@ -210,6 +210,7 @@ async function handleFetchModels() {
     availableModels.value = res.models || []
     toast.success(`已拉取 ${availableModels.value.length} 个可用模型`)
     if (availableModels.value.length > 0) {
+      await nextTick()
       modelComboRef.value?.openDropdown(true)
     }
   } catch (err) {

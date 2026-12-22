@@ -73,6 +73,30 @@ class LlmClientTests(unittest.TestCase):
             llm.test_connection({"protocol": "openai", "api_key": "sk-test", "model": "gemini-3.1-pro", "timeout": 90})
         self.assertEqual(captured["timeout"], 90)
 
+    def test_http_error_401_and_404_missing_v1_are_localized(self):
+        import urllib.error
+
+        def _err(code, body):
+            return urllib.error.HTTPError(
+                "https://relay.example.com/chat/completions", code, "Err", {}, io.BytesIO(body.encode("utf-8"))
+            )
+
+        with patch.object(llm, "_opener_for") as mock_op:
+            mock_op.return_value.open.side_effect = _err(401, "<html>Unauthorized</html>")
+            with self.assertRaises(llm.NonRetryableHTTP) as ctx401:
+                llm._http_json("https://relay.example.com/v1/chat/completions", method="POST", body={}, retries=2)
+        self.assertIn("401", str(ctx401.exception))
+        self.assertIn("API Key", str(ctx401.exception))
+        self.assertNotIn("<html>", str(ctx401.exception))
+
+        with patch.object(llm, "_opener_for") as mock_op:
+            mock_op.return_value.open.side_effect = _err(404, "<!DOCTYPE html><html>404</html>")
+            with self.assertRaises(llm.NonRetryableHTTP) as ctx404:
+                llm._http_json("https://relay.example.com/chat/completions", method="POST", body={}, retries=2)
+        self.assertIn("404", str(ctx404.exception))
+        self.assertIn("/v1", str(ctx404.exception))
+        self.assertNotIn("<html>", str(ctx404.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

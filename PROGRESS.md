@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 深度代码审查（Review）缺陷收口：OCR 参数/全屏遮罩、预算进度竞态、401/404 中文化与悬浮窗工作区钳制
+- **OCR 与悬浮窗加固**：`core/ocr/screen_ocr.py` 修正通用模式 `call_llm(rt_cfg, msgs)` 参数顺序、恢复选区遮罩全屏 `geometry`/`cursor="cross"` 与清理死代码；`core/ocr/recognition.py` 将 Vision OCR 超时上限放宽至 `90s`；`desktop/src-tauri/src/lib.rs` 改用 `monitor.work_area()` 避开任务栏并先 `unminimize()` 再钳制坐标。
+- **预算暂停与进度竞态修复**：`core/translation/translation_worker.py` `run()` 返回实际执行标志、`translator.py` 按 `ran is not False` 计数并在末尾补发终态 `progress_cb`；`server/tasks.py` 与 `desktop/src/api/projects.ts` 递归兼容嵌套 `pipeline` 预算暂停且 `getTaskStatusLabel()` 显示「预算暂停」；`TabPipeline.vue` 切换项目时重置活跃任务。
+- **配置容错与回归验证**：`core/translation/llm.py` 中文化 HTTP 401/403/404 含 HTML 响应、`TabLlm.vue` 经 `await nextTick()` 自动展开模型下拉；补齐 4 处单测，`.\scripts\check.ps1`、Vitest（19 文件 43/43）、`vue-tsc` + `vite build` 与 `cargo check --locked` 全绿。下一步：收口 3 项 P2 优化（Godot 中文目录存档、快启抽屉收窄与记忆、NSIS 卸载清理提醒）。
+
 ### 2026-12-23 · 收口 P2 体验小项：统计弹窗 Esc 关闭与 Godot 零提取 OCR 引导
 - **统计弹窗快捷键补齐**：`desktop/src/components/LibraryStatsModal.vue` 挂载时注册全局 `Escape` 监听并在卸载时清理，修复统计看板按 `Esc` 无法关闭的问题。
 - **Godot 零提取下一步引导**：`adapters/godot/adapter.py` 在未发现可读文本或 `.pck` 未读出文本时的中文 `reason` 中补充「可直接尝试局内截屏/连续 OCR 翻译」引导。

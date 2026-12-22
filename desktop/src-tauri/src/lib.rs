@@ -33,18 +33,17 @@ fn clamp_overlay_to_monitor(win: &WebviewWindow) {
     let Some(monitor) = monitor else {
         return;
     };
-    let mon_pos = monitor.position();
-    let mon_size = monitor.size();
+    let area = monitor.work_area();
     let Ok(win_pos) = win.outer_position() else {
         return;
     };
     let Ok(win_size) = win.outer_size() else {
         return;
     };
-    let min_x = mon_pos.x;
-    let min_y = mon_pos.y;
-    let max_x = mon_pos.x + (mon_size.width as i32 - win_size.width as i32).max(0);
-    let max_y = mon_pos.y + (mon_size.height as i32 - win_size.height as i32).max(0);
+    let min_x = area.position.x;
+    let min_y = area.position.y;
+    let max_x = area.position.x + (area.size.width as i32 - win_size.width as i32).max(0);
+    let max_y = area.position.y + (area.size.height as i32 - win_size.height as i32).max(0);
     let clamped_x = win_pos.x.clamp(min_x, max_x);
     let clamped_y = win_pos.y.clamp(min_y, max_y);
     if clamped_x != win_pos.x || clamped_y != win_pos.y {
@@ -78,10 +77,10 @@ fn open_overlay_window_unlocked(
 ) -> Result<(), String> {
     let existed = app.get_webview_window("overlay").is_some();
     let win = ensure_overlay_window(app)?;
+    let _ = win.unminimize();
     clamp_overlay_to_monitor(&win);
     win.show().map_err(|e| format!("显示局内悬浮窗失败：{}", e))?;
     clamp_overlay_to_monitor(&win);
-    let _ = win.unminimize();
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
     if trigger_ocr {

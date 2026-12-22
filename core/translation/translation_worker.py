@@ -6,11 +6,13 @@ from .translation_jobs import _speaker_label
 class TranslationWorker:
     def run(self, job):
         kind = job["kind"]
+        ran = False
         if kind == "scene":
             hist_n, look_n = self.cfg.get("history", 5), self.cfg.get("lookahead", 3)
             for b in job["batches"]:
                 if not self._slot():
-                    return
+                    return ran
+                ran = True
                 seg, s, e = b["seg"], b["start"], b["end"]
                 win, hist = seg[s:e], seg[max(0, s - hist_n):s]
                 nxt = seg[e:e + look_n] if look_n > 0 else []
@@ -81,9 +83,11 @@ class TranslationWorker:
                     return p
                 sess_key = (job["label"], "retranslate_names" if self.preserve_names_retranslate else ("polish" if self.polish_all else "translate"))
                 self._translate_items(items, _bp, session_key=sess_key, batch_span=(s, e))
+            return ran
         else:
             if not self._slot():
-                return
+                return False
+            ran = True
             include_old = self.polish_all or (self.preserve_names_retranslate and self.keep_old_style)
             if kind == "short_common":
                 items = []
@@ -105,7 +109,7 @@ class TranslationWorker:
                         items.append(it)
                 cat = f"游戏界面 / 按钮 / 提示 ({job['label']})"
             if not items:
-                return
+                return ran
             chars, terms = self.hints.build([{"text": it["src"]} for it in items])
             locked_names = build_locked_name_hints([{"text": it["src"]} for it in items], self.name_locks, engine=self.engine)
             def _bp2(ak, fb, items=items, chars=chars, terms=terms, locked_names=locked_names, cat=cat):
@@ -125,3 +129,4 @@ class TranslationWorker:
                 return p
             role_cfg = getattr(self, "ui_cfg", None) if kind in ("ui", "short_common") else None
             self._translate_items(items, _bp2, call_cfg=role_cfg)
+            return ran

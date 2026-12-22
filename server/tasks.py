@@ -55,17 +55,32 @@ def _normalize_progress(ev) -> dict:
     return out
 
 
+def _extract_translate_summary(res) -> dict | None:
+    if not isinstance(res, dict):
+        return None
+    pipe = res.get("pipeline")
+    if isinstance(pipe, dict):
+        nested = _extract_translate_summary(pipe)
+        if nested is not None:
+            return nested
+    stages = res.get("stages")
+    if isinstance(stages, dict) and isinstance(stages.get("translate"), dict):
+        return stages["translate"]
+    if any(k in res for k in ("paused_by_budget", "translated", "total_items")):
+        return res
+    return None
+
+
 def _is_paused_by_budget(res) -> bool:
     if not isinstance(res, dict):
         return False
     if res.get("paused_by_budget"):
         return True
-    stages = res.get("stages")
-    if isinstance(stages, dict):
-        tr = stages.get("translate")
-        if isinstance(tr, dict) and tr.get("paused_by_budget"):
-            return True
-    return False
+    pipe = res.get("pipeline")
+    if isinstance(pipe, dict) and _is_paused_by_budget(pipe):
+        return True
+    tr = _extract_translate_summary(res)
+    return bool(tr and tr.get("paused_by_budget"))
 
 
 def _public_task_view(t: dict) -> dict:
@@ -138,13 +153,18 @@ def start_bg_task(
             with TASKS_LOCK:
                 if tid in TASKS:
                     prog = dict(TASKS[tid].get("progress") or {})
-                    if paused_budget:
-                        prog["phase"] = "paused_budget"
+                    if paused_budget or final_status == "cancelled":
+                        tr_sum = _extract_translate_summary(res)
+                        if isinstance(tr_sum, dict):
+                            for k in ("total_items", "translated", "failed"):
+                                if isinstance(tr_sum.get(k), (int, float)):
+                                    prog[k] = tr_sum[k]
+                            prog.pop("percent", None)
+                            prog = _normalize_progress(prog)
+                        prog["phase"] = "paused_budget" if paused_budget else "cancelled"
                     elif final_status == "done":
                         prog["percent"] = 100
                         prog.setdefault("phase", "done")
-                    else:
-                        prog["phase"] = "cancelled"
                     TASKS[tid].update({
                         "status": final_status,
                         "progress": prog,

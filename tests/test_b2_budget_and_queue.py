@@ -248,3 +248,20 @@ class B2BudgetAndQueueTests(unittest.TestCase):
         self.assertEqual(t["progress"]["phase"], "paused_budget")
         self.assertLess(t["progress"]["percent"], 5)
 
+        # 嵌套 pipeline（升级任务）预算暂停时同样按真实 translated/total_items 校正百分比，不强置 100%
+        def _fake_nested_budget_paused(cb, stop_ev):
+            cb({"phase": "translate", "done_jobs": 3, "total_jobs": 5})
+            stop_ev.set()
+            return {"pipeline": {"paused_by_budget": True, "stages": {"translate": {"translated": 10, "total_items": 1000, "failed": 0, "paused_by_budget": True}}}}
+
+        tid2 = start_bg_task(_fake_nested_budget_paused, task_type="upgrade", project_id=self.proj.id, title="升级预算测试")
+        for _ in range(40):
+            t2 = get_task(tid2)
+            if t2 and t2["status"] != "running":
+                break
+            time.sleep(0.02)
+        t2 = get_task(tid2)
+        self.assertEqual(t2["status"], "done")
+        self.assertEqual(t2["progress"]["phase"], "paused_budget")
+        self.assertEqual(t2["progress"]["percent"], 1)
+

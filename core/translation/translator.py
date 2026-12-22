@@ -340,9 +340,9 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         futs = {pool.submit(tr.run, j): j for j in jobs}
         for fut in as_completed(futs):
             job = futs[fut]
-            stopped_before = tr.stop.is_set()
+            ran = True
             try:
-                fut.result()
+                ran = fut.result()
             except NonRetryableHTTP:
                 tr.stop.set()
                 raise
@@ -357,15 +357,15 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
                     txt = it.get("text") if isinstance(it, dict) else None
                     if isinstance(txt, str) and txt and txt not in tr.cache:
                         tr.failed.setdefault(txt, f"worker_error: {type(exc).__name__}: {exc}")
-            if not (stopped_before and tr.stop.is_set()):
+            if ran is not False:
                 done += 1
-            if progress_cb and not (stopped_before and tr.stop.is_set()):
-                progress_cb({"phase": "paused_budget" if tr.budget.paused else "running",
-                             "total_jobs": len(jobs), "total_items": total_items,
-                             "done_jobs": done, "translated": tr.translated, "failed": len(tr.failed),
-                             "worker_errors": len(worker_errors),
-                             "google_fallback": len(tr.google_used), "usage": dict(tr.usage),
-                             "actual_cost_cny": tr.budget.actual_cost_cny, "budget_limit_cny": tr.budget.limit_cny})
+                if progress_cb:
+                    progress_cb({"phase": "paused_budget" if tr.budget.paused else "running",
+                                 "total_jobs": len(jobs), "total_items": total_items,
+                                 "done_jobs": done, "translated": tr.translated, "failed": len(tr.failed),
+                                 "worker_errors": len(worker_errors),
+                                 "google_fallback": len(tr.google_used), "usage": dict(tr.usage),
+                                 "actual_cost_cny": tr.budget.actual_cost_cny, "budget_limit_cny": tr.budget.limit_cny})
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
         tr.save()
@@ -384,6 +384,15 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             os.remove(nc_path)
     paused_by_budget = bool(tr.budget.paused)
     was_cancelled = bool(stop_event and stop_event.is_set()) and not paused_by_budget
+    if progress_cb:
+        progress_cb({
+            "phase": "paused_budget" if paused_by_budget else ("cancelled" if was_cancelled else "done"),
+            "total_jobs": len(jobs), "total_items": total_items,
+            "done_jobs": done, "translated": tr.translated, "failed": len(tr.failed),
+            "worker_errors": len(worker_errors), "google_fallback": len(tr.google_used),
+            "usage": dict(tr.usage), "actual_cost_cny": tr.budget.actual_cost_cny,
+            "budget_limit_cny": tr.budget.limit_cny,
+        })
     unprocessed = max(0, total_items - tr.translated - len(tr.failed))
     skipped_total = skipped_base + unprocessed
     all_failed = (tr.translated == 0) and (len(tr.failed) > 0 or bool(worker_errors))

@@ -39,6 +39,8 @@ def _pick_screen_box_with_shot():
     root = tk.Tk()
     root.overrideredirect(True)
     root.attributes("-topmost", True)
+    root.geometry(f"{w}x{h}+0+0")
+    root.configure(cursor="cross")
     canvas = tk.Canvas(root, width=w, height=h, highlightthickness=0)
     canvas.pack(fill="both", expand=True)
     tk_dim = ImageTk.PhotoImage(dim, master=root)
@@ -100,6 +102,8 @@ def _pick_screen_box_with_shot():
     canvas.bind("<ButtonRelease-1>", on_up)
     canvas.bind("<ButtonPress-3>", on_cancel)
     root.bind_all("<Escape>", on_cancel)
+    root.protocol("WM_DELETE_WINDOW", on_cancel)
+    root.update_idletasks()
     root.lift()
     root.focus_force()
     try:
@@ -117,8 +121,6 @@ def _pick_screen_box_with_shot():
             root.destroy()
         except Exception:
             pass
-    return shot, result["box"]
-    root.destroy()
     return shot, result["box"]
 
 
@@ -256,7 +258,7 @@ def _translate_generic_texts(texts: list[str], cfg: dict, has_llm: bool) -> tupl
             ]
             rt_cfg = dict(cfg)
             rt_cfg["timeout"] = min(int(cfg.get("timeout") or 45), 60)
-            by_id = parse_json_array(call_llm(msgs, rt_cfg))
+            by_id = parse_json_array(call_llm(rt_cfg, msgs))
             for i, src in enumerate(texts):
                 dst = str(by_id.get(str(i)) or "").strip()
                 if dst:

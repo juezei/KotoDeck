@@ -248,3 +248,26 @@ class D2LiveOcrTests(unittest.TestCase):
         self.assertEqual(res_empty["lines"], [])
         self.assertIn("未安装日语语言包", res_empty["warning"])
 
+        # 通用模式（proj=None）配置 LLM 时按 call_llm(cfg, messages) 正确顺序调用大模型
+        called = {}
+
+        def _fake_call_llm(cfg_arg, msgs_arg):
+            called["cfg"] = cfg_arg
+            called["msgs"] = msgs_arg
+            return json.dumps([{"id": "0", "dst": "晚上好"}], ensure_ascii=False)
+
+        with patch("core.ocr.screen_ocr.win_ocr_bytes", return_value={
+            "text": "こんばんは", "lines": [{"text": "こんばんは", "box": [0, 0, 40, 20]}], "error": "",
+        }), patch("core.llm.call_llm", side_effect=_fake_call_llm), patch(
+            "core.ocr.screen_ocr.render_translated_image", return_value=raw_img
+        ):
+            res_generic = ocr_and_translate_image(
+                raw_img,
+                {"engine": "llm", "protocol": "openai", "api_key": "sk-test", "model": "gpt-4o-mini"},
+                proj=None,
+            )
+        self.assertIsInstance(called["cfg"], dict)
+        self.assertIsInstance(called["msgs"], list)
+        self.assertEqual(res_generic["lines"][0]["dst"], "晚上好")
+        self.assertNotIn("warning", res_generic)
+

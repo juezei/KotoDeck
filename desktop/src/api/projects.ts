@@ -124,9 +124,19 @@ export function isTaskPartialFailure(t?: TaskItem | null): boolean {
   return t?.status === 'done' && taskOutcome(t).partial
 }
 
+function isTaskPausedByBudget(t?: TaskItem | null): boolean {
+  if (!t) return false
+  const res = (t.result ?? {}) as Record<string, unknown>
+  const pipe = (res.pipeline ?? res) as Record<string, unknown>
+  const stages = pipe.stages as Record<string, unknown> | undefined
+  const trStage = stages?.translate as Record<string, unknown> | undefined
+  return Boolean(res.paused_by_budget || pipe.paused_by_budget || trStage?.paused_by_budget)
+}
+
 export function getTaskStatusLabel(t?: TaskItem | null): string {
   if (!t) return ''
   if (t.status === 'done') {
+    if (isTaskPausedByBudget(t)) return '预算暂停'
     return isTaskPartialFailure(t) ? '部分完成' : '已完成'
   }
   if (t.status === 'cancelled' || t.status === 'stopped') return '已取消'
@@ -144,10 +154,7 @@ export function getTaskFailureSummary(t?: TaskItem | null): string {
 
 export function getTaskPercent(t?: TaskItem | null): number {
   if (!t) return 0
-  const res = (t.result ?? {}) as Record<string, unknown>
-  const stages = res.stages as Record<string, unknown> | undefined
-  const trStage = stages?.translate as Record<string, unknown> | undefined
-  const pausedBudget = Boolean(res.paused_by_budget || trStage?.paused_by_budget)
+  const pausedBudget = isTaskPausedByBudget(t)
   const p = t.progress
   if (p && typeof p === 'object') {
     if (typeof p.total_items === 'number' && p.total_items > 0 && typeof p.translated === 'number') {

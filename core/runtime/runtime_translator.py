@@ -5,7 +5,6 @@ import sys
 import threading
 import time
 
-_LOG = logging.getLogger(__name__)
 from core.common import detect_source_lang, google_translate, load_json, validate
 from core.llm import call_llm
 from core.rules import apply_post_rules, apply_pre_rules, load_rules
@@ -22,6 +21,7 @@ from core.runtime_guard import (
 )
 from core.translation_protocol import build_system_prompt, parse_json_array
 
+_LOG = logging.getLogger(__name__)
 _RUNTIME_LOCK = threading.Lock()
 _INFLIGHT_LOCK = threading.Lock()
 _INFLIGHT_EVENTS = {}  # (project_id, src) -> threading.Event
