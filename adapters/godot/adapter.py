@@ -58,7 +58,31 @@ def _find_pck_start(f) -> int | None:
     return start if f.read(4) == _PCK_MAGIC else None
 
 
+_REASON_MAP = {
+    "encrypted_directory": "封包目录已加密，无法离线提取，可走局内 OCR",
+    "encrypted_entry": "封包内部分文本资源已加密，无法离线提取",
+    "invalid_magic": "封包文件头无效，无法识别为 Godot PCK 归档",
+    "invalid_file_count": "封包目录条目数异常，可能已损坏或加密",
+}
+
+
 def _has_pck_magic(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return _find_pck_start(f) is not None
+    except OSError:
+        return False
+
+
+def _humanize_godot_reason(raw_reason: str) -> str:
+    r = str(raw_reason or "").strip()
+    if not r:
+        return "未知错误"
+    low = r.lower()
+    for code, zh in _REASON_MAP.items():
+        if code in low:
+            return zh
+    return r
     try:
         with open(path, "rb") as f:
             return _find_pck_start(f) is not None
@@ -274,7 +298,8 @@ class GodotAdapter(EngineAdapter):
         }
         if not ui_items:
             if failed:
-                ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{failed[0].get('reason', '未知错误')}）"
+                sample_reason = _humanize_godot_reason(failed[0].get("reason", ""))
+                ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{sample_reason}）"
             elif pck_files > 0 and pck_entries_read == 0:
                 ret["reason"] = "检测到 .pck 封包但未读出可读文本（可能为加密封包或暂不支持的 PCK 版本）"
             else:

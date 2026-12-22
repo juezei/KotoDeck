@@ -1,9 +1,10 @@
 """Wolf RPG Editor 二进制数据（BasicData/*.dat / MapData/*.mps）纯 Python 只读解析器。
 
 严格只读（绝不改写游戏文件），兼容 Wolf RPG Editor v2.x（CP932 / Shift-JIS）
-与 v3.5+ Unicode 版（UTF-8，含 3.739 官方示例包）：
-  1. 结构化事件指令扫描（.mps / CommonEvent.dat）：识别 101（显示文章）与 102（选项）指令；
-  2. 长度前缀 NUL 结尾字符串提取（Game.dat / DataBase.dat / CDataBase.dat / SysDataBase.dat）。
+与 v3.5+ Unicode 版（UTF-8，含 3.739 官方示例包 LZ4 压缩块）：
+  1. Wolf v3 LZ4 raw block 自动解压（.mps 与 BasicData/*.dat）；
+  2. 结构化事件指令扫描（.mps / CommonEvent.dat）：识别 101（显示文章）与 102（选项）指令；
+  3. 长度前缀 NUL 结尾字符串提取（Game.dat / DataBase.dat / CDataBase.dat / SysDataBase.dat）。
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import struct
 
 _MAX_STR_LEN = 8192
 _MAX_DAT_STR_LEN = 4096
+_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024
 _TEXT_CMD_IDS = (101, 102)
 
 _RE_WOLF_CTRL = re.compile(
@@ -40,6 +42,87 @@ _FONT_NAMES = {
 }
 
 
+def decompress_lz4_block(src: bytes, expected_size: int) -> bytes:
+    """纯 Python 解压 LZ4 raw block（零第三方依赖）。"""
+    if expected_size < 0 or expected_size > _MAX_DECOMPRESSED_BYTES:
+        raise ValueError(f"LZ4 expected_size out of range: {expected_size}")
+    out = bytearray()
+    i = 0
+    n = len(src)
+    while i < n:
+        token = src[i]
+        i += 1
+        lit_len = token >> 4
+        if lit_len == 15:
+            while i < n:
+                b = src[i]
+                i += 1
+                lit_len += b
+                if b != 255:
+                    break
+        if i + lit_len > n:
+            raise ValueError("LZ4 literal out of bounds")
+        out.extend(src[i : i + lit_len])
+        i += lit_len
+        if i >= n:
+            break
+        if i + 2 > n:
+            raise ValueError("LZ4 offset out of bounds")
+        offset = src[i] | (src[i + 1] << 8)
+        i += 2
+        if offset == 0 or offset > len(out):
+            raise ValueError(f"LZ4 invalid offset: {offset}")
+        match_len = (token & 0x0F) + 4
+        if (token & 0x0F) == 15:
+            while i < n:
+                b = src[i]
+                i += 1
+                match_len += b
+                if b != 255:
+                    break
+        if len(out) + match_len > _MAX_DECOMPRESSED_BYTES:
+            raise ValueError("LZ4 output exceeds max limit")
+        start = len(out) - offset
+        for k in range(match_len):
+            out.append(out[start + k])
+    if len(out) != expected_size:
+        raise ValueError(f"LZ4 size mismatch: {len(out)} != {expected_size}")
+    return bytes(out)
+
+
+def maybe_decompress_wolf_binary(data: bytes, *, is_map: bool = False) -> tuple[bytes, bool]:
+    """检测并解压 Wolf v3.5+ LZ4 压缩的 .mps 或 BasicData/*.dat。
+
+    返回 (bytes, was_decompressed)。未压缩或格式不匹配时原样返回 (data, False)。
+    """
+    n = len(data)
+    if is_map:
+        # WOLFM\x00 头位于偏移 10..16，LZ4 块头 (u_sz, c_sz) 位于偏移 25..33（flag byte 24）
+        if n >= 34 and data[10:15] == b"WOLFM":
+            u_sz, c_sz = struct.unpack_from("<II", data, 25)
+            if 0 < c_sz <= n - 33 and c_sz < u_sz <= _MAX_DECOMPRESSED_BYTES:
+                try:
+                    return decompress_lz4_block(data[33 : 33 + c_sz], u_sz), True
+                except ValueError:
+                    pass
+        return data, False
+
+    # BasicData/*.dat（如 CommonEvent.dat / DataBase.dat / SysDatabase.dat）：
+    # 头含 W..O..L..F，偏移 11..19 处常为 (u_sz, c_sz)
+    if n >= 20 and n > 19:
+        for off in (11, 10, 12):
+            if off + 8 >= n:
+                continue
+            u_sz, c_sz = struct.unpack_from("<II", data, off)
+            rem = n - (off + 8)
+            if 0 < c_sz <= rem and c_sz >= rem - 8 and c_sz < u_sz <= _MAX_DECOMPRESSED_BYTES:
+                try:
+                    return decompress_lz4_block(data[off + 8 : off + 8 + c_sz], u_sz), True
+                except ValueError:
+                    pass
+    return data, False
+
+
 def _has_bad_control_bytes(raw: bytes) -> bool:
     for b in raw:
         if b < 0x20 and b not in (0x09, 0x0A, 0x0D):
@@ -65,7 +148,6 @@ def _decode_wolf_cstr(raw: bytes) -> str:
     if "\ufffd" in text:
         return ""
     if from_cp932 and _RE_HALFWIDTH_KATA.search(text):
-        # 误把随机二进制字节解成半角片假名的典型噪音，直接过滤
         return ""
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
@@ -115,9 +197,13 @@ def extract_wolf_event_entries(
     data: bytes,
     scene_id: str,
     *,
+    is_map: bool | None = None,
     max_entries: int = 10000,
 ) -> list[dict]:
-    """扫描 .mps 或 CommonEvent.dat 中的 Wolf 事件指令（101 文章 / 102 选项）。"""
+    """扫描 .mps 或 CommonEvent.dat 中的 Wolf 事件指令（101 文章 / 102 选项），自动解压 v3 LZ4 块。"""
+    if is_map is None:
+        is_map = scene_id.lower().endswith(".mps")
+    data, _ = maybe_decompress_wolf_binary(data, is_map=is_map)
     n = len(data)
     entries: list[dict] = []
     pos = 0
@@ -178,7 +264,8 @@ def extract_wolf_dat_strings(
     *,
     max_items: int = 5000,
 ) -> list[str]:
-    """扫描 BasicData/*.dat 中的长度前缀 NUL 结尾有效文本（去重保序）。"""
+    """扫描 BasicData/*.dat 中的长度前缀 NUL 结尾有效文本（自动解压 v3 LZ4 块，去重保序）。"""
+    data, _ = maybe_decompress_wolf_binary(data, is_map=False)
     n = len(data)
     found: list[str] = []
     seen: set[str] = set()

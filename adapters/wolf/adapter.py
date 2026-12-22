@@ -241,6 +241,12 @@ class WolfAdapter(EngineAdapter):
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
         reason = ""
+        mps_scanned = 0
+        if os.path.isdir(map_dir):
+            try:
+                mps_scanned = sum(1 for fn in os.listdir(map_dir) if fn.lower().endswith(".mps"))
+            except OSError:
+                mps_scanned = 0
         if not ui_items and not scenes:
             if wolf_archives:
                 reason = (
@@ -249,6 +255,11 @@ class WolfAdapter(EngineAdapter):
                 )
             else:
                 reason = "未在 Data/BasicData/*.dat、MapData/*.mps、明文或 ManualTransFile*.json 中发现可提取文本"
+        elif not scenes and mps_scanned > 0:
+            reason = (
+                f"已扫描 {mps_scanned} 个地图文件（.mps），但未解析出剧情对白事件（scenes=0），"
+                "仅提取了数据库/界面文本；可能为加密或暂不支持的 Wolf 地图格式，建议检查或使用局内 OCR 伴随窗"
+            )
         return {
             "scenes": len(scenes),
             "ui_items": len(ui_items),

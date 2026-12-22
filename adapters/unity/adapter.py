@@ -314,7 +314,7 @@ class UnityAdapter(EngineAdapter):
         save_json(proj.audit_path, {"missed_count": 0, "samples": []})
         _, _, xunity_detected = _resolve_xunity_layout(root)
         unity_env = probe_unity_bepinex_env(root)
-        bepinex_detected = unity_env["bepinex_installed"] or os.path.isdir(os.path.join(root, "BepInEx"))
+        bepinex_detected = unity_env["bepinex_installed"]
         ret = {
             "ui_items": len(ui_items),
             "imported_existing": imported_existing,
@@ -396,7 +396,7 @@ class UnityAdapter(EngineAdapter):
         ret = {
             "out": out_p,
             "entries": count,
-            "bepinex_detected": unity_env["bepinex_installed"] or os.path.isdir(os.path.join(root, "BepInEx")),
+            "bepinex_detected": unity_env["bepinex_installed"],
             "xunity_detected": xunity_detected,
             "custom_endpoint_configured": ini_configured,
             "unity_env": unity_env,

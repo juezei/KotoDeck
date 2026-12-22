@@ -164,6 +164,40 @@ class TestWolfAdapter(unittest.TestCase):
             self.assertNotIn("MS Gothic", ui_texts)
             self.assertNotIn("item_hp_01", ui_texts)
 
+    def test_official_sample_map_a_lz4_extraction(self):
+        sample_mps = os.path.join(
+            os.environ.get("TEMP", ""),
+            "wolf_official_sample",
+            "extracted_full",
+            "WOLF_RPG_Editor3",
+            "Data",
+            "MapData",
+            "SampleMapA.mps",
+        )
+        if not os.path.isfile(sample_mps):
+            self.skipTest("Official Wolf 3.739 SampleMapA.mps fixture not present")
+        with tempfile.TemporaryDirectory() as td:
+            gdir = os.path.join(td, "wolf_game")
+            pdir = os.path.join(td, "proj")
+            os.makedirs(os.path.join(gdir, "Data", "BasicData"))
+            os.makedirs(os.path.join(gdir, "Data", "MapData"))
+            os.makedirs(pdir)
+            with open(os.path.join(gdir, "Data", "BasicData", "Game.dat"), "wb") as f:
+                f.write(b"\x00WOLF")
+            with open(sample_mps, "rb") as src, open(
+                os.path.join(gdir, "Data", "MapData", "SampleMapA.mps"), "wb"
+            ) as dst:
+                dst.write(src.read())
+            ad = detect_adapter(gdir)
+            self.assertIsInstance(ad, WolfAdapter)
+            proj = _FakeProj(pdir)
+            res = ad.extract(proj, gdir)
+            self.assertGreaterEqual(res["scenes"], 1)
+            self.assertEqual(res["failed_count"], 0)
+            with open(proj.contexts_path, "r", encoding="utf-8") as f:
+                all_texts = [e["text"] for s in json.load(f)["scenes"] for e in s["entries"]]
+            self.assertTrue(any("何か食べ" in t for t in all_texts))
+
 
 if __name__ == "__main__":
     unittest.main()

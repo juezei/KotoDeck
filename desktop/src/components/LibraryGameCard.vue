@@ -36,8 +36,11 @@ const statusBadge = computed(() => {
   const translated = getProjectTranslatedLines(p)
   if (total > 0 && translated > 0) {
     const pct = Math.min(100, Math.round((translated / total) * 100))
+    if (pct >= 100) {
+      return { label: '已译完', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400' }
+    }
     return {
-      label: pct >= 100 ? '已译完' : `翻译中 ${pct}%`,
+      label: `翻译中 ${pct}%`,
       textClass: 'text-[var(--amber)]',
       dotClass: 'bg-[var(--amber)]',
     }

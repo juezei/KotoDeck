@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import {
@@ -14,6 +14,7 @@ import {
   launchProject,
   openProject,
 } from '@/api/projects'
+import { namedAsync } from '@/components/asyncView'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryGameCard from '@/components/LibraryGameCard.vue'
 import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
@@ -23,10 +24,10 @@ import LibraryToolbar, {
 } from '@/components/LibraryToolbar.vue'
 import type { VersionMatchContext } from '@/components/VersionMatchModal.vue'
 
-const BatchScrapeModal = Object.assign(defineAsyncComponent(() => import('@/components/BatchScrapeModal.vue')), { name: 'BatchScrapeModal' })
-const LibraryStatsModal = Object.assign(defineAsyncComponent(() => import('@/components/LibraryStatsModal.vue')), { name: 'LibraryStatsModal' })
-const ScanModal = Object.assign(defineAsyncComponent(() => import('@/components/ScanModal.vue')), { name: 'ScanModal' })
-const VersionMatchModal = Object.assign(defineAsyncComponent(() => import('@/components/VersionMatchModal.vue')), { name: 'VersionMatchModal' })
+const BatchScrapeModal = namedAsync('BatchScrapeModal', () => import('@/components/BatchScrapeModal.vue'))
+const LibraryStatsModal = namedAsync('LibraryStatsModal', () => import('@/components/LibraryStatsModal.vue'))
+const ScanModal = namedAsync('ScanModal', () => import('@/components/ScanModal.vue'))
+const VersionMatchModal = namedAsync('VersionMatchModal', () => import('@/components/VersionMatchModal.vue'))
 import { normalizePlayStatus } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'

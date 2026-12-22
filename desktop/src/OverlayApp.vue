@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Check,
   Copy,
@@ -25,10 +25,11 @@ import {
 } from '@/api/overlay'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
 import { retranslateSingleLine, saveOverrideEntry } from '@/api/workbench'
+import { namedAsync } from '@/components/asyncView'
 
-const LiveOcrOverlayPanel = Object.assign(
-  defineAsyncComponent(() => import('@/components/LiveOcrOverlayPanel.vue')),
-  { name: 'LiveOcrOverlayPanel' }
+const LiveOcrOverlayPanel = namedAsync(
+  'LiveOcrOverlayPanel',
+  () => import('@/components/LiveOcrOverlayPanel.vue'),
 )
 type OverlayTab = 'ocr' | 'continuous' | 'live'
 

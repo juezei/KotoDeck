@@ -138,17 +138,53 @@ def _looks_like_unreal(game_dir):
     return False
 
 
+def _unreal_subproject_names(game_dir):
+    """提取 Unreal 子项目目录名（如 <Proj>/Content/Paks 或 <Proj>/Binaries/Win64 的 Proj）。"""
+    names = []
+    skip = {"engine", "binaries", "content", "saved", "plugins", "config", "_commonredist"}
+    try:
+        for fn in sorted(os.listdir(game_dir)):
+            if fn.lower() in skip:
+                continue
+            sub = os.path.join(game_dir, fn)
+            if os.path.isdir(sub) and (
+                os.path.isdir(os.path.join(sub, "Content", "Paks"))
+                or os.path.isdir(os.path.join(sub, "Binaries", "Win64"))
+                or os.path.isdir(os.path.join(sub, "Binaries", "Win32"))
+            ):
+                names.append(fn)
+    except OSError:
+        pass
+    return names
+
+
+def _exe_basenames(game_dir):
+    """提取游戏根目录下的主程序 .exe 基名，用于 Godot/Unreal 中文目录名兜底匹配。"""
+    skip_prefix = ("unitycrashhandler", "unins", "crashreport", "ue4prereq", "dxsetup", "vc_redist")
+    names = []
+    try:
+        for fn in sorted(os.listdir(game_dir)):
+            low = fn.lower()
+            if not low.endswith(".exe") or low.startswith(skip_prefix):
+                continue
+            if os.path.isfile(os.path.join(game_dir, fn)):
+                names.append(os.path.splitext(fn)[0])
+    except OSError:
+        pass
+    return names
+
+
 _SOURCE_PRIORITY = {
     "custom": 100,
-    "renpy_appdata": 80,
-    "renpy_appdata_guess": 75,
-    "unity_locallow": 80,
+    "renpy_appdata": 90,
+    "unity_locallow": 90,
+    "godot_appdata": 90,
+    "unreal_local_savegames": 90,
+    "renpy_appdata_guess": 85,
+    "godot_appdata_guess": 85,
     "unity_mygames": 72,
     "unity_roaming": 70,
-    "godot_appdata": 80,
-    "godot_appdata_guess": 75,
-    "unreal_local_savegames": 80,
-    "unreal_local_saved": 75,
+    "unreal_local_saved": 68,
     "rpgm_nwjs": 65,
     "rpgm_nwjs_root": 60,
     "tyrano_electron": 68,
@@ -161,6 +197,17 @@ _SOURCE_PRIORITY = {
     "unity_data_save": 50,
     "renpy_local": 40,
     "generic_local": 40,
+}
+
+# 已知发动机生效存档层级：只要该层存在且有文件，无条件优先于本地镜像/父目录（mtime 仅在同级比较）
+_EFFECTIVE_TIER_SOURCES = {
+    "custom",
+    "renpy_appdata",
+    "renpy_appdata_guess",
+    "unity_locallow",
+    "godot_appdata",
+    "godot_appdata_guess",
+    "unreal_local_savegames",
 }
 
 
@@ -304,12 +351,16 @@ def detect_save_dirs(proj):
         if gd_root and pname:
             add(os.path.join(gd_root, pname), f"Godot 主存档 [推荐] ({pname})", "godot_appdata")
         if gd_root and os.path.isdir(gd_root):
-            gbase = _clean_game_key(pname or os.path.basename(gdir))
-            if len(gbase) >= 3:
+            guess_keys = []
+            for raw_cand in [pname, *_exe_basenames(gdir), os.path.basename(gdir)]:
+                ck = _clean_game_key(raw_cand)
+                if len(ck) >= 3 and ck not in guess_keys:
+                    guess_keys.append(ck)
+            if guess_keys:
                 for fn in sorted(os.listdir(gd_root)):
                     full = os.path.join(gd_root, fn)
                     fbase = _clean_game_key(fn)
-                    if os.path.isdir(full) and fbase and (gbase in fbase or fbase in gbase):
+                    if os.path.isdir(full) and fbase and any(gk in fbase or fbase in gk for gk in guess_keys):
                         add(full, f"Godot 主存档 [推荐] ({fn})", "godot_appdata_guess")
         for sub in ("save", "saves", "userdata"):
             sp = os.path.join(gdir, sub)
@@ -343,36 +394,43 @@ def detect_save_dirs(proj):
             if os.path.isdir(sp):
                 add(sp, f"RGSS 本地存档目录 ({sub})", "generic_local")
     elif gdir:
-        # Unreal Engine：%LOCALAPPDATA%\<名>\Saved（优先 SaveGames）
+        # Unreal Engine：%LOCALAPPDATA%\<名>\Saved（优先子项目目录名 <Proj>/Content/Paks，SaveGames 存在时不让 Saved 父目录竞争）
         local_app = os.getenv("LOCALAPPDATA", "")
         if local_app and (eng == "unreal" or _looks_like_unreal(gdir)):
-            gbase = _clean_game_key(os.path.basename(gdir))
-            if os.path.isdir(local_app) and len(gbase) >= 3:
+            ue_keys = []
+            for raw_cand in [*_unreal_subproject_names(gdir), *_exe_basenames(gdir), os.path.basename(gdir)]:
+                ck = _clean_game_key(raw_cand)
+                if len(ck) >= 3 and ck not in ue_keys:
+                    ue_keys.append(ck)
+            if os.path.isdir(local_app) and ue_keys:
                 for fn in sorted(os.listdir(local_app)):
                     fbase = _clean_game_key(fn)
-                    if not fbase or (gbase not in fbase and fbase not in gbase):
+                    if not fbase or not any(gk in fbase or fbase in gk for gk in ue_keys):
                         continue
                     saved_dir = os.path.join(local_app, fn, "Saved")
                     if os.path.isdir(saved_dir):
                         sg = os.path.join(saved_dir, "SaveGames")
                         if os.path.isdir(sg):
                             add(sg, f"Unreal 主存档 [推荐] ({fn}/Saved/SaveGames)", "unreal_local_savegames")
-                        add(saved_dir, f"Unreal Saved 目录 ({fn}/Saved)", "unreal_local_saved")
+                        else:
+                            add(saved_dir, f"Unreal Saved 目录 ({fn}/Saved)", "unreal_local_saved")
         for sub in ("save", "saves", "Save", "Saves", "SaveData", "userdata", "UserData"):
             sp = os.path.join(gdir, sub)
             if os.path.isdir(sp):
                 add(sp, f"游戏目录存档 ({sub})", "generic_local")
 
-    # 选出最佳默认目录：自定义 > 存在且有文件时按 (最新修改时间, 引擎优先级) 降序 > 第一个候选
+    # 选出最佳默认目录：自定义 > 已知生效层级无条件优先（mtime 仅在同级比较）> 其他存在且有文件的候选 > 第一个候选
     primary = ""
     if custom:
         primary = os.path.abspath(custom)
     else:
         populated = [c for c in cands if c["exists"] and c["file_count"] > 0]
         if populated:
+            effective = [c for c in populated if c["source"] in _EFFECTIVE_TIER_SOURCES]
+            pool = effective if effective else populated
             best = max(
-                populated,
-                key=lambda c: (float(c.get("latest_mtime") or 0.0), _SOURCE_PRIORITY.get(c["source"], 0)),
+                pool,
+                key=lambda c: (_SOURCE_PRIORITY.get(c["source"], 0), float(c.get("latest_mtime") or 0.0)),
             )
             primary = best["path"]
         elif cands:
