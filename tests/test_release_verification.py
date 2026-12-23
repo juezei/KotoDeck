@@ -106,7 +106,7 @@ class TestReleaseVerification(unittest.TestCase):
                  mock.patch.object(app.subprocess, 'check_output', side_effect=lambda *a, **kw: Path(kw['env']['KOTO_CHECK_EXE']).read_text()), \
                  mock.patch.object(app, 'verify_desktop') as desktop, \
                  mock.patch.object(app, 'wait_until', side_effect=lambda check, msg, _: wait(check, msg, 0)):
-                with self.assertRaisesRegex(RuntimeError, 'Uninstall left'):
+                with self.assertRaisesRegex(RuntimeError, r'Uninstall left.*_internal/.*python313\.dll'):
                     verify_release.verify_installer_or_upgrade_flow(new, old, 'v0.9.5')
                 desktop.assert_called_once()
 

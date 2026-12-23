@@ -43,6 +43,10 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 NSIS 覆装升级与卸载遗留旧版 `_internal/` 运行库文件（解决 `v0.20.9` 验收阻断）
+- **根因与修复**：`v0.20.8 → v0.20.9` 因 ADR-012 剔除 `tkinter` 使 `_internal/` 由 1003 文件瘦身至 104 文件，覆装升级后旧版 Tcl/Tk 文件遗留导致新版卸载无法清空 `_internal/`；更新 `desktop/src-tauri/nsis/hooks.nsh`（保留 UTF-8 BOM 并通过本机 `makensis /WX` 零警告编译），在 `NSIS_HOOK_PREINSTALL` 识别已有安装时先清空旧 `$INSTDIR\_internal`，并在 `NSIS_HOOK_POSTUNINSTALL`（`$UpdateMode <> 1`）兜底清理 `$INSTDIR\_internal` 且保持 `projects/`、`config/`、`saves/`、`cache/`、`logs/` 零误伤。
+- **验收诊断增强与回归验证**：`scripts/verify_release.py` 卸载残留报错补齐精确残留文件/数量摘要（`_describe_leftovers`）；扩展 `tests/test_nsis_and_i18n_config.py` 与 `tests/test_release_verification.py`，Ruff、文件体积、架构边界与全量 Python 单测全绿。下一步：升版 `v0.20.10` 推 Tag 正式发版。
+
 ### 2026-12-23 · 远端打包三轨闭环：`workflow_dispatch` 预览产物、一键升版脚本与发版文档对齐
 - **预览打包与版本号同步工具**：`.github/workflows/release.yml` 将 `.sha256` 校验拆为通用步骤，并为手动 `workflow_dispatch` 补齐 7 天预览 Artifact 上传（`kotodeck-win64-preview-<run_number>`），正式 Release 与 `latest.json` 仍严格门禁于 `refs/tags/v*`；新增 `scripts/bump_version.py` 精确同步 Python/Node/Tauri/Rust 6 处版本号（支持 `--check`、`--dry-run` 与 `beta` 预发布号）。
 - **文档与回归验证**：同步更新 `AGENTS.md`、`README.md`、`docs/COLLABORATION.md` 固化本机 `gh` 预览打包与三轨发版命令；扩展 `tests/test_build_versions.py`（4 项全绿），Ruff、268 文件体积、169 架构边界、`compileall` 与 308/308 Python 单测全绿。下一步：触发一次 `workflow_dispatch` 实测 ADR-012 瘦身预览包，验收后升版发 `v0.20.9`。

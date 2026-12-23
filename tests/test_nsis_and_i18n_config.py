@@ -49,13 +49,19 @@ class NsisAndI18nConfigTests(unittest.TestCase):
             "${AndIf} $UpdateMode <> 1",
             'StrCpy $INSTDIR "$0\\${PRODUCTNAME}"',
             "SetOutPath $INSTDIR",
+            'IfFileExists "$INSTDIR\\${MAINBINARYNAME}.exe" kotodeck_clean_internal 0',
+            'IfFileExists "$INSTDIR\\kotodeck-server.exe" kotodeck_clean_internal kotodeck_clean_internal_done',
+            'RMDir /r "$INSTDIR\\_internal"',
             "!macro NSIS_HOOK_POSTINSTALL",
             "!macro NSIS_HOOK_POSTUNINSTALL",
+            "${If} $UpdateMode <> 1",
             "${If} $LANGUAGE = 2052",
             "${ElseIf} $LANGUAGE = 1028",
             "${ElseIf} $LANGUAGE = 1041",
         ):
             self.assertIn(needle, text)
+        # Ensure _internal cleanup appears in both pre-install upgrade and post-uninstall hooks
+        self.assertGreaterEqual(text.count('RMDir /r "$INSTDIR\\_internal"'), 2)
 
 
 if __name__ == "__main__":

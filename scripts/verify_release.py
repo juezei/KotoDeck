@@ -218,6 +218,25 @@ def _assert_user_data_preserved(install_dir: Path, expected: dict[str, str]) -> 
         raise RuntimeError("User saves snapshot was lost or corrupted")
 
 
+def _describe_leftovers(sandbox: Path, names: tuple[str, ...]) -> str:
+    details: list[str] = []
+    for name in names:
+        target = sandbox / name
+        if not target.exists():
+            continue
+        if target.is_dir():
+            files = sorted(str(p.relative_to(sandbox)) for p in target.rglob("*") if p.is_file())
+            if files:
+                sample = ", ".join(files[:5])
+                extra = f" (+{len(files) - 5} more)" if len(files) > 5 else ""
+                details.append(f"{name}/ ({len(files)} files: {sample}{extra})")
+            else:
+                details.append(f"{name}/ (empty dir)")
+        else:
+            details.append(name)
+    return "; ".join(details)
+
+
 def verify_installer_or_upgrade_flow(installer_path=None, previous_path=None, previous_version='', *, simulate=False):
     from core.common import APP_VERSION
     from core.runtime.updater import is_newer
@@ -246,8 +265,18 @@ def verify_installer_or_upgrade_flow(installer_path=None, previous_path=None, pr
             _assert_user_data_preserved(sandbox, expected)
             verify_desktop(sandbox, APP_VERSION, is_port_open, terminate_process_tree)
             subprocess.run([str(sandbox / UNINSTALL), '/S', f'_?={sandbox}'], check=True, timeout=120)
-            wait_until(lambda: not any((sandbox / name).exists() for name in (APP, SERVER, INTERNAL_DIR)),
-                       'Uninstall left desktop or Sidecar binaries', 10)
+            leftover_targets = (APP, SERVER, INTERNAL_DIR)
+            try:
+                wait_until(
+                    lambda: not any((sandbox / name).exists() for name in leftover_targets),
+                    'Uninstall left desktop or Sidecar binaries',
+                    10,
+                )
+            except RuntimeError as exc:
+                leftovers = _describe_leftovers(sandbox, leftover_targets)
+                if leftovers:
+                    raise RuntimeError(f'{exc}: {leftovers}') from exc
+                raise
             _assert_user_data_preserved(sandbox, expected)
             return {'status': 'passed', 'mode': 'real_nsis_installer', 'from': old,
                     'to': APP_VERSION, 'user_data_preserved': True, 'desktop_exit': True}
