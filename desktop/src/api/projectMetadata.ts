@@ -126,7 +126,10 @@ export function describeMountResponse(
     }
   }
   if (res.project?.hook_installed) {
-    const warn = String(result?.bepinex_warning || result?.font_warning || '').trim()
+    const warn = [result?.compat_warning, result?.bepinex_warning, result?.font_warning]
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+      .join('；')
     return warn
       ? { kind: 'info', message: `已挂载非侵入式汉化补丁（${warn}）` }
       : { kind: 'success', message: '已挂载非侵入式汉化补丁' }

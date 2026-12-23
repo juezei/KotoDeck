@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 P0 问题 58：Ren'Py 7 (Python 2) 挂载崩溃与挂载前兼容预检
+- **Python 2/3 双兼容挂载器**：重写 `adapters/renpy/loader_template.rpy`，彻底移除 f-string（改用 `%` 格式化 + URL 编码），兼容 `urllib2`（移除 `method=` 与 `with urlopen`）、`basestring` / `u"..."`、`threading.Thread.daemon`、`io.open`、无 `os.replace` 兜底及旧版无 `gui` 对象保护。
+- **挂载前兼容预检与旧缓存清理**：新增 `adapters/renpy/compat.py`（`inspect_renpy_runtime` 探测 Ren'Py/Python 版本、`validate_renpy_loader_code` 静态 AST 拦截 Py3 专属语法与 API）；`adapters/renpy/adapter.py` 挂载前先过预检（不通过零写入报错），成功后自动清理残留 `00_nexttrans_loader.rpyc` 并透出 `compat_warning` 至 `desktop/src/api/projectMetadata.ts`。
+- **回归验证**：新增 `tests/test_adapter_renpy_compat.py` 与 `desktop/tests/unit/taskReport.test.ts` 用例；`.\scripts\check.ps1`、Vitest 与 `vue-tsc` + `vite build` 全绿。下一步：修复 P0 问题 60（不同游戏错误自动归并）。
+
 ### 2026-12-23 · 根治 P0 问题 52：统一 OCR 日志落盘至 `kotodeck.log` 与失败分因透传
 - **日志命名空间对齐**：将 `core/ocr/{recognition,screen_ocr,live_ocr}.py`、`core/runtime/runtime_translator.py` 与 `server/{routes_ocr,routes_live_ocr}.py` 日志器统一归入 `kotodeck.*` 层级并在 `server/app.py` 预热阶段写入启动记录，彻底解决 `logs/kotodeck.log` 持续 0 字节且 OCR 故障无记录的问题。
 - **失败分因与防静默留白**：`screen_ocr.py` / `routes_ocr.py` 新增 `capture_screen_region_detailed()` 区分主动取消、框选过小与抓屏失败并校验失效 `project_id`；`recognition.py` 支持 `-PreferredLang` 并回传 `lang`/`available_langs`；`screen_ocr.py`、`live_ocr.py` 与 `runtime_translator.py` 严格分开回报 `ocr_empty` / `ocr_failed` / `no_api_key` / `translate_failed` 中文提示；`OverlayApp.vue` 与 `LiveOcrOverlayPanel.vue` 持久展示中文提示条。

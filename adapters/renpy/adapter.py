@@ -6,6 +6,7 @@ import zlib
 
 from adapters.base import EngineAdapter
 from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
+from adapters.renpy.compat import inspect_renpy_runtime, validate_renpy_loader_code
 from adapters.renpy.extractor import SKIP_DIRS, extract_renpy_game
 from adapters.renpy.rpyc_reader import extract_from_rpyc_and_rpa
 from core.common import TOKEN_RE, load_json, save_json, unique_source_texts, validate
@@ -201,11 +202,7 @@ class RenPyAdapter(EngineAdapter):
                 if ks and vs and 2 <= len(ks) <= 80 and "[" not in ks and "{" not in ks and ks not in merged:
                     merged[ks] = vs
 
-        dict_path = os.path.join(gdir, DICT_NAME)
-        packed = zlib.compress(json.dumps(merged, ensure_ascii=False).encode("utf-8"))
-        with open(dict_path + ".tmp", "wb") as f:
-            f.write(packed)
-        os.replace(dict_path + ".tmp", dict_path)
+        rt_info = inspect_renpy_runtime(game_dir)
         tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.rpy")
         live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
         with open(tpl_path, "r", encoding="utf-8") as tf:
@@ -217,9 +214,29 @@ class RenPyAdapter(EngineAdapter):
                 .replace("__LIVE_URL__", live_url)
                 .replace("__PROJECT_ID__", proj.id)
                 .replace("__RUNTIME_TOKEN__", rt_token))
+
+        compat_issues = validate_renpy_loader_code(
+            code,
+            target_python_major=rt_info["python_major"] or 2,
+        )
+        if compat_issues:
+            raise RuntimeError("Ren'Py 挂载兼容预检未通过：" + "；".join(compat_issues[:3]))
+
+        dict_path = os.path.join(gdir, DICT_NAME)
+        packed = zlib.compress(json.dumps(merged, ensure_ascii=False).encode("utf-8"))
+        with open(dict_path + ".tmp", "wb") as f:
+            f.write(packed)
+        os.replace(dict_path + ".tmp", dict_path)
+
         loader_path = os.path.join(gdir, LOADER_NAME)
         with open(loader_path, "w", encoding="utf-8") as f:
             f.write(code)
+        stale_rpyc = loader_path + "c"
+        if os.path.exists(stale_rpyc):
+            try:
+                os.remove(stale_rpyc)
+            except OSError:
+                pass
 
         font_warning = ""
         if auto_font:
@@ -236,7 +253,18 @@ class RenPyAdapter(EngineAdapter):
             if not any(os.path.isfile(fp) for fp in cjk_cands):
                 font_warning = "当前系统未检测到常用中文字体，游戏内中文可能显示为方框（□□），建议安装思源黑体或微软雅黑"
         proj.save_meta(hook_installed=True, auto_font=auto_font)
-        out = {"loader": loader_path, "dict": dict_path, "entries": len(merged), "bytes": len(packed), "auto_font": auto_font}
+        out = {
+            "loader": loader_path,
+            "dict": dict_path,
+            "entries": len(merged),
+            "bytes": len(packed),
+            "auto_font": auto_font,
+            "renpy_version": rt_info["renpy_version"],
+            "python_major": rt_info["python_major"],
+            "compat_checked": True,
+        }
+        if rt_info["warnings"]:
+            out["compat_warning"] = "；".join(rt_info["warnings"])
         if font_warning:
             out["font_warning"] = font_warning
         return out

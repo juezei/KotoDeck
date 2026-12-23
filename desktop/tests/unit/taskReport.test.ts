@@ -242,6 +242,17 @@ test('不支持挂载的引擎（wolf/godot/rpgmaker_rgss/generic）禁用挂载
   expect(mountBtn).toBeTruthy()
   expect(mountBtn!.attributes('disabled')).toBeDefined()
   wPipe.unmount()
+
+  const compatFb = describeMountResponse(
+    {
+      result: { compat_warning: '检测到极早期 Ren\'Py 6.18，部分钩子接口可能受限' },
+      project: { id: 'p_rp6', name: 'OldVN', engine: 'renpy', game_dir: 'D:/R6', hook_installed: true },
+    },
+    false,
+    'renpy'
+  )
+  expect(compatFb.kind).toBe('info')
+  expect(compatFb.message).toContain('Ren\'Py 6.18')
 })
 
 

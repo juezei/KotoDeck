@@ -1,0 +1,198 @@
+"""Ren'Py 适配器版本探测、Python 2/3 双兼容 loader 与挂载前预检测试（回归问题 58）。"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+import core.common as common_mod
+import core.project as project_mod
+from adapters.renpy.adapter import DICT_NAME, LOADER_NAME, RenPyAdapter
+from adapters.renpy.compat import (
+    extract_renpy_python_blocks,
+    inspect_renpy_runtime,
+    validate_renpy_loader_code,
+)
+
+
+class TestRenPyCompatAndPrecheck(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp(prefix="kt_renpy_compat_")
+        self._orig = (common_mod.PROJECTS_DIR, project_mod.PROJECTS_DIR)
+        common_mod.PROJECTS_DIR = self._tmp
+        project_mod.PROJECTS_DIR = self._tmp
+
+    def tearDown(self):
+        common_mod.PROJECTS_DIR, project_mod.PROJECTS_DIR = self._orig
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def _make_game(self, name: str) -> str:
+        root = os.path.join(self._tmp, name)
+        os.makedirs(os.path.join(root, "game"), exist_ok=True)
+        os.makedirs(os.path.join(root, "renpy"), exist_ok=True)
+        return root
+
+    def test_inspect_renpy_runtime_detects_py2_py3_and_legacy_warning(self):
+        # 1. Ren'Py 7 (Python 2.7，如 Butterfly Soup)
+        g7 = self._make_game("butterfly_rp7")
+        with open(os.path.join(g7, "renpy", "vc_version.py"), "w", encoding="utf-8") as f:
+            f.write("version = '7.3.5.606'\n")
+        os.makedirs(os.path.join(g7, "lib", "windows-i686"), exist_ok=True)
+        with open(os.path.join(g7, "lib", "windows-i686", "python27.dll"), "wb") as f:
+            f.write(b"MZ")
+        info7 = inspect_renpy_runtime(g7)
+        self.assertEqual(info7["renpy_major"], 7)
+        self.assertEqual(info7["renpy_version"], "7.3.5")
+        self.assertEqual(info7["python_major"], 2)
+        self.assertTrue(info7["is_legacy_py2"])
+        self.assertEqual(info7["warnings"], [])
+
+        # 2. Ren'Py 8 (Python 3)
+        g8 = self._make_game("modern_rp8")
+        with open(os.path.join(g8, "renpy", "__init__.py"), "w", encoding="utf-8") as f:
+            f.write("version_tuple = VersionTuple(8, 2, 1, 24030407)\n")
+        os.makedirs(os.path.join(g8, "lib", "py3-windows-x86_64"), exist_ok=True)
+        info8 = inspect_renpy_runtime(g8)
+        self.assertEqual(info8["renpy_major"], 8)
+        self.assertEqual(info8["python_major"], 3)
+        self.assertFalse(info8["is_legacy_py2"])
+
+        # 3. 仅凭 game/cache/bytecode.rpyb 也能识别 Python 2
+        g_cache = self._make_game("cache_only_rp7")
+        os.makedirs(os.path.join(g_cache, "game", "cache"), exist_ok=True)
+        with open(os.path.join(g_cache, "game", "cache", "bytecode.rpyb"), "wb") as f:
+            f.write(b"RPYB")
+        info_c = inspect_renpy_runtime(g_cache)
+        self.assertEqual(info_c["python_major"], 2)
+        self.assertTrue(info_c["is_legacy_py2"])
+
+        # 4. 极早期 Ren'Py 6.18 输出兼容提醒
+        g6 = self._make_game("ancient_rp6")
+        with open(os.path.join(g6, "renpy", "vc_version.py"), "w", encoding="utf-8") as f:
+            f.write("version = '6.18.3.761'\n")
+        info6 = inspect_renpy_runtime(g6)
+        self.assertEqual(info6["renpy_major"], 6)
+        self.assertEqual(info6["python_major"], 2)
+        self.assertTrue(info6["warnings"])
+
+    def test_validate_renpy_loader_blocks_py3_only_constructs(self):
+        bad_code = (
+            "init -999 python:\n"
+            "    import urllib.request\n"
+            "    import os, threading\n"
+            "    x = f'hello {1}'\n"
+            "    t = threading.Thread(target=lambda: None, daemon=True)\n"
+            "    req = urllib.request.Request('http://x', method='POST')\n"
+            "    os.replace('a', 'b')\n"
+            "    f = open('x', 'w', encoding='utf-8')\n"
+            "    ok = isinstance(x, str)\n"
+        )
+        issues = validate_renpy_loader_code(bad_code, target_python_major=2)
+        joined = "\n".join(issues)
+        self.assertIn("f-string", joined)
+        self.assertIn("urllib.request", joined)
+        self.assertIn("daemon", joined)
+        self.assertIn("method", joined)
+        self.assertIn("os.replace", joined)
+        self.assertIn("open(", joined)
+        self.assertIn("isinstance", joined)
+
+    def test_install_hook_passes_py2_precheck_cleans_stale_rpyc_and_executes(self):
+        g7 = self._make_game("butterfly_mount")
+        with open(os.path.join(g7, "renpy", "vc_version.py"), "w", encoding="utf-8") as f:
+            f.write("version = '7.3.5.606'\n")
+        stale_rpyc = os.path.join(g7, "game", LOADER_NAME + "c")
+        with open(stale_rpyc, "wb") as f:
+            f.write(b"STALE_BROKEN_RPYC")
+
+        proj = project_mod.Project("butterfly_proj")
+        proj.save_cache({
+            "Hello, world!": "你好，世界！",
+            "Welcome, [mc]!": "欢迎你，[mc]！",
+            "Diya": "迪亚",
+        })
+        res = RenPyAdapter().install_hook(proj, g7, capture_missed=True, auto_font=True)
+        self.assertTrue(res["compat_checked"])
+        self.assertEqual(res["renpy_version"], "7.3.5")
+        self.assertEqual(res["python_major"], 2)
+        self.assertFalse(os.path.exists(stale_rpyc))
+
+        with open(res["loader"], "r", encoding="utf-8") as f:
+            code = f.read()
+        self.assertEqual(validate_renpy_loader_code(code, target_python_major=2), [])
+
+        # 在隔离命名空间内实际执行生成的两个 init python 块（模拟无 gui 对象的旧版 Ren'Py）
+        dict_path = os.path.join(g7, "game", DICT_NAME)
+        orig_calls = []
+
+        def orig_say(s):
+            orig_calls.append(s)
+            return s
+
+        fake_config = types.SimpleNamespace(
+            basedir=g7,
+            say_menu_text_filter=orig_say,
+            replace_text=None,
+            underlay=[],
+        )
+        fake_style = types.SimpleNamespace(default=types.SimpleNamespace(font=None))
+        notified = []
+        fake_renpy = types.SimpleNamespace(
+            loader=types.SimpleNamespace(load=lambda fn: open(dict_path, "rb")),
+            Keymap=lambda **kw: kw,
+            notify=lambda msg: notified.append(msg),
+            restart_interaction=lambda: None,
+            invoke_in_main_thread=lambda fn: fn(),
+        )
+        env = {"renpy": fake_renpy, "config": fake_config, "style": fake_style}
+        for _ln, block_src in extract_renpy_python_blocks(code):
+            exec(compile(block_src, LOADER_NAME, "exec"), env, env)
+
+        self.assertEqual(fake_config.say_menu_text_filter("Hello, world!"), "你好，世界！")
+        self.assertEqual(orig_calls, ["Hello, world!"])
+        self.assertEqual(fake_config.replace_text("Welcome, Diya!"), "欢迎你，迪亚！")
+        # F8 切换原文后直接回原文，再切回中文
+        env["_nt_toggle_lang"]()
+        self.assertEqual(fake_config.say_menu_text_filter("Hello, world!"), "Hello, world!")
+        env["_nt_toggle_lang"]()
+        self.assertEqual(fake_config.say_menu_text_filter("Hello, world!"), "你好，世界！")
+        self.assertEqual(len(notified), 2)
+
+        # 未命中文本记入 missed 并可原子落盘（模拟 Python 2 无 os.replace）
+        fake_config.say_menu_text_filter("Unseen English line")
+        with patch.object(env["os"], "replace", None, create=True):
+            env["_nt_save_missed"]()
+        missed_file = os.path.join(g7, "nexttrans_missed.json")
+        self.assertTrue(os.path.isfile(missed_file))
+        with open(missed_file, "r", encoding="utf-8") as f:
+            self.assertIn("Unseen English line", json.load(f))
+
+        # 卸载零残留
+        un = RenPyAdapter().uninstall_hook(proj, g7)
+        self.assertIn(LOADER_NAME, un["removed"])
+        self.assertIn(DICT_NAME, un["removed"])
+        self.assertFalse(os.path.exists(res["loader"]))
+        self.assertFalse(os.path.exists(res["dict"]))
+
+    def test_install_hook_aborts_cleanly_if_precheck_fails(self):
+        g7 = self._make_game("broken_tpl_rp7")
+        with open(os.path.join(g7, "renpy", "vc_version.py"), "w", encoding="utf-8") as f:
+            f.write("version = '7.4.11.2266'\n")
+        proj = project_mod.Project("broken_tpl_proj")
+        proj.save_cache({"Hello": "你好"})
+
+        with patch("adapters.renpy.adapter.validate_renpy_loader_code", return_value=["第 10 行使用了 f-string"]):
+            with self.assertRaisesRegex(RuntimeError, "兼容预检未通过"):
+                RenPyAdapter().install_hook(proj, g7)
+
+        # 预检失败绝不写入 loader 或 dict，游戏目录零污染
+        self.assertFalse(os.path.exists(os.path.join(g7, "game", LOADER_NAME)))
+        self.assertFalse(os.path.exists(os.path.join(g7, "game", DICT_NAME)))
+
+
+if __name__ == "__main__":
+    unittest.main()

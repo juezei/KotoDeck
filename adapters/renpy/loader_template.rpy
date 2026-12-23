@@ -1,13 +1,35 @@
-# NextTrans 独立非侵入式 Ren'Py 挂载器（删掉本文件与 nexttrans_dict.zlib 即可彻底还原）
+# NextTrans 独立非侵入式 Ren'Py 挂载器（兼容 Ren'Py 6.99/7 Python 2.7 与 Ren'Py 8 Python 3；删掉本文件与 nexttrans_dict.zlib 即可彻底还原）
 init -999 python:
     import atexit
+    import io
     import json
     import os
     import re
     import threading
     import time
-    import urllib.request
     import zlib
+
+    try:
+        import urllib.request as _nt_urlreq
+    except ImportError:
+        try:
+            import urllib2 as _nt_urlreq
+        except ImportError:
+            _nt_urlreq = None
+
+    try:
+        from urllib.parse import quote as _nt_url_quote
+    except ImportError:
+        try:
+            from urllib import quote as _nt_url_quote
+        except ImportError:
+            def _nt_url_quote(s, safe=""):
+                return s
+
+    try:
+        _NT_STR_TYPES = (basestring,)
+    except NameError:
+        _NT_STR_TYPES = (str,)
 
     _NT_CAPTURE = __CAPTURE_MISSED__
     _NT_LIVE_URL = "__LIVE_URL__"
@@ -25,23 +47,70 @@ init -999 python:
     _NT_TRACE_PENDING = []
     _NT_OVERRIDE_SINCE = 0.0
     _NT_LAST_POLL_UPDATES = 0.0
-    _NT_ALPHA = re.compile(r"[A-Za-z]{2,}")
-    _NT_CJK = re.compile(r"[\u3400-\u9fff]")
-    _NT_VAR_RE = re.compile(r"\[[^\[\]]+\]")
+    _NT_ALPHA = re.compile(u"[A-Za-z]{2,}")
+    _NT_CJK = re.compile(u"[\u3400-\u9fff]")
+    _NT_VAR_RE = re.compile(u"\\[[^\\[\\]]+\\]")
     _NT_NORM = {
-        "\u2018": "'", "\u2019": "'", "`": "'", "\u00b4": "'",
-        "\u201c": '"', "\u201d": '"', "\u2014": "--", "\u2013": "-", "\u2026": "...",
-        "\u3000": " ", "\xa0": " ",
+        u"\u2018": u"'", u"\u2019": u"'", u"`": u"'", u"\u00b4": u"'",
+        u"\u201c": u'"', u"\u201d": u'"', u"\u2014": u"--", u"\u2013": u"-", u"\u2026": u"...",
+        u"\u3000": u" ", u"\xa0": u" ",
     }
 
+    def _nt_to_text(s):
+        if isinstance(s, _NT_STR_TYPES):
+            if isinstance(s, bytes):
+                try:
+                    return s.decode("utf-8")
+                except Exception:
+                    return s.decode("utf-8", "replace")
+            return s
+        return u""
+
+    def _nt_json_bytes(obj):
+        raw = json.dumps(obj, ensure_ascii=False)
+        if not isinstance(raw, bytes):
+            return raw.encode("utf-8")
+        return raw
+
+    def _nt_http_read(url, data=None, headers=None, timeout=3):
+        if _nt_urlreq is None:
+            return b""
+        req = _nt_urlreq.Request(url, data=data, headers=headers or {})
+        resp = _nt_urlreq.urlopen(req, timeout=timeout)
+        try:
+            return resp.read()
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+    def _nt_spawn(fn):
+        t = threading.Thread(target=fn)
+        t.daemon = True
+        t.start()
+
+    def _nt_atomic_replace(src_p, dst_p):
+        repl = getattr(os, "replace", None)
+        if repl is not None:
+            repl(src_p, dst_p)
+            return
+        if os.path.exists(dst_p):
+            try:
+                os.remove(dst_p)
+            except Exception:
+                pass
+        os.rename(src_p, dst_p)
+
     def _nt_norm(s):
+        s = _nt_to_text(s)
         for a, b in _NT_NORM.items():
             if a in s:
                 s = s.replace(a, b)
         return s
 
     def _nt_register_tpl(nk, nv):
-        if "[" not in nk or "\n" in nk or len(nk) > 120:
+        if u"[" not in nk or u"\n" in nk or len(nk) > 120:
             return
         vars_k = _NT_VAR_RE.findall(nk)
         if not (1 <= len(vars_k) <= 2):
@@ -52,21 +121,29 @@ init -999 python:
         if len(parts[0]) < 3:
             return
         try:
-            pat = "^" + "(.+?)".join(re.escape(p) for p in parts) + "$"
+            pat = u"^" + u"(.+?)".join(re.escape(p) for p in parts) + u"$"
             rx = re.compile(pat)
             _NT_TPL_BY_PREF.setdefault(parts[0][:3], []).append((rx, vars_k, nv))
         except Exception:
             pass
 
     try:
-        with renpy.loader.load("nexttrans_dict.zlib") as _f:
-            _raw = json.loads(zlib.decompress(_f.read()).decode("utf-8"))
+        _f = renpy.loader.load("nexttrans_dict.zlib")
+        try:
+            _blob = _f.read()
+        finally:
+            try:
+                _f.close()
+            except Exception:
+                pass
+        _raw = json.loads(zlib.decompress(_blob).decode("utf-8"))
         for _k, _v in _raw.items():
-            if isinstance(_k, str) and isinstance(_v, str) and _v:
+            if isinstance(_k, _NT_STR_TYPES) and isinstance(_v, _NT_STR_TYPES) and _v:
                 _nk = _nt_norm(_k)
-                _NT_TRANS[_nk] = _v
-                if "[" in _nk:
-                    _nt_register_tpl(_nk, _v)
+                _nv = _nt_to_text(_v)
+                _NT_TRANS[_nk] = _nv
+                if u"[" in _nk:
+                    _nt_register_tpl(_nk, _nv)
         del _raw
     except Exception:
         pass
@@ -105,8 +182,8 @@ init -999 python:
         hit = _nt_lookup_single(nt, allow_tpl=allow_tpl)
         if hit is not None:
             return hit
-        if "\n" in nt:
-            parts = nt.split("\n")
+        if u"\n" in nt:
+            parts = nt.split(u"\n")
             out, changed = [], False
             for p in parts:
                 h = _nt_lookup_single(p, allow_tpl=allow_tpl)
@@ -116,13 +193,14 @@ init -999 python:
                 else:
                     out.append(p)
             if changed:
-                return "\n".join(out)
+                return u"\n".join(out)
         return None
+
     def _nt_live_worker():
         global _NT_LIVE_BACKOFF_UNTIL, _NT_OVERRIDE_SINCE, _NT_LAST_POLL_UPDATES
         while True:
             time.sleep(0.35)
-            if not _NT_LIVE_URL or not _NT_PROJECT_ID:
+            if not _NT_LIVE_URL or not _NT_PROJECT_ID or _nt_urlreq is None:
                 return
             if time.time() < _NT_LIVE_BACKOFF_UNTIL:
                 continue
@@ -135,10 +213,8 @@ init -999 python:
                     _NT_TRACE_PENDING[:] = []
             if trace_batch:
                 try:
-                    tp = json.dumps({"project_id": _NT_PROJECT_ID, "items": trace_batch}, ensure_ascii=False).encode("utf-8")
-                    treq = urllib.request.Request(base_url + "/api/runtime/trace", data=tp, headers={"Content-Type": "application/json"}, method="POST")
-                    with urllib.request.urlopen(treq, timeout=3):
-                        pass
+                    tp = _nt_json_bytes({"project_id": _NT_PROJECT_ID, "items": trace_batch})
+                    _nt_http_read(base_url + "/api/runtime/trace", data=tp, headers={"Content-Type": "application/json"}, timeout=3)
                 except Exception:
                     pass
             # 2) 每 2 秒拉取用户在「边玩边改」中热修的译文并立刻刷新当前对话
@@ -146,15 +222,19 @@ init -999 python:
             if now - _NT_LAST_POLL_UPDATES >= 2.0:
                 _NT_LAST_POLL_UPDATES = now
                 try:
-                    u_url = f"{base_url}/api/runtime/updates?project_id={_NT_PROJECT_ID}&since={_NT_OVERRIDE_SINCE}"
-                    with urllib.request.urlopen(u_url, timeout=3) as uresp:
-                        udata = json.loads(uresp.read().decode("utf-8"))
+                    _pid_raw = _NT_PROJECT_ID.encode("utf-8") if not isinstance(_NT_PROJECT_ID, bytes) else _NT_PROJECT_ID
+                    u_url = "%s/api/runtime/updates?project_id=%s&since=%s" % (
+                        base_url,
+                        _nt_url_quote(_pid_raw, safe=""),
+                        _NT_OVERRIDE_SINCE,
+                    )
+                    udata = json.loads(_nt_http_read(u_url, timeout=3).decode("utf-8"))
                     ups = udata.get("updates") or []
                     if ups:
                         for _it in ups:
                             _k, _v = _it.get("src"), _it.get("dst")
-                            if isinstance(_k, str) and isinstance(_v, str) and _v:
-                                _NT_TRANS[_nt_norm(_k)] = _v
+                            if isinstance(_k, _NT_STR_TYPES) and isinstance(_v, _NT_STR_TYPES) and _v:
+                                _NT_TRANS[_nt_norm(_k)] = _nt_to_text(_v)
                         _NT_OVERRIDE_SINCE = float(udata.get("latest_ts") or now)
                         try:
                             if hasattr(renpy, "invoke_in_main_thread"):
@@ -169,21 +249,20 @@ init -999 python:
                 batch = _NT_LIVE_PENDING[:8]
                 del _NT_LIVE_PENDING[:8]
             try:
-                payload = json.dumps({"project_id": _NT_PROJECT_ID, "texts": batch}, ensure_ascii=False).encode("utf-8")
-                req = urllib.request.Request(
+                payload = _nt_json_bytes({"project_id": _NT_PROJECT_ID, "texts": batch})
+                raw_resp = _nt_http_read(
                     base_url + "/api/runtime/translate",
                     data=payload,
                     headers={"Content-Type": "application/json"},
-                    method="POST",
+                    timeout=12,
                 )
-                with urllib.request.urlopen(req, timeout=12) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
+                data = json.loads(raw_resp.decode("utf-8"))
                 trans = data.get("translations") or {}
                 if trans:
                     updated_any = False
                     for _k, _v in trans.items():
-                        if isinstance(_k, str) and isinstance(_v, str) and _v:
-                            _NT_TRANS[_nt_norm(_k)] = _v
+                        if isinstance(_k, _NT_STR_TYPES) and isinstance(_v, _NT_STR_TYPES) and _v:
+                            _NT_TRANS[_nt_norm(_k)] = _nt_to_text(_v)
                             with _NT_MISSED_LOCK:
                                 _NT_MISSED.pop(_k, None)
                             updated_any = True
@@ -196,10 +275,9 @@ init -999 python:
             except Exception:
                 _NT_LIVE_BACKOFF_UNTIL = time.time() + 15.0
 
-    if _NT_LIVE_URL and _NT_PROJECT_ID:
+    if _NT_LIVE_URL and _NT_PROJECT_ID and _nt_urlreq is not None:
         try:
-            _nt_t = threading.Thread(target=_nt_live_worker, daemon=True)
-            _nt_t.start()
+            _nt_spawn(_nt_live_worker)
         except Exception:
             pass
 
@@ -215,13 +293,16 @@ init -999 python:
             out_p = os.path.join(config.basedir, "nexttrans_missed.json")
             old = {}
             if os.path.exists(out_p):
-                with open(out_p, "r", encoding="utf-8") as f:
-                    old = json.load(f)
+                with io.open(out_p, "rb") as f:
+                    old = json.loads(f.read().decode("utf-8"))
             old.update(snapshot)
             tmp_p = out_p + ".tmp"
-            with open(tmp_p, "w", encoding="utf-8") as f:
-                json.dump(old, f, ensure_ascii=False, indent=2)
-            os.replace(tmp_p, out_p)
+            raw_json = json.dumps(old, ensure_ascii=False, indent=2)
+            if not isinstance(raw_json, bytes):
+                raw_json = raw_json.encode("utf-8")
+            with io.open(tmp_p, "wb") as f:
+                f.write(raw_json)
+            _nt_atomic_replace(tmp_p, out_p)
         except Exception:
             pass
 
@@ -229,29 +310,30 @@ init -999 python:
         global _NT_MISSED_DIRTY
         if not _NT_CAPTURE:
             return
-        if _NT_CJK.search(text) or not _NT_ALPHA.search(text):
+        t = _nt_to_text(text)
+        if _NT_CJK.search(t) or not _NT_ALPHA.search(t):
             return
-        if len(text) > 400 or "/" in text or text.startswith("renpy."):
+        if len(t) > 400 or u"/" in t or t.startswith(u"renpy."):
             return
         need_flush = False
         with _NT_MISSED_LOCK:
             if len(_NT_MISSED) >= 2000:
                 return
-            if text not in _NT_MISSED:
-                _NT_MISSED[text] = ""
+            if t not in _NT_MISSED:
+                _NT_MISSED[t] = u""
                 _NT_MISSED_DIRTY += 1
                 if _NT_MISSED_DIRTY >= 20 or (time.time() - _NT_LAST_FLUSH) >= 30.0:
                     need_flush = True
         if need_flush:
             try:
-                threading.Thread(target=_nt_save_missed, daemon=True).start()
+                _nt_spawn(_nt_save_missed)
             except Exception:
                 pass
         if _NT_LIVE_URL and _NT_PROJECT_ID and time.time() >= _NT_LIVE_BACKOFF_UNTIL:
             with _NT_LIVE_LOCK:
-                if text not in _NT_LIVE_ASKED and len(_NT_LIVE_PENDING) < 100:
-                    _NT_LIVE_ASKED.add(text)
-                    _NT_LIVE_PENDING.append(text)
+                if t not in _NT_LIVE_ASKED and len(_NT_LIVE_PENDING) < 100:
+                    _NT_LIVE_ASKED.add(t)
+                    _NT_LIVE_PENDING.append(t)
 
     if _NT_CAPTURE:
         atexit.register(_nt_save_missed)
@@ -264,7 +346,11 @@ init -999 python:
         global _NT_ENABLED
         _NT_ENABLED = not _NT_ENABLED
         try:
-            renpy.notify("NextTrans: 已恢复中文显示（F8 切换原文）" if _NT_ENABLED else "NextTrans: 已切换为原文（再按 F8 恢复中文）")
+            renpy.notify(
+                u"NextTrans: 已恢复中文显示（F8 切换原文）"
+                if _NT_ENABLED
+                else u"NextTrans: 已切换为原文（再按 F8 恢复中文）"
+            )
             renpy.restart_interaction()
         except Exception:
             pass
@@ -276,14 +362,14 @@ init -999 python:
                 text = _NT_ORIG_SAY_FILTER(text)
             except Exception:
                 pass
-        if not _NT_ENABLED or not text or not isinstance(text, str):
+        if not _NT_ENABLED or not text or not isinstance(text, _NT_STR_TYPES):
             return text
         hit = _nt_lookup(text)
         if hit is not None:
             if _NT_LIVE_URL and _NT_PROJECT_ID and len(text) <= 400:
                 with _NT_LIVE_LOCK:
                     if len(_NT_TRACE_PENDING) < 40:
-                        _NT_TRACE_PENDING.append({"src": text, "dst": hit})
+                        _NT_TRACE_PENDING.append({"src": _nt_to_text(text), "dst": hit})
             return hit
         _nt_record_miss(text)
         return text
@@ -295,7 +381,7 @@ init -999 python:
                 text = _NT_ORIG_REPLACE_TEXT(text)
             except Exception:
                 pass
-        if not _NT_ENABLED or not text or not isinstance(text, str):
+        if not _NT_ENABLED or not text or not isinstance(text, _NT_STR_TYPES):
             return text
         hit = _nt_lookup(text, allow_tpl=True)
         if hit is not None:
@@ -304,10 +390,10 @@ init -999 python:
         return text
 
 init 999 python:
-    if config.say_menu_text_filter is not _nt_before_interp:
+    if hasattr(config, "say_menu_text_filter") and config.say_menu_text_filter is not _nt_before_interp:
         _NT_ORIG_SAY_FILTER = config.say_menu_text_filter
         config.say_menu_text_filter = _nt_before_interp
-    if config.replace_text is not _nt_after_interp:
+    if hasattr(config, "replace_text") and config.replace_text is not _nt_after_interp:
         _NT_ORIG_REPLACE_TEXT = config.replace_text
         config.replace_text = _nt_after_interp
     try:
@@ -329,9 +415,12 @@ init 999 python:
                     _nt_font = _fp.replace("\\", "/")
                     break
             if _nt_font:
-                style.default.font = _nt_font
-                for _gattr in ("text_font", "name_text_font", "interface_text_font"):
-                    if hasattr(gui, _gattr):
-                        setattr(gui, _gattr, _nt_font)
+                if hasattr(style, "default"):
+                    style.default.font = _nt_font
+                _nt_gui = globals().get("gui")
+                if _nt_gui is not None:
+                    for _gattr in ("text_font", "name_text_font", "interface_text_font"):
+                        if hasattr(_nt_gui, _gattr):
+                            setattr(_nt_gui, _gattr, _nt_font)
         except Exception:
             pass
