@@ -215,7 +215,7 @@ def win_ocr_bytes(img_bytes, preferred_lang="auto"):
         return res
 
 
-def vision_ocr_translate(img_bytes, cfg, glossary_hint=""):
+def vision_ocr_translate(img_bytes, cfg, glossary_hint="", *, timeout=None, retries=2):
     """调用多模态大模型（OpenAI / Claude / Gemini / Ollama）直接识图并翻译为自然中文。"""
     b64 = base64.b64encode(img_bytes).decode("ascii")
     prompt = (
@@ -225,7 +225,8 @@ def vision_ocr_translate(img_bytes, cfg, glossary_hint=""):
     proto = (cfg.get("protocol") or "openai").lower()
     ad = get_llm_adapter(cfg)
     headers = ad._headers()
-    timeout = min(int(cfg.get("timeout") or 60), 90)
+    req_timeout = int(timeout) if timeout is not None else min(int(cfg.get("timeout") or 60), 90)
+    req_retries = max(0, int(retries))
 
     if proto == "anthropic":
         body = {
@@ -239,7 +240,7 @@ def vision_ocr_translate(img_bytes, cfg, glossary_hint=""):
                 ],
             }],
         }
-        data = _http_json(f"{ad.api_base}/messages", method="POST", body=body, headers=headers, timeout=timeout, retries=2)
+        data = _http_json(f"{ad.api_base}/messages", method="POST", body=body, headers=headers, timeout=req_timeout, retries=req_retries)
         raw = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
     elif proto == "gemini":
         url = f"{ad.api_base}/models/{ad.model}:generateContent?key={ad.api_key}"
@@ -253,7 +254,7 @@ def vision_ocr_translate(img_bytes, cfg, glossary_hint=""):
             }],
             "generationConfig": {"temperature": 0.2},
         }
-        data = _http_json(url, method="POST", body=body, headers=headers, timeout=timeout, retries=2)
+        data = _http_json(url, method="POST", body=body, headers=headers, timeout=req_timeout, retries=req_retries)
         raw = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"])
     else:
         body = {
@@ -267,7 +268,7 @@ def vision_ocr_translate(img_bytes, cfg, glossary_hint=""):
                 ],
             }],
         }
-        data = _http_json(f"{ad.api_base}/chat/completions", method="POST", body=body, headers=headers, timeout=timeout, retries=2)
+        data = _http_json(f"{ad.api_base}/chat/completions", method="POST", body=body, headers=headers, timeout=req_timeout, retries=req_retries)
         raw = data["choices"][0]["message"]["content"]
 
     m = re.search(r"\{[\s\S]*\}", raw or "")

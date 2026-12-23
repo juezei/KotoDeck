@@ -269,10 +269,22 @@ class RenPyAdapter(EngineAdapter):
             out["font_warning"] = font_warning
         return out
     def uninstall_hook(self, proj, game_dir: str) -> dict:
-        _, gdir = resolve_renpy_game_dir(game_dir)
+        root, gdir = resolve_renpy_game_dir(game_dir)
         removed = []
-        for fn in (LOADER_NAME, LOADER_NAME + "c", DICT_NAME):
-            p = os.path.join(gdir, fn)
+        targets = [
+            (gdir, LOADER_NAME),
+            (gdir, LOADER_NAME + "c"),
+            (gdir, DICT_NAME),
+            (root, "nexttrans_missed.json"),
+            (root, "nexttrans_missed.json.tmp"),
+        ]
+        if os.path.normcase(os.path.abspath(gdir)) != os.path.normcase(os.path.abspath(root)):
+            targets.extend([
+                (gdir, "nexttrans_missed.json"),
+                (gdir, "nexttrans_missed.json.tmp"),
+            ])
+        for base, fn in targets:
+            p = os.path.join(base, fn)
             if os.path.exists(p):
                 os.remove(p)
                 removed.append(fn)

@@ -67,8 +67,9 @@ def handle_project_live_ocr_post(handler, proj: Project, action: str, body: dict
                 activate=bool(body.get("activate", True)),
             )
             handler._send_json(200, {"ok": True, **res})
-        except ValueError as e:
-            handler._send_json(400, {"error": str(e)})
+        except (ValueError, RuntimeError) as e:
+            _LOG.warning("live OCR region action=%s failed: project_id=%s err=%s", act, proj.id, e)
+            handler._send_json(400, {"ok": False, "error": str(e)})
         return True
 
     if action == "ocr-tick":

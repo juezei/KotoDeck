@@ -78,16 +78,16 @@ def is_native_bridge_configured() -> bool:
     return port > 0 and bool(token)
 
 
-def _request_json(
+def _request_json_with_error(
     method: str,
     path: str,
     payload: dict[str, Any] | None = None,
     *,
     timeout: float = 30.0,
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any] | None, str]:
     port, token = _get_bridge_config()
     if port <= 0 or not token:
-        return None
+        return None, "unconfigured"
     body_bytes = None
     headers = {"X-Koto-Native-Token": token}
     if payload is not None:
@@ -103,18 +103,31 @@ def _request_json(
         raw = resp.read()
         if resp.status != 200:
             _LOG.warning("Native bridge %s %s returned HTTP %d", method, path, resp.status)
-            return None
+            return None, f"HTTP {resp.status}"
         data = json.loads(raw.decode("utf-8"))
-        return data if isinstance(data, dict) else None
+        if isinstance(data, dict):
+            return data, ""
+        return None, "invalid_response"
     except Exception as exc:
         _LOG.warning("Native bridge %s %s failed: %s", method, path, exc)
-        return None
+        return None, str(exc) or exc.__class__.__name__
     finally:
         if conn is not None:
             try:
                 conn.close()
             except Exception:
                 pass
+
+
+def _request_json(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    timeout: float = 30.0,
+) -> dict[str, Any] | None:
+    data, _ = _request_json_with_error(method, path, payload, timeout=timeout)
+    return data
 
 
 def ping_native_bridge(timeout: float = 1.5) -> dict[str, Any] | None:
@@ -201,12 +214,23 @@ def native_capture_screen_box(x1: int, y1: int, x2: int, y2: int) -> bytes | Non
 
 
 def native_pick_screen_region() -> dict[str, Any] | None:
-    """通过 Rust Win32 原生框选遮罩截取屏幕区域；不可用时返回 None。"""
+    """通过 Rust Win32 原生框选遮罩截取屏幕区域；未配置桥接时返回 None，已配置但超时/异常时返回结构化错误。"""
     if not is_native_bridge_configured():
         return None
-    data = _request_json("POST", "/native/screen/pick", {}, timeout=300.0)
+    data, err = _request_json_with_error("POST", "/native/screen/pick", {}, timeout=300.0)
     if data is None:
-        return None
+        is_timeout = "timed out" in err.lower() or "timeout" in err.lower()
+        reason = (
+            "原生框选截屏等待超时（超过 5 分钟未完成框选或遮罩被系统阻断），请重试"
+            if is_timeout
+            else f"原生框选截屏调用失败（{err}），请重试或重启 KotoDeck"
+        )
+        return {
+            "status": "error",
+            "image_bytes": None,
+            "box": None,
+            "reason": reason,
+        }
     status = str(data.get("status") or "error")
     box = data.get("box")
     img_bytes = None

@@ -207,6 +207,7 @@ test('OverlayApp 在框选区域过小或取消时保留中文提示条，避免
   await new Promise((r) => setTimeout(r, 140))
   await flushPromises()
   expect(w.text()).toContain('框选区域过小')
+  expect(w.text()).not.toContain('识别与译文将显示在这里')
   w.unmount()
 })
 

@@ -183,6 +183,32 @@ class NativeOcrBridgeTests(unittest.TestCase):
         self.assertIsNone(nb.ping_native_bridge())
         self.assertIsNone(nb.native_ocr_bytes(_make_png()))
 
+        # 回归问题 52：已配置原生桥接时 /native/screen/pick 失败/超时返回结构化错误，严禁回退已剔除的 tkinter 崩 500
+        with patch("core.ocr.screen_ocr._pick_screen_box_state") as mock_tk:
+            cap_err = capture_screen_region_detailed()
+            mock_tk.assert_not_called()
+        self.assertEqual(cap_err["status"], "error")
+        self.assertIn("原生框选截屏", cap_err["reason"])
+        with patch("core.ocr.screen_ocr._pick_screen_box_state") as mock_tk:
+            with self.assertRaisesRegex(RuntimeError, "原生框选截屏"):
+                pick_screen_box()
+            mock_tk.assert_not_called()
+
+        # 两段式 /api/ocr/capture 正常返回 image_b64；失败时返回 ok=False 结构化错误
+        nb.configure_native_bridge(self.port, _FakeNativeBridgeHandler.expected_token)
+        st_cap, data_cap = post_api("/api/ocr/capture", {})
+        self.assertEqual(st_cap, 200)
+        self.assertTrue(data_cap["ok"])
+        self.assertEqual(data_cap["box"], [10, 20, 90, 60])
+        self.assertTrue(bool(data_cap["image_b64"]))
+
+        nb.configure_native_bridge(self.port, "wrong-token")
+        st_cap_err, data_cap_err = post_api("/api/ocr/capture", {})
+        self.assertEqual(st_cap_err, 200)
+        self.assertFalse(data_cap_err["ok"])
+        self.assertEqual(data_cap_err["reason_code"], "capture_failed")
+        self.assertIn("原生框选截屏", data_cap_err["error"])
+
     def test_screen_ocr_imports_without_tkinter(self):
         """Regression: Sidecar 剔除 tkinter 后导入 core.ocr.screen_ocr 不得在顶层崩溃。"""
         import subprocess

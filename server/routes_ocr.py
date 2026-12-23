@@ -46,6 +46,34 @@ def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
         })
         return True
 
+    if path == "/api/ocr/capture":
+        cap = capture_screen_region_detailed()
+        status = cap.get("status")
+        if status in ("cancelled", "too_small"):
+            rc = "box_too_small" if status == "too_small" else "cancelled"
+            _LOG.info("screen capture ended: status=%s reason_code=%s", status, rc)
+            handler._send_json(200, {
+                "ok": True,
+                "cancelled": True,
+                "reason_code": rc,
+                "warning": cap.get("reason") or "已取消框选截屏",
+            })
+            return True
+        if status != "ok" or not cap.get("image_bytes"):
+            err = cap.get("reason") or "截屏失败，请稍后重试"
+            _LOG.warning("screen capture failed: err=%s", err)
+            handler._send_json(200, {"ok": False, "reason_code": "capture_failed", "error": err})
+            return True
+        raw = cap["image_bytes"]
+        _LOG.info("screen capture ok: bytes=%d box=%s", len(raw), cap.get("box"))
+        handler._send_json(200, {
+            "ok": True,
+            "reason_code": "ok",
+            "box": cap.get("box"),
+            "image_b64": base64.b64encode(raw).decode("ascii"),
+        })
+        return True
+
     if path == "/api/ocr/screen":
         pid = (body.get("project_id") or "").strip()
         engine = body.get("engine") or "auto"

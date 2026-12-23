@@ -175,12 +175,18 @@ class TestRenPyCompatAndPrecheck(unittest.TestCase):
         with open(missed_file, "r", encoding="utf-8") as f:
             self.assertIn("Unseen English line", json.load(f))
 
-        # 卸载零残留
+        # 卸载零残留（包含运行期写入根目录的 nexttrans_missed.json 与 .tmp，回归问题 64）
+        missed_tmp = os.path.join(g7, "nexttrans_missed.json.tmp")
+        with open(missed_tmp, "w", encoding="utf-8") as f:
+            f.write("{}")
         un = RenPyAdapter().uninstall_hook(proj, g7)
         self.assertIn(LOADER_NAME, un["removed"])
         self.assertIn(DICT_NAME, un["removed"])
+        self.assertIn("nexttrans_missed.json", un["removed"])
         self.assertFalse(os.path.exists(res["loader"]))
         self.assertFalse(os.path.exists(res["dict"]))
+        self.assertFalse(os.path.exists(missed_file))
+        self.assertFalse(os.path.exists(missed_tmp))
 
     def test_install_hook_aborts_cleanly_if_precheck_fails(self):
         g7 = self._make_game("broken_tpl_rp7")

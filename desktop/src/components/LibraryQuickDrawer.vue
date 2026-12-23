@@ -26,7 +26,7 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
-import { reportLaunchFailure } from '@/api/launchHelper'
+import { openLogsDirectory, reportLaunchFailure } from '@/api/launchHelper'
 import CoverImage from '@/components/CoverImage.vue'
 import { useAppStore, type WorkbenchTabKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -55,12 +55,37 @@ const activeVersionLabel = computed(() => {
   return active.version.startsWith('v') ? active.version : `v${active.version}`
 })
 
+const hasExtractedLines = computed(() => getProjectTotalLines(props.project) > 0)
+
 const progressPct = computed(() => {
   const total = getProjectTotalLines(props.project)
   const done = getProjectTranslatedLines(props.project)
-  if (!total) return props.project.hook_installed ? 100 : 0
+  if (!total) return 0
   return Math.min(100, Math.round((done / total) * 100))
 })
+
+const coverageDisplay = computed(() => {
+  if (isOfficialZh.value) return '官中'
+  if (!hasExtractedLines.value) return '未提取'
+  return `${progressPct.value}%`
+})
+
+const coverageTitle = computed(() => {
+  if (isOfficialZh.value) return '自带官方中文'
+  const total = getProjectTotalLines(props.project)
+  const done = getProjectTranslatedLines(props.project)
+  const cacheSize = Number(props.project.cache_size || 0)
+  if (!total) {
+    return cacheSize > 0
+      ? `尚未提取原文（当前词库已有 ${cacheSize.toLocaleString()} 条，尚未计算覆盖率）`
+      : '尚未提取原文且词库为空'
+  }
+  return `已翻译 ${done.toLocaleString()} / ${total.toLocaleString()} 句`
+})
+
+const launchError = computed(() =>
+  app.lastLaunchError?.projectId === props.project.id ? app.lastLaunchError : null
+)
 
 function formatHours(sec?: number): string {
   if (!sec || sec <= 0) return '0.0h'
@@ -69,6 +94,7 @@ function formatHours(sec?: number): string {
 
 async function handleLaunch(vanilla = false) {
   launching.value = true
+  app.clearLastLaunchError(props.project.id)
   try {
     const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
@@ -76,7 +102,7 @@ async function handleLaunch(vanilla = false) {
     toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
     app.refreshStatus()
   } catch (err) {
-    reportLaunchFailure(err, toast, app, '启动游戏失败')
+    reportLaunchFailure(err, toast, app, '启动游戏失败', props.project.id)
   } finally {
     launching.value = false
   }
@@ -228,6 +254,31 @@ function jumpTab(tab: WorkbenchTabKey) {
         </button>
       </div>
 
+      <!-- 持久化启动失败诊断条（避免 Toast 消失后无报错痕迹） -->
+      <div
+        v-if="launchError"
+        role="alert"
+        class="space-y-1.5 rounded-lg border border-[var(--rose)]/35 bg-[var(--rose)]/10 p-2.5 text-xs text-[var(--rose)]"
+      >
+        <p class="break-words leading-snug">{{ launchError.message }}</p>
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            class="rounded border border-current/35 px-2 py-0.5 text-[11px] font-medium hover:bg-current/10"
+            @click="openLogsDirectory(launchError.logPath || '')"
+          >
+            打开日志
+          </button>
+          <button
+            type="button"
+            class="text-[11px] opacity-75 hover:opacity-100"
+            @click="app.clearLastLaunchError(project.id)"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+
       <!-- 自带官中提示卡 或 非侵入式汉化挂载实体拨片卡 -->
       <div
         v-if="isOfficialZh"
@@ -304,9 +355,9 @@ function jumpTab(tab: WorkbenchTabKey) {
           </div>
           <div class="kt-text-muted text-[10.5px]">游玩时长</div>
         </div>
-        <div class="kt-surface kt-border rounded-lg border p-2">
+        <div class="kt-surface kt-border rounded-lg border p-2" :title="coverageTitle">
           <div class="font-mono text-sm font-semibold tabular-nums text-[var(--accent)]">
-            {{ isOfficialZh ? '官中' : `${progressPct}%` }}
+            {{ coverageDisplay }}
           </div>
           <div class="kt-text-muted text-[10.5px]">汉化覆盖</div>
         </div>

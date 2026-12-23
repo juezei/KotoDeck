@@ -138,12 +138,14 @@ def _pick_screen_box_with_shot():
 
 
 def pick_screen_box():
-    """弹出框选遮罩仅返回屏幕坐标字典 {x1, y1, x2, y2}（取消返回 None）。"""
+    """弹出框选遮罩仅返回屏幕坐标字典 {x1, y1, x2, y2}（取消返回 None；原生失败抛 RuntimeError）。"""
     native = native_pick_screen_region()
     if native is not None:
         if native.get("status") == "ok" and native.get("box"):
             x1, y1, x2, y2 = native["box"]
             return {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2)}
+        if native.get("status") == "error":
+            raise RuntimeError(native.get("reason") or "原生框选截屏失败，请重试")
         return None
     _, box = _pick_screen_box_with_shot()
     if not box:
@@ -372,11 +374,14 @@ def ocr_and_translate_image(img_bytes, cfg, proj=None, engine="auto", redraw_mod
     lines = wres.get("lines") or []
     texts = [ln["text"].strip() for ln in lines if (ln.get("text") or "").strip()]
 
-    # 若离线 OCR 未识出文字（如艺术字/竖排日文）且配置了 LLM，自动回退 Vision 大模型
+    # 若离线 OCR 未识出文字（如艺术字/竖排日文）且配置了 LLM，自动回退 Vision 大模型（限制交互超时防长时间卡死）
     vision_err = ""
     if not texts and eng_mode == "auto" and has_llm:
         try:
-            vres = vision_ocr_translate(img_bytes, cfg, glossary_hint=glossary_hint)
+            vres = vision_ocr_translate(
+                img_bytes, cfg, glossary_hint=glossary_hint,
+                timeout=min(int(cfg.get("timeout") or 35), 35), retries=1,
+            )
             ocr_t = vres.get("ocr_text", "")
             tr_t = vres.get("translated", "")
             if ocr_t or tr_t:

@@ -34,7 +34,7 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
-import { reportLaunchFailure } from '@/api/launchHelper'
+import { openLogsDirectory, reportLaunchFailure } from '@/api/launchHelper'
 import CoverImage from '@/components/CoverImage.vue'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
@@ -93,8 +93,13 @@ function formatHours(sec?: number): string {
   return `${(sec / 3600).toFixed(1)}h`
 }
 
+const launchError = computed(() =>
+  app.lastLaunchError?.projectId === props.project.id ? app.lastLaunchError : null
+)
+
 async function handleLaunch(vanilla = false) {
   launching.value = true
+  app.clearLastLaunchError(props.project.id)
   try {
     const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
@@ -102,7 +107,7 @@ async function handleLaunch(vanilla = false) {
     toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
     app.refreshStatus()
   } catch (err) {
-    reportLaunchFailure(err, toast, app, '启动游戏失败')
+    reportLaunchFailure(err, toast, app, '启动游戏失败', props.project.id)
   } finally {
     launching.value = false
   }
@@ -382,6 +387,30 @@ async function handleRedetectEngine() {
             <Pencil class="h-3 w-3" />
             <span>编辑资料</span>
           </button>
+        </div>
+
+        <div
+          v-if="launchError"
+          role="alert"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--rose)]/35 bg-[var(--rose)]/10 px-3 py-2 text-xs text-[var(--rose)]"
+        >
+          <span class="min-w-0 flex-1 break-words">{{ launchError.message }}</span>
+          <div class="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              class="rounded border border-current/35 px-2 py-0.5 text-[11px] font-medium hover:bg-current/10"
+              @click="openLogsDirectory(launchError.logPath || '')"
+            >
+              打开日志
+            </button>
+            <button
+              type="button"
+              class="text-[11px] opacity-75 hover:opacity-100"
+              @click="app.clearLastLaunchError(project.id)"
+            >
+              关闭
+            </button>
+          </div>
         </div>
       </div>
     </div>

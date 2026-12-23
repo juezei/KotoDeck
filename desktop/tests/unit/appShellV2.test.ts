@@ -245,6 +245,26 @@ test('TabPipeline / WorkbenchView / LibraryQuickDrawer 兼容 total_unique 与 t
   expect(wDrawer.text()).toContain('50%')
   wDrawer.unmount()
 
+  // 回归问题 64：未提取原文但已挂载空词库时不得误报 100%，应明确显示「未提取」
+  const emptyMountedDrawer = mount(LibraryQuickDrawer, {
+    props: {
+      project: {
+        id: 'empty_mounted',
+        name: 'Empty Mounted',
+        engine: 'renpy',
+        game_dir: 'D:\\Games\\EmptyMounted',
+        hook_installed: true,
+        total_unique: 0,
+        translated: 0,
+        cache_size: 0,
+      },
+    },
+  })
+  await flushPromises()
+  expect(emptyMountedDrawer.text()).toContain('未提取')
+  expect(emptyMountedDrawer.text()).not.toContain('100%')
+  emptyMountedDrawer.unmount()
+
   const wWb = mount(WorkbenchView, {
     props: { project: proj },
     global: {

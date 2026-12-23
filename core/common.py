@@ -50,8 +50,14 @@ def get_token_regex(engine=None):
 def load_json(path, default=None):
     if default is not None and not os.path.exists(path):
         return default
-    with open(path, "r", encoding="utf-8-sig") as f:
-        return json.load(f)
+    for attempt in range(5):
+        try:
+            with open(path, "r", encoding="utf-8-sig") as f:
+                return json.load(f)
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.02 * (attempt + 1))
 
 
 def save_json(path, data, indent=2):

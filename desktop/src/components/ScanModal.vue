@@ -24,6 +24,7 @@ const toast = useToastStore()
 const rootDir = ref('')
 const scanning = ref(false)
 const importing = ref(false)
+const scanError = ref('')
 const foundGames = ref<ScannedGameItem[]>([])
 const selectedDirs = ref<Set<string>>(new Set())
 const autoGroupVersions = ref(true)
@@ -59,6 +60,7 @@ async function runScan() {
     return
   }
   scanning.value = true
+  scanError.value = ''
   pendingQueue.value = []
   pendingChoices.value = {}
   accumulatedTouchedIds.value = []
@@ -74,7 +76,11 @@ async function runScan() {
       toast.info('未在该目录下扫描到受支持的游戏')
     }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '扫盘失败')
+    const msg = err instanceof Error ? err.message : '扫盘失败，请检查目录权限或查看日志'
+    scanError.value = msg
+    foundGames.value = []
+    selectedDirs.value = new Set()
+    toast.error(msg)
   } finally {
     scanning.value = false
   }
@@ -322,6 +328,17 @@ async function applyPendingConfirmations() {
             <Loader2 v-if="scanning" class="h-4 w-4 animate-spin" />
             <span>{{ scanning ? '扫描中' : '开始扫描' }}</span>
           </button>
+        </div>
+
+        <div
+          v-if="scanError"
+          role="alert"
+          class="flex items-start gap-2 rounded-lg border border-[var(--rose)]/35 bg-[var(--rose)]/10 px-3.5 py-2.5 text-xs text-[var(--rose)]"
+        >
+          <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+          <div class="min-w-0 flex-1 break-words">
+            <span class="font-medium">扫盘失败：</span>{{ scanError }}
+          </div>
         </div>
 
         <div v-if="foundGames.length > 0" class="space-y-2">

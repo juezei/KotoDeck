@@ -83,7 +83,13 @@ async function syncProjectsAndActive() {
       fetchRunningGames().catch(() => ({ running: [] })),
     ])
     projects.value = pRes.projects || []
-    const runningId = rRes.running?.[0]?.project_id || ''
+    const rawRunning = rRes.running as unknown
+    const runningList = Array.isArray(rawRunning)
+      ? rawRunning
+      : rawRunning && typeof rawRunning === 'object'
+        ? Object.values(rawRunning as Record<string, { project_id?: string }>)
+        : []
+    const runningId = runningList[0]?.project_id || ''
     if (runningId && projects.value.some((p) => p.id === runningId)) {
       selectedProjectId.value = runningId
     } else if (!selectedProjectId.value && projects.value.length > 0) {
@@ -351,13 +357,13 @@ onBeforeUnmount(() => {
         >
           <Loader2 v-if="capturing" class="h-3.5 w-3.5 animate-spin" />
           <ScanText v-else class="h-3.5 w-3.5" />
-          <span>{{ capturing ? '等待框选屏幕区域...' : '框选截屏并翻译（支持全局热键 Alt+Q）' }}</span>
+          <span>{{ capturing ? '正在截屏并识别翻译...' : '框选截屏并翻译（支持全局热键 Alt+Q）' }}</span>
         </button>
 
         <div v-if="ocrError" class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{{ ocrError }}</div>
         <div v-if="ocrWarning" class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">{{ ocrWarning }}</div>
 
-        <div v-if="ocrLines.length === 0 && !capturing" class="py-10 text-center text-xs text-zinc-500">
+        <div v-if="ocrLines.length === 0 && !capturing && !ocrError && !ocrWarning" class="py-10 text-center text-xs text-zinc-500">
           按下全局热键或点击上方按钮框选游戏画面，<br />识别与译文将显示在这里
         </div>
 

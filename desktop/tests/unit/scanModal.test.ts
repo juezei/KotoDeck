@@ -328,3 +328,17 @@ test('ScanModal 取消勾选 Bing 搜图兜底后，autoResolveMissingTitles 实
     bing_cover_fallback: false,
   })
 })
+
+test('ScanModal 在扫盘接口报错（如 PermissionError）时在弹窗内持久显示错误横幅而非静默 0 款（问题 63）', async () => {
+  mocks.scanGamesRoot.mockRejectedValueOnce(new Error('PermissionError: meta.json locked'))
+  const w = mount(ScanModal)
+  await w.get('input[type="text"]').setValue('D:\\Games')
+  await w.findAll('button').find((b) => b.text().includes('开始扫描'))!.trigger('click')
+  await flushPromises()
+
+  const alert = w.find('[role="alert"]')
+  expect(alert.exists()).toBe(true)
+  expect(alert.text()).toContain('扫盘失败')
+  expect(alert.text()).toContain('PermissionError: meta.json locked')
+  w.unmount()
+})

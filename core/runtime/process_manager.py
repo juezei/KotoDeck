@@ -132,6 +132,24 @@ def _has_surviving_related_process(parent_pid: int, exe_path: str) -> bool:
     return False
 
 
+def _diagnose_empty_launch_failure(exe_path: str, work_dir: str = "") -> str:
+    """当 GUI 子进程异常退出且标准输出为空时，补充常见目录缺损诊断提示（如 Electron 缺失 package.json）。"""
+    base = work_dir or (os.path.dirname(exe_path) if exe_path else "")
+    if not base or not os.path.isdir(base):
+        return ""
+    app_dir = os.path.join(base, "resources", "app")
+    main_js = os.path.join(app_dir, "main.js")
+    pkg_json = os.path.join(app_dir, "package.json")
+    if os.path.isfile(main_js) and not os.path.isfile(pkg_json):
+        try:
+            with open(main_js, "r", encoding="utf-8", errors="ignore") as f:
+                if "package.json" in f.read(4096):
+                    return "游戏目录缺失 resources/app/package.json（Electron 启动脚本读取失败）"
+        except OSError:
+            pass
+    return ""
+
+
 def _format_launch_failure_msg(rc: int, snippet: str, *, hook_installed: bool = False) -> str:
     if rc == 0:
         base = "游戏进程启动后立即退出（退出码 0，未保持运行窗口），可能是挂载补丁与该游戏不兼容或缺少运行库"
@@ -201,7 +219,7 @@ class GameProcessManager:
             proc = popen_fn(cmd, cwd=work_dir)
             probe_sec = 0.05 if startup_probe_sec is None else max(0.0, float(startup_probe_sec))
         else:
-            probe_sec = 1.2 if startup_probe_sec is None else max(0.0, float(startup_probe_sec))
+            probe_sec = 1.8 if startup_probe_sec is None else max(0.0, float(startup_probe_sec))
             try:
                 log_path = _prepare_launch_log_path(proj.id)
                 log_fh = open(log_path, "wb")
@@ -252,7 +270,11 @@ class GameProcessManager:
                 if rc is not None:
                     survived = (rc == 0 and popen_fn is None and _has_surviving_related_process(pid, exe_path))
                     if not survived:
-                        snippet = _read_log_snippet(log_path) or str(getattr(proc, "stderr_text", "") or "").strip()
+                        snippet = (
+                            _read_log_snippet(log_path)
+                            or str(getattr(proc, "stderr_text", "") or "").strip()
+                            or _diagnose_empty_launch_failure(exe_path, work_dir)
+                        )
                         msg = _format_launch_failure_msg(
                             int(rc),
                             snippet,
@@ -317,11 +339,18 @@ class GameProcessManager:
                 rc = 0
             if rc is not None:
                 break
-            time.sleep(self.poll_interval)
+            age = time.time() - rec["started_at"]
+            sleep_sec = min(0.25, self.poll_interval) if age < 10.0 else self.poll_interval
+            time.sleep(sleep_sec)
         elapsed = max(0, int(time.time() - rec["started_at"]))
         proj = rec["_proj"]
-        if rc not in (0, None) and elapsed < 5:
-            snippet = _read_log_snippet(rec.get("log_path", "")) or str(getattr(proc, "stderr_text", "") or "").strip()
+        if rc not in (0, None) and elapsed < 10:
+            exe_p = rec.get("exe_path", "")
+            snippet = (
+                _read_log_snippet(rec.get("log_path", ""))
+                or str(getattr(proc, "stderr_text", "") or "").strip()
+                or _diagnose_empty_launch_failure(exe_p)
+            )
             msg = _format_launch_failure_msg(
                 int(rc),
                 snippet,

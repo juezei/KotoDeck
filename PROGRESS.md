@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**310 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**311 项 Python 单测、62 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -36,12 +36,22 @@
 
 ## 待推进任务池（Backlog）
 
-- [ ] **D1 · 实机兼容性矩阵扩充**：使用仓库外授权游戏副本补充 TyranoScript 与更多 Unity Mono/IL2CPP 实机局内渲染、存读档与零残留卸载记录至 [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md)。
-- [ ] **D3 · 新引擎适配器评估与扩展**：按真实样本评估 Wolf RPG Editor、吉里吉里（Kirikiri / KAG）、RPG Maker VX Ace 的静态提取与非侵入挂载可行性。
+- [ ] **高水位核心文件预防性拆分（纯重构，下一步优先）**：在独立 `refactor` Commit 中将逼近 500 行熔断线的 6 个模块压回 350–400 行以内——`core/library/batch_scrape.py`（493）、`server/app.py`（490）、`core/library/extra_scrapers.py`（488）、`desktop/src/OverlayApp.vue`（487）、`desktop/src/views/workbench/TabPipeline.vue`（486）、`core/runtime/health_check.py`（485），严禁与功能改动混合。
+- [ ] **D1 · 实机兼容性矩阵扩充与文档基线刷新**：用仓库外授权样本回填 Ren'Py 7、TyranoScript 与 Unity Mono/IL2CPP 的局内显示、存读档与零残留卸载实测至 [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md)，并同步刷新 `CLAUDE.md` / `README.md` 顶部旧版本号。
+- [ ] **英文界面增量国际化（`desktop/src/i18n/` 底座已预留）**：按「顶栏/设置 → 游戏库 → 详情/工作台 → 弹窗/悬浮窗」分批接入 `t()`，全量覆盖后再将 `'en'` 加入 `AUTO_ENABLED_LOCALES` 开放系统语言自动跟随。
+- [ ] **D3 · 新引擎适配器深度边界评估**：Godot（PCK v1–v4）、RGSS（`rgss3a/2a/ad`）、Wolf（未加密二进制/LZ4）、吉里吉里（XP3 探针）与 NScripter 均已落地识别或只读提取，后续按真实样本决定是否投入加密归档/运行期挂载，或明确收敛为「离线提取 + 局内原生 OCR」。
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-24；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-24 · 收口 `v0.20.10` 全面测试报告 5 项真机问题（问题 64 / 63 / 62 / 59 / 52）
+- **问题 64（卸载残留与空词库覆盖率）**：`adapters/renpy/adapter.py` 的 `uninstall_hook()` 补删根目录与 `game/` 下的 `nexttrans_missed.json(.tmp)`；`LibraryQuickDrawer.vue` 修复 `!total` 时误返 `100%`，改为显示「未提取」并在 tooltip 标注词库条数。
+- **问题 63（扫盘并发 `PermissionError` 与静默 0 款）**：`core/common.py` 的 `load_json()` 补齐 5 次退避重试；`core/library/identity.py` 通过 `_safe_project_meta()` 隔离损坏/被占用项目元数据不再拖垮整次扫盘；`ScanModal.vue` 新增弹窗内持久化红色错误横幅。
+- **问题 62（EVB 封包 RPG Maker MZ 识别）**：`adapters/rpgmaker/adapter.py` 在缺失明文 `data/System.json` 时凭 `js/rmmz_core.js` / `rpg_core.js` 等核心脚本识别为 `rpgmaker`（实测真机 `NothingWINDOWS` 准确命中），提取时尽力读取 `js/plugins.js` 并返回 Enigma Virtual Box 封包中文引导。
+- **问题 59（启动失败 `rc=1` 漏报与持久提示）**：`core/runtime/process_manager.py` 将默认同步探活提至 `1.8s`、前 10 秒 `0.25s` 快轮询并补充 Electron 缺失 `resources/app/package.json` 空输出诊断；`app.ts` 兼容后端 `running` 字典/数组格式并维护 `lastLaunchError`，在 `LibraryQuickDrawer.vue` 与 `DetailHeroBanner.vue` 持久展示带「打开日志」按钮的报错条。
+- **问题 52（单次截屏 OCR 静默空白与超时回退崩 500）**：`core/ocr/native_bridge.py` 与 `screen_ocr.py` 严格区分「未配置桥接」与「已配置超时/异常」（不再回退已剔除的 `tkinter` 崩 500），`routes_live_ocr.py` 捕获 `RuntimeError` 返回 400 JSON；交互式 Vision 回退收敛为 `timeout=35s / retries=1`；新增 `POST /api/ocr/capture` 实现悬浮窗两段式截屏（框选完立即恢复悬浮窗展示进度后再识别翻译），存在错误/警告时隐藏默认空白引导。
+- **验证状态**：全量门禁通过——Python 单测 **311/311**、Vitest **62/62**、Playwright E2E **2/2**、Vue 构建、Tauri `cargo check --locked`、Ruff、268 文件体积（0 超 500 行）与 169 架构边界全绿。
 
 ### 2026-12-23 · `latest.json` 更新日志锚定上一版已发布 GitHub Release（跳过孤儿失败标签）
 - **锚定逻辑抽离与接入**：新增 `scripts/release_manifest.py` 并接入 `.github/workflows/release.yml`（注入 `GH_TOKEN`），生成 `latest.json` 时优先通过 `gh release list --exclude-drafts` 选取严格更旧且已发布（按 Stable/Beta 通道与 SemVer 排序）且存在于本地 Git 的最高版本 Release 标签，跳过未发包的失败孤儿标签（如 `v0.20.9`）并自动过滤例行 `chore(release): bump` 提交，`gh` 不可用时无缝回退 `git describe`。

@@ -5,6 +5,7 @@
   L2（内容指纹）：毫秒级采样游戏开场脚本/词库前 80 句标准化哈希，计算 Jaccard 重合度
   L3（综合判定）：精确目录 -> L1 硬指纹 -> L2 内容相似度 >= 0.45 -> 给出“疑似新版本升级建议”
 """
+import logging
 import os
 
 from adapters import detect_adapter
@@ -30,12 +31,23 @@ from .merge_guard import (
     finalize_match as _finalize_match,
 )
 
+_LOG = logging.getLogger("kotodeck.library.identity")
 CONTENT_SIM_THRESHOLD = 0.45
+
+
+def _safe_project_meta(p) -> dict:
+    """安全读取项目元数据：单个项目 meta.json 被占用或损坏时记日志降级，避免阻断整次扫盘。"""
+    try:
+        m = p.meta
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError) as exc:
+        _LOG.warning("skip unreadable project meta during scan (%s): %s", getattr(p, "id", "?"), exc)
+        return {}
 
 
 def _project_title_keys(p) -> set[str]:
     """收集已有作品的中文译名、原名、显示名、别名及已关联目录的标准化标题键。"""
-    m = p.meta
+    m = _safe_project_meta(p)
     keys = set()
     for field in ("name", "title_zh", "original_title"):
         val = m.get(field)
@@ -80,7 +92,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
 
     # L0: 精确目录匹配（同时检查顶层 game_dir 与 installations[]）
     for p in projects:
-        m = p.meta
+        m = _safe_project_meta(p)
         cand_dirs = [m.get("game_dir", "")]
         for inst in (m.get("installations") or []):
             if isinstance(inst, dict) and inst.get("game_dir"):
@@ -102,7 +114,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     if parsed.get("rj_code"):
         rj = parsed["rj_code"]
         for p in projects:
-            pm = p.meta
+            pm = _safe_project_meta(p)
             p_rj = str(pm.get("rj_code") or "").upper()
             p_aliases = [str(a).upper() for a in (pm.get("aliases") or [])]
             if p_rj == rj or rj in p_aliases or rj in str(pm.get("name") or "").upper():
@@ -120,7 +132,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     # L1: 引擎内部硬指纹匹配（排除仅靠目录名兜底的 :dir: 类型）
     if hard_fp and ":dir:" not in hard_fp:
         for p in projects:
-            pfp = p.meta.get("fingerprint") or ""
+            pfp = _safe_project_meta(p).get("fingerprint") or ""
             if pfp and pfp == hard_fp:
                 return _ret({
                     "matched": True,
@@ -137,9 +149,10 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     best_p, best_sim = None, 0.0
     if dir_sig:
         for p in projects:
-            if engine_name and p.meta.get("engine") and p.meta.get("engine") != engine_name:
+            pm = _safe_project_meta(p)
+            if engine_name and pm.get("engine") and pm.get("engine") != engine_name:
                 continue
-            psig = p.meta.get("content_sig")
+            psig = pm.get("content_sig")
             if not isinstance(psig, list) or not psig:
                 psig = compute_content_signature_from_project(p)
             sim = content_similarity(dir_sig, psig)
@@ -164,7 +177,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     if len(nkey) >= 3:
         for p in projects:
             if nkey in _project_title_keys(p):
-                same_eng = bool(engine_name and p.meta.get("engine") == engine_name)
+                same_eng = bool(engine_name and _safe_project_meta(p).get("engine") == engine_name)
                 return _ret({
                     "matched": True,
                     "match_type": "title_alias",
@@ -218,10 +231,11 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
         cur_stem = os.path.splitext(os.path.basename(cur_exe))[0].lower() if cur_exe else ""
         if cur_stem and len(cur_stem) >= 5 and cur_stem not in _generic_stems:
             for p in projects:
-                if str(p.meta.get("engine") or "").strip().lower() != "generic":
+                pm = _safe_project_meta(p)
+                if str(pm.get("engine") or "").strip().lower() != "generic":
                     continue
-                p_exes = [p.meta.get("exe_path") or ""]
-                for inst in (p.meta.get("installations") or []):
+                p_exes = [pm.get("exe_path") or ""]
+                for inst in (pm.get("installations") or []):
                     if isinstance(inst, dict) and inst.get("exe_path"):
                         p_exes.append(inst["exe_path"])
                 p_stems = {
@@ -253,7 +267,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     # 弱兜底：目录名去版本号后指纹一致
     if hard_fp and ":dir:" in hard_fp:
         for p in projects:
-            if p.meta.get("fingerprint") == hard_fp:
+            if _safe_project_meta(p).get("fingerprint") == hard_fp:
                 return _ret({
                     "matched": True,
                     "match_type": "dir_name_normalized",
@@ -322,7 +336,7 @@ def scan_games_root(
             "needs_confirm": bool(m.get("needs_confirm", False)),
             "reason": m["reason"],
             "matched_project_id": matched_p.id if matched_p else "",
-            "matched_project_name": (matched_p.meta.get("name", matched_p.id) if matched_p else ""),
+            "matched_project_name": (_safe_project_meta(matched_p).get("name", matched_p.id) if matched_p else ""),
             "fingerprint": m["fingerprint"],
         })
 

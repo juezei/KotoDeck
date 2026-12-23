@@ -167,6 +167,61 @@ class GenericScanAndEngineEscapeHatchTests(unittest.TestCase):
         self.assertEqual(st4, 200)
         self.assertGreaterEqual(d4["result"]["scenes"], 1)
 
+    def test_evb_packed_rpgmaker_mz_detected_and_scan_survives_meta_permission_error(self):
+        """回归问题 62 & 63：EVB 封包 MZ（无 data/System.json 但含 js/rmmz_core.js）判 rpgmaker；单项目 meta 权限冲突不拖垮扫盘。"""
+        from core.library.identity import scan_games_root
+
+        # 问题 62：模拟 NothingWINDOWS 结构（js/rmmz_core.js + plugins.js，无 data/System.json）
+        g_evb = self.tmp / "NothingWINDOWS"
+        (g_evb / "data" / "plugin").mkdir(parents=True)
+        (g_evb / "js").mkdir(parents=True)
+        (g_evb / "js" / "rmmz_core.js").write_text("// rmmz core", encoding="utf-8")
+        (g_evb / "js" / "plugins.js").write_text(
+            'var $plugins = [{"name":"UI","status":true,"parameters":{"title":"Nothing Title"}}];',
+            encoding="utf-8",
+        )
+        (g_evb / "Game.exe").write_bytes(b"MZ" + b"\x00" * 64)
+
+        ad = detect_adapter(str(g_evb))
+        self.assertIsNotNone(ad)
+        self.assertEqual(ad.name, "rpgmaker")
+
+        proj_evb = project_mod.open_or_create_project(str(g_evb), ad.name)
+        res = ad.extract(proj_evb, str(g_evb))
+        self.assertEqual(res["scenes"], 0)
+        self.assertEqual(res["ui_items"], 1)
+        self.assertIn("Enigma Virtual Box", res.get("reason", ""))
+
+        # 问题 63-a：load_json 遇到 Windows 瞬时 PermissionError 自动重试成功
+        target_json = self.tmp / "transient.json"
+        target_json.write_text('{"ok": true}', encoding="utf-8")
+        real_open = open
+        attempts = {"n": 0}
+
+        def flaky_open(path, *args, **kwargs):
+            if str(path) == str(target_json) and attempts["n"] < 2:
+                attempts["n"] += 1
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_open(path, *args, **kwargs)
+
+        with patch("builtins.open", side_effect=flaky_open):
+            loaded = common_mod.load_json(str(target_json))
+        self.assertEqual(loaded, {"ok": True})
+        self.assertEqual(attempts["n"], 2)
+
+        # 问题 63-b：单个已有项目 meta.json 持续 PermissionError 时，scan_games_root 记日志跳过而不炸整次扫盘
+        class _BrokenProj:
+            id = "locked_proj"
+
+            @property
+            def meta(self):
+                raise PermissionError(13, "Permission denied", "locked/meta.json")
+
+        found = scan_games_root(str(self.tmp), [_BrokenProj()], max_depth=3)
+        hit = next((x for x in found if x["name"] == "NothingWINDOWS"), None)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["engine"], "rpgmaker")
+
 
 if __name__ == "__main__":
     unittest.main()

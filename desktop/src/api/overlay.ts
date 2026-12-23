@@ -39,19 +39,59 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
-export function runScreenOcr(
+export interface ScreenCaptureResult {
+  ok?: boolean
+  cancelled?: boolean
+  reason_code?: string
+  box?: number[]
+  image_b64?: string
+  warning?: string
+  error?: string
+}
+
+export function captureScreenRegion() {
+  return apiRequest<ScreenCaptureResult>('/api/ocr/capture', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export function runImageOcr(
+  imageB64: string,
   projectId = '',
   engine = 'auto',
   redrawMode = 'erase'
 ) {
-  return apiRequest<ScreenOcrResult>('/api/ocr/screen', {
+  return apiRequest<ScreenOcrResult>('/api/ocr/image', {
     method: 'POST',
     body: JSON.stringify({
+      image_b64: imageB64,
       project_id: projectId,
       engine,
       redraw_mode: redrawMode,
     }),
   })
+}
+
+/** 两段式单次截屏 OCR：先框选抓图，抓完立刻恢复悬浮窗展示进度，再调用识别与翻译。 */
+export async function runScreenOcr(
+  projectId = '',
+  engine = 'auto',
+  redrawMode = 'erase'
+): Promise<ScreenOcrResult> {
+  const cap = await captureScreenRegion()
+  if (cap.cancelled || !cap.ok || !cap.image_b64) {
+    return {
+      ok: cap.ok,
+      cancelled: cap.cancelled,
+      reason_code: cap.reason_code,
+      warning: cap.warning,
+      error: cap.error,
+      lines: [],
+    }
+  }
+  await showOverlayWindow(false).catch(() => {})
+  return runImageOcr(cap.image_b64, projectId, engine, redrawMode)
 }
 
 export function fetchLiveRecent(projectId: string) {

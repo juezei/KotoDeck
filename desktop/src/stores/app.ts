@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { waitForBackendReady, type ProjectSummary } from '@/api/client'
-import { openLogsDirectory } from '@/api/launchHelper'
+import { openLogsDirectory, type LaunchFailureNotice } from '@/api/launchHelper'
 import { fetchProjects, fetchRunningGames, fetchTasks, type RunningGameItem, type TaskItem } from '@/api/projects'
 import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system'
 import { registerGlobalOcrHotkey, syncMinimizeToTray, syncNativeBridgeToBackend } from '@/api/overlay'
@@ -56,8 +56,19 @@ export const useAppStore = defineStore('app', () => {
   const projects = ref<ProjectSummary[]>(isTauriDesktop() ? loadProjectsSnapshot() : [])
   const runningGames = ref<RunningGameItem[]>([])
   const tasks = ref<TaskItem[]>([])
+  const lastLaunchError = ref<LaunchFailureNotice | null>(null)
   const coverRev = ref(0)
   let didAutoFillCovers = false
+
+  function setLastLaunchError(notice: LaunchFailureNotice | null) {
+    lastLaunchError.value = notice
+  }
+
+  function clearLastLaunchError(projectId?: string) {
+    if (!projectId || lastLaunchError.value?.projectId === projectId) {
+      lastLaunchError.value = null
+    }
+  }
 
   function bumpCoverRev() {
     coverRev.value += 1
@@ -259,7 +270,12 @@ export const useAppStore = defineStore('app', () => {
     if (!backendReady.value && statusFailCount === 0) return
     try {
       const [r, t] = await Promise.all([fetchRunningGames(), fetchTasks('', 30)])
-      runningGames.value = r.running || []
+      const rawRunning = r.running as unknown
+      runningGames.value = Array.isArray(rawRunning)
+        ? (rawRunning as RunningGameItem[])
+        : rawRunning && typeof rawRunning === 'object'
+          ? Object.values(rawRunning as Record<string, RunningGameItem>)
+          : []
       tasks.value = t.tasks || []
       const failures = Array.isArray(r.recent_failures) ? r.recent_failures : []
       let hasNewFailure = false
@@ -270,7 +286,15 @@ export const useAppStore = defineStore('app', () => {
         hasNewFailure = true
         const toast = useToastStore()
         const prefix = f.name ? `「${f.name}」` : ''
-        toast.error(`${prefix}${f.message}`, {
+        const fullMsg = `${prefix}${f.message}`
+        setLastLaunchError({
+          projectId: f.project_id,
+          name: f.name,
+          message: fullMsg,
+          logPath: f.log_path || '',
+          ts: f.ts,
+        })
+        toast.error(fullMsg, {
           durationMs: 9500,
           action: {
             label: '打开日志',
@@ -406,6 +430,9 @@ export const useAppStore = defineStore('app', () => {
     runningGames,
     tasks,
     runningTask,
+    lastLaunchError,
+    setLastLaunchError,
+    clearLastLaunchError,
     titleDisplayMode: currentTitleDisplayMode,
     autoTranslateTitles,
     batchImporting,

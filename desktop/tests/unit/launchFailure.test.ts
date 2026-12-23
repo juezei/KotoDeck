@@ -2,6 +2,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import * as clientApi from '@/api/client'
 import * as projectsApi from '@/api/projects'
@@ -86,4 +87,27 @@ test('app.refreshStatus 消费异步早期崩溃 recent_failures 并提示打开
   await app.refreshStatus()
   await flushPromises()
   expect(toast.items.length).toBe(1)
+  expect(app.lastLaunchError?.projectId).toBe('sky_above')
+  expect(app.lastLaunchError?.message).toContain('退出码 2')
+
+  // 持久错误条在右侧抽屉可见且可一键关闭；同时验证后端字典格式 running 被规范化为数组
+  const drawer = mount(LibraryQuickDrawer, {
+    props: {
+      project: { id: 'sky_above', name: 'The Sky Above', engine: 'tyrano', game_dir: 'D:\\Sky', play_status: 'unplayed' },
+    },
+  })
+  await flushPromises()
+  expect(drawer.find('[role="alert"]').text()).toContain('退出码 2')
+  drawer.unmount()
+
+  vi.spyOn(projectsApi, 'fetchRunningGames').mockResolvedValueOnce({
+    running: {
+      sky_above: { project_id: 'sky_above', pid: 4242, elapsed_sec: 5 },
+    } as unknown as projectsApi.RunningGameItem[],
+    recent_failures: [],
+  })
+  await app.refreshStatus()
+  expect(Array.isArray(app.runningGames)).toBe(true)
+  expect(app.runningGames.length).toBe(1)
+  expect(app.runningGames[0].pid).toBe(4242)
 })

@@ -262,6 +262,25 @@ class C3LibraryAndLaunchTests(unittest.TestCase):
         self.assertIn("立即退出", str(ctx0.exception))
         self.assertEqual(p_ty.meta["play_status"], "unplayed")
 
+        # Electron 缺失 resources/app/package.json 且标准输出为空时给出明确中文诊断（回归问题 59）
+        sky_dir = self.tmp / "SkyMissingPkg"
+        (sky_dir / "resources" / "app").mkdir(parents=True)
+        (sky_dir / "resources" / "app" / "main.js").write_text(
+            "const pkg = JSON.parse(fs.readFileSync(__dirname + '/package.json'));",
+            encoding="utf-8",
+        )
+        (sky_dir / "The_Sky_Above.exe").write_bytes(b"MZ")
+        p_sky = project_mod.open_or_create_project(str(sky_dir), "tyrano", exe_path=str(sky_dir / "The_Sky_Above.exe"))
+        with self.assertRaises(GameLaunchError) as ctx_sky:
+            launch_game_project(
+                p_sky,
+                settings={"auto_mount_on_launch": False},
+                body={"startup_probe_sec": 0.05},
+                process_manager=pm,
+                popen_fn=lambda cmd, cwd=None: _CrashProc(1, ""),
+            )
+        self.assertIn("resources/app/package.json", str(ctx_sky.exception))
+
         # 3. 探活通过后 5 秒内异步崩溃：写入 recent_failures 并回滚 play_status 为 unplayed
         class _DelayedCrashProc:
             def __init__(self):

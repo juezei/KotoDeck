@@ -10,21 +10,31 @@ from core.common import load_json, save_json, unique_source_texts, validate
 PLUGIN_NAME = "NextTransLoader"
 PLUGIN_FILE = PLUGIN_NAME + ".js"
 DICT_FILE = "nexttrans_dict.json"
+RM_CORE_JS_FILES = ("rmmz_core.js", "rpg_core.js", "rmmz_managers.js", "rpg_managers.js")
+
+
+def _has_rm_core_js(jdir: str) -> bool:
+    return os.path.isdir(jdir) and any(os.path.isfile(os.path.join(jdir, fn)) for fn in RM_CORE_JS_FILES)
 
 
 def resolve_rm_dirs(game_dir):
-    """兼容 MV（www/）、MZ（根目录）、game/ 子目录及 Electron 封装（resources/app/{www,src,.}）。"""
+    """兼容 MV（www/）、MZ（根目录）、game/ 子目录、Electron 封装及 EVB 封包布局。"""
     p = os.path.abspath(game_dir)
-    for base in (
+    bases = (
         os.path.join(p, "www"),
         p,
         os.path.join(p, "game"),
         os.path.join(p, "resources", "app", "www"),
         os.path.join(p, "resources", "app", "src"),
         os.path.join(p, "resources", "app"),
-    ):
+    )
+    for base in bases:
         ddir, jdir = os.path.join(base, "data"), os.path.join(base, "js")
         if os.path.isdir(ddir) and os.path.isfile(os.path.join(ddir, "System.json")):
+            return base, ddir, jdir
+    for base in bases:
+        ddir, jdir = os.path.join(base, "data"), os.path.join(base, "js")
+        if _has_rm_core_js(jdir):
             return base, ddir, jdir
     return p, os.path.join(p, "data"), os.path.join(p, "js")
 
@@ -196,18 +206,33 @@ class RPGMakerAdapter(EngineAdapter):
 
     def detect(self, game_dir: str) -> bool:
         _, ddir, jdir = resolve_rm_dirs(game_dir)
-        if not os.path.isfile(os.path.join(ddir, "System.json")):
-            return False
-        if os.path.isdir(jdir):
-            return True
-        return any(
-            os.path.isfile(os.path.join(ddir, fn))
-            for fn in ("MapInfos.json", "Actors.json", "CommonEvents.json")
-        )
+        if os.path.isfile(os.path.join(ddir, "System.json")):
+            if os.path.isdir(jdir):
+                return True
+            return any(
+                os.path.isfile(os.path.join(ddir, fn))
+                for fn in ("MapInfos.json", "Actors.json", "CommonEvents.json")
+            )
+        return _has_rm_core_js(jdir)
 
     def extract(self, proj, game_dir: str) -> dict:
         _, ddir, jdir = resolve_rm_dirs(game_dir)
         if not os.path.isdir(ddir) or not os.path.isfile(os.path.join(ddir, "System.json")):
+            if _has_rm_core_js(jdir):
+                ui_items = []
+                plugin_param_count = _extract_plugins_js(jdir, ui_items)
+                if ui_items:
+                    save_json(proj.glossary_path, [])
+                    save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": []})
+                    save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
+                    save_json(proj.audit_path, {"missed_count": 0, "samples": []})
+                return {
+                    "characters": 0,
+                    "scenes": 0,
+                    "ui_items": len(ui_items),
+                    "plugin_params": plugin_param_count,
+                    "reason": "已识别为 RPG Maker MV/MZ，但 data/System.json 缺失（主数据可能已被 Enigma Virtual Box 等工具封包进 Game.exe）；可导入现成词典挂载或使用局内 OCR",
+                }
             return {
                 "characters": 0,
                 "scenes": 0,
