@@ -6,7 +6,7 @@
 
 ## 1. 项目定位与现有基线
 
-- **项目名称**：KotoDeck（原 NextTrans，仓库 `juezei/KotoDeck`，当前基线 `v0.20.10`）
+- **项目名称**：KotoDeck（原 NextTrans，仓库 `juezei/KotoDeck`，当前基线 `v0.20.11`）
 - **核心定位**：面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 多套译文包管理 + 双轨智能翻译工作台**（静态结构化提取 + 运行期非侵入式挂载）。
 - **已支持引擎**：
   - **完整提取 + 非侵入式挂载**：Ren'Py（Py2/3 双兼容）、RPG Maker MV / MZ（含 EVB 封包识别）、TyranoScript、Unity（BepInEx / XUnity AutoTranslator）；
