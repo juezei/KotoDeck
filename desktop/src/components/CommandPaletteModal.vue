@@ -14,6 +14,7 @@ import {
 import { toggleOverlayWindow } from '@/api/overlay'
 import { getProjectDisplayTitle } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
+import { matchesProjectSearch } from '@/utils/projectSearch'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -32,18 +33,17 @@ interface CmdItem {
 }
 
 const commands = computed<CmdItem[]>(() => {
-  const q = query.value.trim().toLowerCase()
-  const gameItems: CmdItem[] = app.projects.map((p) => {
-    const aliasStr = Array.isArray(p.aliases) ? p.aliases.join(' ') : ''
-    return {
+  const rawQ = query.value.trim()
+  const q = rawQ.toLowerCase()
+  const gameItems: CmdItem[] = app.projects
+    .filter((p) => !rawQ || matchesProjectSearch(p, rawQ))
+    .map((p) => ({
       id: `proj:${p.id}`,
       label: `打开作品：${getProjectDisplayTitle(p)}`,
       meta: [p.rj_code, p.engine].filter(Boolean).join(' · ') || p.name,
-      searchText: `${getProjectDisplayTitle(p)} ${p.title_zh || ''} ${p.search_title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.engine || ''} ${p.id || ''}`,
       icon: Gamepad2,
       run: () => app.openWorkbench(p.id, 'overview'),
-    }
-  })
+    }))
 
   const actionItems: CmdItem[] = [
     {
@@ -125,9 +125,9 @@ const commands = computed<CmdItem[]>(() => {
     },
   ]
 
-  const all = [...gameItems, ...actionItems]
-  if (!q) return all.slice(0, 24)
-  return all.filter((x) => `${x.label} ${x.meta} ${x.searchText || ''}`.toLowerCase().includes(q)).slice(0, 24)
+  if (!q) return [...gameItems, ...actionItems].slice(0, 24)
+  const matchedActions = actionItems.filter((x) => `${x.label} ${x.meta} ${x.searchText || ''}`.toLowerCase().includes(q))
+  return [...gameItems, ...matchedActions].slice(0, 24)
 })
 
 watch(query, () => {

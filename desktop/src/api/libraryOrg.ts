@@ -89,6 +89,13 @@ export function setProjectCoverData(projectId: string, payload: { data_b64?: str
   )
 }
 
+export function captureProjectCover(projectId: string) {
+  return apiRequest<{ result: { cover?: string; cancelled?: boolean }; project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/capture-cover`,
+    { method: 'POST', body: JSON.stringify({}) }
+  )
+}
+
 export function openProjectDirectory(projectId: string) {
   return apiRequest<{ ok: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/open-dir`, {
     method: 'POST',

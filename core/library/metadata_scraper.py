@@ -117,6 +117,14 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
         img_thumb = str(data.get("image_thumb") or "")
         cover = _normalize_url(img_thumb)
 
+    sample_covers: list[str] = []
+    for smp in data.get("image_samples") or []:
+        su = _normalize_url(smp.get("url") if isinstance(smp, dict) else smp)
+        if su and su != cover and su not in sample_covers:
+            sample_covers.append(su)
+            if len(sample_covers) >= 4:
+                break
+
     aliases = [x for x in (code, work_name, title_zh) if x]
     return [
         {
@@ -129,6 +137,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
             "developer": maker,
             "aliases": list(dict.fromkeys(aliases)),
             "cover_url": cover,
+            "sample_covers": sample_covers,
         }
     ]
 
@@ -270,73 +279,27 @@ def scrape_bangumi(query: str, timeout: float = 8.0, limit: int = 6) -> list[dic
 
 
 def scrape_steam(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]:
-    """调用 Steam Store 公开搜索接口（cc=US 规避国区锁区，l=schinese 拉取官方公认简体中文译名与横版封面）。"""
-    variants = _query_variants(query)
-    if not variants:
-        return []
-    matched_q = variants[0]
-    zh_items = []
-    for cand_q in variants:
-        enc_q = urllib.parse.quote(cand_q)
-        zh_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l=schinese&cc=US"
-        res_zh = _http_get_json(zh_url, timeout=timeout)
-        zh_items = (res_zh.get("items") if isinstance(res_zh, dict) else []) or []
-        if zh_items:
-            matched_q = cand_q
-            break
-    if not zh_items:
-        return []
+    """调用 Steam Store 公开搜索接口（cc=US 规避国区锁区，l=schinese 拉取官方公认简体中文译名与高清封面）。"""
+    from core.library.steam_scraper import fetch_steam_candidates
+    return fetch_steam_candidates(
+        query,
+        get_json_fn=_http_get_json,
+        header_image_fn=_fetch_steam_header_image,
+        timeout=timeout,
+        limit=limit,
+    )
 
-    enc_q = urllib.parse.quote(matched_q)
-    orig_lang = "japanese" if re.search(r"[\u3040-\u30ff]", matched_q) else "english"
-    orig_map: dict[str, str] = {}
-    try:
-        orig_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l={orig_lang}&cc=US"
-        res_orig = _http_get_json(orig_url, timeout=min(timeout, 4.0))
-        for it in (res_orig.get("items") if isinstance(res_orig, dict) else []) or []:
-            if isinstance(it, dict) and it.get("id"):
-                orig_map[str(it["id"])] = str(it.get("name") or "").strip()
-    except Exception:
-        pass
 
-    out: list[dict] = []
-    for idx, it in enumerate(zh_items[: max(1, min(10, int(limit)))]):
-        if not isinstance(it, dict) or not it.get("id"):
-            continue
-        aid = str(it["id"]).strip()
-        name_sch = str(it.get("name") or "").strip()
-        name_orig = orig_map.get(aid) or name_sch
-        title_zh = name_sch if is_real_chinese_title(name_sch) else ""
-        tiny_img = _normalize_url(it.get("tiny_image") or "")
-        # 2025+ Steam 哈希路径：仅对首位候选立即解析高清 header_image，其余在下载时按需升级
-        if re.search(rf"/steam/apps/{re.escape(aid)}/[0-9a-f]{{40}}/", tiny_img, re.I):
-            cover = (_fetch_steam_header_image(aid, timeout=min(timeout, 4.0)) if idx == 0 else "") or tiny_img
-        else:
-            cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg"
-        aliases = list(dict.fromkeys([x for x in (name_orig, name_sch) if x]))
-        out.append({
-            "source": "steam", "external_id": aid, "rj_code": "", "title_zh": title_zh,
-            "original_title": name_orig, "canonical_title": name_orig or name_sch,
-            "developer": "", "aliases": aliases, "cover_url": cover,
-        })
-    return out
+def scrape_steam_by_appid(app_id: str, timeout: float = 6.0) -> list[dict]:
+    """按精确 Steam AppID 拉取官方简中译名、原名、开发商与高清封面。"""
+    from core.library.steam_scraper import scrape_steam_by_appid as _by_appid
+    return _by_appid(app_id, get_json_fn=_http_get_json, timeout=timeout)
 
 
 def _fetch_steam_header_image(app_id: str, timeout: float = 4.0) -> str:
     """通过 Steam appdetails 接口解析带哈希路径的高清 header_image（460x215）。"""
-    aid = str(app_id or "").strip()
-    if not aid.isdigit():
-        return ""
-    try:
-        url = f"https://store.steampowered.com/api/appdetails?appids={aid}&l=schinese&cc=US&filters=basic"
-        res = _http_get_json(url, timeout=timeout)
-        entry = res.get(aid) if isinstance(res, dict) else None
-        data = entry.get("data") if isinstance(entry, dict) and entry.get("success") else None
-        if isinstance(data, dict):
-            return _normalize_url(data.get("header_image") or data.get("capsule_image") or "")
-    except Exception:
-        pass
-    return ""
+    from core.library.steam_scraper import fetch_steam_header_image
+    return fetch_steam_header_image(app_id, get_json_fn=_http_get_json, timeout=timeout)
 
 
 def search_metadata(
@@ -367,9 +330,16 @@ def search_metadata(
             errors["local"] = str(e)
 
     from core.library.extra_scrapers import scrape_bing_images, scrape_booth, scrape_itchio, scrape_ymgal
+    steam_app_id = str((target_meta or {}).get("steam_app_id") or "").strip()
+    if not steam_app_id.isdigit():
+        steam_app_id = ""
     tasks = {}
-    if "steam" in wanted and q:
-        tasks["steam"] = lambda: scrape_steam(q, timeout=timeout)
+    if "steam" in wanted and (steam_app_id or q):
+        tasks["steam"] = (
+            (lambda: scrape_steam_by_appid(steam_app_id, timeout=timeout))
+            if steam_app_id
+            else (lambda: scrape_steam(q, timeout=timeout))
+        )
     if "dlsite" in wanted and (rj or q):
         dl_to = max(timeout, 8.0)
         tasks["dlsite"] = (lambda: scrape_dlsite(rj, timeout=dl_to)) if rj else (lambda: search_dlsite_by_keyword(q, timeout=dl_to))
@@ -420,12 +390,38 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, re
     try:
         raw, ctype, _ = _urlopen_read(req, timeout=timeout, max_bytes=MAX_COVER_BYTES + 1)
     except urllib.error.HTTPError as e:
-        m_aid = re.search(r"/steam/apps/(\d+)/header\.jpg", url, re.I)
-        alt = _fetch_steam_header_image(m_aid.group(1), timeout=min(timeout, 5.0)) if (getattr(e, "code", 0) == 404 and m_aid) else ""
-        if not alt or alt == url:
+        if getattr(e, "code", 0) != 404:
             raise
-        url = alt
-        raw, ctype, _ = _urlopen_read(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout, max_bytes=MAX_COVER_BYTES + 1)
+        m_cap = re.search(r"/steam/apps/(\d+)/capsule_616x353\.jpg", url, re.I)
+        m_aid = re.search(r"/steam/apps/(\d+)/header\.jpg", url, re.I)
+        fallbacks: list[str] = []
+        if m_cap:
+            aid = m_cap.group(1)
+            fallbacks.append(f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg")
+            alt = _fetch_steam_header_image(aid, timeout=min(timeout, 5.0))
+            if alt:
+                fallbacks.append(alt)
+        elif m_aid:
+            alt = _fetch_steam_header_image(m_aid.group(1), timeout=min(timeout, 5.0))
+            if alt:
+                fallbacks.append(alt)
+        raw = b""
+        ctype = ""
+        last_err = e
+        for fb in dict.fromkeys(u for u in fallbacks if u and u != url):
+            try:
+                raw, ctype, _ = _urlopen_read(
+                    urllib.request.Request(fb, headers={"User-Agent": USER_AGENT}),
+                    timeout=timeout,
+                    max_bytes=MAX_COVER_BYTES + 1,
+                )
+                url = fb
+                last_err = None
+                break
+            except urllib.error.HTTPError as fb_err:
+                last_err = fb_err
+        if last_err is not None:
+            raise last_err
     if len(raw) > MAX_COVER_BYTES:
         raise ValueError("远程封面体积超过 10MB 上限")
     ext = _detect_image_ext(raw, ctype, url)

@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ClipboardPaste, Image as ImageIcon, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Camera, ClipboardPaste, Image as ImageIcon, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import {
   ENGINE_OPTIONS,
   autoFindProjectCover,
   browsePath,
   deleteProjectCover,
+  getCoverSourceLabel,
   getEngineDisplayName,
   redetectProjectEngine,
   setProjectCover,
   updateProjectMeta,
 } from '@/api/projects'
-import { setProjectCoverData, translateLibraryTitles } from '@/api/libraryOrg'
+import { captureProjectCover, setProjectCoverData, translateLibraryTitles } from '@/api/libraryOrg'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -26,6 +27,7 @@ const toast = useToastStore()
 
 const nameInput = ref('')
 const titleZhInput = ref('')
+const searchTitleZhInput = ref('')
 const originalTitleInput = ref('')
 const developerInput = ref('')
 const rjCodeInput = ref('')
@@ -43,17 +45,12 @@ const coverBusy = ref(false)
 const translatingTitle = ref(false)
 const metaOpen = ref(false)
 const coverPanelOpen = ref(false)
+const coverSourceLabel = computed(() => getCoverSourceLabel(props.project))
 
 const SOURCE_NAMES: Record<string, string> = {
-  game_files: '游戏内置配置',
-  local_name: '目录中文名',
-  steam: 'Steam 官方简中',
-  dlsite: 'DLsite 官方中文',
-  bangumi: 'Bangumi 番组计划',
-  vndb: 'VNDB 中文条目',
-  local: '本地名称库',
-  llm: 'AI 玩家社区公认译名',
-  google_fallback: '在线译名补全',
+  game_files: '游戏内置配置', local_name: '目录中文名', steam: 'Steam 官方简中',
+  dlsite: 'DLsite 官方中文', bangumi: 'Bangumi 番组计划', vndb: 'VNDB 中文条目',
+  local: '本地名称库', llm: 'AI 玩家社区公认译名', google_fallback: '在线译名补全',
 }
 
 async function handleAutoTranslateTitle() {
@@ -83,6 +80,7 @@ async function handleAutoTranslateTitle() {
 function syncFromProject(p: ProjectSummary) {
   nameInput.value = p.name || ''
   titleZhInput.value = p.title_zh || ''
+  searchTitleZhInput.value = p.search_title_zh || ''
   originalTitleInput.value = p.original_title || ''
   developerInput.value = p.developer || ''
   rjCodeInput.value = p.rj_code || ''
@@ -107,6 +105,7 @@ async function handleSaveMeta() {
     const res = await updateProjectMeta(props.project.id, {
       name: nameInput.value.trim() || titleZhInput.value.trim(),
       title_zh: titleZhInput.value.trim(),
+      search_title_zh: searchTitleZhInput.value.trim(),
       original_title: originalTitleInput.value.trim(),
       developer: developerInput.value.trim(),
       rj_code: rjCodeInput.value.trim().toUpperCase(),
@@ -255,6 +254,21 @@ async function handleAutoExtractCover() {
   }
 }
 
+async function handleCaptureCover() {
+  coverBusy.value = true
+  try {
+    const res = await captureProjectCover(props.project.id)
+    if (res.result?.cancelled) return
+    if (res.project) app.upsertProject(res.project)
+    app.bumpCoverRev()
+    toast.success('已截取屏幕区域并设为封面（手动锁定）')
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '框选截屏设封面失败')
+  } finally {
+    coverBusy.value = false
+  }
+}
+
 async function handleClearCover() {
   coverBusy.value = true
   try {
@@ -371,6 +385,10 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             <input v-model="aliasesInput" type="text" placeholder="简称、旧译名..." class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]" />
           </div>
           <div>
+            <label class="kt-text-sec mb-1 block text-xs">隐藏中文检索词（仅用于搜索，界面不显示）</label>
+            <input v-model="searchTitleZhInput" type="text" placeholder="自动补全或手动追加俗称（如：黑魂2、牛头人足球）" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]" />
+          </div>
+          <div class="sm:col-span-2">
             <label class="kt-text-sec mb-1 block text-xs">个人备注</label>
             <input v-model="noteInput" type="text" placeholder="攻略进度、标签备注..." class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]" />
           </div>
@@ -397,68 +415,35 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
       class="kt-surface kt-border rounded-xl border"
       @toggle="coverPanelOpen = ($event.target as HTMLDetailsElement).open"
     >
-      <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-5 py-3 text-xs font-semibold hover:text-[var(--text-primary)]">
-        <span>封面管理与多源在线搜图（支持页面内直接 Ctrl+V 粘贴图片）</span>
-        <span class="kt-text-muted font-normal">
-          {{ coverPanelOpen ? '点击收起' : '点击展开换图 / 搜图' }}
+      <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between gap-2 px-5 py-3 text-xs font-semibold hover:text-[var(--text-primary)]">
+        <span class="flex flex-wrap items-center gap-2">
+          <span>封面管理与多源在线搜图（支持页面内直接 Ctrl+V 粘贴图片）</span>
+          <span class="kt-elevated kt-border rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">来源：{{ coverSourceLabel }}</span>
         </span>
+        <span class="kt-text-muted shrink-0 font-normal">{{ coverPanelOpen ? '点击收起' : '点击展开换图 / 搜图' }}</span>
       </summary>
 
       <div class="kt-border space-y-4 border-t p-5">
         <div class="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            type="button"
-            :disabled="coverBusy"
-            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            @click="handlePickCover"
-          >
-            <ImageIcon class="h-3.5 w-3.5" />
-            <span>选择本地图片</span>
+          <button type="button" :disabled="coverBusy" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50" @click="handlePickCover">
+            <ImageIcon class="h-3.5 w-3.5" /><span>选择本地图片</span>
           </button>
-          <button
-            type="button"
-            :disabled="coverBusy"
-            title="在浏览器右键“复制图像”或截图后点此（也可直接按 Ctrl+V）"
-            class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-3 py-1.5 text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-50"
-            @click="handlePasteClipboardButton"
-          >
-            <ClipboardPaste class="h-3.5 w-3.5" />
-            <span>粘贴剪贴板图</span>
+          <button type="button" :disabled="coverBusy" title="在浏览器右键“复制图像”或截图后点此（也可直接按 Ctrl+V）" class="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-3 py-1.5 text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-50" @click="handlePasteClipboardButton">
+            <ClipboardPaste class="h-3.5 w-3.5" /><span>粘贴剪贴板图</span>
           </button>
-          <button
-            type="button"
-            :disabled="coverBusy"
-            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            @click="handleAutoExtractCover"
-          >
-            <Sparkles class="h-3.5 w-3.5 text-[var(--amber)]" />
-            <span>提取目录/EXE图</span>
+          <button type="button" :disabled="coverBusy" title="弹出全屏框选遮罩，截取正在运行的游戏标题画面设为手动锁定封面" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50" @click="handleCaptureCover">
+            <Camera class="h-3.5 w-3.5 text-[var(--emerald)]" /><span>框选截屏设封面</span>
           </button>
-          <button
-            type="button"
-            :disabled="coverBusy || !(project.cover || project.has_cover)"
-            class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40"
-            @click="handleClearCover"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-            <span>清除封面</span>
+          <button type="button" :disabled="coverBusy" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50" @click="handleAutoExtractCover">
+            <Sparkles class="h-3.5 w-3.5 text-[var(--amber)]" /><span>提取目录/EXE图</span>
+          </button>
+          <button type="button" :disabled="coverBusy || !(project.cover || project.has_cover)" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40" @click="handleClearCover">
+            <Trash2 class="h-3.5 w-3.5" /><span>清除封面</span>
           </button>
           <div class="flex min-w-[220px] flex-1 gap-1.5">
-            <input
-              v-model="coverUrlInput"
-              type="text"
-              placeholder="或粘贴任意网页图片 URL..."
-              class="kt-border min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
-              @keydown.enter.prevent="handleApplyCoverUrl"
-            />
-            <button
-              type="button"
-              :disabled="coverBusy || !coverUrlInput.trim()"
-              class="kt-elevated kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-40"
-              @click="handleApplyCoverUrl"
-            >
-              <Link2 class="h-3 w-3" />
-              <span>设为封面</span>
+            <input v-model="coverUrlInput" type="text" placeholder="或粘贴任意网页图片 URL..." class="kt-border min-w-0 flex-1 rounded-lg border bg-transparent px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]" @keydown.enter.prevent="handleApplyCoverUrl" />
+            <button type="button" :disabled="coverBusy || !coverUrlInput.trim()" class="kt-elevated kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-40" @click="handleApplyCoverUrl">
+              <Link2 class="h-3 w-3" /><span>设为封面</span>
             </button>
           </div>
         </div>

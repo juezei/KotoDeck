@@ -15,10 +15,19 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
     if action == "metadata-search":
         from core.library.batch_scrape import rank_metadata_results_for_project
         m = proj.meta
-        q = str(body.get("query") or "").strip() or (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
+        raw_q = str(body.get("query") or "").strip()
+        default_q = (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
+        q = raw_q or default_q
         rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()
         sources = body.get("sources") if isinstance(body.get("sources"), list) else None
-        res = search_metadata(query=q, rj_code=rj, sources=sources, catalog=get_default_catalog())
+        use_anchor = bool(m.get("steam_app_id")) and (not raw_q or raw_q == default_q)
+        res = search_metadata(
+            query=q,
+            rj_code=rj,
+            sources=sources,
+            catalog=get_default_catalog(),
+            target_meta=m if use_anchor else None,
+        )
         res["results"] = rank_metadata_results_for_project(m, res.get("results") or [])
         handler._send_json(200, res)
         return True
@@ -96,12 +105,17 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             upd["name"] = str(body["name"]).strip()
         if "title_zh" in body:
             upd["title_zh"] = str(body["title_zh"] or "").strip()
+        if "search_title_zh" in body:
+            upd["search_title_zh"] = str(body["search_title_zh"] or "").strip()[:120]
         if "original_title" in body:
             upd["original_title"] = str(body["original_title"] or "").strip()
         if "developer" in body:
             upd["developer"] = str(body["developer"] or "").strip()
         if "rj_code" in body:
             upd["rj_code"] = str(body["rj_code"] or "").strip().upper()
+        if "steam_app_id" in body:
+            raw_aid = str(body["steam_app_id"] or "").strip()
+            upd["steam_app_id"] = raw_aid if raw_aid.isdigit() else ""
         if "aliases" in body and isinstance(body["aliases"], list):
             seen_a, clean_a = set(), []
             for a in body["aliases"]:
@@ -218,6 +232,31 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             handler._send_json(400, {"error": "未在游戏目录中自动找到合适的标题图或封面，请点击「选择封面图片」手动指定"})
             return True
         handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
+        return True
+
+    if action == "capture-cover":
+        from core.library.import_hygiene import normalize_cover_bytes
+        from core.ocr.screen_ocr import capture_screen_region_detailed
+
+        cap = capture_screen_region_detailed()
+        if cap.get("status") == "cancelled":
+            handler._send_json(200, {"result": {"cancelled": True}, "project": proj.stats()})
+            return True
+        if cap.get("status") != "ok" or not cap.get("image_bytes"):
+            handler._send_json(400, {"error": cap.get("reason") or "框选截屏失败，请重试"})
+            return True
+        raw, ext = normalize_cover_bytes(cap["image_bytes"], ".png")
+        old = proj.cover_path()
+        if old and os.path.isfile(old):
+            try:
+                os.remove(old)
+            except OSError:
+                pass
+        fname = f"cover{ext}"
+        with open(os.path.join(proj.dir, fname), "wb") as f:
+            f.write(raw)
+        proj.save_meta(cover=fname, cover_is_icon=False, cover_source="manual", cover_url_remote="")
+        handler._send_json(200, {"result": {"cover": fname, "cancelled": False}, "project": proj.stats()})
         return True
 
     return False

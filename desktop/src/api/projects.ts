@@ -372,10 +372,12 @@ export function updateProjectMeta(
   patch: {
     name?: string
     title_zh?: string
+    search_title_zh?: string
     original_title?: string
     developer?: string
     aliases?: string[]
     rj_code?: string
+    steam_app_id?: string
     note?: string
     tags?: string[]
     engine?: string

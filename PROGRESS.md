@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **283 项 Python 单测、56 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、254 文件体积检查、163 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **289 项 Python 单测、59 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、258 文件体积检查、166 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 封面与译名抓取全面增强（本地精确锚点、Steam 616x353、框选截屏设封面、简繁/拼音检索）与 CI 容器词误伤修复
+- **本地精确锚点与高清封面升级**：新增 `core/library/local_anchors.py`（提取 `steam_appid.txt`/`steam_emu.ini`/顶层 `README` RJ 号与 Unity `app.info`/RPGM/Ren'Py/Tyrano 内部原名与开发商）并接入 `project.py` 与 `scrape_matcher.py`（支持 `steam_app_id` 100 分精准匹配）；拆出 `core/library/steam_scraper.py` 支持 AppID 直查与优先下载 `capsule_616x353.jpg`（404 无缝回退 `header.jpg`）；`metadata_scraper.py` `scrape_dlsite` 透出 `sample_covers` 样品 CG；`routes_project_media.py` 新增 `POST /capture-cover` 框选截屏设为手动锁定封面。
+- **隐藏检索词 LLM 优先与中文宽容搜索**：新增 `core/library/search_title_helper.py` 在配置可用 LLM 时优先批量润色 `search_title_zh`（无 Key 回退 Google 翻译）；新增 `desktop/src/utils/zhSearchNormalize.ts` 接入 `projectSearch.ts` 与 `CommandPaletteModal.vue`，实现简繁/日文汉字折算（如 `時姦→时奸`、`清掃員伝説→清扫员传说`）与拼音首字母匹配（`xrkxq→夏日狂想曲`）；`DetailOverviewTab.vue`、`ProjectInfoModal.vue`、`CoverScrapeGallery.vue` 与 `BatchScrapePreviewPanel.vue` 补齐封面来源徽标、框选截屏设封面、隐藏检索词编辑、DLsite 样品 CG 直选与缩略图预览。
+- **修复 `v0.20.5` 发布验收误清「测试作品」**：收紧 `core/library/chinese_detector.py` `_CONTAINER_DIR_RE` 仅拦截明确测试目录词，不再误伤含「测试」二字的正常游戏标题与 `verify_release.py` 沙盒数据；同步更新 `docs/DATA_MODEL.md`，新增 `tests/test_scrape_enhancements.py`（6 项）与 `searchAndCoverEnhancements.test.ts`（3 项），全量验证（Python 289、Vitest 59、Playwright 2、Ruff、258 文件体积、166 架构边界、Vue 构建与 `cargo check`）全绿。
 
 ### 2026-12-23 · 入库封面/译名抓取全链路修复与隐藏式 Google 中文检索名（`search_title_zh`）
 - **隐藏式中文检索译名（不展示仅检索）**：`core/library/title_translator.py`（`fill_hidden_search_title_zh`）、`batch_scrape.py`、`project.py`、`collections.py`、`server/routes_library.py` 与前端 `client.ts`、`projectSearch.ts`、`CommandPaletteModal.vue` 新增 `search_title_zh` 字段——权威库无译名时默认用 Google 翻译后台补齐隐藏中文名供游戏库搜索框、`Ctrl+K` 命令面板与智能合集检索命中，绝不写入 `title_zh`/`aliases`/`game_catalog.db` 且界面不展示（同步更新 `docs/DATA_MODEL.md`）。

@@ -15,9 +15,12 @@ from core.library.game_inspector import (
     is_polluted_dir_title,
     is_real_chinese_title,
 )
-from core.library.http_client import source_circuit
 from core.library.metadata_scraper import search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
+from core.library.search_title_helper import (
+    fill_hidden_search_title_zh as fill_hidden_search_title_zh,
+    fill_hidden_search_titles_batch as _fill_hidden_search_titles_batch,
+)
 from core.translation.llm import call_llm
 
 
@@ -216,31 +219,6 @@ def _upgrade_cover_from_online(
         if bing_cover_fallback and _try_bing_layered(proj, raw_title, timeout=timeout):
             return True, False
         return False, True
-
-
-def fill_hidden_search_title_zh(proj, raw_title: str, *, timeout: float = 4.0) -> str:
-    """为无权威中文译名的作品生成隐藏式 Google 翻译检索名（写入 search_title_zh，绝不展示、不入词库）。"""
-    from core.library.extra_scrapers import decircle_censored_jp
-
-    m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
-    gdir = str(m.get("game_dir") or "").strip()
-    if is_real_chinese_title(m.get("title_zh") or ""):
-        return ""
-    cur_hidden = str(m.get("search_title_zh") or "").strip()
-    if is_real_chinese_title(cur_hidden) and not is_polluted_dir_title(cur_hidden, gdir):
-        return ""
-    q = str(raw_title or m.get("original_title") or m.get("name") or "").strip()
-    if not q or source_circuit.is_open("google_translate"):
-        return ""
-    try:
-        gt = _clean_translated_title(google_translate(decircle_censored_jp(q), target="zh-CN", timeout=timeout))
-        source_circuit.record_success("google_translate")
-        if is_real_chinese_title(gt) and not is_polluted_dir_title(gt, gdir):
-            proj.save_meta(search_title_zh=gt)
-            return gt
-    except Exception:
-        source_circuit.record_failure("google_translate")
-    return ""
 
 
 def resolve_chinese_titles(
@@ -473,12 +451,13 @@ def resolve_chinese_titles(
                     else:
                         failed += 1
     elif fill_search_title_zh and pending_ai:
-        hidden_jobs = [(p, info["raw_title"]) for p, info in pending_ai if not is_real_chinese_title(p.meta.get("search_title_zh") or "")]
-        if hidden_jobs:
-            with ThreadPoolExecutor(max_workers=min(4, len(hidden_jobs))) as pool:
-                for fut in as_completed([pool.submit(fill_hidden_search_title_zh, p, rt, timeout=min(timeout, 4.0)) for p, rt in hidden_jobs]):
-                    if fut.result():
-                        search_titles_updated += 1
+        search_titles_updated = _fill_hidden_search_titles_batch(
+            pending_ai,
+            settings_cfg,
+            timeout=min(timeout, 4.0),
+            call_llm_fn=call_llm,
+            google_translate_fn=google_translate,
+        )
 
     return {
         "total": len(projects),

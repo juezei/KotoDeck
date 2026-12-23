@@ -44,6 +44,7 @@ const toast = useToastStore()
 
 const nameInput = ref(props.project.name || '')
 const titleZhInput = ref(props.project.title_zh || '')
+const searchTitleZhInput = ref(props.project.search_title_zh || '')
 const originalTitleInput = ref(props.project.original_title || '')
 const aliasesInput = ref((props.project.aliases || []).join(', '))
 const noteInput = ref(props.project.note || '')
@@ -66,6 +67,7 @@ const importingMissed = ref(false)
 function syncFromProject(p: ProjectSummary) {
   nameInput.value = p.name || ''
   titleZhInput.value = p.title_zh || ''
+  searchTitleZhInput.value = p.search_title_zh || ''
   originalTitleInput.value = p.original_title || ''
   aliasesInput.value = (p.aliases || []).join(', ')
 }
@@ -84,6 +86,7 @@ async function handleSaveMeta() {
     const res = await updateProjectMeta(props.project.id, {
       name: (nameInput.value.trim() || titleZhInput.value.trim()),
       title_zh: titleZhInput.value.trim(),
+      search_title_zh: searchTitleZhInput.value.trim(),
       original_title: originalTitleInput.value.trim(),
       aliases,
       note: noteInput.value,
@@ -309,6 +312,11 @@ async function handleImportMissed() {
                 <option value="auto">需要汉化（默认）</option>
                 <option value="official_zh">自带官中（免翻译/免挂载）</option>
               </select>
+            </label>
+
+            <label class="space-y-1 text-xs sm:col-span-2">
+              <span class="text-zinc-500">隐藏中文检索词（仅用于搜索，界面不显示）</span>
+              <input v-model="searchTitleZhInput" type="text" placeholder="自动补全或手动追加俗称（如：黑魂2、牛头人足球）" class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]" />
             </label>
 
             <label class="space-y-1 text-xs sm:col-span-2">

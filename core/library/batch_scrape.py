@@ -122,7 +122,13 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         if not q and not rj:
             return known_updated
         catalog = get_default_catalog()
-        agg = search_metadata(query=q, rj_code=rj, catalog=catalog, timeout=timeout)
+        agg = search_metadata(
+            query=q,
+            rj_code=rj,
+            catalog=catalog,
+            timeout=timeout,
+            target_meta=proj.meta if proj.meta.get("steam_app_id") else None,
+        )
         errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
         best = ev.get("best")

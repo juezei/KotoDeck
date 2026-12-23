@@ -22,7 +22,7 @@ _CONTAINER_DIR_EXACT = {
     "dlsite", "itch", "rpg", "slg", "adv", "new folder", "新建文件夹", "新文件夹",
 } | _STRUCTURAL_SUBDIRS
 _CONTAINER_DIR_RE = re.compile(
-    r"(?:koto\s*deck|next\s*trans|测试|样本|样例|用例|深测|实测|回归|"
+    r"(?:koto\s*deck|next\s*trans|^测试$|测试(?:目录|文件夹|合集|样本|样例|用例|游戏|库|包)|样本|样例|用例|深测|实测|回归|"
     r"游戏库|游戏目录|游戏合集|合集|文件夹|下载目录|备份目录|压缩包|安装包|"
     r"待整理|已通关|待测|试玩目录|^我的游戏|^本地游戏)",
     re.I,

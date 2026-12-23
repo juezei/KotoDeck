@@ -327,6 +327,23 @@ watch(
               仅换图
             </button>
           </div>
+
+          <div v-if="item.sample_covers?.length" class="space-y-1 pt-1">
+            <p class="kt-text-muted text-[10px]">官方样品 CG（点击设为封面）：</p>
+            <div class="grid grid-cols-4 gap-1">
+              <button
+                v-for="(su, si) in item.sample_covers.slice(0, 4)"
+                :key="`${item.external_id}_smp_${si}`"
+                type="button"
+                :disabled="Boolean(applyingKey)"
+                title="使用此样品 CG 作为封面"
+                class="kt-border aspect-video overflow-hidden rounded border hover:border-[var(--accent)] disabled:opacity-50"
+                @click="handleApplyCoverOnly({ ...item, external_id: `${item.external_id}_smp_${si}`, cover_url: su })"
+              >
+                <img :src="su" :alt="`${item.original_title || item.title_zh} 样品图 ${si + 1}`" referrerpolicy="no-referrer" class="h-full w-full object-cover" />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

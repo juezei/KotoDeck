@@ -41,6 +41,7 @@ export interface ProjectSummary {
   developer?: string
   aliases?: string[]
   rj_code?: string
+  steam_app_id?: string
   installations?: InstallationItem[]
   active_installation_id?: string
   version_count?: number

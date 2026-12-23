@@ -4,12 +4,14 @@ export interface MetadataCandidate {
   source: 'local' | 'dlsite' | 'bangumi' | 'vndb' | string
   external_id: string
   rj_code?: string
+  steam_app_id?: string
   title_zh?: string
   original_title?: string
   canonical_title?: string
   developer?: string
   aliases?: string[]
   cover_url?: string
+  sample_covers?: string[]
   relation?: 'same' | 'uncertain' | 'conflict' | string
   match_score?: number
 }
@@ -111,6 +113,31 @@ export const ENGINE_OPTIONS = [
   { key: 'nscripter', label: 'NScripter / ONScripter' },
   { key: 'generic', label: '通用本地游戏 (Generic)' },
 ] as const
+
+const COVER_SOURCE_LABELS: Record<string, string> = {
+  manual: '手动锁定',
+  dlsite: 'DLsite',
+  steam: 'Steam',
+  bangumi: 'Bangumi',
+  vndb: 'VNDB',
+  ymgal: '月幕',
+  booth: 'Booth',
+  itchio: 'itch.io',
+  local: '本地标题图',
+  icon: 'EXE 图标',
+  bing_cdn: 'Bing 兜底',
+  bing_img: 'Bing 兜底',
+  remote: '在线封面',
+}
+
+export function getCoverSourceLabel(
+  project?: Pick<ProjectSummary, 'cover' | 'has_cover' | 'cover_source' | 'cover_is_icon'> | null
+): string {
+  if (!project || !(project.cover || project.has_cover)) return '无封面'
+  const src = String(project.cover_source || '').trim().toLowerCase()
+  if (src && COVER_SOURCE_LABELS[src]) return COVER_SOURCE_LABELS[src]
+  return project.cover_is_icon ? 'EXE 图标' : '本地封面'
+}
 
 export function getEngineDisplayName(engine?: string): string {
   const key = (engine || '').trim().toLowerCase()

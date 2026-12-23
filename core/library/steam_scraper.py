@@ -1,0 +1,145 @@
+"""Steam 商店元数据刮削与高清封面解析子模块（支持 AppID 精准直查与 616x353 高清封面优先）。"""
+from __future__ import annotations
+
+import re
+import urllib.parse
+
+from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
+from core.library.game_inspector import is_real_chinese_title
+
+
+def _norm_url(u: str) -> str:
+    s = str(u or "").strip()
+    return ("https:" + s) if s.startswith("//") else s
+
+
+def fetch_steam_header_image(app_id: str, *, get_json_fn, timeout: float = 4.0) -> str:
+    """通过 Steam appdetails 接口解析高清 header_image / capsule_image。"""
+    aid = str(app_id or "").strip()
+    if not aid.isdigit():
+        return ""
+    try:
+        url = f"https://store.steampowered.com/api/appdetails?appids={aid}&l=schinese&cc=US&filters=basic"
+        res = get_json_fn(url, timeout=timeout)
+        entry = res.get(aid) if isinstance(res, dict) else None
+        data = entry.get("data") if isinstance(entry, dict) and entry.get("success") else None
+        if isinstance(data, dict):
+            return _norm_url(data.get("header_image") or data.get("capsule_image") or "")
+    except Exception:
+        pass
+    return ""
+
+
+def scrape_steam_by_appid(app_id: str, *, get_json_fn, timeout: float = 6.0) -> list[dict]:
+    """按本地提取到的精确 Steam AppID 直查官方简中译名、原名、开发商与高清封面。"""
+    aid = str(app_id or "").strip()
+    if not aid.isdigit():
+        return []
+    zh_url = f"https://store.steampowered.com/api/appdetails?appids={aid}&l=schinese&cc=US&filters=basic,developers"
+    res_zh = get_json_fn(zh_url, timeout=timeout)
+    entry_zh = res_zh.get(aid) if isinstance(res_zh, dict) else None
+    data_zh = entry_zh.get("data") if isinstance(entry_zh, dict) and entry_zh.get("success") else None
+    if not isinstance(data_zh, dict):
+        return []
+
+    name_sch = str(data_zh.get("name") or "").strip()
+    name_orig = name_sch
+    try:
+        en_url = f"https://store.steampowered.com/api/appdetails?appids={aid}&l=english&cc=US&filters=basic"
+        res_en = get_json_fn(en_url, timeout=min(timeout, 4.0))
+        entry_en = res_en.get(aid) if isinstance(res_en, dict) else None
+        data_en = entry_en.get("data") if isinstance(entry_en, dict) and entry_en.get("success") else None
+        if isinstance(data_en, dict) and str(data_en.get("name") or "").strip():
+            name_orig = str(data_en["name"]).strip()
+    except Exception:
+        pass
+
+    devs = [str(d).strip() for d in (data_zh.get("developers") or []) if str(d or "").strip()]
+    header_img = _norm_url(data_zh.get("header_image") or data_zh.get("capsule_image") or "")
+    if header_img and not re.search(rf"/steam/apps/{re.escape(aid)}/[0-9a-f]{{40}}/", header_img, re.I):
+        cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/capsule_616x353.jpg"
+    else:
+        cover = header_img or f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/capsule_616x353.jpg"
+
+    title_zh = name_sch if is_real_chinese_title(name_sch) else ""
+    aliases = list(dict.fromkeys([x for x in (name_orig, name_sch) if x]))
+    return [{
+        "source": "steam",
+        "external_id": aid,
+        "steam_app_id": aid,
+        "rj_code": "",
+        "title_zh": title_zh,
+        "original_title": name_orig,
+        "canonical_title": name_orig or name_sch,
+        "developer": " / ".join(devs[:2]),
+        "aliases": aliases,
+        "cover_url": cover,
+    }]
+
+
+def fetch_steam_candidates(
+    query: str,
+    *,
+    get_json_fn,
+    header_image_fn,
+    timeout: float = 6.0,
+    limit: int = 5,
+) -> list[dict]:
+    """调用 Steam Store 公开搜索接口（cc=US 规避国区锁区，l=schinese 拉取官方公认简体中文译名与高清封面）。"""
+    variants = _query_variants(query)
+    if not variants:
+        return []
+    matched_q = variants[0]
+    zh_items = []
+    for cand_q in variants:
+        enc_q = urllib.parse.quote(cand_q)
+        zh_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l=schinese&cc=US"
+        res_zh = get_json_fn(zh_url, timeout=timeout)
+        zh_items = (res_zh.get("items") if isinstance(res_zh, dict) else []) or []
+        if zh_items:
+            matched_q = cand_q
+            break
+    if not zh_items:
+        return []
+
+    enc_q = urllib.parse.quote(matched_q)
+    orig_lang = "japanese" if re.search(r"[\u3040-\u30ff]", matched_q) else "english"
+    orig_map: dict[str, str] = {}
+    try:
+        orig_url = f"https://store.steampowered.com/api/storesearch/?term={enc_q}&l={orig_lang}&cc=US"
+        res_orig = get_json_fn(orig_url, timeout=min(timeout, 4.0))
+        for it in (res_orig.get("items") if isinstance(res_orig, dict) else []) or []:
+            if isinstance(it, dict) and it.get("id"):
+                orig_map[str(it["id"])] = str(it.get("name") or "").strip()
+    except Exception:
+        pass
+
+    out: list[dict] = []
+    for idx, it in enumerate(zh_items[: max(1, min(10, int(limit)))]):
+        if not isinstance(it, dict) or not it.get("id"):
+            continue
+        aid = str(it["id"]).strip()
+        name_sch = str(it.get("name") or "").strip()
+        name_orig = orig_map.get(aid) or name_sch
+        title_zh = name_sch if is_real_chinese_title(name_sch) else ""
+        tiny_img = _norm_url(it.get("tiny_image") or "")
+        # 2025+ Steam 哈希路径：仅对首位候选立即解析高清 header_image，其余在下载时按需升级；
+        # 非哈希标准路径优先使用 616x353 高清封面（下载遇 404 时自动回退 header.jpg）
+        if re.search(rf"/steam/apps/{re.escape(aid)}/[0-9a-f]{{40}}/", tiny_img, re.I):
+            cover = (header_image_fn(aid, timeout=min(timeout, 4.0)) if idx == 0 else "") or tiny_img
+        else:
+            cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/capsule_616x353.jpg"
+        aliases = list(dict.fromkeys([x for x in (name_orig, name_sch) if x]))
+        out.append({
+            "source": "steam",
+            "external_id": aid,
+            "steam_app_id": aid,
+            "rj_code": "",
+            "title_zh": title_zh,
+            "original_title": name_orig,
+            "canonical_title": name_orig or name_sch,
+            "developer": "",
+            "aliases": aliases,
+            "cover_url": cover,
+        })
+    return out

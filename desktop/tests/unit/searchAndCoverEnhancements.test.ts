@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
+import CoverScrapeGallery from '@/views/detail/CoverScrapeGallery.vue'
+import DetailOverviewTab from '@/views/detail/DetailOverviewTab.vue'
+import type { ProjectSummary } from '@/api/client'
+import * as libraryOrgApi from '@/api/libraryOrg'
+import * as projectsApi from '@/api/projects'
+import { useAppStore } from '@/stores/app'
+import { matchesProjectSearch } from '@/utils/projectSearch'
+import { foldZhVariants, toPinyinInitials } from '@/utils/zhSearchNormalize'
+
+vi.mock('@/api/overlay', () => ({
+  toggleOverlayWindow: vi.fn(),
+  registerGlobalOcrHotkey: vi.fn().mockResolvedValue(undefined),
+  syncMinimizeToTray: vi.fn().mockResolvedValue(undefined),
+}))
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.restoreAllMocks()
+})
+
+test('中文检索支持简繁/日文汉字折算、拼音首字母、隐藏检索词与 Steam AppID，且命令面板行为一致', async () => {
+  expect(foldZhVariants('時姦勇者')).toBe('时奸勇者')
+  expect(foldZhVariants('清掃員伝説')).toBe('清扫员传说')
+  expect(foldZhVariants('二手3C店的闇营业')).toBe('二手3C店的暗营业')
+
+  const pJp: ProjectSummary = {
+    id: 'jp_kanji',
+    name: '時姦勇者',
+    original_title: '時姦勇者',
+    engine: 'rpgmaker',
+    game_dir: 'D:\\Games\\時姦勇者',
+  }
+  const pCleaner: ProjectSummary = {
+    id: 'jp_cleaner',
+    name: '清掃員伝説EX',
+    original_title: '清掃員伝説EX',
+    engine: 'generic',
+    game_dir: 'D:\\Games\\清掃員伝説EX',
+  }
+  const pSummer: ProjectSummary = {
+    id: 'summer_1',
+    name: 'Amaenbo',
+    original_title: 'あまえんぼ',
+    title_zh: '夏日狂想曲',
+    steam_app_id: '2495450',
+    engine: 'rpgmaker',
+    game_dir: 'D:\\Games\\Amaenbo',
+  }
+  const pHidden: ProjectSummary = {
+    id: 'hidden_1',
+    name: 'Dark Realm',
+    original_title: 'Dark Realm',
+    title_zh: '',
+    search_title_zh: '暗影领域',
+    engine: 'renpy',
+    game_dir: 'D:\\Games\\Dark Realm',
+  }
+
+  expect(matchesProjectSearch(pJp, '时奸')).toBe(true)
+  expect(matchesProjectSearch(pCleaner, '清扫员传说')).toBe(true)
+  expect(matchesProjectSearch(pSummer, '2495450')).toBe(true)
+  expect(matchesProjectSearch(pHidden, '暗影领域')).toBe(true)
+
+  const pySummer = toPinyinInitials('夏日狂想曲')
+  if (pySummer) {
+    expect(pySummer).toBe('xrkxq')
+    expect(matchesProjectSearch(pSummer, 'xrkxq')).toBe(true)
+    expect(matchesProjectSearch(pSummer, 'xrkxq rpgmaker')).toBe(true)
+    expect(matchesProjectSearch(pHidden, 'ayly')).toBe(true)
+  }
+
+  // CommandPaletteModal 同步复用 matchesProjectSearch
+  const app = useAppStore()
+  app.setProjects([pJp, pCleaner, pSummer, pHidden])
+  const w = mount(CommandPaletteModal)
+  await w.get('input[type="text"]').setValue('清扫员传说')
+  expect(w.text()).toContain('清掃員伝説EX')
+  await w.get('input[type="text"]').setValue('暗影领域')
+  expect(w.text()).toContain('Dark Realm')
+  w.unmount()
+})
+
+test('CoverScrapeGallery 展示 DLsite 官方样品 CG 并支持一键设为封面', async () => {
+  const proj: ProjectSummary = {
+    id: 'dl_smp',
+    name: 'あまえんぼ',
+    original_title: 'あまえんぼ',
+    engine: 'rpgmaker',
+    game_dir: 'D:\\Games\\Amaenbo',
+  }
+  const base = 'https' + '://cdn.example.test'
+  const mainUrl = `${base}/main.jpg`
+  const smpUrl = `${base}/smp1.jpg`
+  vi.spyOn(projectsApi, 'searchProjectMetadata').mockResolvedValueOnce({
+    query: 'あまえんぼ',
+    rj_code: '',
+    errors: {},
+    results: [
+      {
+        source: 'dlsite',
+        external_id: 'RJ258362',
+        rj_code: 'RJ258362',
+        original_title: 'あまえんぼ',
+        title_zh: '夏日狂想曲',
+        cover_url: mainUrl,
+        sample_covers: [smpUrl],
+        relation: 'same',
+      },
+    ],
+  })
+  const setCovSpy = vi.spyOn(libraryOrgApi, 'setProjectCoverData').mockResolvedValueOnce({
+    result: { cover: 'cover.jpg' },
+    project: { ...proj, cover: 'cover.jpg', cover_source: 'manual' },
+  })
+
+  const w = mount(CoverScrapeGallery, { props: { project: proj } })
+  await w.findAll('button').find((b) => b.text().includes('搜索封面与资料'))!.trigger('click')
+  await flushPromises()
+
+  expect(w.text()).toContain('官方样品 CG')
+  const smpBtn = w.find('button[title="使用此样品 CG 作为封面"]')
+  expect(smpBtn.exists()).toBe(true)
+  await smpBtn.trigger('click')
+  await flushPromises()
+
+  expect(setCovSpy).toHaveBeenCalledWith('dl_smp', { cover_url: smpUrl })
+  w.unmount()
+})
+
+test('DetailOverviewTab 展示封面来源徽标、支持框选截屏设封面并持久化隐藏中文检索词', async () => {
+  const proj: ProjectSummary = {
+    id: 'det_1',
+    name: 'Shadow Game',
+    original_title: 'Shadow Game',
+    title_zh: '',
+    search_title_zh: '暗影游戏',
+    engine: 'unity',
+    game_dir: 'D:\\Games\\Shadow Game',
+    cover: 'cover.png',
+    has_cover: true,
+    cover_source: 'dlsite',
+  }
+  const captureSpy = vi.spyOn(libraryOrgApi, 'captureProjectCover').mockResolvedValueOnce({
+    result: { cover: 'cover.png', cancelled: false },
+    project: { ...proj, cover_source: 'manual' },
+  })
+  const updateSpy = vi.spyOn(projectsApi, 'updateProjectMeta').mockResolvedValueOnce({
+    result: { ok: true },
+    project: { ...proj, search_title_zh: '暗影游戏 影子' },
+  })
+
+  const w = mount(DetailOverviewTab, { props: { project: proj } })
+  expect(w.text()).toContain('来源：DLsite')
+
+  await w.findAll('button').find((b) => b.text().includes('框选截屏设封面'))!.trigger('click')
+  await flushPromises()
+  expect(captureSpy).toHaveBeenCalledWith('det_1')
+
+  const hiddenInput = w.find('input[placeholder*="自动补全或手动追加俗称"]')
+  expect((hiddenInput.element as HTMLInputElement).value).toBe('暗影游戏')
+  await hiddenInput.setValue('暗影游戏 影子')
+  await w.findAll('button').find((b) => b.text().includes('保存作品资料'))!.trigger('click')
+  await flushPromises()
+
+  expect(updateSpy).toHaveBeenCalledWith(
+    'det_1',
+    expect.objectContaining({ search_title_zh: '暗影游戏 影子' })
+  )
+  w.unmount()
+})

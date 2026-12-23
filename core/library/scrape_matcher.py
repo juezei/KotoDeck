@@ -159,6 +159,13 @@ def extract_work_identity(item: dict) -> dict:
             titles_raw.append(dec)
 
     rj = extract_rj_code(item.get("rj_code"), item.get("external_id"), *titles_raw)
+    steam_app_id = str(item.get("steam_app_id") or "").strip()
+    if not steam_app_id and str(item.get("source") or "").strip().lower() == "steam":
+        ext_id = str(item.get("external_id") or "").strip()
+        if ext_id.isdigit():
+            steam_app_id = ext_id
+    if not steam_app_id.isdigit():
+        steam_app_id = ""
     dev_raw = str(item.get("developer") or "").strip()
     dev_norm = normalize_developer(dev_raw)
 
@@ -174,6 +181,7 @@ def extract_work_identity(item: dict) -> dict:
 
     return {
         "rj_code": rj,
+        "steam_app_id": steam_app_id,
         "developer": dev_raw,
         "developer_norm": dev_norm,
         "sequel": sequel,
@@ -252,6 +260,12 @@ def classify_work_relation(target_id: dict, cand_id: dict) -> dict:
         if rj_a == rj_b:
             return {"relation": "same", "score": 100, "reasons": [f"作品编号一致（{rj_a}）"]}
         return {"relation": "conflict", "score": 0, "reasons": [f"作品编号不同（{rj_a} vs {rj_b}）"]}
+    sa_a = str(target_id.get("steam_app_id") or "")
+    sa_b = str(cand_id.get("steam_app_id") or "")
+    if sa_a and sa_b:
+        if sa_a == sa_b:
+            return {"relation": "same", "score": 100, "reasons": [f"Steam AppID 一致（{sa_a}）"]}
+        return {"relation": "conflict", "score": 0, "reasons": [f"Steam AppID 不同（{sa_a} vs {sa_b}）"]}
 
     # 续作与派生版本（FD / 重制版）强校验
     if target_id["sequel"] != cand_id["sequel"]:
@@ -376,8 +390,9 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
             "conflicts": [c for c in all_cands if c["relation"] != "same"],
         }
 
-    # 低置信度结果（无 RJ 号且最高分 < 80）严禁自动落库，转入待确认队列（宁可留空）
-    if not has_rj and matched[0]["score"] < AUTO_SCRAPE_MIN_SCORE:
+    # 低置信度结果（无精确编号锚点且最高分 < 80）严禁自动落库，转入待确认队列（宁可留空）
+    has_anchor = has_rj or bool((target_id or {}).get("steam_app_id"))
+    if not has_anchor and matched[0]["score"] < AUTO_SCRAPE_MIN_SCORE:
         all_cands = []
         for r in (matched + uncertain + rejected)[:6]:
             c = _pack_cand(r)

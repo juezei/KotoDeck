@@ -133,10 +133,19 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
         </div>
 
         <div v-if="item.status === 'ready' && item.selected" class="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
-          <span class="truncate">
-            将补全：{{ Object.keys(item.proposed).concat(item.cover_url ? ['cover'] : []).join('、') }}
-            （{{ item.selected.title_zh || item.selected.original_title }}）
-          </span>
+          <div class="flex min-w-0 items-center gap-2">
+            <img
+              v-if="item.cover_url || item.selected.cover_url"
+              :src="item.cover_url || item.selected.cover_url"
+              :alt="item.selected.title_zh || item.selected.original_title"
+              referrerpolicy="no-referrer"
+              class="kt-border h-9 w-12 shrink-0 rounded border object-cover"
+            />
+            <span class="truncate">
+              将补全：{{ Object.keys(item.proposed).concat(item.cover_url ? ['cover'] : []).join('、') }}
+              （{{ item.selected.title_zh || item.selected.original_title }}）
+            </span>
+          </div>
           <label class="inline-flex shrink-0 cursor-pointer items-center gap-1">
             <input
               type="checkbox"
@@ -166,15 +175,23 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
             <label
               v-for="(cand, ci) in item.candidates"
               :key="`${item.project_id}_${ci}`"
-              class="flex cursor-pointer items-start gap-1.5 text-[11px]"
+              class="flex cursor-pointer items-start gap-2 text-[11px]"
             >
               <input
                 type="radio"
                 :name="`pick_${item.project_id}`"
+                class="mt-1"
                 :checked="pickedCandidates[item.project_id] === cand"
                 @change="emit('pick', item.project_id, cand)"
               />
-              <span>
+              <img
+                v-if="cand.cover_url"
+                :src="cand.cover_url"
+                :alt="cand.title_zh || cand.original_title"
+                referrerpolicy="no-referrer"
+                class="kt-border h-9 w-12 shrink-0 rounded border object-cover"
+              />
+              <span class="min-w-0 flex-1">
                 <strong>{{ cand.title_zh || cand.original_title }}</strong>
                 <span class="text-zinc-400"> · {{ cand.source }} · 分数 {{ cand.score }}{{ cand.developer ? ` · ${cand.developer}` : '' }}</span>
                 <span v-if="cand.reasons.length" class="block text-[10px] text-amber-600 dark:text-amber-400">
