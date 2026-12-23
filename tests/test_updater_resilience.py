@@ -336,19 +336,19 @@ class TestUpdaterResilience(unittest.TestCase):
         self.assertNotIn("切换更新通道", handler.payload["error"])
 
     def test_release_workflow_generates_and_publishes_latest_json(self):
-        wf_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            ".github",
-            "workflows",
-            "release.yml",
-        )
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        wf_path = os.path.join(repo_root, ".github", "workflows", "release.yml")
+        script_path = os.path.join(repo_root, "scripts", "release_manifest.py")
         with open(wf_path, "r", encoding="utf-8") as f:
-            text = f.read()
-        self.assertIn('Join-Path $dir "latest.json"', text)
-        self.assertIn("desktop/src-tauri/target/release/bundle/nsis/latest.json", text)
-        self.assertIn("schema_version", text)
-        self.assertIn("download_url", text)
-        self.assertIn("sha256", text)
+            wf_text = f.read()
+        with open(script_path, "r", encoding="utf-8") as f:
+            script_text = f.read()
+        self.assertIn("python scripts/release_manifest.py", wf_text)
+        self.assertIn("desktop/src-tauri/target/release/bundle/nsis/latest.json", wf_text)
+        self.assertIn("latest.json", script_text)
+        self.assertIn("schema_version", script_text)
+        self.assertIn("download_url", script_text)
+        self.assertIn("sha256", script_text)
 
 
 if __name__ == "__main__":
