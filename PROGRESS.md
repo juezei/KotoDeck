@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **290 项 Python 单测、59 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、258 文件体积检查、166 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **293 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、261 文件体积检查、166 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,10 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · NSIS 自动多语言安装引导、安装目录防污染守卫与轻量化 `i18n` 底座预留
+- **NSIS 安装引导自动跟随系统语言 + 防共享目录污染**：更新 `desktop/src-tauri/tauri.conf.json` 配置 `languages: ["English", "SimpChinese", "TradChinese", "Japanese"]`、`displayLanguageSelector: false` 与 `installerIcon: "icons/icon.ico"`，安装与卸载向导自动匹配 Windows 系统语言；扩展 `desktop/src-tauri/nsis/hooks.nsh`（保留 UTF-8 BOM 并通过 `makensis /WX` 严格零警告编译）：新增 `NSIS_HOOK_PREINSTALL` 在交互式安装中若用户手动粘贴已有其他文件的共享目录（如 `C:\Users\...\software`）或盘符根目录则自动落入 `\KotoDeck` 子目录（空目录、原地升级、静默更新 `/S` 均不误伤），并为 `NSIS_HOOK_POSTUNINSTALL` 卸载清数据确认弹窗补齐简中/繁中/日文/英文四语切换。
+- **轻量化前端 `i18n` 底座预留（设置页暂不露出开关）**：`server/settings_store.py` 预留 `ui_language`（`auto` / `zh-CN` / `en`，默认 `auto`）；新增零依赖 `desktop/src/i18n/`（`index.ts`、`messages/zhCN.ts`、`messages/en.ts`）并在 `desktop/src/stores/app.ts` 启动时同步，当前 `auto` 安全回落 `zh-CN` 避免中英混杂；新增 `tests/test_nsis_and_i18n_config.py`（3 项）与 `desktop/tests/unit/i18nReserved.test.ts`（2 项），全量 Python 293、Vitest 61、Vue 构建与 `cargo check --locked` 全绿。
 
 ### 2026-12-23 · 隐藏检索词（`search_title_zh`）多通道免 Key 批量翻译防 429 修复
 - **合并批量请求 + 三级免 Key 自动回退**：重构 `core/library/search_title_helper.py`，无 LLM 时按日/英分组每批最多 8 条合并提交，遇 Google `HTTP 429` 立即触发 180 秒熔断并无缝回退至 **有道移动免 Key 批量翻译（`m.youdao.com/translate`）** 与 **MyMemory 免 Key 批量翻译（`api.mymemory.translated.net/get`）**；严格保持仅写入 `search_title_zh`、不展示、不入词库。

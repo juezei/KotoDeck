@@ -7,6 +7,7 @@ import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system
 import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
 import { autoFillLibraryCovers } from '@/api/libraryOrg'
 import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
+import { setUiLanguagePref } from '@/i18n'
 import { useToastStore } from '@/stores/toast'
 import {
   PRIVACY_MODE_KEY,
@@ -113,6 +114,7 @@ export const useAppStore = defineStore('app', () => {
     try {
       const { settings } = await fetchSettings()
       if (settings.title_display_mode) setTitleDisplayMode(settings.title_display_mode)
+      if (settings.ui_language) setUiLanguagePref(settings.ui_language)
       if (settings.auto_translate_titles !== undefined) {
         autoTranslateTitles.value = Boolean(settings.auto_translate_titles)
       }

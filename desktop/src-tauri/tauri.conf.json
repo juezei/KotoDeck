@@ -45,6 +45,9 @@
     },
     "windows": {
       "nsis": {
+        "languages": ["English", "SimpChinese", "TradChinese", "Japanese"],
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
         "installerHooks": "nsis/hooks.nsh"
       }
     }

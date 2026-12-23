@@ -74,6 +74,7 @@ export interface AppSettings {
   minimize_to_tray: boolean
   hotkey_ocr: string
   title_display_mode: 'zh_primary' | 'zh_only' | 'orig_primary' | 'orig_only' | string
+  ui_language?: 'auto' | 'zh-CN' | 'en' | string
   auto_translate_titles: boolean
   update_repo: string
   update_channel: 'stable' | 'beta' | string
