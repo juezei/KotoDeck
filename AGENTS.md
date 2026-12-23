@@ -22,7 +22,7 @@
 
 ---
 
-## 2. 统一验证与本地运行命令
+## 2. 统一验证、本地运行与远端打包命令
 
 所有检查统一通过 `scripts/check.ps1` 执行（支持从任意子目录运行，PowerShell 5.1+ / 7+ 通用）：
 
@@ -42,6 +42,24 @@
 python run_server.py --port 8765
 # 并行隔离实例示例：python run_server.py --port 18765 --data-dir "$env:TEMP\kotodeck-wt-a"
 # 另开终端：cd desktop && npm run tauri dev
+```
+
+远端打包与发版（GitHub Actions `.github/workflows/release.yml`，**通过本机 `gh` CLI 与 `git push` 触发**，不依赖额外的 GitHub MCP 工具；`ci.yml` 仅跑测试不出包）：
+```powershell
+# 1. 内部预览打包（不发 Release、不影响正式用户，产物保留 7 天 Actions Artifact）
+gh workflow run release.yml --ref main
+gh run list --workflow release.yml -L 3       # 查看最新 run ID 后可用 `gh run watch <id>` 跟踪
+# 构建成功后下载预览安装包：gh run download <run_id> -n kotodeck-win64-preview-<run_number>
+
+# 2. 同步升级 6 处版本号（不会自动 commit/push，支持 --dry-run 与 --check）
+python scripts/bump_version.py 0.20.9          # 正式版（Stable 通道）
+# 或预发布版（Beta 通道，GitHub Pre-release，不影响 Stable 自动更新）：
+# python scripts/bump_version.py 0.20.9-beta.1
+
+# 3. 核对 diff、更新 PROGRESS.md 并跑完 .\scripts\check.ps1 后，提交并推 Tag 触发正式发布：
+git commit -am "chore(release): bump v0.20.9"
+git tag v0.20.9
+git push origin main v0.20.9
 ```
 
 ---

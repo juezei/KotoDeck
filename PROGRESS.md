@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新全量实测通过：**305 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿，总耗时 108.09s**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**308 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,10 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 远端打包三轨闭环：`workflow_dispatch` 预览产物、一键升版脚本与发版文档对齐
+- **预览打包与版本号同步工具**：`.github/workflows/release.yml` 将 `.sha256` 校验拆为通用步骤，并为手动 `workflow_dispatch` 补齐 7 天预览 Artifact 上传（`kotodeck-win64-preview-<run_number>`），正式 Release 与 `latest.json` 仍严格门禁于 `refs/tags/v*`；新增 `scripts/bump_version.py` 精确同步 Python/Node/Tauri/Rust 6 处版本号（支持 `--check`、`--dry-run` 与 `beta` 预发布号）。
+- **文档与回归验证**：同步更新 `AGENTS.md`、`README.md`、`docs/COLLABORATION.md` 固化本机 `gh` 预览打包与三轨发版命令；扩展 `tests/test_build_versions.py`（4 项全绿），Ruff、268 文件体积、169 架构边界、`compileall` 与 308/308 Python 单测全绿。下一步：触发一次 `workflow_dispatch` 实测 ADR-012 瘦身预览包，验收后升版发 `v0.20.9`。
 
 ### 2026-12-23 · 方案 B 混合演进：WinRT 离线 OCR 与 Win32 截屏框选下沉 Rust 原生层（`ADR-012`）
 - **Rust 原生热路径与随机令牌回环桥接**：新增 `desktop/src-tauri/src/{win_ocr,screen_capture,screen_picker,native_bridge}.rs`（均 `< 500` 行），实现进程内 `Windows.Media.Ocr.OcrEngine`、Per-Monitor V2 DPI 感知 GDI 截屏与双缓冲 Win32 暗化框选遮罩；`lib.rs` 启动仅绑定 `127.0.0.1:0` + 随机 24 字节 `X-Koto-Native-Token` 的桥接服务，Release 模式通过环境变量直传 Sidecar，Debug 模式由前端同步至 `POST /api/ocr/native-bridge`。

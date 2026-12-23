@@ -89,6 +89,11 @@ cd desktop
 npm run tauri build                  # 构建 Tauri v2 NSIS 安装包
 ```
 
+### 远端打包与发布（GitHub Actions）
+仓库采用「三轨分流」CI/CD（`ci.yml` 仅跑测试检查，`release.yml` 负责 Windows 64 位 Sidecar + NSIS 构建与升级验收）：
+- **内部预览包（不影响正式用户）**：在 GitHub Actions 手动运行 `Release KotoDeck` 或执行 `gh workflow run release.yml --ref main`，通过验收后自动上传含 `.exe` 与 `.sha256` 的 7 天预览 Artifact。
+- **预发布 / 正式发版**：使用 `python scripts/bump_version.py <version>`（如 `0.20.9-beta.1` 进 Beta 通道、`0.20.9` 进 Stable 通道）同步 6 处版本号，提交并推送 `v*.*.*` Tag（`git tag v<version> && git push origin main v<version>`）自动发布带 `.exe`、`.sha256` 与 `latest.json` 的 GitHub Release。
+
 ### 命令行工具（CLI）
 ```powershell
 python cli.py detect "D:\你的游戏目录"

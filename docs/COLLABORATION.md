@@ -85,7 +85,9 @@
 | **2. 自测通过** | 本地运行 `.\scripts\check.ps1`（涉及前端/Rust 时运行 `-Full`）全部通过，且覆盖正反验收样例 | 实际命令行输出、退出码 `0` 与新增用例名称 |
 | **3. 独立审查** | 由非编写者（或独立审查轮次）对照 `git diff` 逐项核查架构边界、兼容红线、错误处理与测试充分性 | 审查清单结论（通过 / 发现问题及修复提交） |
 | **4. 目标环境验收** | 在真实目标环境（Windows 桌面端 / 真实 Sidecar / 样本游戏目录）走通端到端操作 | 实机操作步骤、进程/端口清理确认与结果记录 |
-| **5. 已发布** | 已合入 `main`、同步 `PROGRESS.md`、打上版本 Tag 并通过 `release.yml` 产出安装包 | Git Tag、Release 构建链接与校验信息 |
+| **5. 已发布** | 已合入 `main`、通过 `scripts/bump_version.py` 同步 6 处版本号与 `PROGRESS.md`、打上 `v*.*.*` Tag 并通过 `release.yml` 产出安装包与 `latest.json` | Git Tag、Release 构建链接与 `.sha256` 校验信息 |
+
+> **远端打包三轨渠道**：日常 `push main` 仅触发 `ci.yml`；实机测包（状态 4）优先使用 `gh workflow run release.yml --ref main` 获取 7 天预览 Artifact（或推送 `vX.Y.Z-beta.N` 进 Beta 通道预发布），验收通过后再推送 `vX.Y.Z` 正式 Tag 进入 Stable 通道。
 
 ### 4.3 独立审查检查清单（以实际 Diff 为准）
 审查者必须基于 `git diff <base>..HEAD` 核对以下 5 项，不采信口头声明：
