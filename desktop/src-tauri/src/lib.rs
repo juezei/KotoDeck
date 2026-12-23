@@ -8,7 +8,13 @@ use tauri_plugin_shell::process::CommandChild;
 #[cfg(not(debug_assertions))]
 use tauri_plugin_shell::ShellExt;
 
+mod native_bridge;
+mod screen_capture;
+mod screen_picker;
+mod win_ocr;
+
 struct ServerChild(Mutex<Option<CommandChild>>);
+struct NativeBridgeState(Option<native_bridge::NativeBridgeInfo>);
 struct WindowPrefs {
     minimize_to_tray: AtomicBool,
     overlay_ready: AtomicBool,
@@ -185,6 +191,11 @@ fn window_toggle_maximize(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_native_bridge_info(app: AppHandle) -> Option<native_bridge::NativeBridgeInfo> {
+    app.state::<NativeBridgeState>().0.clone()
+}
+
+#[tauri::command]
 fn set_minimize_to_tray(app: AppHandle, enabled: bool) {
     app.state::<WindowPrefs>()
         .minimize_to_tray
@@ -211,11 +222,19 @@ pub fn run() {
             show_main_window(app);
         }));
     }
+    let bridge_info = match native_bridge::start_native_bridge() {
+        Ok(info) => Some(info),
+        Err(err) => {
+            eprintln!("[KotoDeck] native bridge disabled: {}", err);
+            None
+        }
+    };
     let app = builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(ServerChild(Mutex::new(None)))
+        .manage(NativeBridgeState(bridge_info.clone()))
         .manage(WindowPrefs {
             minimize_to_tray: AtomicBool::new(true),
             overlay_ready: AtomicBool::new(false),
@@ -229,21 +248,27 @@ pub fn run() {
             register_ocr_hotkey,
             show_main_window_ready,
             notify_overlay_ready,
+            get_native_bridge_info,
             set_minimize_to_tray,
             window_minimize,
             window_toggle_maximize,
             window_close,
         ])
-        .setup(|app| {
-            // 1. Release 模式自动拉起打包好的 Python Sidecar；
-            //    Debug 开发期直连手动运行的 `python run_server.py`，便于热重载调试。
+        .setup(move |app| {
+            // 1. Release 模式自动拉起打包好的 Python Sidecar，并注入原生回环桥接端口与随机令牌；
+            //    Debug 开发期直连手动运行的 `python run_server.py`，由前端经鉴权接口同步桥接参数。
             #[cfg(not(debug_assertions))]
             {
-                let sidecar = app
+                let mut sidecar = app
                     .shell()
                     .sidecar("kotodeck-server")
                     .expect("failed to create kotodeck-server sidecar")
                     .args(["--host", "127.0.0.1", "--port", "8765"]);
+                if let Some(ref info) = bridge_info {
+                    sidecar = sidecar
+                        .env("KOTODECK_NATIVE_PORT", info.port.to_string())
+                        .env("KOTODECK_NATIVE_TOKEN", info.token.clone());
+                }
                 let (_rx, child) = sidecar
                     .spawn()
                     .expect("failed to spawn kotodeck-server sidecar");

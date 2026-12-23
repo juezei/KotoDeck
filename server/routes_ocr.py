@@ -14,6 +14,7 @@ from core.image_ocr import (
     translate_and_render_images,
     update_single_image,
 )
+from core.ocr.native_bridge import configure_native_bridge, ping_native_bridge
 from core.project import Project, project_dir_exists
 from core.screen_ocr import capture_screen_region_detailed, ocr_and_translate_image
 from server.tasks import TaskConflictError, start_bg_task
@@ -31,6 +32,20 @@ def _resolve_optional_project(pid: str):
 
 
 def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
+    if path == "/api/ocr/native-bridge":
+        port = body.get("port")
+        token = str(body.get("token") or "").strip()
+        if not configure_native_bridge(port, token):
+            handler._send_json(400, {"ok": False, "error": "无效的原生桥接端口或令牌"})
+            return True
+        ping = ping_native_bridge(timeout=1.5)
+        handler._send_json(200, {
+            "ok": True,
+            "active": bool(ping and ping.get("ok")),
+            "capabilities": (ping or {}).get("capabilities") or [],
+        })
+        return True
+
     if path == "/api/ocr/screen":
         pid = (body.get("project_id") or "").strip()
         engine = body.get("engine") or "auto"

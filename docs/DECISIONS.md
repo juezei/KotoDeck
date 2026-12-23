@@ -127,3 +127,17 @@
   - **单屏最多 1 条工具栏 + 右侧快启抽屉**：游戏库筛选、合集、画幅切换与低频批量入口全部收进单行 `LibraryToolbar.vue` Popover，单击卡片在右侧 `LibraryQuickDrawer.vue` 完成一键开玩、原版启动与非侵入挂载切换。
   - **压平单游戏页 + 同屏参考抽屉**：取消二级模式切换，压平为单行紧凑头 + 5 个一级标签（自带官中 `official_zh` 自动裁剪为 2 个极简标签），校对工作台右侧常驻可折叠「人设 · 术语 · 条件规则」同屏抽屉。
   - **三套语义化 Design Tokens**：在 `style.css` 统一落地深曜石 `obsidian`、暖墨炭 `warm-ink`（长文护眼校对）与暖纸白 `paper` 三套主题变量。
+
+---
+
+## ADR-012：混合演进——WinRT 离线 OCR 与 Win32 截屏框选下沉 Rust 原生层（方案 B）
+- **日期**：2026-12-23
+- **状态**：已采纳
+- **背景**：
+  - Python 后端 3.6 万行代码承担 10 种引擎适配、四层作品归并、多源刮削、翻译调度与 301 项单测；10 万词库翻页实测 `9.87 ms`，主要耗时在 LLM / 刮削网络 I/O 与 Ren'Py Pickle v5 / UnityPy 生态解析，全量用 Rust 重构 ROI 极低。
+  - 真正拖慢局内体验与增加打包负担的只有两处系统级热路径：1）`core/ocr/recognition.py` 每次识别拉起 PowerShell 子进程调用 WinRT OCR；2）`core/ocr/screen_ocr.py` 仅为全屏框选遮罩将 `tkinter` 打进 PyInstaller Sidecar。
+- **决策**：
+  - 保留 Python 后端主业务与全部引擎适配器；仅在 `desktop/src-tauri/src/` 新增 `win_ocr.rs`（进程内 WinRT `OcrEngine`）、`screen_capture.rs`（Per-Monitor V2 DPI 感知 GDI 截屏 + 快速 PNG 编码）、`screen_picker.rs`（双缓冲 Win32 原生暗化框选遮罩）与 `native_bridge.rs`（绑定 `Ipv4Addr::LOCALHOST:0` + 随机 24 字节 `X-Koto-Native-Token` 的回环桥接服务）。
+  - Release 模式通过 `KOTODECK_NATIVE_PORT` / `KOTODECK_NATIVE_TOKEN` 环境变量直传 Sidecar；Debug 模式由前端经已鉴权的 `POST /api/ocr/native-bridge` 同步。
+  - Python 侧新增 `core/ocr/native_bridge.py`（使用 `http.client.HTTPConnection` 免疫系统全局代理），优先走原生桥接，纯 CLI 或单测环境下无缝回退原兼容路径；`build_exe.py` 与 `kotodeck-server.spec` 移除 `tkinter` 隐式打包并显式排除 `tkinter` / `_tkinter`。
+  - Rust 侧依然严禁承担网页爬虫、游戏解包、LLM 调用或翻译业务逻辑。

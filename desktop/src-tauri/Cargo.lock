@@ -1791,6 +1791,9 @@ dependencies = [
 name = "kotodeck-desktop"
 version = "0.20.8"
 dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.4",
+ "png",
  "serde",
  "serde_json",
  "tauri",
@@ -1799,6 +1802,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
+ "windows",
 ]
 
 [[package]]

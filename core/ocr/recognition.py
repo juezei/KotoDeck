@@ -11,6 +11,7 @@ import tempfile
 from PIL import Image
 from core.common import load_json
 from core.llm import _http_json, get_llm_adapter
+from core.ocr.native_bridge import native_ocr_bytes, native_ocr_files
 
 _LOG = logging.getLogger("kotodeck.ocr.recognition")
 
@@ -107,11 +108,17 @@ $results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $OutJson -Encoding
 
 
 def win_ocr_files(file_paths, preferred_lang="auto"):
-    """使用 Windows 10/11 原生离线 OCR 批量识别图片文字与精确坐标框（无黑窗、零额外模型）。"""
+    """使用 Windows 10/11 原生离线 OCR 批量识别图片文字与精确坐标框（优先走 Tauri Rust 进程内桥接）。"""
     if not file_paths:
         return {}
-    out_map = {}
     pref = str(preferred_lang or "auto").strip().lower() or "auto"
+    native_res = native_ocr_files(list(file_paths), preferred_lang=pref)
+    if native_res is not None:
+        for p, item in native_res.items():
+            if item.get("error"):
+                _LOG.warning("Windows native OCR item error (%s): %s", p, item["error"])
+        return native_res
+    out_map = {}
     with tempfile.TemporaryDirectory(prefix="nt_ocr_") as td:
         ps_path = os.path.join(td, "ocr.ps1")
         in_path = os.path.join(td, "in.json")
@@ -170,16 +177,34 @@ def win_ocr_files(file_paths, preferred_lang="auto"):
 
 
 def win_ocr_bytes(img_bytes, preferred_lang="auto"):
-    """对内存中的图片字节运行 Windows 原生离线 OCR。"""
-    with tempfile.TemporaryDirectory(prefix="nt_ocr1_") as td:
-        im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-        # 过小的图放大 2 倍提升 OCR 准确率，坐标后续再按比例还原
-        scale = 2 if (im.width < 320 or im.height < 120) else 1
+    """对内存中的图片字节运行 Windows 原生离线 OCR（优先直走 Rust WinRT 内存流，零临时文件）。"""
+    pref = str(preferred_lang or "auto").strip().lower() or "auto"
+    im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    # 过小的图放大 2 倍提升 OCR 准确率，坐标后续再按比例还原
+    scale = 2 if (im.width < 320 or im.height < 120) else 1
+    if scale > 1:
+        im = im.resize((im.width * scale, im.height * scale), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        payload_bytes = buf.getvalue()
+    else:
+        payload_bytes = img_bytes
+
+    native_res = native_ocr_bytes(payload_bytes, preferred_lang=pref)
+    if native_res is not None:
         if scale > 1:
-            im = im.resize((im.width * scale, im.height * scale), Image.LANCZOS)
+            for ln in native_res.get("lines", []):
+                b = ln.get("box")
+                if isinstance(b, list) and len(b) == 4:
+                    ln["box"] = [int(v / scale) for v in b]
+        if native_res.get("error"):
+            _LOG.warning("Windows native OCR bytes error: %s", native_res["error"])
+        return native_res
+
+    with tempfile.TemporaryDirectory(prefix="nt_ocr1_") as td:
         p = os.path.join(td, "img.png")
         im.save(p, "PNG")
-        res = win_ocr_files([p], preferred_lang=preferred_lang).get(
+        res = win_ocr_files([p], preferred_lang=pref).get(
             os.path.abspath(p), {"text": "", "lines": [], "error": "", "lang": "", "available_langs": []}
         )
         if scale > 1:

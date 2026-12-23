@@ -6,10 +6,11 @@ import json
 import logging
 import time
 
-from PIL import Image, ImageGrab, ImageTk
+from PIL import Image, ImageGrab
 
 from core.common import google_translate, load_json
 from core.image_ocr import render_translated_image, vision_ocr_translate, win_ocr_bytes
+from core.ocr.native_bridge import native_capture_screen_box, native_pick_screen_region
 from core.translator import translate_runtime_texts
 
 _LOG = logging.getLogger("kotodeck.ocr.screen")
@@ -26,7 +27,13 @@ def _enable_dpi_aware():
 
 def _pick_screen_box_state():
     """弹出全屏半透明框选遮罩，返回 (shot, box, status)；status 为 ok / cancelled / too_small。"""
-    import tkinter as tk
+    try:
+        import tkinter as tk
+        from PIL import ImageTk
+    except ImportError as e:
+        raise RuntimeError(
+            "当前运行环境未内置 tkinter 备用框选组件，请在 KotoDeck 桌面端中重启后使用原生框选"
+        ) from e
 
     _enable_dpi_aware()
     time.sleep(0.18)
@@ -132,6 +139,12 @@ def _pick_screen_box_with_shot():
 
 def pick_screen_box():
     """弹出框选遮罩仅返回屏幕坐标字典 {x1, y1, x2, y2}（取消返回 None）。"""
+    native = native_pick_screen_region()
+    if native is not None:
+        if native.get("status") == "ok" and native.get("box"):
+            x1, y1, x2, y2 = native["box"]
+            return {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2)}
+        return None
     _, box = _pick_screen_box_with_shot()
     if not box:
         return None
@@ -141,6 +154,9 @@ def pick_screen_box():
 
 def capture_screen_region_detailed() -> dict:
     """弹出框选遮罩截取区域并返回结构化状态，区分主动取消、框选过小与抓屏失败。"""
+    native = native_pick_screen_region()
+    if native is not None:
+        return native
     try:
         shot, box, status = _pick_screen_box_state()
     except Exception as e:
@@ -176,6 +192,9 @@ def capture_screen_box(box) -> bytes:
         x1, y1, x2, y2 = (int(v) for v in box)
     if x2 <= x1 or y2 <= y1:
         raise ValueError("无效的截屏区域坐标")
+    native_png = native_capture_screen_box(x1, y1, x2, y2)
+    if native_png is not None:
+        return native_png
     cropped = ImageGrab.grab(bbox=(x1, y1, x2, y2))
     buf = io.BytesIO()
     cropped.save(buf, format="PNG")

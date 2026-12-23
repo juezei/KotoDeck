@@ -93,7 +93,23 @@ export async function syncMinimizeToTray(enabled: boolean): Promise<void> {
   await invoke('set_minimize_to_tray', { enabled })
 }
 
+export interface NativeBridgeInfo {
+  port: number
+  token: string
+}
+
 export async function notifyOverlayReady(): Promise<boolean> {
   if (!isTauriRuntime()) return false
   return invoke<boolean>('notify_overlay_ready')
+}
+
+export async function syncNativeBridgeToBackend(): Promise<boolean> {
+  if (!isTauriRuntime()) return false
+  const info = await invoke<NativeBridgeInfo | null>('get_native_bridge_info')
+  if (!info || !info.port || !info.token) return false
+  const res = await apiRequest<{ ok: boolean; active?: boolean }>('/api/ocr/native-bridge', {
+    method: 'POST',
+    body: JSON.stringify({ port: info.port, token: info.token }),
+  })
+  return Boolean(res?.ok && res?.active)
 }

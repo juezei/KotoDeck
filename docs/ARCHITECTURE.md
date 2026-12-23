@@ -61,7 +61,7 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 | **应用服务层** | `server/{tasks,project_helpers}.py`、`core/translation/pipeline.py` | 多步骤用例编排（流水线、跨版本升级、批量任务调度与进度汇总） | HTTP 报文头处理、引擎底层二进制解析 |
 | **核心业务层** | `core/{translation,ocr,library,runtime}/` | 翻译调度与校验、QA 评分、三层规则、作品识别、SQLite 词库/名称库、存档快照、运行期翻译 | 导入 `server`、耦合 HTTP/Tauri 细节 |
 | **引擎适配器层** | `adapters/{renpy,rpgmaker,tyrano,unity,generic}/` | 游戏引擎探测、脚本文本提取、非侵入式 Loader 挂载与零残留卸载、MTool 导出 | 导入 `server`、跨引擎互相导入内部实现 |
-| **Rust 桌面薄壳** | `desktop/src-tauri/` | 窗口/托盘/热键绑定、Sidecar 启停与退出清理 | 网页刮削、游戏解包、OCR 识别、LLM 调用 |
+| **Rust 桌面原生层** | `desktop/src-tauri/` | 窗口/托盘/热键绑定、Sidecar 启停与退出清理、回环令牌桥接的进程内 WinRT OCR 与 Win32 截屏/框选遮罩（`ADR-012`） | 网页刮削、游戏解包、LLM 调用、翻译业务编排 |
 
 ---
 

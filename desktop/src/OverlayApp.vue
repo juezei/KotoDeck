@@ -20,6 +20,7 @@ import {
   notifyOverlayReady,
   runScreenOcr,
   showOverlayWindow,
+  syncNativeBridgeToBackend,
   type LiveRecentItem,
 } from '@/api/overlay'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
@@ -229,6 +230,7 @@ onMounted(async () => {
     await waitForBackendReady(8000)
     backendReady.value = true
     statusText.value = ''
+    syncNativeBridgeToBackend().catch(() => {})
     await syncProjectsAndActive()
   } catch (err) {
     statusText.value = err instanceof Error ? err.message : '未连接到 KotoDeck 后端'

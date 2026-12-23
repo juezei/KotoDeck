@@ -19,6 +19,7 @@ vi.mock('@/api/overlay', () => ({
   toggleOverlayWindow: vi.fn(),
   registerGlobalOcrHotkey: vi.fn().mockResolvedValue(undefined),
   syncMinimizeToTray: vi.fn().mockResolvedValue(undefined),
+  syncNativeBridgeToBackend: vi.fn().mockResolvedValue(false),
 }))
 
 vi.mock('@/api/libraryOrg', async (original) => ({

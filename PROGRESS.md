@@ -13,8 +13,8 @@
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
-- **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **301 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、263 文件体积检查、168 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新全量实测通过：**305 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿，总耗时 108.09s**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 方案 B 混合演进：WinRT 离线 OCR 与 Win32 截屏框选下沉 Rust 原生层（`ADR-012`）
+- **Rust 原生热路径与随机令牌回环桥接**：新增 `desktop/src-tauri/src/{win_ocr,screen_capture,screen_picker,native_bridge}.rs`（均 `< 500` 行），实现进程内 `Windows.Media.Ocr.OcrEngine`、Per-Monitor V2 DPI 感知 GDI 截屏与双缓冲 Win32 暗化框选遮罩；`lib.rs` 启动仅绑定 `127.0.0.1:0` + 随机 24 字节 `X-Koto-Native-Token` 的桥接服务，Release 模式通过环境变量直传 Sidecar，Debug 模式由前端同步至 `POST /api/ocr/native-bridge`。
+- **Python 原生优先无缝回退与剔除 `tkinter` 崩溃修复**：新增 `core/ocr/native_bridge.py`（直连 `HTTPConnection` 免疫全局代理）并接入 `core/ocr/{recognition,screen_ocr}.py`；`build_exe.py`（及本地 `kotodeck-server.spec`）排除 `tkinter`/`_tkinter`，同时将 `PIL.ImageTk` 移入 `_pick_screen_box_state()` 延迟导入，修复打包版无 `tkinter` 启动即报 `ModuleNotFoundError` 的隐患；同步更新 `AGENTS.md`、`CLAUDE.md`、`docs/ARCHITECTURE.md`、`docs/DECISIONS.md`（`ADR-012`）。
+- **验证状态与下一步**：`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（`108.09s`：Ruff、`268` 文件体积、`169` 文件架构边界、Python `305/305`、Vitest `61/61`、Playwright E2E `2/2`、Vue 构建、`cargo check --locked`），`cargo test --lib` `3/3`；实测 `build_exe.py --sidecar-only` 瘦身后产物由 `1003 files / 49.6 MB`（`_internal/` 42.5 MB）降至 **`104 files / 42.01 MB`**（`_internal/` 103 个文件 / 34.97 MB，彻底无 `_tkinter.pyd` 与 Tcl/Tk 目录，仅余 14 KB 的 Pillow 内置 `PIL/_imagingtk.cp313-win_amd64.pyd`）；另已顺手给 `.github/workflows/release.yml` 的 `actions/checkout@v4` 补齐 `fetch-depth: 0`，避免 `latest.json` 的 `notes` 因浅克隆仅收录 1 条提交。
 
 ### 2026-12-23 · 自动更新防 GitHub 403 限流三层容错（CI `latest.json` + ETag 缓存 + Atom/网页降级）
 - **CI 发布产物与三层容错检查**：`.github/workflows/release.yml` 打 Tag 时自动生成并随 Release 上传 `latest.json`；将更新器拆分为 `core/runtime/updater.py`（325 行）、`core/runtime/updater_github.py`（326 行）与 `core/runtime/updater_parsers.py`（213 行），实现 Stable 优先直拉 CDN `latest.json`、REST API 启用 `ETag` / `304` 缓存、遇到 `403/429` 自动降级重定向 / `releases.atom` 与 `expanded_assets` HTML 解析（兼容伴随 `.sha256` 校验与代理前缀）。

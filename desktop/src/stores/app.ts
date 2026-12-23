@@ -4,7 +4,7 @@ import { waitForBackendReady, type ProjectSummary } from '@/api/client'
 import { openLogsDirectory } from '@/api/launchHelper'
 import { fetchProjects, fetchRunningGames, fetchTasks, type RunningGameItem, type TaskItem } from '@/api/projects'
 import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system'
-import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
+import { registerGlobalOcrHotkey, syncMinimizeToTray, syncNativeBridgeToBackend } from '@/api/overlay'
 import { autoFillLibraryCovers } from '@/api/libraryOrg'
 import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
 import { setUiLanguagePref } from '@/i18n'
@@ -86,6 +86,7 @@ export const useAppStore = defineStore('app', () => {
         backendReady.value = true
         backendVersion.value = hs.version
         backendError.value = ''
+        syncNativeBridgeToBackend().catch(() => {})
         bumpCoverRev()
         await Promise.all([refreshProjects(), refreshStatus()])
         startPolling()
@@ -306,6 +307,7 @@ export const useAppStore = defineStore('app', () => {
       const hs = await waitForBackendReady(waitMs)
       backendReady.value = true
       backendVersion.value = hs.version
+      syncNativeBridgeToBackend().catch(() => {})
       bumpCoverRev()
       await Promise.all([
         fetchSettings()

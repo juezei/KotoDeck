@@ -52,9 +52,7 @@ def build_sidecar(console: bool = False) -> str:
     for src, dst in datas:
         if os.path.exists(src):
             cmd.extend(["--add-data", f"{src}{sep}{dst}"])
-    for hi in ("tkinter", "tkinter.filedialog"):
-        cmd.extend(["--hidden-import", hi])
-    for ex in ("unittest", "test", "pydoc", "doctest", "lib2to3", "idlelib", "xmlrpc"):
+    for ex in ("unittest", "test", "pydoc", "doctest", "lib2to3", "idlelib", "xmlrpc", "tkinter", "_tkinter"):
         cmd.extend(["--exclude-module", ex])
     cmd.append(os.path.join(ROOT, "run_server.py"))
 

@@ -60,9 +60,9 @@ python run_server.py --port 8765
   - 仅负责路由分发、鉴权（`X-NT-Token`）、Origin 校验与 SSE 推送；禁止托管旧版静态网页，禁止向 `server/app.py` 堆积大段业务逻辑。
 - **`desktop/src/`（Vue 3 + TS + Tailwind CSS + Pinia）**：
   - 网络请求与 SSE 统一收敛在 `desktop/src/api/`；页面/组件单文件超过 400 行需预警，超过 500 行触发 CI 阻断（`SIZE-001`）。
-- **`desktop/src-tauri/`（Tauri v2 Rust 薄壳）**：
+- **`desktop/src-tauri/`（Tauri v2 Rust 原生壳与系统级热路径）**：
   - 严格使用 Tauri v2 插件与 `capabilities/default.json`，严禁混用 v1 `allowlist`。
-  - 仅承担窗口、托盘、全局热键与 Sidecar 生命周期（退出必杀子进程），禁止写入爬虫、OCR 或翻译业务逻辑。
+  - 承担窗口、托盘、全局热键、Sidecar 生命周期（退出必杀子进程），以及通过本地随机端口 + 随机令牌回环桥接提供的 WinRT 进程内 OCR 与 Win32 原生截屏/框选遮罩（见 `ADR-012`）；禁止写入爬虫、游戏解包、LLM 调用或翻译业务逻辑。
 
 ---
 
