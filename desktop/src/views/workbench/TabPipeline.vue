@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { FileJson, Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
-import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { ref } from 'vue'
+import { FileJson, Sparkles } from 'lucide-vue-next'
+import { getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
+import PipelineAutoCard from '@/views/workbench/PipelineAutoCard.vue'
 import PipelineStepsGrid from '@/views/workbench/PipelineStepsGrid.vue'
 import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import QualityControlsCard from '@/views/workbench/QualityControlsCard.vue'
@@ -13,25 +14,18 @@ import {
   cancelTask,
   describeMountResponse,
   getEngineDisplayName,
-  getTaskFailureSummary,
-  getTaskPercent,
-  getTaskProgressDetail,
-  isTaskPartialFailure,
   mountProject,
   redetectProjectEngine,
   unmountProject,
   updateProjectMeta,
-  type TaskItem,
 } from '@/api/projects'
 import {
   extractProject,
   startAutoPipeline,
   startRetranslate,
   startTranslate,
-  subscribeTaskStream,
 } from '@/api/workbench'
-import { buildTaskCompletionReport } from '@/api/taskReport'
-import TaskReportSummary from '@/components/TaskReportSummary.vue'
+import { usePipelineTask } from '@/composables/usePipelineTask'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -48,95 +42,18 @@ const mountOnPartialFailure = ref(false)
 const budgetLimitCny = ref(0)
 const stylePreset = ref('default')
 const showPreserveNames = ref(false)
-const activeTask = ref<TaskItem | null>(null)
-const taskBaseTranslated = ref(0)
-const logs = ref<string[]>([])
 const unityEnv = ref<UnityEnvInfo | null>(null)
-let unsub: (() => void) | null = null
 
-const activeReport = computed(() => buildTaskCompletionReport(activeTask.value))
-
-const totalLines = computed(() => getProjectTotalLines(props.project))
-const translatedLines = computed(() => {
-  const base = getProjectTranslatedLines(props.project)
-  const t = activeTask.value
-  if (
-    t?.status === 'running' &&
-    (!t.project_id || t.project_id === props.project.id) &&
-    t.progress &&
-    typeof t.progress === 'object'
-  ) {
-    const inc = typeof t.progress.translated === 'number' ? t.progress.translated : 0
-    if (inc > 0) {
-      const live = Math.max(base, taskBaseTranslated.value + inc)
-      return totalLines.value > 0 ? Math.min(totalLines.value, live) : live
-    }
-  }
-  return base
-})
-
-watch(
-  () => props.project.id,
-  () => {
-    unsub?.()
-    unsub = null
-    activeTask.value = null
-    taskBaseTranslated.value = getProjectTranslatedLines(props.project)
-  }
-)
-const progressPct = computed(() => {
-  if (!totalLines.value) return 0
-  if (translatedLines.value >= totalLines.value) return 100
-  return Math.min(99, Math.round((translatedLines.value / totalLines.value) * 100))
-})
-
-function appendLog(msg: string) {
-  const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-  logs.value.push(`[${ts}] ${msg}`)
-  if (logs.value.length > 200) logs.value.shift()
-}
-
-function watchTask(taskId: string, label: string) {
-  unsub?.()
-  taskBaseTranslated.value = getProjectTranslatedLines(props.project)
-  appendLog(`启动任务：${label} (${taskId.slice(0, 8)})`)
-  unsub = subscribeTaskStream(
-    taskId,
-    (task) => {
-      activeTask.value = task
-      const detail = getTaskProgressDetail(task)
-      const pct = getTaskPercent(task)
-      const line = detail ? `${detail} (${pct}%)` : task.message || ''
-      if (line) {
-        const last = logs.value[logs.value.length - 1] || ''
-        if (!last.endsWith(line)) {
-          appendLog(line)
-        }
-      }
-    },
-    async (finalTask) => {
-      activeTask.value = finalTask
-      await app.refreshProjects()
-      await app.refreshStatus()
-      if (finalTask.status === 'done') {
-        if (isTaskPartialFailure(finalTask)) {
-          const detail = getTaskFailureSummary(finalTask) || '存在少量失败句，请查看质检/词典'
-          appendLog(`${label} 部分完成（${detail}）`)
-          toast.info(`${label} 部分完成（${detail}）`)
-        } else {
-          appendLog(`${label} 完成`)
-          toast.success(`${label} 已完成`)
-        }
-      } else if (finalTask.status === 'cancelled' || finalTask.status === 'stopped') {
-        appendLog(`${label} 已取消`)
-        toast.info(`${label} 已取消`)
-      } else {
-        appendLog(`失败：${finalTask.error || '未知错误'}`)
-        toast.error(finalTask.error || `${label} 失败`)
-      }
-    }
-  )
-}
+const {
+  activeTask,
+  activeReport,
+  logs,
+  totalLines,
+  translatedLines,
+  progressPct,
+  appendLog,
+  watchTask,
+} = usePipelineTask(() => props.project, app, toast)
 
 function syncUnityEnv(result: Record<string, unknown> | undefined) {
   const raw = result?.unity_env as UnityEnvInfo | undefined
@@ -303,10 +220,6 @@ async function handleCancelActive() {
     toast.error(err instanceof Error ? err.message : '取消任务失败')
   }
 }
-
-onBeforeUnmount(() => {
-  unsub?.()
-})
 </script>
 
 <template>
@@ -355,125 +268,53 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-    <UnityEnvGuideBanner v-if="unityEnv" :env="unityEnv" @dismiss="unityEnv = null" />
-    <PipelineStepsGrid
-      :project="project"
-      :total-lines="totalLines"
-      :translated-lines="translatedLines"
-      :progress-pct="progressPct"
-      :busy-step="busyStep"
-      :running="activeTask?.status === 'running'"
-      @change-engine="handleChangeEngine"
-      @redetect-engine="handleRedetectEngine"
-      @extract="handleExtract"
-      @translate="handleTranslate"
-      @toggle-mount="handleToggleMount"
-    />
+      <UnityEnvGuideBanner v-if="unityEnv" :env="unityEnv" @dismiss="unityEnv = null" />
+      <PipelineStepsGrid
+        :project="project"
+        :total-lines="totalLines"
+        :translated-lines="translatedLines"
+        :progress-pct="progressPct"
+        :busy-step="busyStep"
+        :running="activeTask?.status === 'running'"
+        @change-engine="handleChangeEngine"
+        @redetect-engine="handleRedetectEngine"
+        @extract="handleExtract"
+        @translate="handleTranslate"
+        @toggle-mount="handleToggleMount"
+      />
 
-    <!-- 费用预估、预算上限与文风/质量控制折叠区（避免首次进入被大量参数劝退） -->
-    <details class="kt-surface kt-border rounded-xl border">
-      <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-4 py-2.5 text-xs font-medium hover:text-[var(--text-primary)]">
-        <span>预算估算、文风预设与多模型分工设置（点击展开）</span>
-        <span class="kt-text-muted font-mono text-[11px]">
-          文风：{{ stylePreset }}<template v-if="budgetLimitCny"> · 预算上限 ¥{{ budgetLimitCny }}</template>
-        </span>
-      </summary>
-      <div class="kt-border space-y-4 border-t p-4">
-        <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" :refresh-key="totalLines" />
-        <QualityControlsCard
-          v-model="stylePreset"
-          :project-id="project.id"
-          :budget-limit-cny="budgetLimitCny"
-          :disabled="busyStep !== null || activeTask?.status === 'running'"
-          @started="watchTask"
-        />
-      </div>
-    </details>
-
-    <!-- 一键全自动流水线 + 实时日志 -->
-    <div class="kt-surface kt-border rounded-xl border p-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 class="text-sm font-semibold">全自动流水线</h3>
-          <p class="kt-text-sec mt-0.5 text-xs">
-            自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载
-          </p>
-          <label class="kt-text-sec mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs">
-            <input v-model="mountOnPartialFailure" type="checkbox" class="accent-[var(--accent)]" />
-            <span>部分失败后仍自动挂载（取消勾选则在有失败句时暂停挂载，等待确认）</span>
-          </label>
-        </div>
-        <div class="flex items-center gap-2">
-          <button
-            v-if="activeTask?.status === 'running'"
-            type="button"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--rose)]/35 px-3.5 py-2 text-sm text-[var(--rose)] hover:bg-[var(--rose)]/10"
-            @click="handleCancelActive"
-          >
-            <Square class="h-3.5 w-3.5" />
-            <span>停止任务</span>
-          </button>
-          <button
-            type="button"
-            :disabled="busyStep !== null || activeTask?.status === 'running'"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3.5 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:opacity-50"
-            @click="showPreserveNames = true"
-          >
-            <UserCheck class="h-4 w-4" />
-            <span>保留旧人名重译</span>
-          </button>
-          <button
-            type="button"
-            :disabled="busyStep !== null || activeTask?.status === 'running'"
-            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50"
-            @click="handleAutoPipeline"
-          >
-            <Sparkles v-if="busyStep !== 'auto'" class="h-4 w-4" />
-            <Loader2 v-else class="h-4 w-4 animate-spin" />
-            <span>一键全自动流水线</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- 实时进度条 -->
-      <div v-if="activeTask" class="mt-4 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="kt-text-sec">
-            {{ getTaskProgressDetail(activeTask) || activeTask.title || activeTask.status }}
+      <!-- 费用预估、预算上限与文风/质量控制折叠区（避免首次进入被大量参数劝退） -->
+      <details class="kt-surface kt-border rounded-xl border">
+        <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-4 py-2.5 text-xs font-medium hover:text-[var(--text-primary)]">
+          <span>预算估算、文风预设与多模型分工设置（点击展开）</span>
+          <span class="kt-text-muted font-mono text-[11px]">
+            文风：{{ stylePreset }}<template v-if="budgetLimitCny"> · 预算上限 ¥{{ budgetLimitCny }}</template>
           </span>
-          <span class="kt-text-muted font-mono tabular-nums">
-            {{ getTaskPercent(activeTask) }}%
-          </span>
-        </div>
-        <div class="kt-elevated h-1.5 w-full overflow-hidden rounded-full">
-          <div
-            class="h-full rounded-full bg-[var(--accent)] transition-all"
-            :style="{ width: `${getTaskPercent(activeTask)}%` }"
+        </summary>
+        <div class="kt-border space-y-4 border-t p-4">
+          <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" :refresh-key="totalLines" />
+          <QualityControlsCard
+            v-model="stylePreset"
+            :project-id="project.id"
+            :budget-limit-cny="budgetLimitCny"
+            :disabled="busyStep !== null || activeTask?.status === 'running'"
+            @started="watchTask"
           />
         </div>
-      </div>
+      </details>
 
-      <!-- 统一完成报告（与任务中心一致） -->
-      <TaskReportSummary
-        v-if="activeReport.hasReport"
-        :report="activeReport"
-        :retrying="busyStep === 'retry'"
-        :mounting="busyStep === 'mount'"
+      <PipelineAutoCard
+        v-model:mount-on-partial-failure="mountOnPartialFailure"
+        :busy-step="busyStep"
+        :active-task="activeTask"
+        :active-report="activeReport"
+        :logs="logs"
+        @cancel-active="handleCancelActive"
+        @open-preserve-names="showPreserveNames = true"
+        @run-auto="handleAutoPipeline"
         @retry-failed="handleRetryFailed"
         @continue-mount="handleContinueMount"
       />
-
-      <!-- 实时滚动日志框 -->
-      <div class="kt-elevated kt-border kt-text-sec mt-4 h-44 overflow-y-auto rounded-lg border p-3 font-mono text-xs leading-relaxed">
-        <div v-if="logs.length === 0" class="kt-text-muted flex h-full items-center justify-center">
-          <Play class="mr-1.5 h-3.5 w-3.5" />
-          <span>点击上方步骤或一键全自动流水线，实时日志将显示在这里</span>
-        </div>
-        <div v-for="(line, i) in logs" :key="i" class="break-all">
-          {{ line }}
-        </div>
-      </div>
-    </div>
     </template>
 
     <PreserveNamesModal

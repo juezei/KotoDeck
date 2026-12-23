@@ -7,107 +7,22 @@ import os
 import secrets
 import threading
 import time
-import urllib.error
 import urllib.parse
 
-_LOG = logging.getLogger("kotodeck")
-
-
-def _humanize_server_error(exc: Exception) -> str:
-    """将未捕获异常转换为中文可读提示，完整堆栈只写入日志文件。"""
-    if isinstance(exc, urllib.error.HTTPError):
-        return f"远端服务返回异常（HTTP {exc.code}），请检查网络、仓库配置或稍后重试"
-    if isinstance(exc, (urllib.error.URLError, ConnectionError)):
-        return "网络连接失败，请检查网络连接或代理设置后重试"
-    if isinstance(exc, TimeoutError):
-        return "请求超时，请检查网络连接或稍后重试"
-    if isinstance(exc, PermissionError):
-        return "文件或目录无访问权限，请确认未被其他程序占用或以管理员权限重试"
-    if isinstance(exc, FileNotFoundError):
-        return "找不到指定的文件或目录，请确认路径是否有效"
-    msg = str(exc).strip()
-    if msg and any("\u4e00" <= ch <= "\u9fff" for ch in msg) and "Traceback" not in msg:
-        return msg[:240]
-    return "服务内部处理异常，详细信息已记录到日志，请稍后重试"
-
 from core.common import APP_VERSION, load_dotenv
+from server.route_registry import (
+    _humanize_server_error as _humanize_server_error,
+    _import_routes as _import_routes,
+    dispatch_get as _dispatch_get,
+    dispatch_post as _dispatch_post,
+)
 from server.settings_store import (
     SETTINGS_PATH,
     load_settings as _store_load_settings,
     save_settings as _store_save_settings,
 )
 
-_ROUTES_LOCK = threading.Lock()
-_ROUTES_CACHE = None
-
-
-def _import_routes():
-    """线程安全地延迟导入并缓存路由与适配器，使 HTTP 端口可先响应握手。"""
-    global _ROUTES_CACHE
-    if _ROUTES_CACHE is not None:
-        return _ROUTES_CACHE
-    with _ROUTES_LOCK:
-        if _ROUTES_CACHE is not None:
-            return _ROUTES_CACHE
-        from adapters import get_adapter
-        from core.project import Project, project_dir_exists
-        from server.routes_health import handle_project_health_get, handle_project_health_post
-        from server.routes_library import handle_library_get, handle_library_post
-        from server.routes_live_ocr import handle_project_live_ocr_get, handle_project_live_ocr_post
-        from server.routes_llm import handle_llm_get, handle_llm_post
-        from server.routes_memory import handle_project_memory_get, handle_project_memory_post
-        from server.routes_name_locks import handle_project_name_locks_get, handle_project_name_locks_post
-        from server.routes_ocr import handle_ocr_post, handle_project_ocr_get, handle_project_ocr_post
-        from server.routes_packs import handle_project_packs_get, handle_project_packs_post
-        from server.routes_projects import (
-            handle_project_meta_get, handle_project_meta_post, handle_projects_collection_post, handle_projects_get,
-        )
-        from server.routes_quality import handle_project_quality_get, handle_project_quality_post, handle_quality_get
-        from server.routes_queue import handle_queue_get, handle_queue_post
-        from server.routes_runtime import handle_runtime_get, handle_runtime_post
-        from server.routes_saves import handle_saves_get, handle_saves_post
-        from server.routes_system import handle_system_get, handle_system_post
-        from server.routes_translate import handle_project_translate_get, handle_project_translate_post
-        _ROUTES_CACHE = {
-            "get_adapter": get_adapter,
-            "Project": Project,
-            "project_dir_exists": project_dir_exists,
-            "handle_project_health_get": handle_project_health_get,
-            "handle_project_health_post": handle_project_health_post,
-            "handle_library_get": handle_library_get,
-            "handle_library_post": handle_library_post,
-            "handle_project_live_ocr_get": handle_project_live_ocr_get,
-            "handle_project_live_ocr_post": handle_project_live_ocr_post,
-            "handle_llm_get": handle_llm_get,
-            "handle_llm_post": handle_llm_post,
-            "handle_project_memory_get": handle_project_memory_get,
-            "handle_project_memory_post": handle_project_memory_post,
-            "handle_project_name_locks_get": handle_project_name_locks_get,
-            "handle_project_name_locks_post": handle_project_name_locks_post,
-            "handle_ocr_post": handle_ocr_post,
-            "handle_project_ocr_get": handle_project_ocr_get,
-            "handle_project_ocr_post": handle_project_ocr_post,
-            "handle_project_packs_get": handle_project_packs_get,
-            "handle_project_packs_post": handle_project_packs_post,
-            "handle_project_meta_get": handle_project_meta_get,
-            "handle_project_meta_post": handle_project_meta_post,
-            "handle_projects_collection_post": handle_projects_collection_post,
-            "handle_projects_get": handle_projects_get,
-            "handle_project_quality_get": handle_project_quality_get,
-            "handle_project_quality_post": handle_project_quality_post,
-            "handle_quality_get": handle_quality_get,
-            "handle_queue_get": handle_queue_get,
-            "handle_queue_post": handle_queue_post,
-            "handle_runtime_get": handle_runtime_get,
-            "handle_runtime_post": handle_runtime_post,
-            "handle_saves_get": handle_saves_get,
-            "handle_saves_post": handle_saves_post,
-            "handle_system_get": handle_system_get,
-            "handle_system_post": handle_system_post,
-            "handle_project_translate_get": handle_project_translate_get,
-            "handle_project_translate_post": handle_project_translate_post,
-        }
-        return _ROUTES_CACHE
+_LOG = logging.getLogger("kotodeck")
 
 LIVE_LOCK = threading.Lock()
 LIVE_RECENT = {}      # project_id -> list[{"src": str, "dst": str, "ts": float}]
@@ -334,58 +249,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_handshake()
         if not self._check_auth(path, is_post=False):
             return
-        rt = _import_routes()
-        if rt["handle_projects_get"](self, path, qs):
+        if _dispatch_get(
+            self, path, qs,
+            on_ping_fn=_touch_ping,
+            load_settings_fn=_load_settings,
+            live_lock=LIVE_LOCK,
+            live_recent=LIVE_RECENT,
+            live_overrides=LIVE_OVERRIDES,
+        ):
             return
-        if rt["handle_library_get"](self, path, qs):
-            return
-        if rt["handle_queue_get"](self, path, qs):
-            return
-        if rt["handle_system_get"](self, path, qs, on_ping_fn=_touch_ping, load_settings_fn=_load_settings):
-            return
-        if rt["handle_runtime_get"](self, path, qs, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_overrides=LIVE_OVERRIDES):
-            return
-        if rt["handle_llm_get"](self, path, qs, load_settings_fn=_load_settings):
-            return
-        if rt["handle_quality_get"](self, path, qs):
-            return
-        if rt["handle_saves_get"](self, path, qs, load_settings_fn=_load_settings):
-            return
-
-        parts = [p for p in path.split("/") if p]
-        if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
-            pid = urllib.parse.unquote(parts[2])
-            try:
-                if not rt["project_dir_exists"](pid):
-                    return self._send_json(404, {"error": f"项目不存在：{pid}"})
-                proj = rt["Project"](pid)
-            except ValueError as e:
-                return self._send_json(400, {"error": str(e)})
-            sub = urllib.parse.unquote(parts[3])
-            if rt["handle_project_meta_get"](self, proj, sub, qs):
-                return
-            if rt["handle_project_name_locks_get"](self, proj, sub, qs):
-                return
-            if rt["handle_project_packs_get"](self, proj, sub, qs):
-                return
-            if rt["handle_project_quality_get"](self, proj, sub, qs):
-                return
-            if rt["handle_project_memory_get"](self, proj, sub, qs):
-                return
-            if rt["handle_project_health_get"](self, proj, sub, qs, load_settings_fn=_load_settings):
-                return
-            if rt["handle_project_translate_get"](
-                self, proj, sub, qs,
-                load_settings_fn=_load_settings,
-                live_lock=LIVE_LOCK,
-                live_recent=LIVE_RECENT,
-            ):
-                return
-            if rt["handle_project_ocr_get"](self, proj, sub, qs):
-                return
-            if rt["handle_project_live_ocr_get"](self, proj, sub, qs):
-                return
-
         self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -394,65 +266,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         try:
             body = self._read_json()
-            rt = _import_routes()
-            if rt["handle_ocr_post"](self, path, body, load_settings_fn=_load_settings):
+            if _dispatch_post(
+                self, path, body,
+                load_settings_fn=_load_settings,
+                save_settings_fn=_save_settings,
+                live_lock=LIVE_LOCK,
+                live_recent=LIVE_RECENT,
+                live_overrides=LIVE_OVERRIDES,
+            ):
                 return
-            if rt["handle_runtime_post"](self, path, body, load_settings_fn=_load_settings, live_lock=LIVE_LOCK, live_recent=LIVE_RECENT):
-                return
-            if rt["handle_llm_post"](self, path, body, load_settings_fn=_load_settings, save_settings_fn=_save_settings):
-                return
-            if rt["handle_system_post"](self, path, body, load_settings_fn=_load_settings):
-                return
-            if rt["handle_saves_post"](self, path, body, load_settings_fn=_load_settings):
-                return
-            if rt["handle_projects_collection_post"](self, path, body, save_settings_fn=_save_settings):
-                return
-            if rt["handle_library_post"](self, path, body, load_settings_fn=_load_settings, save_settings_fn=_save_settings):
-                return
-            if rt["handle_queue_post"](self, path, body, load_settings_fn=_load_settings):
-                return
-
-            parts = [p for p in path.split("/") if p]
-            if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
-                pid = urllib.parse.unquote(parts[2])
-                if not rt["project_dir_exists"](pid):
-                    return self._send_json(404, {"error": f"项目不存在：{pid}"})
-                proj, action = rt["Project"](pid), urllib.parse.unquote(parts[3])
-                ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
-                gdir = proj.meta.get("game_dir", "")
-                if rt["handle_project_meta_post"](
-                    self, proj, ad, gdir, action, body,
-                    load_settings_fn=_load_settings,
-                    save_settings_fn=_save_settings,
-                ):
-                    return
-                if rt["handle_project_ocr_post"](self, proj, gdir, action, body, load_settings_fn=_load_settings):
-                    return
-                if rt["handle_project_live_ocr_post"](self, proj, action, body, load_settings_fn=_load_settings):
-                    return
-                if rt["handle_project_name_locks_post"](self, proj, action, body, load_settings_fn=_load_settings):
-                    return
-                if rt["handle_project_packs_post"](self, proj, action, body):
-                    return
-                if rt["handle_project_quality_post"](self, proj, action, body, load_settings_fn=_load_settings):
-                    return
-                if rt["handle_project_memory_post"](self, proj, action, body):
-                    return
-                if rt["handle_project_health_post"](
-                    self, proj, action, body,
-                    load_settings_fn=_load_settings,
-                    save_settings_fn=_save_settings,
-                ):
-                    return
-                if rt["handle_project_translate_post"](
-                    self, proj, ad, gdir, action, body,
-                    load_settings_fn=_load_settings,
-                    live_lock=LIVE_LOCK,
-                    live_recent=LIVE_RECENT,
-                    live_overrides=LIVE_OVERRIDES,
-                ):
-                    return
-
             self._send_json(404, {"error": "unknown endpoint"})
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return

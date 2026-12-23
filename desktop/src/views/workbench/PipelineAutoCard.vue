@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
+import { getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
+import type { TaskCompletionReport } from '@/api/taskReport'
+import TaskReportSummary from '@/components/TaskReportSummary.vue'
+
+defineProps<{
+  mountOnPartialFailure: boolean
+  busyStep: string | null
+  activeTask: TaskItem | null
+  activeReport: TaskCompletionReport
+  logs: string[]
+}>()
+
+const emit = defineEmits<{
+  'update:mountOnPartialFailure': [val: boolean]
+  'cancel-active': []
+  'open-preserve-names': []
+  'run-auto': []
+  'retry-failed': []
+  'continue-mount': []
+}>()
+</script>
+
+<template>
+  <!-- 一键全自动流水线 + 实时日志 -->
+  <div class="kt-surface kt-border rounded-xl border p-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 class="text-sm font-semibold">全自动流水线</h3>
+        <p class="kt-text-sec mt-0.5 text-xs">
+          自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载
+        </p>
+        <label class="kt-text-sec mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs">
+          <input
+            :checked="mountOnPartialFailure"
+            type="checkbox"
+            class="accent-[var(--accent)]"
+            @change="emit('update:mountOnPartialFailure', ($event.target as HTMLInputElement).checked)"
+          />
+          <span>部分失败后仍自动挂载（取消勾选则在有失败句时暂停挂载，等待确认）</span>
+        </label>
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          v-if="activeTask?.status === 'running'"
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--rose)]/35 px-3.5 py-2 text-sm text-[var(--rose)] hover:bg-[var(--rose)]/10"
+          @click="emit('cancel-active')"
+        >
+          <Square class="h-3.5 w-3.5" />
+          <span>停止任务</span>
+        </button>
+        <button
+          type="button"
+          :disabled="busyStep !== null || activeTask?.status === 'running'"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3.5 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:opacity-50"
+          @click="emit('open-preserve-names')"
+        >
+          <UserCheck class="h-4 w-4" />
+          <span>保留旧人名重译</span>
+        </button>
+        <button
+          type="button"
+          :disabled="busyStep !== null || activeTask?.status === 'running'"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50"
+          @click="emit('run-auto')"
+        >
+          <Sparkles v-if="busyStep !== 'auto'" class="h-4 w-4" />
+          <Loader2 v-else class="h-4 w-4 animate-spin" />
+          <span>一键全自动流水线</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 实时进度条 -->
+    <div v-if="activeTask" class="mt-4 space-y-1.5">
+      <div class="flex items-center justify-between text-xs">
+        <span class="kt-text-sec">
+          {{ getTaskProgressDetail(activeTask) || activeTask.title || activeTask.status }}
+        </span>
+        <span class="kt-text-muted font-mono tabular-nums">
+          {{ getTaskPercent(activeTask) }}%
+        </span>
+      </div>
+      <div class="kt-elevated h-1.5 w-full overflow-hidden rounded-full">
+        <div
+          class="h-full rounded-full bg-[var(--accent)] transition-all"
+          :style="{ width: `${getTaskPercent(activeTask)}%` }"
+        />
+      </div>
+    </div>
+
+    <!-- 统一完成报告（与任务中心一致） -->
+    <TaskReportSummary
+      v-if="activeReport.hasReport"
+      :report="activeReport"
+      :retrying="busyStep === 'retry'"
+      :mounting="busyStep === 'mount'"
+      @retry-failed="emit('retry-failed')"
+      @continue-mount="emit('continue-mount')"
+    />
+
+    <!-- 实时滚动日志框 -->
+    <div class="kt-elevated kt-border kt-text-sec mt-4 h-44 overflow-y-auto rounded-lg border p-3 font-mono text-xs leading-relaxed">
+      <div v-if="logs.length === 0" class="kt-text-muted flex h-full items-center justify-center">
+        <Play class="mr-1.5 h-3.5 w-3.5" />
+        <span>点击上方步骤或一键全自动流水线，实时日志将显示在这里</span>
+      </div>
+      <div v-for="(line, i) in logs" :key="i" class="break-all">
+        {{ line }}
+      </div>
+    </div>
+  </div>
+</template>

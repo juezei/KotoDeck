@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**311 项 Python 单测、62 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**311 项 Python 单测、62 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、277 文件体积检查（0 超 480 行）、175 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -36,7 +36,6 @@
 
 ## 待推进任务池（Backlog）
 
-- [ ] **高水位核心文件预防性拆分（纯重构，下一步优先）**：在独立 `refactor` Commit 中将逼近 500 行熔断线的 6 个模块压回 350–400 行以内——`core/library/batch_scrape.py`（493）、`server/app.py`（490）、`core/library/extra_scrapers.py`（488）、`desktop/src/OverlayApp.vue`（487）、`desktop/src/views/workbench/TabPipeline.vue`（486）、`core/runtime/health_check.py`（485），严禁与功能改动混合。
 - [ ] **D1 · 实机兼容性矩阵扩充与文档基线刷新**：用仓库外授权样本回填 Ren'Py 7、TyranoScript 与 Unity Mono/IL2CPP 的局内显示、存读档与零残留卸载实测至 [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md)，并同步刷新 `CLAUDE.md` / `README.md` 顶部旧版本号。
 - [ ] **英文界面增量国际化（`desktop/src/i18n/` 底座已预留）**：按「顶栏/设置 → 游戏库 → 详情/工作台 → 弹窗/悬浮窗」分批接入 `t()`，全量覆盖后再将 `'en'` 加入 `AUTO_ENABLED_LOCALES` 开放系统语言自动跟随。
 - [ ] **D3 · 新引擎适配器深度边界评估**：Godot（PCK v1–v4）、RGSS（`rgss3a/2a/ad`）、Wolf（未加密二进制/LZ4）、吉里吉里（XP3 探针）与 NScripter 均已落地识别或只读提取，后续按真实样本决定是否投入加密归档/运行期挂载，或明确收敛为「离线提取 + 局内原生 OCR」。
@@ -44,6 +43,17 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-24；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-24 · 高水位核心模块预防性纯重构（6 个 >480 行文件全部压至 335 行以内）
+- **后端 4 模块解耦（零破坏导出兼容）**：
+  - `core/library/batch_scrape.py`（493 → 286 行）拆出 `batch_scrape_helpers.py`（102 行）与 `batch_scrape_history.py`（126 行）；
+  - `server/app.py`（490 → 311 行）拆出 `server/route_registry.py`（234 行，路由懒加载与 GET/POST 分发链）；
+  - `core/library/extra_scrapers.py`（485 → 223 行）拆出 `scrape_query_rules.py`（125 行）与 `bing_image_scraper.py`（169 行）；
+  - `core/runtime/health_check.py`（485 → 255 行）拆出 `health_env_checks.py`（244 行）。
+- **前端 2 组件解耦（零 Props/DOM 行为变更）**：
+  - `desktop/src/OverlayApp.vue`（480 → 335 行）拆出 `OverlayLiveProofreadPanel.vue`（189 行，Tab 2 局内修译）；
+  - `desktop/src/views/workbench/TabPipeline.vue`（486 → 327 行）拆出 `PipelineAutoCard.vue`（115 行）与 `composables/usePipelineTask.ts`（135 行）。
+- **验证状态**：零修改既有测试全部一次通过——Python **311/311**、Vitest **62/62**、Playwright E2E **2/2**、Vue 构建、Tauri `cargo check --locked`、Ruff、277 文件体积（预警数 `43 → 37`，全仓 0 文件 `≥ 480` 行）与 175 架构边界全绿。
 
 ### 2026-12-24 · 收口 `v0.20.10` 全面测试报告 5 项真机问题（问题 64 / 63 / 62 / 59 / 52）
 - **问题 64（卸载残留与空词库覆盖率）**：`adapters/renpy/adapter.py` 的 `uninstall_hook()` 补删根目录与 `game/` 下的 `nexttrans_missed.json(.tmp)`；`LibraryQuickDrawer.vue` 修复 `!total` 时误返 `100%`，改为显示「未提取」并在 tooltip 标注词库条数。

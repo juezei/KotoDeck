@@ -1,30 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import {
-  Check,
-  Copy,
-  Eye,
-  Loader2,
-  Lock,
-  MessageSquareText,
-  RefreshCw,
-  RotateCw,
-  ScanText,
-  X,
-} from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Copy, Eye, Loader2, Lock, MessageSquareText, ScanText, X } from 'lucide-vue-next'
 import { waitForBackendReady, type ProjectSummary } from '@/api/client'
 import {
-  fetchLiveRecent,
   hideOverlayWindow,
   listenOcrTrigger,
   notifyOverlayReady,
   runScreenOcr,
   showOverlayWindow,
   syncNativeBridgeToBackend,
-  type LiveRecentItem,
 } from '@/api/overlay'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
-import { retranslateSingleLine, saveOverrideEntry } from '@/api/workbench'
+import { saveOverrideEntry } from '@/api/workbench'
+import OverlayLiveProofreadPanel from '@/components/OverlayLiveProofreadPanel.vue'
 import { namedAsync } from '@/components/asyncView'
 
 const LiveOcrOverlayPanel = namedAsync(
@@ -47,16 +35,9 @@ const ocrLines = ref<Array<{ src: string; dst: string }>>([])
 const ocrEngine = ref('')
 const ocrWarning = ref('')
 const ocrError = ref('')
-
-// 局内实时最近 20 句
-const liveItems = ref<LiveRecentItem[]>([])
-const loadingLive = ref(false)
-const editingSrc = ref<string | null>(null)
-const editingDst = ref('')
 const busySrc = ref<string | null>(null)
 const flashTip = ref('')
 
-let pollTimer: number | null = null
 let unlistenTrigger: (() => void) | null = null
 
 const panelStyle = computed(() => ({
@@ -97,19 +78,6 @@ async function syncProjectsAndActive() {
     }
   } catch {
     // ignore transient sync error
-  }
-}
-
-async function refreshLiveRecent() {
-  if (!backendReady.value || !selectedProjectId.value) return
-  loadingLive.value = true
-  try {
-    const res = await fetchLiveRecent(selectedProjectId.value)
-    liveItems.value = (res.items || []).slice(0, 20)
-  } catch {
-    // ignore polling error
-  } finally {
-    loadingLive.value = false
   }
 }
 
@@ -177,13 +145,7 @@ async function saveToDict(src: string, dst: string) {
   }
   busySrc.value = src
   try {
-    const res = await saveOverrideEntry(selectedProjectId.value, src, dst.trim())
-    const found = liveItems.value.find((x) => x.src === src)
-    if (found) {
-      found.dst = res.dst
-      found.locked = res.locked
-    }
-    editingSrc.value = null
+    await saveOverrideEntry(selectedProjectId.value, src, dst.trim())
     showTip('已保存并锁定译文（局内热生效）')
   } catch (err) {
     showTip(err instanceof Error ? err.message : '保存失败')
@@ -191,36 +153,6 @@ async function saveToDict(src: string, dst: string) {
     busySrc.value = null
   }
 }
-
-async function retranslateItem(src: string, oldDst: string, target: { dst: string }) {
-  if (!selectedProjectId.value || !src) {
-    showTip('请先选择关联游戏')
-    return
-  }
-  busySrc.value = src
-  try {
-    const res = await retranslateSingleLine(selectedProjectId.value, src, oldDst)
-    target.dst = res.dst
-    showTip('AI 重翻完成')
-  } catch (err) {
-    showTip(err instanceof Error ? err.message : '重翻失败')
-  } finally {
-    busySrc.value = null
-  }
-}
-
-function startEdit(it: LiveRecentItem) {
-  editingSrc.value = it.src
-  editingDst.value = it.dst || ''
-}
-
-watch(selectedProjectId, () => {
-  if (activeTab.value === 'live') refreshLiveRecent()
-})
-
-watch(activeTab, (tab) => {
-  if (tab === 'live') refreshLiveRecent()
-})
 
 onMounted(async () => {
   document.documentElement.classList.add('dark')
@@ -247,16 +179,9 @@ onMounted(async () => {
   if (shouldTriggerInitialOcr && backendReady.value) {
     void handleCaptureOcr()
   }
-
-  pollTimer = window.setInterval(() => {
-    if (activeTab.value === 'live' && backendReady.value && selectedProjectId.value && !editingSrc.value) {
-      refreshLiveRecent()
-    }
-  }, 2500)
 })
 
 onBeforeUnmount(() => {
-  if (pollTimer !== null) window.clearInterval(pollTimer)
   unlistenTrigger?.()
 })
 </script>
@@ -394,86 +319,13 @@ onBeforeUnmount(() => {
       />
 
       <!-- Tab 2: 局内最近 20 句实时修译 -->
-      <div v-else class="space-y-2.5">
-        <div class="flex items-center justify-between text-[11px] text-zinc-400">
-          <span>最近游戏内出现的对白（自动刷新）</span>
-          <button
-            type="button"
-            :disabled="loadingLive"
-            class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-white/10"
-            @click="refreshLiveRecent"
-          >
-            <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': loadingLive }" />
-            <span>刷新</span>
-          </button>
-        </div>
-
-        <div v-if="!selectedProjectId" class="py-10 text-center text-xs text-zinc-500">
-          请在上方先选择当前游玩的游戏
-        </div>
-        <div v-else-if="liveItems.length === 0" class="py-10 text-center text-xs text-zinc-500">
-          暂无局内捕获记录（挂载补丁并进入游戏推进对白后自动出现）
-        </div>
-        <div v-else class="space-y-2">
-          <div
-            v-for="it in liveItems"
-            :key="it.src"
-            class="space-y-1.5 rounded-lg border border-white/10 bg-white/5 p-2.5 text-xs"
-          >
-            <p class="break-words text-[11px] text-zinc-400">{{ it.src }}</p>
-
-            <div v-if="editingSrc === it.src" class="space-y-1.5">
-              <textarea
-                v-model="editingDst"
-                rows="2"
-                class="w-full rounded border border-[var(--accent)] bg-zinc-950/90 p-1.5 text-xs text-zinc-100 outline-none"
-                @keydown.esc="editingSrc = null"
-              />
-              <div class="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  :disabled="busySrc === it.src"
-                  class="kt-accent-btn inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium"
-                  @click="saveToDict(it.src, editingDst)"
-                >
-                  <Check class="h-3 w-3" />
-                  <span>保存锁定</span>
-                </button>
-                <button
-                  type="button"
-                  class="rounded border border-white/10 px-2 py-0.5 text-[11px] text-zinc-400 hover:bg-white/10"
-                  @click="editingSrc = null"
-                >
-                  取消
-                </button>
-              </div>
-            </div>
-
-            <div v-else class="flex items-start justify-between gap-2">
-              <p
-                class="flex-1 cursor-text break-words text-xs leading-relaxed text-zinc-100 hover:text-[var(--accent)]"
-                title="点击编辑并锁定"
-                @click="startEdit(it)"
-              >
-                {{ it.dst || '（未翻译，点击录入）' }}
-              </p>
-              <div class="flex shrink-0 items-center gap-1">
-                <Lock v-if="it.locked" class="h-3 w-3 text-emerald-400" />
-                <button
-                  type="button"
-                  :disabled="busySrc === it.src"
-                  title="AI 单句重翻"
-                  class="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-[var(--accent)]"
-                  @click="retranslateItem(it.src, it.dst, it)"
-                >
-                  <Loader2 v-if="busySrc === it.src" class="h-3 w-3 animate-spin" />
-                  <RotateCw v-else class="h-3 w-3" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <OverlayLiveProofreadPanel
+        v-else
+        :project-id="selectedProjectId"
+        :backend-ready="backendReady"
+        :active="activeTab === 'live'"
+        @tip="showTip"
+      />
     </main>
 
     <!-- 底部轻提示条 -->

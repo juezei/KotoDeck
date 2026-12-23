@@ -1,0 +1,102 @@
+"""C1 批量元数据刮削辅助：查询词清洗、无损字段补丁计算与候选相关性重排。"""
+import re
+
+from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
+from core.library.name_parser import parse_release_name
+
+_SCRAPE_BRACKET_NOISE_RE = re.compile(
+    r"[\[(（【][^\]\)）】]*(?:dl|汉化|漢化|中文|官中|机翻|精翻|无修|無修|步兵|修正|魔改|整合|完整版|正式版|体験版|体验版|pc|win|steam|patch|ver\.?\d|v\d)[^\]\)）】]*[\])）】]",
+    re.I,
+)
+
+
+def _clean_scrape_query(meta: dict) -> tuple[str, str]:
+    gdir = str(meta.get("game_dir") or "").strip()
+    raw_q = ""
+    for k in ("original_title", "name", "title_zh"):
+        v = str(meta.get(k) or "").strip()
+        if v and not is_polluted_dir_title(v, gdir):
+            raw_q = v
+            break
+    rj = (meta.get("rj_code") or "").strip().upper()
+    parsed = parse_release_name(raw_q) if raw_q else {}
+    if not rj and parsed.get("rj_code"):
+        rj = str(parsed["rj_code"]).upper()
+    clean_q = (parsed.get("canonical_name") or raw_q).strip()
+    stripped = re.sub(r"\s+", " ", _SCRAPE_BRACKET_NOISE_RE.sub(" ", clean_q)).strip()
+    return (stripped or clean_q or raw_q), rj
+
+
+def compute_safe_meta_patch(
+    proj,
+    candidate: dict,
+    *,
+    apply_cover: bool = True,
+    allow_upgrade_local: bool = False,
+) -> dict:
+    """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段；默认不覆盖本地已有封面（权威库自动升级时可显式开启）。"""
+    m = proj.meta
+    gdir = str(m.get("game_dir") or "").strip()
+    upd: dict = {}
+    cand_zh = str(candidate.get("title_zh") or "").strip()
+    cur_zh = str(m.get("title_zh") or "").strip()
+    has_valid_cur_zh = is_real_chinese_title(cur_zh) and not is_polluted_dir_title(cur_zh, gdir)
+    if not has_valid_cur_zh and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
+        upd["title_zh"] = cand_zh
+    if not (m.get("original_title") or "").strip() and (candidate.get("original_title") or "").strip():
+        upd["original_title"] = str(candidate["original_title"]).strip()
+    if not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():
+        upd["developer"] = str(candidate["developer"]).strip()
+    if not (m.get("rj_code") or "").strip() and (candidate.get("rj_code") or "").strip():
+        upd["rj_code"] = str(candidate["rj_code"]).strip().upper()
+
+    existing_aliases = list(m.get("aliases") or [])
+    new_aliases = list(existing_aliases)
+    added_alias = False
+    for al in candidate.get("aliases") or []:
+        s = str(al or "").strip()
+        if s and s not in new_aliases:
+            new_aliases.append(s)
+            added_alias = True
+    if added_alias:
+        upd["aliases"] = new_aliases
+
+    cover_url = ""
+    has_cov = bool(proj.cover_path())
+    is_manual_cover = has_cov and str(m.get("cover_source") or "").strip().lower() == "manual"
+    is_local_cover = (
+        has_cov and not is_manual_cover and not bool(m.get("cover_is_icon", False))
+        and not str(m.get("cover_url_remote") or "").strip()
+    )
+    need_better_cover = (not is_manual_cover) and (
+        not has_cov or bool(m.get("cover_is_icon", False)) or (allow_upgrade_local and is_local_cover)
+    )
+    if apply_cover and need_better_cover and (candidate.get("cover_url") or "").strip():
+        cover_url = str(candidate["cover_url"]).strip()
+
+    return {"meta_updates": upd, "cover_url": cover_url}
+
+
+def rank_metadata_results_for_project(meta: dict, results: list[dict]) -> list[dict]:
+    """按与当前项目的同一性得分对在线搜索候选重新排序，让精确匹配排在第一位。"""
+    from core.library.scrape_matcher import classify_work_relation, extract_work_identity
+
+    target_id = extract_work_identity(meta) if isinstance(meta, dict) else None
+    rel_order = {"same": 0, "uncertain": 1, "conflict": 2}
+    scored = []
+    for idx, raw in enumerate(results or []):
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        if target_id and target_id.get("bases"):
+            rel = classify_work_relation(target_id, extract_work_identity(item))
+            item["relation"] = rel["relation"]
+            item["match_score"] = rel["score"]
+        else:
+            item["relation"] = "uncertain"
+            item["match_score"] = 50
+        has_cov = 1 if (item.get("cover_url") or "").strip() else 0
+        has_zh = 1 if is_real_chinese_title(item.get("title_zh") or "") else 0
+        scored.append((rel_order.get(item["relation"], 9), -item["match_score"], -has_cov, -has_zh, idx, item))
+    scored.sort(key=lambda x: x[:5])
+    return [x[5] for x in scored]
