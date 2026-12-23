@@ -7,14 +7,14 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.3`（已完成 P0 问题 52/58/60、P1 问题 56/57/59/61/62 与 P2 第一/二批体验及工程治理收口）
+- **当前基线版本**：`v0.20.4`（已完成 P0 问题 52/58/60、P1 问题 56/57/59/61/62、P2 第一/二批体验及工程治理收口，以及更新器 SHA256 伴随校验闭环）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **276 项 Python 单测、55 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、254 文件体积检查、163 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **277 项 Python 单测、55 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、254 文件体积检查、163 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 更新器 SHA256 校验闭环（问题 17）与版本基线升级至 `v0.20.4`
+- **自动更新 SHA256 全链路闭环**：`core/runtime/updater.py` 新增 `_parse_digest_sha256()`、`_parse_checksum_file()` 与 `_resolve_release_sha256()`，`check_update()` 按 **GitHub 资产 `digest` 字段 → Release 正文 → 伴随 `<installer>.sha256` / `SHA256SUMS.txt` 文件**（自动透传代理前缀、异常优雅降级）解析安装包 SHA256，与 `.github/workflows/release.yml` 产出的 `.sha256` 校验文件及 `UpdateCard.vue` 的 `applyUpdate` 校验无缝衔接。
+- **全栈版本基线升级至 `v0.20.4`**：同步更新 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/Cargo.lock` 与 `PROGRESS.md`（因远端已存在旧 `v0.20.3` 标签，升至 `v0.20.4` 可在 GitHub Actions 自动执行 `v0.20.3 → v0.20.4` NSIS 升级验收）。
+- **发版前全量验收**：扩展 `tests/test_updater_nsis.py`；`.\scripts\check.ps1`（277 项 Python 单测）、Vitest（55/55）、`npm run build`、Playwright E2E（2/2）与 `cargo check --locked` 全绿。
 
 ### 2026-12-23 · P2 第二批：高水位核心文件拆分、C4 历史 `\game` 路径自愈与单测句柄警告清理
 - **高水位文件职责拆分**：将 `server/routes_projects.py`（496 行）中的元数据查询/应用、资料修改、引擎重识与封面动作抽离至 `server/routes_project_media.py`（拆分后两文件均 `< 290` 行，保持 `GAME_PROCESSES` 与外部路由签名零破坏）；将 `desktop/src/views/SavesView.vue`（493 行）中的快照表格与时间线卡片抽离至 `desktop/src/components/SaveSnapshotsPanel.vue`（拆分后两文件均 `< 350` 行）。

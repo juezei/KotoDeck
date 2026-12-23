@@ -134,10 +134,11 @@ class P2Batch1UxAndReasonsTests(unittest.TestCase):
 
     def test_godot4_compiled_binary_pck_and_unity_zero_extract_reasons(self):
         """Godot 4 编译后二进制 .scn/.gdc/.translation 与 Unity 0 句返回玩家友好细化原因。"""
-        # 1. Godot 4 PCK 内全是编译后的二进制资源
+        # 1. Godot 4 PCK 内含空明文脚本 + 编译后二进制资源（复现真实样本 若山先生のNTR教室）
         g_gd4 = self.tmp / "Godot4Compiled"
         g_gd4.mkdir(parents=True)
         _build_godot4_compiled_pck(g_gd4 / "game.pck", {
+            "res://scripts/boot.gd": b"extends Node\nfunc _ready():\n\tpass\n",
             "res://scenes/main.scn": b"RSRC_BIN",
             "res://scripts/main.gdc": b"GDSC_BIN",
             "res://locale/en.translation": b"TR_BIN",
@@ -145,7 +146,8 @@ class P2Batch1UxAndReasonsTests(unittest.TestCase):
         p_gd = project_mod.Project("gd4_bin")
         r_gd = GodotAdapter().extract(p_gd, str(g_gd4))
         self.assertEqual(r_gd["ui_items"], 0)
-        self.assertEqual(r_gd["pck_total_entries"], 3)
+        self.assertEqual(r_gd["pck_entries_read"], 1)
+        self.assertEqual(r_gd["pck_total_entries"], 4)
         self.assertEqual(r_gd["compiled_binary_entries"], 3)
         self.assertIn("Godot 4.3.0", r_gd.get("reason", ""))
         self.assertIn("二进制编译资源", r_gd.get("reason", ""))

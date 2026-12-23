@@ -115,7 +115,8 @@ class TestRenPyCompatAndPrecheck(unittest.TestCase):
             "Welcome, [mc]!": "欢迎你，[mc]！",
             "Diya": "迪亚",
         })
-        res = RenPyAdapter().install_hook(proj, g7, capture_missed=True, auto_font=True)
+        with patch.dict(os.environ, {"NEXTTRANS_SERVER_URL": ""}):
+            res = RenPyAdapter().install_hook(proj, g7, capture_missed=True, auto_font=True)
         self.assertTrue(res["compat_checked"])
         self.assertEqual(res["renpy_version"], "7.3.5")
         self.assertEqual(res["python_major"], 2)
@@ -151,6 +152,9 @@ class TestRenPyCompatAndPrecheck(unittest.TestCase):
         env = {"renpy": fake_renpy, "config": fake_config, "style": fake_style}
         for _ln, block_src in extract_renpy_python_blocks(code):
             exec(compile(block_src, LOADER_NAME, "exec"), env, env)
+        self.addCleanup(env["atexit"].unregister, env["_nt_save_missed"])
+        # 禁用测试内异步自动落盘线程，由下方主线程确定性验证无 os.replace 兜底写盘
+        env["_nt_spawn"] = lambda _fn: None
 
         self.assertEqual(fake_config.say_menu_text_filter("Hello, world!"), "你好，世界！")
         self.assertEqual(orig_calls, ["Hello, world!"])

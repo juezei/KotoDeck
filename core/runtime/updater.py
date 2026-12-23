@@ -62,9 +62,92 @@ def _http_get_json(url, timeout=15):
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
+def _http_get_text(url, timeout=10, max_bytes=65536):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": f"KotoDeck/{APP_VERSION}",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read(max_bytes).decode("utf-8", errors="replace")
+
+
 def _extract_sha256_from_text(text):
     m = re.search(r"(?i)\bsha256\s*[:=]\s*([0-9a-f]{64})\b", str(text or ""))
     return m.group(1).lower() if m else ""
+
+
+def _parse_digest_sha256(val):
+    s = str(val or "").strip()
+    m = re.fullmatch(r"(?i)(?:sha256\s*[:=]\s*)?([0-9a-f]{64})", s)
+    return m.group(1).lower() if m else ""
+
+
+def _parse_checksum_file(text, asset_name=""):
+    """解析标准 sha256sum 文件（`<64hex>  <filename>` 或纯 64 位十六进制串）。"""
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    if not lines:
+        return ""
+    target = os.path.basename(str(asset_name or "")).lower()
+    if target:
+        for ln in lines:
+            if target in ln.lower():
+                m = re.search(r"(?i)\b([0-9a-f]{64})\b", ln)
+                if m:
+                    return m.group(1).lower()
+    if len(lines) == 1:
+        m = re.match(r"(?i)^([0-9a-f]{64})(?:\s|$)", lines[0])
+        if m:
+            return m.group(1).lower()
+    return _extract_sha256_from_text(text)
+
+
+def _resolve_release_sha256(assets, asset_name, notes="", *, proxy="", timeout=8):
+    """按 资产 digest -> Release 正文 -> 伴随 .sha256 资产文件 顺序解析安装包 SHA256。"""
+    target_low = str(asset_name or "").strip().lower()
+    if target_low:
+        for a in assets or []:
+            if not isinstance(a, dict):
+                continue
+            if str(a.get("name") or "").strip().lower() == target_low:
+                for key in ("digest", "sha256"):
+                    h = _parse_digest_sha256(a.get(key))
+                    if h:
+                        return h
+                break
+
+    from_notes = _extract_sha256_from_text(notes)
+    if from_notes:
+        return from_notes
+
+    if not target_low:
+        return ""
+
+    sha_cands = []
+    exact_name = f"{target_low}.sha256"
+    for a in assets or []:
+        if not isinstance(a, dict):
+            continue
+        nm = str(a.get("name") or "").strip()
+        low = nm.lower()
+        dl = str(a.get("browser_download_url") or "").strip()
+        if not nm or not dl:
+            continue
+        if low == exact_name:
+            sha_cands.append((0, dl))
+        elif low in ("sha256sums.txt", "sha256sums", "checksums.txt", "checksums.sha256"):
+            sha_cands.append((1, dl))
+        elif low.endswith(".sha256"):
+            sha_cands.append((2, dl))
+
+    sha_cands.sort(key=lambda x: x[0])
+    for _, dl in sha_cands[:2]:
+        try:
+            txt = _http_get_text(_apply_proxy(dl, proxy), timeout=timeout)
+            h = _parse_checksum_file(txt, asset_name)
+            if h:
+                return h
+        except Exception:
+            continue
+    return ""
 
 
 def _apply_proxy(url, prefix):
@@ -154,8 +237,9 @@ def check_update(settings):
         notes = str(rel.get("body") or "")
         pub = str(rel.get("published_at") or "")
         html_url = str(rel.get("html_url") or "")
-        sha256 = _extract_sha256_from_text(notes)
-        dl, asset_name, asset_kind = _pick_release_asset(rel.get("assets") or [], proxy=proxy)
+        assets = rel.get("assets") or []
+        dl, asset_name, asset_kind = _pick_release_asset(assets, proxy=proxy)
+        sha256 = _resolve_release_sha256(assets, asset_name, notes, proxy=proxy)
 
     return {
         "current_version": local_v,

@@ -308,15 +308,15 @@ class GodotAdapter(EngineAdapter):
             if failed:
                 sample_reason = _humanize_godot_reason(failed[0].get("reason", ""))
                 ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{sample_reason}）"
-            elif pck_files > 0 and pck_entries_read == 0 and pck_stats["compiled_binary_entries"] > 0:
+            elif pck_files > 0 and pck_stats["compiled_binary_entries"] > 0:
                 gv = pck_stats["godot_version"] or "4.x"
                 pv = pck_stats["pack_ver"]
                 ret["reason"] = (
                     f"已解析 Godot {gv} 封包（PCK v{pv}，共 {pck_stats['total_entries']} 个资源，含 "
                     f"{pck_stats['compiled_binary_entries']} 个二进制编译资源 .scn/.res/.gdc/.translation），"
-                    "未包含明文 .po/.csv/.tscn/.gd；当前暂不支持反编译 Godot 二进制资源，建议直接使用局内截屏/连续 OCR 翻译"
+                    "未发现可提取的明文对白；当前暂不支持反编译 Godot 二进制资源，建议直接使用局内截屏/连续 OCR 翻译"
                 )
-            elif pck_files > 0 and pck_entries_read == 0 and pck_stats["total_entries"] > 0:
+            elif pck_files > 0 and pck_stats["total_entries"] > 0:
                 gv = pck_stats["godot_version"] or "4.x"
                 ret["reason"] = (
                     f"已解析 Godot {gv} 封包（共 {pck_stats['total_entries']} 个资源），"

@@ -58,6 +58,85 @@ class TestUpdaterNsis(unittest.TestCase):
         self.assertEqual(res["asset_name"], "KotoDeck_0.10.0-beta.1_x64-setup.exe")
         self.assertEqual(res["download_url"], proxy + "/" + gh + "beta-setup.exe")
 
+    def test_check_update_resolves_sha256_from_asset_digest_and_companion_file(self):
+        """问题 17：check_update 优先读取资产 digest，缺失时拉取伴随 .sha256 校验文件，失败优雅降级。"""
+        gh = "https" + "://github.com/juezei/KotoDeck/releases/download/v0.20.4/"
+        proxy = "https" + "://mirror.local"
+        digest_hex = "a" * 64
+        file_hex = "b" * 64
+        other_hex = "c" * 64
+        exe_name = "KotoDeck_0.20.4_x64-setup.exe"
+
+        # 1. 资产自带 GitHub API digest 字段（sha256:<64hex>）-> 零额外请求直接命中
+        rel_digest = {
+            "tag_name": "v0.20.4",
+            "draft": False,
+            "body": "release notes without sha",
+            "assets": [
+                {
+                    "name": exe_name,
+                    "browser_download_url": gh + exe_name,
+                    "digest": f"sha256:{digest_hex.upper()}",
+                },
+                {
+                    "name": exe_name + ".sha256",
+                    "browser_download_url": gh + exe_name + ".sha256",
+                },
+            ],
+        }
+        with (
+            mock.patch.object(updater_mod, "_http_get_json", return_value=rel_digest),
+            mock.patch.object(updater_mod, "_http_get_text") as mock_txt,
+        ):
+            r1 = updater_mod.check_update({
+                "update_source": "github",
+                "update_repo": "juezei/KotoDeck",
+                "update_channel": "stable",
+                "current_version": "0.20.3",
+            })
+        self.assertEqual(r1["sha256"], digest_hex)
+        mock_txt.assert_not_called()
+
+        # 2. 无 digest 且正文无 sha256 -> 拉取伴随 .sha256 文件（自动套用代理前缀）
+        rel_sidecar = {
+            "tag_name": "v0.20.4",
+            "draft": False,
+            "body": "notes",
+            "assets": [
+                {"name": exe_name, "browser_download_url": gh + exe_name},
+                {"name": exe_name + ".sha256", "browser_download_url": gh + exe_name + ".sha256"},
+            ],
+        }
+        with (
+            mock.patch.object(updater_mod, "_http_get_json", return_value=rel_sidecar),
+            mock.patch.object(updater_mod, "_http_get_text", return_value=f"{file_hex}  {exe_name}\n") as mock_txt2,
+        ):
+            r2 = updater_mod.check_update({
+                "update_source": "github",
+                "update_repo": "juezei/KotoDeck",
+                "update_channel": "stable",
+                "current_version": "0.20.3",
+                "update_proxy_prefix": proxy,
+            })
+        self.assertEqual(r2["sha256"], file_hex)
+        mock_txt2.assert_called_once_with(proxy + "/" + gh + exe_name + ".sha256", timeout=8)
+
+        # 3. 多行 SHA256SUMS.txt 按文件名精确匹配，且伴随文件网络异常时优雅降级为空串不崩溃
+        sums_body = f"{other_hex}  other.zip\n{file_hex}  {exe_name}\n"
+        self.assertEqual(updater_mod._parse_checksum_file(sums_body, exe_name), file_hex)
+        with (
+            mock.patch.object(updater_mod, "_http_get_json", return_value=rel_sidecar),
+            mock.patch.object(updater_mod, "_http_get_text", side_effect=OSError("network down")),
+        ):
+            r3 = updater_mod.check_update({
+                "update_source": "github",
+                "update_repo": "juezei/KotoDeck",
+                "update_channel": "stable",
+                "current_version": "0.20.3",
+            })
+        self.assertTrue(r3["has_update"])
+        self.assertEqual(r3["sha256"], "")
+
     def test_download_nsis_installer_and_schedule_silent_bat(self):
         fake_exe = b"MZ" + b"\x00" * 1024
         good_sha = hashlib.sha256(fake_exe).hexdigest()

@@ -38,6 +38,7 @@ init -999 python:
     _NT_TPL_BY_PREF = {}
     _NT_MISSED = {}
     _NT_MISSED_LOCK = threading.Lock()
+    _NT_FLUSH_LOCK = threading.Lock()
     _NT_MISSED_DIRTY = 0
     _NT_LAST_FLUSH = 0.0
     _NT_LIVE_LOCK = threading.Lock()
@@ -290,19 +291,20 @@ init -999 python:
             _NT_MISSED_DIRTY = 0
             _NT_LAST_FLUSH = time.time()
         try:
-            out_p = os.path.join(config.basedir, "nexttrans_missed.json")
-            old = {}
-            if os.path.exists(out_p):
-                with io.open(out_p, "rb") as f:
-                    old = json.loads(f.read().decode("utf-8"))
-            old.update(snapshot)
-            tmp_p = out_p + ".tmp"
-            raw_json = json.dumps(old, ensure_ascii=False, indent=2)
-            if not isinstance(raw_json, bytes):
-                raw_json = raw_json.encode("utf-8")
-            with io.open(tmp_p, "wb") as f:
-                f.write(raw_json)
-            _nt_atomic_replace(tmp_p, out_p)
+            with _NT_FLUSH_LOCK:
+                out_p = os.path.join(config.basedir, "nexttrans_missed.json")
+                old = {}
+                if os.path.exists(out_p):
+                    with io.open(out_p, "rb") as f:
+                        old = json.loads(f.read().decode("utf-8"))
+                old.update(snapshot)
+                tmp_p = out_p + ".tmp"
+                raw_json = json.dumps(old, ensure_ascii=False, indent=2)
+                if not isinstance(raw_json, bytes):
+                    raw_json = raw_json.encode("utf-8")
+                with io.open(tmp_p, "wb") as f:
+                    f.write(raw_json)
+                _nt_atomic_replace(tmp_p, out_p)
         except Exception:
             pass
 
