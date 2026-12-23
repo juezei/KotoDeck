@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.5`（已完成隐藏式 Google 中文检索名 `search_title_zh`、入库封面/译名抓取 P0/P1 修复及更新器 SHA256 伴随校验闭环）
+- **当前基线版本**：`v0.20.6`（已完成隐藏式 Google 中文检索名 `search_title_zh`、入库封面/译名抓取 P0/P1 修复及更新器 SHA256 伴随校验闭环）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
