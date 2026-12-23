@@ -29,6 +29,11 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./desktop/src-tauri -> target"
+
       - name: Run unified verification suite
         shell: pwsh
         run: ./scripts/check.ps1 -Full
