@@ -26,6 +26,7 @@ import {
   syncSavesCloud,
   updateProjectSaveDir,
   type SaveBackupItem,
+  type SaveDirCandidateItem,
 } from '@/api/system'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -37,6 +38,7 @@ const selectedPid = ref<string>('')
 const allBackups = ref<SaveBackupItem[]>([])
 const vaultDir = ref('')
 const saveDirInput = ref('')
+const saveCandidates = ref<SaveDirCandidateItem[]>([])
 const noteInput = ref('')
 const restoreMode = ref<'merge' | 'replace'>('merge')
 const viewMode = ref<'list' | 'timeline'>('list')
@@ -110,16 +112,32 @@ async function loadTimeline() {
   }
 }
 
+const matchedSaveCandidate = computed(() => {
+  const cur = saveDirInput.value.trim().toLowerCase()
+  return cur ? saveCandidates.value.find((c) => c.path.toLowerCase() === cur) || null : null
+})
+
+const canBackupCurrent = computed(() => {
+  if (!selectedPid.value || !saveDirInput.value.trim()) return false
+  if (!matchedSaveCandidate.value) return true
+  return Boolean(matchedSaveCandidate.value.exists) && Number(matchedSaveCandidate.value.file_count || 0) > 0
+})
+
 async function loadSaveDir() {
   if (!selectedPid.value) {
     saveDirInput.value = ''
+    saveCandidates.value = []
     return
   }
   try {
     const info = await fetchProjectSaveDirs(selectedPid.value)
+    saveCandidates.value = (info.candidates || []).map((c) =>
+      typeof c === 'string' ? { path: c, label: c, exists: true } : c
+    )
     saveDirInput.value = info.custom || info.primary || ''
   } catch {
     saveDirInput.value = ''
+    saveCandidates.value = []
   }
 }
 
@@ -360,8 +378,9 @@ onMounted(async () => {
             />
             <button
               type="button"
-              :disabled="backingUp || !selectedPid"
-              class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50"
+              :disabled="backingUp || !canBackupCurrent"
+              :title="canBackupCurrent ? undefined : '尚未检测到可备份的存档文件，请先进入游戏保存一次或手动指定目录'"
+              class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
               @click="handleBackup"
             >
               <Loader2 v-if="backingUp" class="h-3.5 w-3.5 animate-spin" />

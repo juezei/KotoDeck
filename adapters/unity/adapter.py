@@ -327,17 +327,18 @@ class UnityAdapter(EngineAdapter):
         }
         if not ui_items:
             if not unity_env["ready_for_runtime_hook"]:
-                tail = (
-                    "UnityPy 已扫描资产但未发现可直读文本"
-                    if ta_info["unitypy_available"]
-                    else "可选依赖 UnityPy 未安装，无法离线直读 TextAsset"
-                )
                 ret["reason"] = (
-                    f"检测到 {unity_env['backend_label']}，尚未就绪 BepInEx + XUnity.AutoTranslator"
-                    f"（推荐：{unity_env['recommended_bepinex']} + {unity_env['recommended_xunity']}）；{tail}"
+                    f"检测到 Unity {unity_env['backend_label']}，但尚未安装 BepInEx + XUnity.AutoTranslator"
+                    f"（推荐：{unity_env['recommended_bepinex']} + {unity_env['recommended_xunity']}）；"
+                    "未发现现成词库或可直接读取的明文文本资产，请按上方引导安装插件后先运行游戏一次采集文本，"
+                    "导入 ManualTransFile.json，或直接使用局内截屏/连续 OCR"
                 )
             else:
-                ret["reason"] = "已检测到 XUnity.AutoTranslator，但字典目录暂无可提取条目（可先运行一次游戏生成待翻字典）"
+                ret["reason"] = (
+                    "已检测到 XUnity.AutoTranslator，但当前翻译字典尚为空："
+                    "请先启动游戏进入主菜单或剧情对话界面触发自动文本采集，再返回点击「提取文本」；"
+                    "也可直接导入现成词典或使用局内 OCR"
+                )
         return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, configure_custom_endpoint: bool = True) -> dict:

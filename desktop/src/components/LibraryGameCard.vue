@@ -37,18 +37,27 @@ const statusBadge = computed(() => {
   if (total > 0 && translated > 0) {
     const pct = Math.min(100, Math.round((translated / total) * 100))
     if (pct >= 100) {
-      return { label: '已译完', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400' }
+      return { label: '已译完', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400', title: `已译完 ${translated.toLocaleString()} / ${total.toLocaleString()} 句` }
     }
     return {
       label: `翻译中 ${pct}%`,
       textClass: 'text-[var(--amber)]',
       dotClass: 'bg-[var(--amber)]',
+      title: `已翻译 ${translated.toLocaleString()} / ${total.toLocaleString()} 句`,
+    }
+  }
+  if (total > 0) {
+    return {
+      label: '已提取',
+      textClass: 'text-sky-400',
+      dotClass: 'bg-sky-400',
+      title: `已提取 ${total.toLocaleString()} 句原文，尚未开始翻译`,
     }
   }
   if (p.has_external_translation) {
-    return { label: '含汉化包', textClass: 'text-violet-400', dotClass: 'bg-violet-400' }
+    return { label: '含汉化包', textClass: 'text-violet-400', dotClass: 'bg-violet-400', title: p.external_translation_hint || undefined }
   }
-  return { label: '未翻译', textClass: 'kt-text-muted', dotClass: 'bg-[var(--text-muted)]/50' }
+  return { label: '未翻译', textClass: 'kt-text-muted', dotClass: 'bg-[var(--text-muted)]/50', title: undefined }
 })
 
 function formatHours(sec?: number): string {
@@ -139,7 +148,7 @@ function formatHours(sec?: number): string {
         <span
           class="inline-flex shrink-0 items-center gap-1"
           :class="statusBadge.textClass"
-          :title="project.external_translation_hint || undefined"
+          :title="statusBadge.title || project.external_translation_hint || undefined"
         >
           <span class="inline-block h-1.5 w-1.5 rounded-full" :class="statusBadge.dotClass" />
           {{ statusBadge.label }}

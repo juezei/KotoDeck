@@ -43,6 +43,12 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · P2 第一批：状态语义统一、搜索容错、`\game` 纳管路径修正与 0 句细化原因
+- **状态语义统一与无存档禁用备份**：`LibraryGameCard.vue` 与 `DetailHeroBanner.vue` 区分「已提取（待翻译）」与「未翻译」；`adapters/unity/adapter.py` 去除内部 Python 依赖术语并输出玩家友好的 BepInEx/XUnity/OCR 引导；`ProjectSavesCard.vue` 与 `SavesView.vue` 在探测到无存档目录或空目录时禁用备份按钮并显示中文提示。
+- **游戏库搜索容错**：新增 `desktop/src/utils/projectSearch.ts` 并接入 `LibraryView.vue`，支持 NFKC 全角归一、忽略空格/标点差异（如 `ScarletLaw` ↔ `Scarlet Law`、`ptbr` ↔ `PT-BR`）及多词 AND 组合搜索。
+- **`\game` 等内部结构路径规范化与 0 句原因细化**：新增 `core/library/path_normalizer.py` 并接入 `project_helpers.py`、`project.py`、`identity.py`，将误选的 `\game` / `\www` / `\resources\app` 自动归位至真正游戏根目录；`adapters/tyrano/adapter.py`（区分无 `.ks`、纯演出默剧与 `[iscript]` 脚本）与 `adapters/godot/adapter.py`（透出 Godot 版本与二进制编译资源 `.scn/.res/.gdc/.translation` 统计）补齐 0 句细化中文原因。
+- **回归验证**：新增 `tests/test_p2_batch1_ux_and_reasons.py` 与 `desktop/tests/unit/p2UxSemantics.test.ts`；`.\scripts\check.ps1`、Vitest 与 `vue-tsc` + `vite build` 全绿。
+
 ### 2026-12-23 · 修复 P1 问题 56/57：吉里吉里（含内嵌 XP3 exe）与 NScripter 扫盘识别及中文说明
 - **轻量特征探测与双适配器落地**：新增 `core/library/archive_probes.py`（毫秒级 PE overlay 偏移解析与 XP3 11 字节魔数探测，支持 True Remembrance 类内嵌 XP3 exe 及 May Sky 类 `0.txt + arc.nsa` / `nscript.dat`）；新增 `adapters/kirikiri/` 与 `adapters/nscripter/` 并注册至 `adapters/__init__.py` 与 `import_hygiene.py`，提取时返回清晰中文「暂不支持静态提取，建议局内 OCR」说明并兼容 `ManualTransFile*.json` 桥接。
 - **前端引擎能力与扫盘提示同步**：`projectMetadata.ts`、`LibraryToolbar.vue` 与 `ScanModal.vue` 补全 `kirikiri`/`nscripter` 选项、不可挂载中文说明、引擎筛选及扫盘列表「暂不支持提取（可用 OCR）」徽标。

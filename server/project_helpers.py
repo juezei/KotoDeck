@@ -133,9 +133,10 @@ def find_game_exe(game_dir):
 
 
 def resolve_game_open_target(raw_path: str, forced_engine: str = "", *, allow_generic: bool = True):
-    """统一解析入库路径（支持主程序文件/目录、套娃解包与引擎检测），返回 (gdir, exe_path, adapter, err_msg)。"""
+    """统一解析入库路径（支持主程序文件/目录、套娃解包、\\game 归位与引擎检测），返回 (gdir, exe_path, adapter, err_msg)。"""
     from adapters import BY_NAME, detect_adapter, get_adapter
     from core.library.import_hygiene import unwrap_single_game_dir
+    from core.library.path_normalizer import normalize_game_root_dir
 
     raw = str(raw_path or "").strip().strip('"')
     if not raw:
@@ -151,6 +152,10 @@ def resolve_game_open_target(raw_path: str, forced_engine: str = "", *, allow_ge
         if unwrapped != os.path.abspath(gdir):
             gdir = unwrapped
             ad = get_adapter(forced) if forced in BY_NAME else detect_adapter(gdir)
+    if ad is not None:
+        norm_root = normalize_game_root_dir(gdir, ad.name)
+        if norm_root != os.path.abspath(gdir):
+            gdir = norm_root
     if not ad:
         if exe_path or (allow_generic and find_game_exe(gdir)):
             ad = get_adapter("generic")

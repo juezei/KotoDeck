@@ -13,6 +13,7 @@ _MAX_ENTRY_BYTES = 4 * 1024 * 1024
 _MAX_PCK_ENTRIES = 5000
 _SKIP_DIRS = {".godot", ".import", "__pycache__"}
 _TEXT_EXTS = (".po", ".csv", ".tscn", ".tres", ".gd", ".dtl")
+_COMPILED_BIN_EXTS = (".scn", ".res", ".gdc", ".translation", ".remap")
 
 _RE_PO_MSGID = re.compile(r'^\s*msgid\s+"((?:\\.|[^"\\])*)"\s*$')
 _RE_TSCN_PROP = re.compile(
@@ -85,8 +86,8 @@ def _humanize_godot_reason(raw_reason: str) -> str:
     return r
 
 
-def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict]]:
-    """只读解析 Godot PCK v1/v2/v3/v4（含 .exe 内嵌 PCK）归档中的文本资源。"""
+def _read_pck_entries(pck_path: str, stats: dict | None = None) -> tuple[list[tuple[str, bytes]], list[dict]]:
+    """只读解析 Godot PCK v1/v2/v3/v4（含 .exe 内嵌 PCK）归档中的文本资源，并记录二进制编译资源统计。"""
     out: list[tuple[str, bytes]] = []
     failed: list[dict] = []
     try:
@@ -96,7 +97,10 @@ def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict
                 return out, [{"file": os.path.basename(pck_path), "reason": "invalid_magic"}]
             f.seek(pck_start + 4)
             pack_ver = struct.unpack("<I", f.read(4))[0]
-            _maj, _min, _pat = struct.unpack("<III", f.read(12))
+            maj, min_, pat = struct.unpack("<III", f.read(12))
+            if stats is not None:
+                stats["pack_ver"] = pack_ver
+                stats["godot_version"] = f"{maj}.{min_}.{pat}"
             if pack_ver >= 2:
                 pack_flags = struct.unpack("<I", f.read(4))[0]
                 file_base = struct.unpack("<Q", f.read(8))[0]
@@ -118,6 +122,8 @@ def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict
             file_count = struct.unpack("<I", f.read(4))[0]
             if file_count > 200000:
                 return out, [{"file": os.path.basename(pck_path), "reason": "invalid_file_count"}]
+            if stats is not None:
+                stats["total_entries"] = stats.get("total_entries", 0) + file_count
 
             meta_entries = []
             for _ in range(file_count):
@@ -127,7 +133,8 @@ def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict
                 f.read(16)  # md5
                 eflags = struct.unpack("<I", f.read(4))[0] if pack_ver >= 2 else 0
                 norm_path = raw_path.replace("\\", "/")
-                if norm_path.lower().endswith(_TEXT_EXTS):
+                low_path = norm_path.lower()
+                if low_path.endswith(_TEXT_EXTS):
                     if eflags & 1:  # encrypted file
                         failed.append({"file": norm_path, "reason": "encrypted_entry"})
                         continue
@@ -135,6 +142,8 @@ def _read_pck_entries(pck_path: str) -> tuple[list[tuple[str, bytes]], list[dict
                         meta_entries.append((norm_path, file_base + offset, size))
                         if len(meta_entries) >= _MAX_PCK_ENTRIES:
                             break
+                elif stats is not None and low_path.endswith(_COMPILED_BIN_EXTS):
+                    stats["compiled_binary_entries"] = stats.get("compiled_binary_entries", 0) + 1
 
             for norm_path, abs_off, size in meta_entries:
                 f.seek(abs_off)
@@ -225,6 +234,7 @@ class GodotAdapter(EngineAdapter):
         failed: list[dict] = []
         pck_files = 0
         pck_entries_read = 0
+        pck_stats: dict = {"total_entries": 0, "compiled_binary_entries": 0, "pack_ver": 0, "godot_version": ""}
 
         def _ingest(rel: str, text: str):
             for idx, (kind, val) in enumerate(_extract_text_from_content(rel, text), 1):
@@ -266,7 +276,7 @@ class GodotAdapter(EngineAdapter):
             if not os.path.isfile(pck_full) or not _has_pck_magic(pck_full):
                 continue
             pck_files += 1
-            entries, pck_failed = _read_pck_entries(pck_full)
+            entries, pck_failed = _read_pck_entries(pck_full, stats=pck_stats)
             failed.extend(pck_failed)
             for rel, raw in entries:
                 norm_rel = rel.removeprefix("res://")
@@ -289,12 +299,29 @@ class GodotAdapter(EngineAdapter):
             "ui_items": len(ui_items),
             "pck_files": pck_files,
             "pck_entries_read": pck_entries_read,
+            "pck_total_entries": pck_stats["total_entries"],
+            "compiled_binary_entries": pck_stats["compiled_binary_entries"],
+            "godot_version": pck_stats["godot_version"],
             "failed_count": len(failed),
         }
         if not ui_items:
             if failed:
                 sample_reason = _humanize_godot_reason(failed[0].get("reason", ""))
                 ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{sample_reason}）"
+            elif pck_files > 0 and pck_entries_read == 0 and pck_stats["compiled_binary_entries"] > 0:
+                gv = pck_stats["godot_version"] or "4.x"
+                pv = pck_stats["pack_ver"]
+                ret["reason"] = (
+                    f"已解析 Godot {gv} 封包（PCK v{pv}，共 {pck_stats['total_entries']} 个资源，含 "
+                    f"{pck_stats['compiled_binary_entries']} 个二进制编译资源 .scn/.res/.gdc/.translation），"
+                    "未包含明文 .po/.csv/.tscn/.gd；当前暂不支持反编译 Godot 二进制资源，建议直接使用局内截屏/连续 OCR 翻译"
+                )
+            elif pck_files > 0 and pck_entries_read == 0 and pck_stats["total_entries"] > 0:
+                gv = pck_stats["godot_version"] or "4.x"
+                ret["reason"] = (
+                    f"已解析 Godot {gv} 封包（共 {pck_stats['total_entries']} 个资源），"
+                    "但未发现可读明文文本（.po/.csv/.tscn/.tres/.gd/.dtl），建议直接使用局内截屏/连续 OCR 翻译"
+                )
             elif pck_files > 0 and pck_entries_read == 0:
                 ret["reason"] = "检测到 .pck 封包但未读出可读文本（可能为加密封包或暂不支持的 PCK 版本），可直接尝试局内截屏/连续 OCR 翻译"
             else:

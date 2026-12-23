@@ -230,6 +230,16 @@ class TyranoAdapter(EngineAdapter):
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
         chars = {}
         scenes, ui_items = [], []
+        ks_files = 0
+        iscript_blocks = 0
+        source_kind = "loose"
+
+        def _count_iscript(lines_seq):
+            nonlocal iscript_blocks
+            for raw in lines_seq:
+                low = raw.strip().lower()
+                if low.startswith("[iscript") or low.startswith("@iscript"):
+                    iscript_blocks += 1
 
         if os.path.isdir(scen_dir):
             for r, dirs, files in os.walk(scen_dir):
@@ -237,25 +247,58 @@ class TyranoAdapter(EngineAdapter):
                 for fn in sorted(files):
                     if not fn.lower().endswith(".ks"):
                         continue
+                    ks_files += 1
                     fp = os.path.join(r, fn)
                     rel = os.path.relpath(fp, scen_dir).replace("\\", "/")
                     with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
                         lines = f.readlines()
+                    _count_iscript(lines)
                     self._parse_ks_lines(lines, rel, old_g, chars, scenes)
         elif asar_is_tyrano(game_dir):
+            source_kind = "asar"
             for rel, content in iter_asar_tyrano_ks(game_dir):
-                self._parse_ks_lines(content.splitlines(), rel, old_g, chars, scenes)
+                ks_files += 1
+                lines = content.splitlines()
+                _count_iscript(lines)
+                self._parse_ks_lines(lines, rel, old_g, chars, scenes)
         elif nwjs_exe_is_tyrano(game_dir):
+            source_kind = "nwjs"
             for rel, content in iter_nwjs_tyrano_ks(game_dir):
-                self._parse_ks_lines(content.splitlines(), rel, old_g, chars, scenes)
+                ks_files += 1
+                lines = content.splitlines()
+                _count_iscript(lines)
+                self._parse_ks_lines(lines, rel, old_g, chars, scenes)
 
         lang_items_count = _extract_tyrano_langs_js(root, ui_items)
         glossary = list(chars.values())
         save_json(proj.glossary_path, glossary)
-        save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count}, "scenes": scenes})
+        save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count, "ks_files": ks_files}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": 0, "samples": []})
-        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items), "lang_items": lang_items_count}
+        save_json(proj.audit_path, {"missed_count": 0, "samples": [], "ks_files": ks_files, "iscript_blocks": iscript_blocks, "source_kind": source_kind})
+        ret = {
+            "characters": len(glossary),
+            "scenes": len(scenes),
+            "ui_items": len(ui_items),
+            "lang_items": lang_items_count,
+            "ks_files": ks_files,
+        }
+        if not scenes and not ui_items:
+            if ks_files == 0:
+                ret["reason"] = (
+                    "未在 data/scenario/ 中找到可读的 .ks 剧本文件（可能使用了加密封包、自定义路径或非标准 Tyrano 封装），"
+                    "建议检查目录结构或直接使用局内截屏/连续 OCR"
+                )
+            elif iscript_blocks > 0:
+                ret["reason"] = (
+                    f"已扫描 {ks_files} 个 .ks 剧本文件，但正文未发现明文对白（仅含演出指令与 {iscript_blocks} 处 [iscript] 脚本块；"
+                    "可能为无对白默剧、图片文字演出或自定义 JS 文本），无需翻译或可按需使用局内 OCR"
+                )
+            else:
+                ret["reason"] = (
+                    f"已扫描 {ks_files} 个 .ks 剧本文件，但内容均为画面/演出标签而无明文台词（如无对白默剧或纯图片文字演出），"
+                    "无需文本提取或可按需使用局内 OCR"
+                )
+        return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         root = resolve_tyrano_root(game_dir)

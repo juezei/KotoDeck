@@ -32,9 +32,30 @@ function formatSize(bytes?: number): string {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`
 }
 
-const activeCandidate = computed(() =>
-  candidates.value.find((c) => c.path.toLowerCase() === saveDirInput.value.trim().toLowerCase()) || candidates.value[0] || null
-)
+const matchedCandidate = computed(() => {
+  const cur = saveDirInput.value.trim().toLowerCase()
+  if (!cur) return null
+  return candidates.value.find((c) => c.path.toLowerCase() === cur) || null
+})
+
+const activeCandidate = computed(() => matchedCandidate.value || candidates.value[0] || null)
+
+const hasBackupableSaves = computed(() => {
+  if (!saveDirInput.value.trim()) return false
+  if (!matchedCandidate.value) return true
+  return Boolean(matchedCandidate.value.exists) && Number(matchedCandidate.value.file_count || 0) > 0
+})
+
+const backupDisabledTip = computed(() => {
+  if (!saveDirInput.value.trim()) return '请先探测或手动指定存档目录'
+  if (matchedCandidate.value && !matchedCandidate.value.exists) {
+    return '尚未生成存档目录，请先进入游戏保存一次后再备份'
+  }
+  if (matchedCandidate.value && Number(matchedCandidate.value.file_count || 0) <= 0) {
+    return '存档目录为空，尚无可备份的存档文件'
+  }
+  return ''
+})
 
 async function loadSaveDirs() {
   loading.value = true
@@ -232,8 +253,9 @@ onMounted(() => void loadSaveDirs())
       <div class="flex flex-wrap items-center gap-2 pt-1">
         <button
           type="button"
-          :disabled="Boolean(busy) || !saveDirInput.trim()"
-          class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:opacity-50"
+          :disabled="Boolean(busy) || loading || !hasBackupableSaves"
+          :title="backupDisabledTip || undefined"
+          class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:cursor-not-allowed disabled:opacity-50"
           @click="handleBackupNow"
         >
           <Loader2 v-if="busy === 'backup'" class="h-3.5 w-3.5 animate-spin" />

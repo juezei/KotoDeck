@@ -32,6 +32,7 @@ const VersionMatchModal = namedAsync('VersionMatchModal', () => import('@/compon
 import { normalizePlayStatus } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+import { matchesProjectSearch } from '@/utils/projectSearch'
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -111,10 +112,7 @@ const filteredProjects = computed(() => {
       }
     }
     if (!q) return true
-    const aliasStr = Array.isArray(p.aliases) ? p.aliases.join(' ') : ''
-    const hay =
-      `${p.title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.id || ''} ${p.game_dir || ''} ${p.note || ''}`.toLowerCase()
-    return hay.includes(q)
+    return matchesProjectSearch(p, q)
   })
 })
 

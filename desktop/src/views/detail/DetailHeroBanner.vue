@@ -79,6 +79,9 @@ const progressLabel = computed(() => {
   const total = getProjectTotalLines(props.project)
   const translated = getProjectTranslatedLines(props.project)
   if (total > 0) {
+    if (translated <= 0) {
+      return `已提取 ${total.toLocaleString()} 句 · 待翻译`
+    }
     const pct = Math.min(100, Math.round((translated / total) * 100))
     return `译文 ${pct}% (${translated.toLocaleString()}/${total.toLocaleString()})`
   }

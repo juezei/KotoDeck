@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { beforeEach, expect, test, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import LibraryGameCard from '@/components/LibraryGameCard.vue'
+import ProjectSavesCard from '@/views/detail/ProjectSavesCard.vue'
+import DetailHeroBanner from '@/views/detail/DetailHeroBanner.vue'
+import { matchesProjectSearch } from '@/utils/projectSearch'
+import type { ProjectSummary } from '@/api/client'
+import * as systemApi from '@/api/system'
+
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.restoreAllMocks()
+})
+
+test('已提取但未翻译的游戏在卡片与详情头统一展示「已提取」语义', () => {
+  const proj: ProjectSummary = {
+    id: 'p_extracted',
+    name: 'Scarlet Law',
+    engine: 'renpy',
+    game_dir: 'D:\\Games\\Scarlet Law',
+    total_lines: 420,
+    translated_lines: 0,
+    hook_installed: false,
+  }
+  const card = mount(LibraryGameCard, {
+    props: {
+      project: proj,
+      portraitMode: false,
+      canLoadCovers: false,
+      coverRev: 0,
+      selected: false,
+      batchMode: false,
+      launching: false,
+    },
+  })
+  expect(card.text()).toContain('已提取')
+  expect(card.text()).not.toContain('未翻译')
+  card.unmount()
+
+  const hero = mount(DetailHeroBanner, {
+    props: { project: proj, favorite: false },
+  })
+  expect(hero.text()).toContain('已提取 420 句 · 待翻译')
+  hero.unmount()
+})
+
+test('matchesProjectSearch 支持忽略空格/符号差异、全角归一化与多词 AND 容错搜索', () => {
+  const proj: ProjectSummary = {
+    id: 'sky_1',
+    name: 'The Sky Above (PT-BR)',
+    original_title: 'The Sky Above',
+    title_zh: '苍穹之上',
+    engine: 'tyrano',
+    rj_code: 'RJ01234567',
+    game_dir: 'D:\\Games\\The Sky Above (PT-BR)',
+  }
+  expect(matchesProjectSearch(proj, 'theskyabove')).toBe(true)
+  expect(matchesProjectSearch(proj, 'ptbr')).toBe(true)
+  expect(matchesProjectSearch(proj, 'sky   tyrano')).toBe(true)
+  expect(matchesProjectSearch(proj, 'Ｓｋｙ－Ａｂｏｖｅ')).toBe(true)
+  expect(matchesProjectSearch(proj, 'rj01234567')).toBe(true)
+  expect(matchesProjectSearch(proj, '不存在的游戏')).toBe(false)
+})
+
+test('ProjectSavesCard 在尚未生成存档或目录无文件时禁用「立即备份存档」按钮', async () => {
+  const proj: ProjectSummary = {
+    id: 'p_nosave',
+    name: 'FreshGame',
+    engine: 'renpy',
+    game_dir: 'D:\\Games\\FreshGame',
+  }
+  const spy = vi.spyOn(systemApi, 'fetchProjectSaveDirs').mockResolvedValueOnce({
+    primary: 'C:\\Users\\demo\\AppData\\Roaming\\RenPy\\FreshGame',
+    candidates: [
+      {
+        path: 'C:\\Users\\demo\\AppData\\Roaming\\RenPy\\FreshGame',
+        label: 'RenPy AppData',
+        exists: false,
+        file_count: 0,
+        size: 0,
+      },
+    ],
+  })
+
+  const w1 = mount(ProjectSavesCard, { props: { project: proj } })
+  await flushPromises()
+  const btn1 = w1.findAll('button').find((b) => b.text().includes('立即备份存档'))!
+  expect(btn1.attributes('disabled')).toBeDefined()
+  expect(btn1.attributes('title')).toContain('尚未生成存档目录')
+  w1.unmount()
+
+  spy.mockResolvedValueOnce({
+    primary: 'C:\\Users\\demo\\AppData\\Roaming\\RenPy\\FreshGame',
+    candidates: [
+      {
+        path: 'C:\\Users\\demo\\AppData\\Roaming\\RenPy\\FreshGame',
+        label: 'RenPy AppData',
+        exists: true,
+        file_count: 3,
+        size: 4096,
+      },
+    ],
+  })
+  const w2 = mount(ProjectSavesCard, { props: { project: proj } })
+  await flushPromises()
+  const btn2 = w2.findAll('button').find((b) => b.text().includes('立即备份存档'))!
+  expect(btn2.attributes('disabled')).toBeUndefined()
+  w2.unmount()
+})

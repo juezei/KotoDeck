@@ -297,7 +297,11 @@ def scan_games_root(
     }
 
     def _emit_game(cur_dir: str, eng_name: str, eng_display: str):
+        from core.library.path_normalizer import normalize_game_root_dir
+        cur_dir = normalize_game_root_dir(cur_dir, eng_name)
         norm = os.path.normcase(os.path.abspath(cur_dir))
+        if norm in seen_dirs:
+            return
         seen_dirs.add(norm)
         m = match_existing_project(cur_dir, eng_name, existing_projects)
         matched_p = m["project"]

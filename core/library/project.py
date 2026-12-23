@@ -329,8 +329,11 @@ def merge_project_data(target_proj, source_proj, overwrite=False):
             added_gloss += 1
     save_json(target_proj.glossary_path, dst_gloss)
     return {"merged_cache": added_cache, "merged_terms": added_terms, "merged_glossary": added_gloss}
+
+
 def open_or_create_project(game_dir, engine_name, exe_path=""):
-    norm_dir = os.path.abspath(game_dir)
+    from core.library.path_normalizer import normalize_game_root_dir
+    norm_dir = normalize_game_root_dir(os.path.abspath(game_dir), engine_name)
     existing = find_project_by_dir(norm_dir)
     if existing:
         proj = existing
@@ -408,7 +411,7 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             play_status="unplayed",
         )
     else:
-        upd = {"game_dir": os.path.abspath(game_dir), "engine": engine_name}
+        upd = {"game_dir": norm_dir, "engine": engine_name}
         if exe_path:
             upd["exe_path"] = os.path.abspath(exe_path)
         elif not proj.meta.get("exe_path"):
