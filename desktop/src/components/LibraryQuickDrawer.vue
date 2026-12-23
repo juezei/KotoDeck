@@ -26,6 +26,7 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
+import { reportLaunchFailure } from '@/api/launchHelper'
 import CoverImage from '@/components/CoverImage.vue'
 import { useAppStore, type WorkbenchTabKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -75,7 +76,7 @@ async function handleLaunch(vanilla = false) {
     toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
     app.refreshStatus()
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '启动游戏失败')
+    reportLaunchFailure(err, toast, app, '启动游戏失败')
   } finally {
     launching.value = false
   }

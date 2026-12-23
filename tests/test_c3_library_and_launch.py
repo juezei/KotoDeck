@@ -204,3 +204,121 @@ class C3LibraryAndLaunchTests(unittest.TestCase):
             st_tl, tl_data = req("GET", "/api/saves/timeline")
             self.assertEqual(st_tl, 200)
             self.assertEqual(tl_data["total"], 0)
+
+    def test_launch_immediate_exit_reports_error_never_fakes_playing_and_exposes_logs(self):
+        """回归问题 59：游戏进程秒退或异常退出必须抛中文报错并带日志路径，禁止静默假报「在玩」。"""
+        from core.runtime.process_manager import GameLaunchError, _build_clean_launch_env
+
+        # 1. 启动环境应清理 ELECTRON_RUN_AS_NODE 等危险变量，防止 Electron 无窗口秒退
+        with patch.dict("os.environ", {"ELECTRON_RUN_AS_NODE": "1", "NODE_OPTIONS": "--inspect"}):
+            cleaned = _build_clean_launch_env()
+            self.assertNotIn("ELECTRON_RUN_AS_NODE", cleaned)
+            self.assertNotIn("NODE_OPTIONS", cleaned)
+
+        # 2. 进程秒退（退出码 1 与 退出码 0）均抛 GameLaunchError，play_status 保持 unplayed 且自动挂载回滚
+        ty_dir = self.tmp / "SkyAbove"
+        (ty_dir / "tyrano").mkdir(parents=True)
+        (ty_dir / "data" / "scenario").mkdir(parents=True)
+        (ty_dir / "index.html").write_text("<html><BODY><div>ok</div></BODY></html>", encoding="utf-8")
+        (ty_dir / "SkyAbove.exe").write_bytes(b"MZ")
+        p_ty = project_mod.open_or_create_project(str(ty_dir), "tyrano", exe_path=str(ty_dir / "SkyAbove.exe"))
+        p_ty.save_meta(play_status="unplayed")
+        p_ty.update_cache({"Hello": "你好"}, source="manual", status="locked")
+
+        class _CrashProc:
+            def __init__(self, rc, stderr_text=""):
+                self.pid = 7788
+                self._rc = rc
+                self.stderr_text = stderr_text
+
+            def poll(self):
+                return self._rc
+
+        pm = GameProcessManager(poll_interval=0.05)
+        with self.assertRaises(GameLaunchError) as ctx:
+            launch_game_project(
+                p_ty,
+                settings={"auto_mount_on_launch": True},
+                body={"startup_probe_sec": 0.05},
+                process_manager=pm,
+                popen_fn=lambda cmd, cwd=None: _CrashProc(1, "SyntaxError: unexpected token"),
+            )
+        self.assertIn("异常退出（退出码 1）", str(ctx.exception))
+        self.assertIn("SyntaxError", str(ctx.exception))
+        self.assertEqual(p_ty.meta["play_status"], "unplayed")
+        self.assertFalse(p_ty.meta.get("hook_installed"))
+        self.assertEqual(int(p_ty.meta.get("launch_count") or 0), 0)
+        self.assertFalse(pm.is_running(p_ty.id))
+
+        # 退出码 0 但立刻秒退同样报错，绝不静默假报在玩
+        with self.assertRaises(GameLaunchError) as ctx0:
+            launch_game_project(
+                p_ty,
+                settings={"auto_mount_on_launch": False},
+                body={"startup_probe_sec": 0.05},
+                process_manager=pm,
+                popen_fn=lambda cmd, cwd=None: _CrashProc(0),
+            )
+        self.assertIn("立即退出", str(ctx0.exception))
+        self.assertEqual(p_ty.meta["play_status"], "unplayed")
+
+        # 3. 探活通过后 5 秒内异步崩溃：写入 recent_failures 并回滚 play_status 为 unplayed
+        class _DelayedCrashProc:
+            def __init__(self):
+                self.pid = 8899
+                self.crashed = False
+                self.stderr_text = "Fatal GPU error"
+
+            def poll(self):
+                return 2 if self.crashed else None
+
+        delayed = _DelayedCrashProc()
+        res_ok = launch_game_project(
+            p_ty,
+            settings={"auto_mount_on_launch": False},
+            body={"startup_probe_sec": 0.02},
+            process_manager=pm,
+            popen_fn=lambda cmd, cwd=None: delayed,
+        )
+        self.assertEqual(res_ok["pid"], 8899)
+        self.assertEqual(p_ty.meta["play_status"], "playing")
+        delayed.crashed = True
+        for _ in range(40):
+            if not pm.is_running(p_ty.id):
+                break
+            time.sleep(0.05)
+        self.assertEqual(p_ty.meta["play_status"], "unplayed")
+        recent = pm.list_recent_failures()
+        self.assertEqual(len(recent), 1)
+        self.assertEqual(recent[0]["project_id"], p_ty.id)
+        self.assertIn("Fatal GPU error", recent[0]["message"])
+
+        # 4. HTTP 端到端：POST /launch 返回 422 + log_path，POST /api/diagnostics/open-logs 可用
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server_app.Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+
+        def req(method, path, body=None):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            headers = {"X-NT-Token": server_app.API_TOKEN, "Content-Type": "application/json"}
+            conn.request(method, path, json.dumps(body) if body is not None else None, headers)
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            conn.close()
+            return resp.status, data
+
+        with patch("core.runtime.launch_service.launch_game_project", side_effect=GameLaunchError(
+            "游戏启动后异常退出（退出码 1）", exit_code=1, log_path=str(self.tmp / "logs" / "launch_x.log"),
+        )):
+            st_l, d_l = req("POST", f"/api/projects/{p_ty.id}/launch", {})
+        self.assertEqual(st_l, 422)
+        self.assertTrue(d_l["launch_failed"])
+        self.assertEqual(d_l["exit_code"], 1)
+        self.assertTrue(d_l["log_path"].endswith("launch_x.log"))
+
+        with patch("os.startfile", create=True), patch("server.routes_system.subprocess.Popen"):
+            st_log, d_log = req("POST", "/api/diagnostics/open-logs", {})
+        self.assertEqual(st_log, 200)
+        self.assertTrue(d_log["ok"])
+

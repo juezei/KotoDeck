@@ -8,6 +8,7 @@ import {
   launchProject,
   manageProjectInstallations,
 } from '@/api/projects'
+import { reportLaunchFailure } from '@/api/launchHelper'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -96,7 +97,7 @@ async function handleLaunchInstall(inst: InstallationItem) {
     toast.success(`已启动版本：${formatInstallLabel(inst)}`)
     app.refreshStatus()
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '启动该版本失败')
+    reportLaunchFailure(err, toast, app, '启动该版本失败')
   } finally {
     busy.value = false
   }

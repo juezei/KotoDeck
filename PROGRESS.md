@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 P1 问题 59：启动探活防秒退、禁止假报「在玩」与一键打开日志
+- **启动探活与环境净化**：重写 `core/runtime/process_manager.py`（新增 `GameLaunchError`、`logs/launch_<id>.log` 输出捕获、清理 `ELECTRON_RUN_AS_NODE`/`NODE_OPTIONS`/`_MEIPASS*` 等 Sidecar 遗留变量、1.2s 启动探活与 Windows 子进程存活检测、5 秒内异步崩溃回滚 `play_status`）；`core/runtime/launch_service.py` 改为探活通过后才将 `unplayed` 推进为 `playing`，启动失败自动回滚本次自动挂载。
+- **Tyrano 挂载与错误出口加固**：`adapters/tyrano/adapter.py` 缺失 `index.html` 时明确报错且 `</body>` 大小写无关匹配；`import_hygiene.py` 排除 Electron 辅助进程；`server/routes_projects.py`（422 透出 `log_path`/`exit_code`）与 `server/routes_system.py`（`/api/diagnostics/open-logs`、`recent_failures`）补全日志定位接口。
+- **前端全入口报错与日志按钮**：`toast.ts`/`ToastHost.vue`/`launchHelper.ts` 支持错误提示内嵌「打开日志」按钮，全站 7 处启动按钮与 `app.ts` 轮询全面接入；扩展 `tests/test_c3_library_and_launch.py` 与新增 `desktop/tests/unit/launchFailure.test.ts` 验证全绿。下一步：修复 P1 问题 62（引擎误判无逃生口）。
+
 ### 2026-12-23 · 修复 P0 问题 60：禁止不同名游戏自动归并，补齐标题相似度门槛与待确认队列
 - **过滤引擎默认模板指纹**：`core/library/fingerprints.py` 拦截 Tyrano/Ren'Py/RPGM/Unity 默认工程占位标识，Tyrano 内容采样跳过 `system/` 模板脚本与 `[iscript]` JS 块，且 `content_similarity` 要求至少 3 句重合。
 - **标题/路径相似度门槛与禁止跨作品自动归并**：新增 `core/library/merge_guard.py` 并在 `core/library/identity.py` 接入 `compute_title_path_similarity()`、`auto_merge` 与 `needs_confirm`；L1/L2 命中时必须满足 `title_similarity >= 0.55` 且 `confidence >= 0.85` 才允许自动归并，不同名或低置信一律拦截并转入待确认队列。

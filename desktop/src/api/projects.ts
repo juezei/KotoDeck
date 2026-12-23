@@ -287,8 +287,18 @@ export function deleteProject(projectId: string) {
   )
 }
 
+export interface RecentLaunchFailure {
+  project_id: string
+  name?: string
+  exit_code?: number
+  log_path?: string
+  stderr?: string
+  message: string
+  ts: number
+}
+
 export function fetchRunningGames() {
-  return apiRequest<{ running: RunningGameItem[] }>('/api/games/running')
+  return apiRequest<{ running: RunningGameItem[]; recent_failures?: RecentLaunchFailure[] }>('/api/games/running')
 }
 
 export function fetchTasks(projectId = '', limit = 50) {

@@ -7,7 +7,7 @@ const toast = useToastStore()
 
 <template>
   <!-- 右上角轻提示堆栈 -->
-  <div class="pointer-events-none fixed top-4 right-4 z-50 flex w-80 flex-col gap-2">
+  <div class="pointer-events-none fixed top-4 right-4 z-50 flex w-88 flex-col gap-2">
     <div
       v-for="item in toast.items"
       :key="item.id"
@@ -21,7 +21,17 @@ const toast = useToastStore()
       <CheckCircle2 v-if="item.type === 'success'" class="mt-0.5 h-4 w-4 shrink-0 text-[var(--emerald)]" />
       <AlertCircle v-else-if="item.type === 'error'" class="mt-0.5 h-4 w-4 shrink-0 text-[var(--rose)]" />
       <Info v-else class="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
-      <span class="min-w-0 flex-1 break-words leading-snug">{{ item.message }}</span>
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <span class="block break-words leading-snug">{{ item.message }}</span>
+        <button
+          v-if="item.action"
+          type="button"
+          class="inline-flex items-center rounded-md border border-current/35 px-2 py-0.5 text-xs font-medium transition-colors hover:bg-current/10"
+          @click="item.action.onClick(); toast.remove(item.id)"
+        >
+          {{ item.action.label }}
+        </button>
+      </div>
       <button
         type="button"
         class="kt-text-muted shrink-0 hover:text-[var(--text-primary)]"

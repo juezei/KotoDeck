@@ -436,9 +436,20 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
 
     if action == "launch":
         from core.runtime.launch_service import launch_game_project
+        from core.runtime.process_manager import GameLaunchError
         st = load_settings_fn()
         try:
             res = launch_game_project(proj, settings=st, body=body, process_manager=GAME_PROCESSES)
+        except GameLaunchError as e:
+            handler._send_json(422, {
+                "error": str(e),
+                "launch_failed": True,
+                "exit_code": e.exit_code,
+                "log_path": e.log_path,
+                "stderr": e.stderr_snippet,
+                "project": proj.stats(),
+            })
+            return True
         except LookupError as e:
             handler._send_json(404, {"error": str(e)})
             return True
@@ -467,6 +478,9 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             target = proj.dir
         elif which == "save":
             target = (body.get("path") or "").strip() or detect_save_dirs(proj).get("primary", "")
+        elif which == "logs":
+            from core.runtime.diagnostics import get_logs_dir
+            target = get_logs_dir()
         else:
             target = gdir
         if target and os.path.isdir(target):

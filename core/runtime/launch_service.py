@@ -85,11 +85,14 @@ def launch_game_project(
             target_ad.install_hook(proj, target_gdir, **mount_kw)
             mounted_now = True
 
-    if (meta.get("play_status") or "unplayed") == "unplayed":
-        proj.save_meta(play_status="playing")
-
+    was_unplayed = (meta.get("play_status") or "unplayed") == "unplayed"
     exe = target_exe if (target_exe and os.path.isfile(target_exe)) else _find_exe_in_dir(target_gdir)
     if not exe:
+        if mounted_now:
+            try:
+                target_ad.uninstall_hook(proj, target_gdir)
+            except Exception:
+                pass
         if temporarily_unmounted:
             try:
                 target_ad.install_hook(proj, target_gdir, **mount_kw)
@@ -132,9 +135,16 @@ def launch_game_project(
         launch_kwargs["args"] = args_list
     if popen_fn is not None:
         launch_kwargs["popen_fn"] = popen_fn
+    if "startup_probe_sec" in b and b["startup_probe_sec"] is not None:
+        launch_kwargs["startup_probe_sec"] = float(b["startup_probe_sec"])
     try:
         launch_info = pm.launch(proj, exe, **launch_kwargs)
     except Exception:
+        if mounted_now:
+            try:
+                target_ad.uninstall_hook(proj, target_gdir)
+            except Exception:
+                pass
         if temporarily_unmounted:
             try:
                 target_ad.install_hook(proj, target_gdir, **mount_kw)
@@ -142,10 +152,14 @@ def launch_game_project(
                 pass
         raise
 
+    if was_unplayed:
+        proj.save_meta(play_status="playing")
+
     return {
         "launched": exe,
         "args": args_list,
         "pid": launch_info["pid"],
+        "log_path": launch_info.get("log_path", ""),
         "vanilla": vanilla,
         "temporarily_unmounted": temporarily_unmounted,
         "auto_mounted": mounted_now,

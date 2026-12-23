@@ -3,10 +3,16 @@ import { ref } from 'vue'
 
 export type ToastType = 'info' | 'success' | 'error'
 
+export interface ToastAction {
+  label: string
+  onClick: () => void
+}
+
 export interface ToastItem {
   id: number
   type: ToastType
   message: string
+  action?: ToastAction
 }
 
 export interface ConfirmOptions {
@@ -23,9 +29,14 @@ export const useToastStore = defineStore('toast', () => {
   const items = ref<ToastItem[]>([])
   const confirmState = ref<(ConfirmOptions & { resolve: (v: boolean) => void }) | null>(null)
 
-  function push(message: string, type: ToastType = 'info', durationMs = 3200) {
+  function push(
+    message: string,
+    type: ToastType = 'info',
+    durationMs = 3200,
+    action?: ToastAction
+  ) {
     const id = seq++
-    items.value.push({ id, type, message })
+    items.value.push({ id, type, message, action })
     if (durationMs > 0) {
       window.setTimeout(() => remove(id), durationMs)
     }
@@ -39,12 +50,13 @@ export const useToastStore = defineStore('toast', () => {
     push(message, 'success')
   }
 
-  function error(message: string) {
-    push(message, 'error', 4800)
+  function error(message: string, opts?: { durationMs?: number; action?: ToastAction }) {
+    const ms = opts?.durationMs ?? (opts?.action ? 9000 : 4800)
+    push(message, 'error', ms, opts?.action)
   }
 
-  function info(message: string) {
-    push(message, 'info')
+  function info(message: string, opts?: { durationMs?: number; action?: ToastAction }) {
+    push(message, 'info', opts?.durationMs ?? 3200, opts?.action)
   }
 
   function confirm(opts: ConfirmOptions): Promise<boolean> {

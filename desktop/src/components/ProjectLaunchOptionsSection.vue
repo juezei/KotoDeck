@@ -4,6 +4,7 @@ import { FolderSync, Loader2, Play, Save, Terminal } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { migrateProjectDir } from '@/api/libraryOrg'
 import { browsePath, launchProject, updateProjectMeta } from '@/api/projects'
+import { reportLaunchFailure } from '@/api/launchHelper'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -45,7 +46,7 @@ async function handleVanillaLaunch() {
     toast.success('已以原版模式启动（若原本已挂载，退出后将自动恢复）')
     app.refreshStatus()
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '原版启动失败')
+    reportLaunchFailure(err, toast, app, '原版启动失败')
   } finally {
     busy.value = null
   }

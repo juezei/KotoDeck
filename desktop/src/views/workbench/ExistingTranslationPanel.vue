@@ -22,6 +22,7 @@ import {
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
+import { reportLaunchFailure } from '@/api/launchHelper'
 import { extractProject } from '@/api/workbench'
 import DictPreviewDetails from '@/views/workbench/DictPreviewDetails.vue'
 import ExistingStatusBanner from '@/views/workbench/ExistingStatusBanner.vue'
@@ -257,7 +258,7 @@ async function handleLaunch() {
     toast.success(`已启动：${getProjectDisplayTitle(props.project)}`)
     app.refreshStatus()
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '启动游戏失败')
+    reportLaunchFailure(err, toast, app, '启动游戏失败')
   } finally {
     busyAction.value = null
   }

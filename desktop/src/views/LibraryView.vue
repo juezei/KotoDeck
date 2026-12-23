@@ -14,6 +14,7 @@ import {
   launchProject,
   openProject,
 } from '@/api/projects'
+import { reportLaunchFailure } from '@/api/launchHelper'
 import { namedAsync } from '@/components/asyncView'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryGameCard from '@/components/LibraryGameCard.vue'
@@ -227,7 +228,7 @@ async function handleLaunch(p: ProjectSummary) {
     toast.success(`已启动：${getProjectDisplayTitle(p)}`)
     app.refreshStatus()
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '启动游戏失败')
+    reportLaunchFailure(err, toast, app, '启动游戏失败')
   } finally {
     launchingId.value = null
   }

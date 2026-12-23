@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { waitForBackendReady, type ProjectSummary } from '@/api/client'
+import { openLogsDirectory } from '@/api/launchHelper'
 import { fetchProjects, fetchRunningGames, fetchTasks, type RunningGameItem, type TaskItem } from '@/api/projects'
 import { checkUpdate, fetchSettings, type UpdateCheckResult } from '@/api/system'
 import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
 import { autoFillLibraryCovers } from '@/api/libraryOrg'
 import { currentTitleDisplayMode, setTitleDisplayMode } from '@/constants/titleDisplay'
+import { useToastStore } from '@/stores/toast'
 import {
   PRIVACY_MODE_KEY,
   THEME_PRESET_KEY,
@@ -64,6 +66,7 @@ export const useAppStore = defineStore('app', () => {
   let reconnectTimer: number | null = null
   let statusFailCount = 0
   let didAutoCheckUpdate = false
+  const seenLaunchFailureKeys = new Set<string>()
 
   function stopAutoReconnect() {
     if (reconnectTimer !== null) {
@@ -251,6 +254,28 @@ export const useAppStore = defineStore('app', () => {
       const [r, t] = await Promise.all([fetchRunningGames(), fetchTasks('', 30)])
       runningGames.value = r.running || []
       tasks.value = t.tasks || []
+      const failures = Array.isArray(r.recent_failures) ? r.recent_failures : []
+      let hasNewFailure = false
+      for (const f of failures) {
+        const fkey = `${f.project_id}:${Math.round(f.ts)}`
+        if (seenLaunchFailureKeys.has(fkey)) continue
+        seenLaunchFailureKeys.add(fkey)
+        hasNewFailure = true
+        const toast = useToastStore()
+        const prefix = f.name ? `「${f.name}」` : ''
+        toast.error(`${prefix}${f.message}`, {
+          durationMs: 9500,
+          action: {
+            label: '打开日志',
+            onClick: () => {
+              void openLogsDirectory(f.log_path || '').catch(() => {})
+            },
+          },
+        })
+      }
+      if (hasNewFailure) {
+        void refreshProjects({ preserveOrder: true })
+      }
       statusFailCount = 0
       if (!backendReady.value) {
         backendReady.value = true

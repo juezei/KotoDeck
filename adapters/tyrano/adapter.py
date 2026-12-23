@@ -259,7 +259,8 @@ class TyranoAdapter(EngineAdapter):
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         root = resolve_tyrano_root(game_dir)
-        if not os.path.isfile(os.path.join(root, "index.html")):
+        idx_path = os.path.join(root, "index.html")
+        if not os.path.isfile(idx_path):
             if asar_is_tyrano(game_dir):
                 raise ValueError(
                     "该 TyranoScript 游戏封装为 Electron app.asar，为保护游戏原文件不直接改写封包；"
@@ -270,6 +271,7 @@ class TyranoAdapter(EngineAdapter):
                     "该 TyranoBuilder 游戏封装为 NW.js 单文件 exe，为保护游戏原文件不直接改写可执行文件；"
                     "可导出 MTool 词典、使用局内连续 OCR，或使用解包后的散文件目录挂载"
                 )
+            raise ValueError("未在游戏目录找到 TyranoScript 的 index.html 入口文件，无法挂载补丁")
         cache = proj.load_cache(exclude_sources=("ocr",))
         merged = {s: d for s, d in cache.items() if not validate(s, d, engine="tyrano")}
         for ch in load_json(proj.glossary_path, []):
@@ -294,7 +296,6 @@ class TyranoAdapter(EngineAdapter):
         with open(loader_path, "w", encoding="utf-8") as f:
             f.write(code)
 
-        idx_path = os.path.join(root, "index.html")
         bak_path = idx_path + ".ntbak"
         if os.path.isfile(idx_path):
             if not os.path.exists(bak_path):
@@ -302,10 +303,12 @@ class TyranoAdapter(EngineAdapter):
             with open(idx_path, "r", encoding="utf-8", errors="surrogateescape", newline="") as f:
                 html = f.read()
             if "nexttrans_loader.js" not in html:
-                if "</body>" in html:
-                    html = html.replace("</body>", f"  {SCRIPT_TAG}\n</body>", 1)
-                elif "</head>" in html:
-                    html = html.replace("</head>", f"  {SCRIPT_TAG}\n</head>", 1)
+                m_body = re.search(r"</body>", html, re.I)
+                m_head = re.search(r"</head>", html, re.I)
+                if m_body:
+                    html = html[: m_body.start()] + f"  {SCRIPT_TAG}\n" + html[m_body.start() :]
+                elif m_head:
+                    html = html[: m_head.start()] + f"  {SCRIPT_TAG}\n" + html[m_head.start() :]
                 else:
                     html += f"\n{SCRIPT_TAG}\n"
                 with open(idx_path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:

@@ -14,14 +14,14 @@ BUCKET_DIR_NAMES = {
     "telegram desktop", "downloads", "desktop", "program files", "program files (x86)",
 }
 _BAD_EXE_PREFIXES = (
-    "unins", "unitycrash", "crashpad", "setupreipatcher", "reipatcher",
-    "python", "dxsetup", "vcredist", "notification_helper", "nwjc",
+    "unins", "unitycrash", "crashpad", "chrome_crashpad", "setupreipatcher", "reipatcher",
+    "python", "dxsetup", "vcredist", "vc_redist", "notification_helper", "nwjc",
     "chromedriver", "createdump", "externalgrpchost", "ueprereqsetup",
-    "epicwebhelper", "kotodeck", "eztransxp", "common.extprotocol",
+    "epicwebhelper", "kotodeck", "eztransxp", "common.extprotocol", "squirrel", "elevate",
 )
 _BAD_EXE_EXACT = {
     "chcp.exe", "mtool.exe", "mtool_config.exe", "bakinlauncher.exe",
-    "bakinplayerwrapper.exe",
+    "bakinplayerwrapper.exe", "update.exe",
 }
 _SYS_JSON_IGNORE = {"package.json", "package-lock.json", "tsconfig.json", "jsconfig.json", "steam_appid.json"}
 _EXT_TR_CACHE: dict[tuple[str, int], str] = {}

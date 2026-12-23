@@ -1,6 +1,8 @@
 """系统、任务、更新与文件对话框路由模块（从 server/app.py 解耦）。"""
 import json
 import logging
+import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -11,6 +13,7 @@ from core.process_manager import GAME_PROCESSES
 from core.runtime.diagnostics import (
     compute_storage_stats,
     export_sanitized_diagnostic_bundle,
+    get_logs_dir,
     preview_backup_retention_cleanup,
     run_recovery_drill,
 )
@@ -62,7 +65,10 @@ def handle_system_get(handler, path, qs, *, on_ping_fn, load_settings_fn) -> boo
         return True
 
     if path == "/api/games/running":
-        handler._send_json(200, {"running": GAME_PROCESSES.list_running()})
+        handler._send_json(200, {
+            "running": GAME_PROCESSES.list_running(),
+            "recent_failures": GAME_PROCESSES.list_recent_failures(),
+        })
         return True
 
     if path == "/api/diagnostics/storage":
@@ -182,6 +188,30 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
             vault_dir=st.get("save_backup_dir") or None, settings_data=st,
         )
         handler._send_json(200, res)
+        return True
+
+    if path == "/api/diagnostics/open-logs":
+        logs_dir = get_logs_dir()
+        req_file = str(body.get("log_path") or "").strip()
+        target = logs_dir
+        selected_file = ""
+        if req_file and os.path.isfile(req_file):
+            abs_file = os.path.abspath(req_file)
+            try:
+                if os.path.commonpath([os.path.normcase(logs_dir), os.path.normcase(abs_file)]) == os.path.normcase(logs_dir):
+                    selected_file = abs_file
+            except ValueError:
+                pass
+        if os.name == "nt":
+            try:
+                if selected_file:
+                    subprocess.Popen(["explorer", f"/select,{selected_file}"])
+                    target = selected_file
+                elif os.path.isdir(logs_dir):
+                    os.startfile(logs_dir)
+            except OSError:
+                pass
+        handler._send_json(200, {"ok": True, "opened": target, "logs_dir": logs_dir})
         return True
 
     if path == "/api/diagnostics/recovery-drill":
