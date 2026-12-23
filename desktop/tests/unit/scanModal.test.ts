@@ -150,3 +150,121 @@ test('autoResolveMissingTitles 默认开启 bing_cover_fallback，且支持 forc
     bing_cover_fallback: true,
   })
 })
+
+test('ScanModal 在后端拦截低置信不同名归并时进入待确认队列，默认单独入库防污染（问题 60）', async () => {
+  const app = useAppStore()
+  vi.spyOn(app, 'refreshProjects').mockResolvedValue()
+
+  mocks.scanGamesRoot.mockResolvedValue({
+    root_dir: 'D:\\Games',
+    count: 2,
+    games: [
+      {
+        game_dir: 'D:\\Games\\Wordless Christmas Eve',
+        name: 'Wordless Christmas Eve',
+        engine: 'tyrano',
+        matched: false,
+        status: 'new',
+      },
+      {
+        game_dir: 'D:\\Games\\The Sky Above (PT-BR)',
+        name: 'The Sky Above (PT-BR)',
+        engine: 'tyrano',
+        matched: true,
+        status: 'upgrade_candidate',
+        needs_confirm: true,
+        auto_merge: false,
+        title_similarity: 0.12,
+        matched_project_id: 'wordless_christmas',
+        matched_project_name: 'Wordless Christmas Eve',
+      },
+    ],
+  })
+
+  mocks.batchOpenProjects
+    .mockResolvedValueOnce({
+      imported: 1,
+      merged: 0,
+      skipped: 0,
+      failed: 0,
+      errors: [],
+      touched_ids: ['wordless_christmas'],
+      pending_confirmations: [
+        {
+          game_dir: 'D:\\Games\\The Sky Above (PT-BR)',
+          name: 'The Sky Above (PT-BR)',
+          engine: 'tyrano',
+          match_type: 'hard_fingerprint',
+          confidence: 0.58,
+          title_similarity: 0.12,
+          reason: '标题差异较大，禁止自动归并，请人工确认',
+          matched_project_id: 'wordless_christmas',
+          matched_project_name: 'Wordless Christmas Eve',
+        },
+      ],
+      projects: [
+        {
+          id: 'wordless_christmas',
+          name: 'Wordless Christmas Eve',
+          engine: 'tyrano',
+          game_dir: 'D:\\Games\\Wordless Christmas Eve',
+        },
+      ],
+    })
+    .mockResolvedValueOnce({
+      imported: 1,
+      merged: 0,
+      skipped: 0,
+      failed: 0,
+      errors: [],
+      touched_ids: ['the_sky_above'],
+      pending_confirmations: [],
+      projects: [
+        {
+          id: 'wordless_christmas',
+          name: 'Wordless Christmas Eve',
+          engine: 'tyrano',
+          game_dir: 'D:\\Games\\Wordless Christmas Eve',
+        },
+        {
+          id: 'the_sky_above',
+          name: 'The Sky Above (PT-BR)',
+          engine: 'tyrano',
+          game_dir: 'D:\\Games\\The Sky Above (PT-BR)',
+        },
+      ],
+    })
+
+  const w = mount(ScanModal)
+  await w.get('input[type="text"]').setValue('D:\\Games')
+  await w.findAll('button').find((b) => b.text().includes('开始扫描'))!.trigger('click')
+  await flushPromises()
+
+  expect(w.text()).toContain('疑似关联（需确认）')
+  await w.findAll('button').find((b) => b.text().includes('入库选中'))!.trigger('click')
+  await flushPromises()
+
+  // 第一次入库对 needs_confirm 项不自动带 attach_to_project_id
+  expect(mocks.batchOpenProjects).toHaveBeenNthCalledWith(1, {
+    auto_group_versions: true,
+    items: [
+      { game_dir: 'D:\\Games\\Wordless Christmas Eve', engine: 'tyrano', force_new: false },
+      { game_dir: 'D:\\Games\\The Sky Above (PT-BR)', engine: 'tyrano', force_new: false },
+    ],
+  })
+
+  // 切换到待确认归并队列，默认选中「单独入库（推荐）」
+  expect(w.text()).toContain('待确认归并队列 (1)')
+  expect(w.text()).toContain('标题相似度 12%')
+  await w.findAll('button').find((b) => b.text().includes('确认并完成入库'))!.trigger('click')
+  await flushPromises()
+
+  expect(mocks.batchOpenProjects).toHaveBeenNthCalledWith(2, {
+    auto_group_versions: true,
+    items: [
+      { game_dir: 'D:\\Games\\The Sky Above (PT-BR)', engine: 'tyrano', force_new: true },
+    ],
+  })
+  w.unmount()
+})
+

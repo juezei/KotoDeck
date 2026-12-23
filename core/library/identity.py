@@ -23,6 +23,12 @@ from .fingerprints import (
     compute_hard_fingerprint,
     content_similarity,
 )
+from .merge_guard import (
+    AUTO_MERGE_CONFIDENCE_THRESHOLD as AUTO_MERGE_CONFIDENCE_THRESHOLD,
+    AUTO_MERGE_TITLE_THRESHOLD as AUTO_MERGE_TITLE_THRESHOLD,
+    compute_title_path_similarity as compute_title_path_similarity,
+    finalize_match as _finalize_match,
+)
 
 CONTENT_SIM_THRESHOLD = 0.45
 
@@ -69,6 +75,9 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     hard_fp = compute_hard_fingerprint(game_dir, engine_name)
     dir_sig = compute_content_signature_from_dir(game_dir, engine_name)
 
+    def _ret(payload: dict) -> dict:
+        return _finalize_match(payload, abs_dir, parsed)
+
     # L0: 精确目录匹配（同时检查顶层 game_dir 与 installations[]）
     for p in projects:
         m = p.meta
@@ -78,7 +87,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 cand_dirs.append(inst["game_dir"])
         for pg in cand_dirs:
             if pg and os.path.normcase(os.path.abspath(pg)) == target_norm:
-                return {
+                return _ret({
                     "matched": True,
                     "match_type": "exact_dir",
                     "confidence": 1.0,
@@ -87,7 +96,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
-                }
+                })
 
     # L0.5: DLsite RJ 号精确匹配
     if parsed.get("rj_code"):
@@ -97,7 +106,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
             p_rj = str(pm.get("rj_code") or "").upper()
             p_aliases = [str(a).upper() for a in (pm.get("aliases") or [])]
             if p_rj == rj or rj in p_aliases or rj in str(pm.get("name") or "").upper():
-                return {
+                return _ret({
                     "matched": True,
                     "match_type": "rj_code",
                     "confidence": 0.98,
@@ -106,14 +115,14 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
-                }
+                })
 
     # L1: 引擎内部硬指纹匹配（排除仅靠目录名兜底的 :dir: 类型）
     if hard_fp and ":dir:" not in hard_fp:
         for p in projects:
             pfp = p.meta.get("fingerprint") or ""
             if pfp and pfp == hard_fp:
-                return {
+                return _ret({
                     "matched": True,
                     "match_type": "hard_fingerprint",
                     "confidence": 0.96,
@@ -122,7 +131,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
-                }
+                })
 
     # L2: 剧情/词条内容指纹匹配（哪怕文件夹名、标题、硬指纹全变也能识别）
     best_p, best_sim = None, 0.0
@@ -139,7 +148,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 best_p = p
 
     if best_p is not None and best_sim >= CONTENT_SIM_THRESHOLD:
-        return {
+        return _ret({
             "matched": True,
             "match_type": "content_similarity",
             "confidence": best_sim,
@@ -148,7 +157,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
             "fingerprint": hard_fp,
             "content_sig": dir_sig,
             "parsed": parsed,
-        }
+        })
 
     # L3: 多段标准化作品名 / 别名匹配（保留续作号，防止 Game 与 Game 2 误合并）
     nkey = parsed.get("normalized_key") or ""
@@ -156,7 +165,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
         for p in projects:
             if nkey in _project_title_keys(p):
                 same_eng = bool(engine_name and p.meta.get("engine") == engine_name)
-                return {
+                return _ret({
                     "matched": True,
                     "match_type": "title_alias",
                     "confidence": 0.88 if same_eng else 0.78,
@@ -165,7 +174,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
-                }
+                })
 
         # L3.5: 查询本地游戏名称库（game_catalog.db）通过中译名/原名/别名桥接匹配
         try:
@@ -182,7 +191,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 for p in projects:
                     if cat_keys & _project_title_keys(p):
                         disp = cat_hits[0].get("title_zh") or cat_hits[0].get("canonical_title") or parsed["canonical_name"]
-                        return {
+                        return _ret({
                             "matched": True,
                             "match_type": "catalog_alias",
                             "confidence": 0.90,
@@ -191,7 +200,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                             "fingerprint": hard_fp,
                             "content_sig": dir_sig,
                             "parsed": parsed,
-                        }
+                        })
         except Exception:
             pass
 
@@ -230,7 +239,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                         suffix = long_k[len(short_k) :]
                         # 排除纯数字续作号（如 game 与 game2）
                         if suffix and not _re.fullmatch(r"\d+", suffix):
-                            return {
+                            return _ret({
                                 "matched": True,
                                 "match_type": "generic_exe_title",
                                 "confidence": 0.85,
@@ -239,13 +248,13 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                                 "fingerprint": hard_fp,
                                 "content_sig": dir_sig,
                                 "parsed": parsed,
-                            }
+                            })
 
     # 弱兜底：目录名去版本号后指纹一致
     if hard_fp and ":dir:" in hard_fp:
         for p in projects:
             if p.meta.get("fingerprint") == hard_fp:
-                return {
+                return _ret({
                     "matched": True,
                     "match_type": "dir_name_normalized",
                     "confidence": 0.72,
@@ -254,9 +263,9 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
-                }
+                })
 
-    return {
+    return _ret({
         "matched": False,
         "match_type": "none",
         "confidence": 0.0,
@@ -265,7 +274,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
         "fingerprint": hard_fp,
         "content_sig": dir_sig,
         "parsed": parsed,
-    }
+    })
 
 
 def scan_games_root(
@@ -304,6 +313,9 @@ def scan_games_root(
             "status": status,
             "match_type": m["match_type"],
             "confidence": m["confidence"],
+            "title_similarity": m.get("title_similarity", 0.0),
+            "auto_merge": bool(m.get("auto_merge", False)),
+            "needs_confirm": bool(m.get("needs_confirm", False)),
             "reason": m["reason"],
             "matched_project_id": matched_p.id if matched_p else "",
             "matched_project_name": (matched_p.meta.get("name", matched_p.id) if matched_p else ""),

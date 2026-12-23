@@ -72,6 +72,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         seen_dirs: set[str] = set()
         cover_jobs: list[tuple[Project, str]] = []
         touched_ids: list[str] = []
+        pending_confirmations: list[dict] = []
         imported = merged = skipped = 0
         errors: list[dict] = []
         last_pid = ""
@@ -109,7 +110,24 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             if not target_proj and auto_group and not force_new:
                 m = match_existing_project(gdir, ad.name, existing)
                 if m["matched"] and m["match_type"] != "exact_dir":
-                    target_proj = m["project"]
+                    if m.get("auto_merge"):
+                        target_proj = m["project"]
+                    else:
+                        from core.library.import_hygiene import resolve_meaningful_dir_name
+                        mp = m["project"]
+                        pending_confirmations.append({
+                            "game_dir": os.path.abspath(gdir),
+                            "name": resolve_meaningful_dir_name(gdir),
+                            "engine": ad.name,
+                            "match_type": m.get("match_type") or "",
+                            "confidence": m.get("confidence", 0.0),
+                            "title_similarity": m.get("title_similarity", 0.0),
+                            "reason": m.get("reason") or "匹配置信度不足或标题不同，请人工确认",
+                            "matched_project_id": mp.id if mp else "",
+                            "matched_project_name": (mp.meta.get("title_zh") or mp.meta.get("name") or mp.id) if mp else "",
+                            "matched_project": mp.stats() if mp else None,
+                        })
+                        continue
             try:
                 if target_proj is not None:
                     target_proj.add_or_update_installation(gdir, exe_path=exe_path, engine=ad.name, activate=True)
@@ -157,6 +175,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                 "skipped": skipped,
                 "failed": len(errors),
                 "errors": errors,
+                "pending_confirmations": pending_confirmations,
                 "touched_ids": touched_ids,
                 "projects": list_projects(),
             },

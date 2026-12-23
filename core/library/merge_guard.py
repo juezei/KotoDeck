@@ -1,0 +1,165 @@
+"""游戏多版本归并防误配门槛：标题/路径相似度评分与低置信待确认分流（问题 60）。"""
+from __future__ import annotations
+
+import difflib
+import re
+
+from core.library.import_hygiene import resolve_meaningful_dir_name
+from core.library.name_parser import normalize_title_key, parse_release_name
+
+AUTO_MERGE_TITLE_THRESHOLD = 0.55
+AUTO_MERGE_CONFIDENCE_THRESHOLD = 0.85
+
+_RE_LATIN_WORD = re.compile(r"[a-z0-9]+")
+_RE_CJK_CHAR = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_RE_TRAILING_SEQ = re.compile(r"^(.+?)(\d{1,2})$")
+_TITLE_STOP_WORDS = {
+    "the", "a", "an", "of", "and", "to", "in", "on", "for",
+    "pt", "br", "ptbr", "portuguese", "es", "esp", "spanish", "fr", "french",
+    "de", "german", "ru", "russian", "en", "eng", "english", "jp", "jpn",
+    "cn", "zh", "chs", "cht", "kr", "kor", "win", "pc", "mac", "linux",
+    "ver", "version", "edition", "demo", "trial", "full", "final", "game",
+}
+
+
+def _extract_title_words(text: str) -> set[str]:
+    return {
+        w
+        for w in _RE_LATIN_WORD.findall(str(text or "").lower())
+        if len(w) >= 2 and w not in _TITLE_STOP_WORDS
+    }
+
+
+def _is_sequel_pair(key_a: str, key_b: str) -> bool:
+    if not key_a or not key_b or key_a == key_b:
+        return False
+    ma = _RE_TRAILING_SEQ.fullmatch(key_a)
+    mb = _RE_TRAILING_SEQ.fullmatch(key_b)
+    base_a, num_a = (ma.group(1), ma.group(2)) if ma else (key_a, "")
+    base_b, num_b = (mb.group(1), mb.group(2)) if mb else (key_b, "")
+    return len(base_a) >= 3 and base_a == base_b and num_a != num_b
+
+
+def _pair_title_similarity(raw_a: str, raw_b: str) -> float:
+    pa = parse_release_name(raw_a)
+    pb = parse_release_name(raw_b)
+    ka = pa.get("normalized_key") or normalize_title_key(raw_a)
+    kb = pb.get("normalized_key") or normalize_title_key(raw_b)
+    if not ka or not kb:
+        return 0.0
+    if _is_sequel_pair(ka, kb):
+        return 0.0
+    if ka == kb and len(ka) >= 3:
+        return 1.0
+
+    prefix_score = 0.0
+    short_k, long_k = (ka, kb) if len(ka) <= len(kb) else (kb, ka)
+    if len(short_k) >= 3 and long_k.startswith(short_k):
+        suffix = long_k[len(short_k):]
+        if suffix and not suffix.isdigit() and (len(short_k) / len(long_k)) >= 0.45:
+            prefix_score = max(0.78, len(short_k) / len(long_k))
+
+    ca = pa.get("canonical_name") or raw_a
+    cb = pb.get("canonical_name") or raw_b
+    wa, wb = _extract_title_words(ca), _extract_title_words(cb)
+    seq_ratio = difflib.SequenceMatcher(None, ka, kb).ratio()
+    if wa and wb and not (_RE_CJK_CHAR.search(ka) or _RE_CJK_CHAR.search(kb)):
+        inter = len(wa & wb)
+        if inter == 0:
+            return round(max(prefix_score, min(0.30, seq_ratio * 0.4)), 4)
+        w_jacc = inter / len(wa | wb)
+        w_cov = inter / min(len(wa), len(wb))
+        word_score = max(0.5 * w_jacc + 0.5 * w_cov, seq_ratio * 0.85)
+        return round(max(prefix_score, word_score), 4)
+    if prefix_score > 0.0:
+        return round(prefix_score, 4)
+    if (_RE_CJK_CHAR.search(ka) and not _RE_CJK_CHAR.search(kb)) or (
+        _RE_CJK_CHAR.search(kb) and not _RE_CJK_CHAR.search(ka)
+    ):
+        return 0.0
+    return round(seq_ratio, 4)
+
+
+def compute_title_path_similarity(game_dir: str, parsed: dict, proj) -> float:
+    """计算待入库游戏目录与已有项目的最高标题/路径相似度（0.0 ~ 1.0）。"""
+    cands = []
+    for s in (parsed.get("canonical_name"), resolve_meaningful_dir_name(game_dir)):
+        if isinstance(s, str) and s.strip() and s.strip() not in cands:
+            cands.append(s.strip())
+    proj_names = []
+    m = proj.meta
+    for field in ("name", "title_zh", "original_title"):
+        val = m.get(field)
+        if isinstance(val, str) and val.strip():
+            proj_names.append(val.strip())
+    for al in m.get("aliases") or []:
+        if isinstance(al, str) and al.strip():
+            proj_names.append(al.strip())
+    dirs = [m.get("game_dir") or ""]
+    for inst in (m.get("installations") or []):
+        if isinstance(inst, dict) and inst.get("game_dir"):
+            dirs.append(inst["game_dir"])
+    for d in dirs:
+        if d:
+            dn = resolve_meaningful_dir_name(d)
+            if dn:
+                proj_names.append(dn)
+
+    best = 0.0
+    for ca in cands:
+        for cb in proj_names:
+            sim = _pair_title_similarity(ca, cb)
+            if sim > best:
+                best = sim
+                if best >= 1.0:
+                    return 1.0
+    return round(best, 4)
+
+
+def _same_script_family(name_a: str, name_b: str) -> bool:
+    return bool(_RE_CJK_CHAR.search(str(name_a or ""))) == bool(_RE_CJK_CHAR.search(str(name_b or "")))
+
+
+def finalize_match(res: dict, game_dir: str, parsed: dict) -> dict:
+    """统一补齐 title_similarity、auto_merge 与 needs_confirm 门槛（不同名或低置信严禁自动归并）。"""
+    proj = res.get("project")
+    mtype = res.get("match_type") or "none"
+    if not res.get("matched") or proj is None:
+        res.update({"title_similarity": 0.0, "auto_merge": False, "needs_confirm": False})
+        return res
+    if mtype == "exact_dir":
+        res.update({"title_similarity": 1.0, "auto_merge": False, "needs_confirm": False})
+        return res
+
+    title_sim = compute_title_path_similarity(game_dir, parsed, proj)
+    conf = float(res.get("confidence") or 0.0)
+    reason = str(res.get("reason") or "")
+
+    if mtype == "rj_code":
+        auto_merge = True
+    elif mtype == "catalog_alias":
+        auto_merge = conf >= AUTO_MERGE_CONFIDENCE_THRESHOLD
+    elif mtype in ("title_alias", "generic_exe_title"):
+        auto_merge = conf >= AUTO_MERGE_CONFIDENCE_THRESHOLD and title_sim >= AUTO_MERGE_TITLE_THRESHOLD
+    elif mtype in ("hard_fingerprint", "content_similarity"):
+        auto_merge = (
+            conf >= AUTO_MERGE_CONFIDENCE_THRESHOLD
+            and title_sim >= AUTO_MERGE_TITLE_THRESHOLD
+        )
+        if not auto_merge:
+            proj_title = proj.meta.get("original_title") or proj.meta.get("name") or ""
+            cand_title = parsed.get("canonical_name") or resolve_meaningful_dir_name(game_dir)
+            if mtype == "hard_fingerprint" and title_sim < 0.35 and _same_script_family(cand_title, proj_title):
+                conf = min(conf, 0.58)
+                reason = f"{reason}（标题差异较大，禁止自动归并，请人工确认）"
+            else:
+                reason = f"{reason}（标题与已有作品不同，禁止自动归并，已转入待确认）"
+    else:
+        auto_merge = False
+
+    res["confidence"] = round(conf, 4)
+    res["reason"] = reason
+    res["title_similarity"] = title_sim
+    res["auto_merge"] = bool(auto_merge)
+    res["needs_confirm"] = not bool(auto_merge)
+    return res

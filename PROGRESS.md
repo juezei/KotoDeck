@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 P0 问题 60：禁止不同名游戏自动归并，补齐标题相似度门槛与待确认队列
+- **过滤引擎默认模板指纹**：`core/library/fingerprints.py` 拦截 Tyrano/Ren'Py/RPGM/Unity 默认工程占位标识，Tyrano 内容采样跳过 `system/` 模板脚本与 `[iscript]` JS 块，且 `content_similarity` 要求至少 3 句重合。
+- **标题/路径相似度门槛与禁止跨作品自动归并**：新增 `core/library/merge_guard.py` 并在 `core/library/identity.py` 接入 `compute_title_path_similarity()`、`auto_merge` 与 `needs_confirm`；L1/L2 命中时必须满足 `title_similarity >= 0.55` 且 `confidence >= 0.85` 才允许自动归并，不同名或低置信一律拦截并转入待确认队列。
+- **批量入库待确认闭环**：`server/routes_library.py` `/api/library/batch-open` 不再静默归并低置信项而是返回 `pending_confirmations`；`desktop/src/components/ScanModal.vue` 内嵌待确认归并队列（默认「单独入库（推荐）」防词库与启动路径污染）；新增 `tests/test_identity_merge_guard.py` 与 `scanModal.test.ts` 回归验证全绿。下一步：进入 P1 修复（问题 59 Tyrano Electron 挂载启动静默失败）。
+
 ### 2026-12-23 · 修复 P0 问题 58：Ren'Py 7 (Python 2) 挂载崩溃与挂载前兼容预检
 - **Python 2/3 双兼容挂载器**：重写 `adapters/renpy/loader_template.rpy`，彻底移除 f-string（改用 `%` 格式化 + URL 编码），兼容 `urllib2`（移除 `method=` 与 `with urlopen`）、`basestring` / `u"..."`、`threading.Thread.daemon`、`io.open`、无 `os.replace` 兜底及旧版无 `gui` 对象保护。
 - **挂载前兼容预检与旧缓存清理**：新增 `adapters/renpy/compat.py`（`inspect_renpy_runtime` 探测 Ren'Py/Python 版本、`validate_renpy_loader_code` 静态 AST 拦截 Py3 专属语法与 API）；`adapters/renpy/adapter.py` 挂载前先过预检（不通过零写入报错），成功后自动清理残留 `00_nexttrans_loader.rpyc` 并透出 `compat_warning` 至 `desktop/src/api/projectMetadata.ts`。

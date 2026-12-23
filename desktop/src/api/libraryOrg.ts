@@ -122,12 +122,26 @@ export interface BatchOpenItem {
   allow_generic?: boolean
 }
 
+export interface PendingMergeConfirmation {
+  game_dir: string
+  name: string
+  engine: string
+  match_type: string
+  confidence: number
+  title_similarity: number
+  reason: string
+  matched_project_id: string
+  matched_project_name: string
+  matched_project?: ProjectSummary | null
+}
+
 export interface BatchOpenResult {
   imported: number
   merged: number
   skipped?: number
   failed: number
   errors: Array<{ game_dir: string; error: string }>
+  pending_confirmations?: PendingMergeConfirmation[]
   touched_ids?: string[]
   projects: ProjectSummary[]
 }

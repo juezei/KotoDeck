@@ -49,6 +49,10 @@ export interface ScannedGameItem {
   matched?: boolean
   status?: 'new' | 'installed' | 'upgrade_candidate' | string
   match_type?: string
+  confidence?: number
+  title_similarity?: number
+  auto_merge?: boolean
+  needs_confirm?: boolean
   reason?: string
   matched_project_id?: string
   matched_project_name?: string

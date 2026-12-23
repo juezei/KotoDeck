@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { FolderSearch, Loader2, X } from 'lucide-vue-next'
+import { AlertTriangle, FolderSearch, Loader2, X } from 'lucide-vue-next'
 import { browsePath, scanGamesRoot, type ScannedGameItem } from '@/api/projects'
-import { batchOpenProjects, type BatchOpenItem } from '@/api/libraryOrg'
+import {
+  batchOpenProjects,
+  type BatchOpenItem,
+  type PendingMergeConfirmation,
+} from '@/api/libraryOrg'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -24,6 +28,11 @@ const foundGames = ref<ScannedGameItem[]>([])
 const selectedDirs = ref<Set<string>>(new Set())
 const autoGroupVersions = ref(true)
 const bingCoverFallback = ref(true)
+
+// 低置信 / 不同名疑似归并待确认队列（默认选择单独入库，防止误合并污染词库）
+const pendingQueue = ref<PendingMergeConfirmation[]>([])
+const pendingChoices = ref<Record<string, 'new' | 'merge'>>({})
+const accumulatedTouchedIds = ref<string[]>([])
 
 const selectableCount = computed(() => selectedDirs.value.size)
 
@@ -50,6 +59,9 @@ async function runScan() {
     return
   }
   scanning.value = true
+  pendingQueue.value = []
+  pendingChoices.value = {}
+  accumulatedTouchedIds.value = []
   try {
     const res = await scanGamesRoot(rootDir.value.trim(), 5)
     foundGames.value = res.games || []
@@ -75,6 +87,22 @@ function toggleSelect(dir: string) {
   selectedDirs.value = next
 }
 
+function mergeTouchedIds(ids?: string[], projects?: Array<{ id: string }>) {
+  const seen = new Set(accumulatedTouchedIds.value)
+  for (const id of ids ?? (projects || []).map((p) => p.id)) {
+    if (id) seen.add(id)
+  }
+  accumulatedTouchedIds.value = [...seen]
+}
+
+async function finalizeAndClose(msg: string) {
+  toast.success(msg)
+  app.setBatchImporting(false)
+  const bingFallbackIds = bingCoverFallback.value ? [...accumulatedTouchedIds.value] : []
+  await app.refreshProjects({ bingFallbackIds, preserveOrder: true })
+  emit('close')
+}
+
 async function importSelected() {
   if (selectedDirs.value.size === 0) return
   importing.value = true
@@ -83,7 +111,12 @@ async function importSelected() {
     const items: BatchOpenItem[] = []
     for (const dir of selectedDirs.value) {
       const item = foundGames.value.find((g) => g.game_dir === dir)
-      if (autoGroupVersions.value && item?.status === 'upgrade_candidate' && item.matched_project_id) {
+      const highConfMerge =
+        autoGroupVersions.value &&
+        item?.status === 'upgrade_candidate' &&
+        Boolean(item.matched_project_id) &&
+        !item.needs_confirm
+      if (highConfMerge && item?.matched_project_id) {
         items.push({
           game_dir: dir,
           engine: item.engine,
@@ -104,23 +137,72 @@ async function importSelected() {
     if (Array.isArray(res.projects)) {
       app.setProjects(res.projects)
     }
-    const bingFallbackIds = bingCoverFallback.value
-      ? (res.touched_ids ?? (res.projects || []).map((p) => p.id))
-      : []
+    mergeTouchedIds(res.touched_ids, res.projects)
+
+    const pending = res.pending_confirmations || []
+    if (pending.length > 0) {
+      pendingQueue.value = pending
+      const choices: Record<string, 'new' | 'merge'> = {}
+      for (const p of pending) choices[p.game_dir] = 'new'
+      pendingChoices.value = choices
+      app.setBatchImporting(false)
+      toast.info(
+        `已处理高置信项（新入库 ${res.imported || 0}、归并 ${res.merged || 0}），另有 ${pending.length} 项低置信疑似归并需人工确认`
+      )
+      return
+    }
+
     const newCount = res.imported || 0
     const mergedCount = res.merged || 0
     const skippedCount = (res.skipped || 0) + (res.failed || 0)
     const failSuffix = skippedCount > 0 ? `（${skippedCount} 项跳过）` : ''
-    if (mergedCount > 0) {
-      toast.success(`已入库 ${newCount} 款新游戏，归并 ${mergedCount} 个同作品版本${failSuffix}，正在后台分批补全中文名与封面...`)
-    } else {
-      toast.success(`已成功入库 ${newCount} 款游戏${failSuffix}，正在后台分批补全中文名与封面...`)
-    }
-    app.setBatchImporting(false)
-    await app.refreshProjects({ bingFallbackIds, preserveOrder: true })
-    emit('close')
+    const summary =
+      mergedCount > 0
+        ? `已入库 ${newCount} 款新游戏，归并 ${mergedCount} 个同作品版本${failSuffix}，正在后台分批补全中文名与封面...`
+        : `已成功入库 ${newCount} 款游戏${failSuffix}，正在后台分批补全中文名与封面...`
+    await finalizeAndClose(summary)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '批量入库失败')
+  } finally {
+    app.setBatchImporting(false)
+    importing.value = false
+  }
+}
+
+async function applyPendingConfirmations() {
+  if (pendingQueue.value.length === 0) return
+  importing.value = true
+  app.setBatchImporting(true)
+  try {
+    const items: BatchOpenItem[] = pendingQueue.value.map((p) => {
+      const choice = pendingChoices.value[p.game_dir] || 'new'
+      if (choice === 'merge' && p.matched_project_id) {
+        return {
+          game_dir: p.game_dir,
+          engine: p.engine,
+          attach_to_project_id: p.matched_project_id,
+        }
+      }
+      return {
+        game_dir: p.game_dir,
+        engine: p.engine,
+        force_new: true,
+      }
+    })
+    const res = await batchOpenProjects({
+      items,
+      auto_group_versions: true,
+    })
+    if (Array.isArray(res.projects)) {
+      app.setProjects(res.projects)
+    }
+    mergeTouchedIds(res.touched_ids, res.projects)
+    pendingQueue.value = []
+    pendingChoices.value = {}
+    const msg = `待确认项处理完成：单独入库 ${res.imported || 0} 款，归并 ${res.merged || 0} 个版本，正在后台补全中文名与封面...`
+    await finalizeAndClose(msg)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '处理待确认项失败')
   } finally {
     app.setBatchImporting(false)
     importing.value = false
@@ -136,8 +218,11 @@ async function importSelected() {
     <div class="kt-surface kt-border flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl border shadow-lg">
       <div class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <div class="flex items-center gap-2">
-          <FolderSearch class="h-4 w-4 text-[var(--accent)]" />
-          <h3 class="text-sm font-semibold">批量扫盘入库</h3>
+          <AlertTriangle v-if="pendingQueue.length > 0" class="h-4 w-4 text-[var(--amber)]" />
+          <FolderSearch v-else class="h-4 w-4 text-[var(--accent)]" />
+          <h3 class="text-sm font-semibold">
+            {{ pendingQueue.length > 0 ? `待确认归并队列 (${pendingQueue.length})` : '批量扫盘入库' }}
+          </h3>
         </div>
         <button
           type="button"
@@ -148,7 +233,65 @@ async function importSelected() {
         </button>
       </div>
 
-      <div class="space-y-4 overflow-y-auto p-5">
+      <!-- 视图 A：低置信/不同名待确认归并队列 -->
+      <div v-if="pendingQueue.length > 0" class="space-y-3 overflow-y-auto p-5">
+        <div class="rounded-lg border border-[var(--amber)]/35 bg-[var(--amber)]/10 px-3.5 py-2.5 text-xs text-[var(--amber)]">
+          以下游戏标题与已有作品不同或匹配置信度不足，系统已禁止自动归并，默认按「单独入库」处理以防串游戏和词库污染。
+        </div>
+        <div class="kt-border divide-y divide-[var(--border-subtle)] rounded-lg border">
+          <div v-for="item in pendingQueue" :key="item.game_dir" class="space-y-2 px-3.5 py-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="truncate text-sm font-medium">{{ item.name }}</span>
+                  <span class="kt-elevated kt-text-sec rounded px-1.5 py-0.5 font-mono text-[11px]">
+                    {{ item.engine }}
+                  </span>
+                  <span class="rounded bg-[var(--amber)]/15 px-1.5 py-0.5 font-mono text-[11px] text-[var(--amber)]">
+                    标题相似度 {{ Math.round((item.title_similarity || 0) * 100) }}%
+                  </span>
+                </div>
+                <p class="kt-text-muted mt-0.5 truncate font-mono text-[11px]" :title="item.game_dir">
+                  {{ item.game_dir }}
+                </p>
+                <p class="kt-text-sec mt-1">
+                  疑似关联：<span class="font-medium text-[var(--text-primary)]">{{ item.matched_project_name || item.matched_project_id }}</span>
+                  <span v-if="item.reason"> · {{ item.reason }}</span>
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  class="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="
+                    (pendingChoices[item.game_dir] || 'new') === 'new'
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                      : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
+                  "
+                  @click="pendingChoices[item.game_dir] = 'new'"
+                >
+                  单独入库（推荐）
+                </button>
+                <button
+                  type="button"
+                  class="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="
+                    pendingChoices[item.game_dir] === 'merge'
+                      ? 'border-[var(--amber)] bg-[var(--amber)]/15 text-[var(--amber)]'
+                      : 'kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
+                  "
+                  @click="pendingChoices[item.game_dir] = 'merge'"
+                >
+                  归入该作品
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 视图 B：扫盘目录列表 -->
+      <div v-else class="space-y-4 overflow-y-auto p-5">
         <div class="flex gap-2">
           <input
             v-model="rootDir"
@@ -223,8 +366,14 @@ async function importSelected() {
                     已入库
                   </span>
                   <span
-                    v-else-if="g.status === 'upgrade_candidate'"
+                    v-else-if="g.status === 'upgrade_candidate' && g.needs_confirm"
                     class="rounded bg-[var(--amber)]/15 px-1.5 py-0.5 text-[11px] text-[var(--amber)]"
+                  >
+                    疑似关联（需确认）→ {{ g.matched_project_name || g.matched_project_id }}
+                  </span>
+                  <span
+                    v-else-if="g.status === 'upgrade_candidate'"
+                    class="rounded bg-[var(--accent)]/15 px-1.5 py-0.5 text-[11px] text-[var(--accent)]"
                   >
                     同作品新版本 → {{ g.matched_project_name || g.matched_project_id }}
                   </span>
@@ -242,9 +391,20 @@ async function importSelected() {
           class="kt-border rounded-lg border px-3.5 py-1.5 text-sm hover:bg-[var(--bg-hover)]"
           @click="emit('close')"
         >
-          关闭
+          {{ pendingQueue.length > 0 ? '暂不处理待确认项' : '关闭' }}
         </button>
         <button
+          v-if="pendingQueue.length > 0"
+          type="button"
+          :disabled="importing"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium disabled:opacity-50"
+          @click="applyPendingConfirmations"
+        >
+          <Loader2 v-if="importing" class="h-4 w-4 animate-spin" />
+          <span>确认并完成入库 ({{ pendingQueue.length }})</span>
+        </button>
+        <button
+          v-else
           type="button"
           :disabled="importing || selectableCount === 0"
           class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium disabled:opacity-50"
