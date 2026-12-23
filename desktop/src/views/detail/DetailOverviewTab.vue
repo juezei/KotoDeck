@@ -3,9 +3,12 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ClipboardPaste, Image as ImageIcon, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import {
+  ENGINE_OPTIONS,
   autoFindProjectCover,
   browsePath,
   deleteProjectCover,
+  getEngineDisplayName,
+  redetectProjectEngine,
   setProjectCover,
   updateProjectMeta,
 } from '@/api/projects'
@@ -29,8 +32,10 @@ const rjCodeInput = ref('')
 const aliasesInput = ref('')
 const noteInput = ref('')
 const playStatus = ref<PlayStatusKey>('unplayed')
+const engineInput = ref('generic')
 const translationMode = ref<'auto' | 'official_zh'>('auto')
 const favorite = ref(false)
+const redetectingEngine = ref(false)
 
 const coverUrlInput = ref('')
 const savingMeta = ref(false)
@@ -84,6 +89,7 @@ function syncFromProject(p: ProjectSummary) {
   aliasesInput.value = (p.aliases || []).join(', ')
   noteInput.value = p.note || ''
   playStatus.value = normalizePlayStatus(p.play_status)
+  engineInput.value = p.engine || 'generic'
   translationMode.value = p.translation_mode === 'official_zh' ? 'official_zh' : 'auto'
   favorite.value = Boolean(p.favorite)
 }
@@ -106,6 +112,7 @@ async function handleSaveMeta() {
       rj_code: rjCodeInput.value.trim().toUpperCase(),
       aliases,
       note: noteInput.value,
+      engine: engineInput.value,
       play_status: playStatus.value,
       translation_mode: translationMode.value,
       favorite: favorite.value,
@@ -116,6 +123,24 @@ async function handleSaveMeta() {
     toast.error(err instanceof Error ? err.message : '保存失败')
   } finally {
     savingMeta.value = false
+  }
+}
+
+async function handleRedetectEngine() {
+  redetectingEngine.value = true
+  try {
+    const res = await redetectProjectEngine(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    engineInput.value = res.result.detected_engine
+    toast.success(
+      res.result.changed
+        ? `已重新识别为「${res.result.display_name || getEngineDisplayName(res.result.detected_engine)}」`
+        : `重新识别结果仍为「${res.result.display_name || getEngineDisplayName(res.result.detected_engine)}」`
+    )
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '重新识别引擎失败')
+  } finally {
+    redetectingEngine.value = false
   }
 }
 
@@ -308,6 +333,22 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
               <label class="kt-text-sec mb-1 block text-xs">作品号（RJ/VJ）</label>
               <input v-model="rjCodeInput" type="text" placeholder="RJ01234567" class="kt-border w-full rounded-lg border bg-transparent px-2.5 py-1.5 font-mono text-sm uppercase outline-none focus:border-[var(--accent)]" />
             </div>
+          </div>
+          <div>
+            <div class="mb-1 flex items-center justify-between gap-2">
+              <label class="kt-text-sec text-xs">游戏引擎（误判时可手动修正）</label>
+              <button
+                type="button"
+                :disabled="redetectingEngine"
+                class="text-[11px] font-medium text-[var(--accent)] hover:underline disabled:opacity-50"
+                @click="handleRedetectEngine"
+              >
+                {{ redetectingEngine ? '识别中...' : '重新识别引擎' }}
+              </button>
+            </div>
+            <select v-model="engineInput" class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 font-mono text-xs outline-none focus:border-[var(--accent)]">
+              <option v-for="opt in ENGINE_OPTIONS" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
+            </select>
           </div>
           <div>
             <label class="kt-text-sec mb-1 block text-xs">游玩状态</label>

@@ -1,5 +1,7 @@
-"""通用本地游戏适配器：适用于已有官中、国产游戏或任意未做脚本适配的单机 .exe（专注启动、游玩时长、存档与 OCR）。"""
+"""通用本地游戏适配器：支持通用明文文本扫描、MTool 词典导出，以及启动/游玩时长/存档/局内 OCR。"""
 from adapters.base import EngineAdapter
+from adapters.generic.text_scanner import scan_generic_game_texts
+from core.common import load_json, save_json, unique_source_texts, validate
 
 
 class GenericAdapter(EngineAdapter):
@@ -19,13 +21,74 @@ class GenericAdapter(EngineAdapter):
         return False
 
     def extract(self, proj, game_dir: str) -> dict:
-        return {"skipped": True, "reason": "通用本地游戏无需文本提取，已启用启动/时长/存档管理"}
+        scan = scan_generic_game_texts(game_dir)
+        scenes = scan["scenes"]
+        ui_items = scan["ui_items"]
+        scanned_files = scan["scanned_files"]
+        glossary = load_json(proj.glossary_path, [])
+
+        save_json(proj.glossary_path, glossary if isinstance(glossary, list) else [])
+        save_json(
+            proj.contexts_path,
+            {
+                "engine": "Generic",
+                "total_scenes": len(scenes),
+                "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "scanned_files": scanned_files},
+                "scenes": scenes,
+            },
+        )
+        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
+        save_json(proj.audit_path, {"missed_count": 0, "samples": [], "scanned_files": scanned_files})
+
+        pre_tr = scan.get("pre_translations") or {}
+        if pre_tr:
+            cache = proj.load_cache()
+            added = {k: v for k, v in pre_tr.items() if not str(cache.get(k) or "").strip()}
+            if added:
+                proj.update_cache(added, source="imported", status="auto", respect_locked=True, return_dict=False)
+
+        total_lines = sum(s["count"] for s in scenes) + len(ui_items)
+        out = {
+            "characters": len(glossary) if isinstance(glossary, list) else 0,
+            "scenes": len(scenes),
+            "ui_items": len(ui_items),
+            "scanned_files": scanned_files,
+            "generic_scan": True,
+        }
+        if total_lines == 0:
+            out["reason"] = (
+                "通用文本扫描未发现可读明文对白或界面文本（游戏资源可能为专用封包或加密格式）。"
+                "若本作实际属于 RPG Maker / Ren'Py / Unity / Tyrano / Godot / Wolf 等引擎，"
+                "可在「概览与启动」或步骤 1 点击「重新识别」或手动切换引擎后重试，或直接使用局内截屏/连续 OCR"
+            )
+        return out
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
-        return {"skipped": True, "reason": "通用本地游戏无需挂载翻译插件"}
+        return {
+            "skipped": True,
+            "reason": "通用本地游戏暂不支持运行期自动挂载（可导出 MTool 词典、切换正确引擎或使用局内 OCR）",
+        }
 
     def uninstall_hook(self, proj, game_dir: str) -> dict:
         return {"removed": [], "skipped": True}
 
     def export_mtool(self, proj, out_path: str = None, template_path: str = None, include_empty: bool = False) -> dict:
-        return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
+        dc = load_json(proj.contexts_path, {"scenes": []})
+        ui = load_json(proj.ui_path, {"items": []})
+        srcs = unique_source_texts(dc, ui)
+        if not srcs:
+            return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
+        out_path = out_path or proj.mtool_path
+        cache = proj.load_cache()
+        mtool, translated, missing = {}, 0, 0
+        for src in srcs:
+            dst = cache.get(src)
+            if dst is None or validate(src, dst):
+                missing += 1
+                if include_empty:
+                    mtool[src] = src
+            else:
+                mtool[src] = dst
+                translated += 1
+        save_json(out_path, mtool, indent=4)
+        return {"out": out_path, "total": len(mtool), "translated": translated, "missing": missing}

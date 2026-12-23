@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-vue-next'
+import { CheckCircle2, Loader2, RefreshCw } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { getMountUnsupportedReason, isEngineMountSupported } from '@/api/projects'
+import { ENGINE_OPTIONS, getMountUnsupportedReason, isEngineMountSupported } from '@/api/projects'
 
 const props = defineProps<{
   project: ProjectSummary
@@ -17,6 +17,8 @@ const canMount = computed(() => isEngineMountSupported(props.project.engine))
 const mountUnsupportedTip = computed(() => getMountUnsupportedReason(props.project.engine))
 
 const emit = defineEmits<{
+  (e: 'change-engine', engine: string): void
+  (e: 'redetect-engine'): void
   (e: 'extract'): void
   (e: 'translate'): void
   (e: 'toggle-mount'): void
@@ -26,7 +28,7 @@ const emit = defineEmits<{
 <template>
   <!-- 4 步横排流水线卡片（置顶，首次进入直接看懂操作路径） -->
   <div class="grid grid-cols-1 gap-3 md:grid-cols-4">
-    <!-- 1. 识别 -->
+    <!-- 1. 识别（支持手动改引擎与重新识别逃生口） -->
     <div class="kt-surface kt-border flex flex-col justify-between rounded-xl border p-4">
       <div>
         <div class="kt-text-sec flex items-center justify-between text-xs">
@@ -34,14 +36,28 @@ const emit = defineEmits<{
           <CheckCircle2 class="h-4 w-4 text-[var(--emerald)]" />
         </div>
         <h3 class="mt-1.5 text-sm font-semibold">识别引擎</h3>
-        <p class="kt-text-sec mt-1 font-mono text-xs">
-          已识别：{{ project.engine || 'unknown' }}
-        </p>
+        <select
+          :value="project.engine || 'generic'"
+          :disabled="busyStep !== null"
+          aria-label="步骤一引擎选择"
+          class="kt-elevated kt-border mt-2 w-full rounded-lg border px-2 py-1 font-mono text-xs outline-none focus:border-[var(--accent)] disabled:opacity-50"
+          @change="emit('change-engine', ($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="opt in ENGINE_OPTIONS" :key="opt.key" :value="opt.key">
+            {{ opt.label }}
+          </option>
+        </select>
       </div>
-      <div class="kt-text-muted mt-4 flex items-center justify-between text-xs">
-        <span class="truncate">{{ project.id }}</span>
-        <ArrowRight class="hidden h-3.5 w-3.5 md:block" />
-      </div>
+      <button
+        type="button"
+        :disabled="busyStep !== null"
+        class="kt-border mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+        @click="emit('redetect-engine')"
+      >
+        <Loader2 v-if="busyStep === 'redetect'" class="h-3.5 w-3.5 animate-spin" />
+        <RefreshCw v-else class="h-3.5 w-3.5" />
+        <span>重新识别</span>
+      </button>
     </div>
 
     <!-- 2. 提取 -->

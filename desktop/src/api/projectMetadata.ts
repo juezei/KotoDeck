@@ -97,6 +97,39 @@ export function startBatchScrape(payload: {
 
 const NON_MOUNTABLE_ENGINES = new Set(['generic', 'wolf', 'godot', 'rpgmaker_rgss'])
 
+export const ENGINE_OPTIONS = [
+  { key: 'renpy', label: "Ren'Py" },
+  { key: 'rpgmaker', label: 'RPG Maker MV/MZ' },
+  { key: 'rpgmaker_rgss', label: 'RPG Maker XP/VX/Ace (RGSS)' },
+  { key: 'tyrano', label: 'TyranoScript' },
+  { key: 'unity', label: 'Unity (BepInEx/XUnity)' },
+  { key: 'godot', label: 'Godot' },
+  { key: 'wolf', label: 'Wolf RPG Editor' },
+  { key: 'generic', label: '通用本地游戏 (Generic)' },
+] as const
+
+export function getEngineDisplayName(engine?: string): string {
+  const key = (engine || '').trim().toLowerCase()
+  const hit = ENGINE_OPTIONS.find((x) => x.key === key)
+  return hit ? hit.label : engine || 'unknown'
+}
+
+export function redetectProjectEngine(projectId: string) {
+  return apiRequest<{
+    result: {
+      previous_engine: string
+      detected_engine: string
+      display_name: string
+      changed: boolean
+      game_dir: string
+    }
+    project: ProjectSummary
+  }>(`/api/projects/${encodeURIComponent(projectId)}/redetect-engine`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
 export function isEngineMountSupported(engine?: string): boolean {
   const key = (engine || '').trim().toLowerCase()
   return Boolean(key) && !NON_MOUNTABLE_ENGINES.has(key)

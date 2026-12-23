@@ -12,12 +12,15 @@ import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityE
 import {
   cancelTask,
   describeMountResponse,
+  getEngineDisplayName,
   getTaskFailureSummary,
   getTaskPercent,
   getTaskProgressDetail,
   isTaskPartialFailure,
   mountProject,
+  redetectProjectEngine,
   unmountProject,
+  updateProjectMeta,
   type TaskItem,
 } from '@/api/projects'
 import {
@@ -139,6 +142,39 @@ function syncUnityEnv(result: Record<string, unknown> | undefined) {
   const raw = result?.unity_env as UnityEnvInfo | undefined
   if (raw && typeof raw === 'object' && 'backend_label' in raw) {
     unityEnv.value = raw
+  }
+}
+
+async function handleChangeEngine(engine: string) {
+  if (!engine || engine === props.project.engine) return
+  busyStep.value = 'redetect'
+  try {
+    const res = await updateProjectMeta(props.project.id, { engine })
+    if (res.project) app.upsertProject(res.project)
+    const label = getEngineDisplayName(engine)
+    appendLog(`引擎已手动切换为：${label}`)
+    toast.success(`引擎已切换为「${label}」，可点击「提取文本」重新提取`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '切换引擎失败')
+  } finally {
+    busyStep.value = null
+  }
+}
+
+async function handleRedetectEngine() {
+  busyStep.value = 'redetect'
+  try {
+    const res = await redetectProjectEngine(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    const r = res.result
+    const label = r.display_name || getEngineDisplayName(r.detected_engine)
+    appendLog(`重新识别引擎结果：${label}${r.changed ? `（原 ${r.previous_engine}）` : '（未变化）'}`)
+    if (r.changed) toast.success(`已重新识别为「${label}」，现在可点击「提取文本」`)
+    else toast.info(`重新识别结果仍为「${label}」，如误判可直接在步骤 1 手动切换`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '重新识别引擎失败')
+  } finally {
+    busyStep.value = null
   }
 }
 
@@ -327,6 +363,8 @@ onBeforeUnmount(() => {
       :progress-pct="progressPct"
       :busy-step="busyStep"
       :running="activeTask?.status === 'running'"
+      @change-engine="handleChangeEngine"
+      @redetect-engine="handleRedetectEngine"
       @extract="handleExtract"
       @translate="handleTranslate"
       @toggle-mount="handleToggleMount"

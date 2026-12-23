@@ -9,6 +9,7 @@ import {
   Pencil,
   Play,
   PlugZap,
+  RefreshCw,
   Star,
   Unplug,
 } from 'lucide-vue-next'
@@ -19,14 +20,17 @@ import {
   type ProjectSummary,
 } from '@/api/client'
 import {
+  ENGINE_OPTIONS,
   describeMountResponse,
   formatInstallLabel,
+  getEngineDisplayName,
   getProjectDisplayTitle,
   getProjectSubtitle,
   isEngineMountSupported,
   launchProject,
   manageProjectInstallations,
   mountProject,
+  redetectProjectEngine,
   unmountProject,
   updateProjectMeta,
 } from '@/api/projects'
@@ -54,6 +58,8 @@ const launching = ref(false)
 const togglingMount = ref(false)
 const switchingInstall = ref(false)
 const updatingStatus = ref(false)
+const updatingEngine = ref(false)
+const redetectingEngine = ref(false)
 
 const installations = computed(() => props.project.installations || [])
 const activeInstallId = computed(
@@ -149,6 +155,39 @@ async function handleStatusChange(ev: Event) {
     updatingStatus.value = false
   }
 }
+
+async function handleEngineChange(ev: Event) {
+  const next = (ev.target as HTMLSelectElement).value
+  if (!next || next === props.project.engine) return
+  updatingEngine.value = true
+  try {
+    const res = await updateProjectMeta(props.project.id, { engine: next })
+    if (res.project) app.upsertProject(res.project)
+    toast.success(`引擎已手动切换为「${getEngineDisplayName(next)}」`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '修改引擎失败')
+  } finally {
+    updatingEngine.value = false
+  }
+}
+
+async function handleRedetectEngine() {
+  redetectingEngine.value = true
+  try {
+    const res = await redetectProjectEngine(props.project.id)
+    if (res.project) app.upsertProject(res.project)
+    const r = res.result
+    if (r.changed) {
+      toast.success(`已重新识别为「${r.display_name || getEngineDisplayName(r.detected_engine)}」`)
+    } else {
+      toast.info(`重新识别结果仍为「${r.display_name || getEngineDisplayName(r.detected_engine)}」，如误判可直接在左侧手动切换`)
+    }
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '重新识别引擎失败')
+  } finally {
+    redetectingEngine.value = false
+  }
+}
 </script>
 
 <template>
@@ -206,11 +245,32 @@ async function handleStatusChange(ev: Event) {
             </button>
           </div>
 
-          <!-- 元数据徽章条 -->
+          <!-- 元数据徽章条（含引擎手动修正与重新识别逃生口） -->
           <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="kt-elevated kt-border rounded-md border px-2 py-0.5 font-mono text-[11px]">
-              {{ project.engine || 'unknown' }}
-            </span>
+            <div class="kt-elevated kt-border inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5">
+              <select
+                :value="project.engine || 'generic'"
+                :disabled="updatingEngine || redetectingEngine"
+                aria-label="游戏引擎"
+                title="引擎识别有误时可直接手动切换"
+                class="bg-transparent font-mono text-[11px] outline-none"
+                @change="handleEngineChange"
+              >
+                <option v-for="opt in ENGINE_OPTIONS" :key="opt.key" :value="opt.key">
+                  {{ opt.label }}
+                </option>
+              </select>
+              <button
+                type="button"
+                :disabled="updatingEngine || redetectingEngine"
+                title="基于游戏目录重新识别引擎"
+                class="kt-text-muted inline-flex items-center gap-0.5 rounded px-1 py-0.2 text-[10.5px] hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] disabled:opacity-50"
+                @click="handleRedetectEngine"
+              >
+                <RefreshCw class="h-3 w-3" :class="{ 'animate-spin': redetectingEngine }" />
+                <span>重识</span>
+              </button>
+            </div>
             <span
               v-if="project.developer"
               class="kt-elevated kt-border kt-text-sec rounded-md border px-2 py-0.5 text-[11px]"

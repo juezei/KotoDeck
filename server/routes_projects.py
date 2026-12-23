@@ -331,8 +331,7 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
                     seen.add(ts)
                     clean.append(ts)
             upd["tags"] = clean
-        if "engine" in body and body["engine"] in BY_NAME:
-            upd["engine"] = body["engine"]
+        new_engine = body["engine"] if ("engine" in body and body["engine"] in BY_NAME) else ""
         if "favorite" in body:
             upd["favorite"] = bool(body["favorite"])
         if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh", "pack_only"):
@@ -346,6 +345,8 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
             upd["backup_on_exit"] = None if v_bk is None else bool(v_bk)
         if "play_status" in body and body["play_status"] in ("unplayed", "playing", "completed", "dropped"):
             upd["play_status"] = body["play_status"]
+        if new_engine:
+            proj.set_engine(new_engine)
         if upd:
             proj.save_meta(**upd)
             if any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "developer")):
@@ -354,6 +355,10 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
                 except Exception:
                     pass
         handler._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
+        return True
+
+    if action == "redetect-engine":
+        handler._send_json(200, {"result": proj.redetect_engine(), "project": proj.stats()})
         return True
 
     if action == "cover":

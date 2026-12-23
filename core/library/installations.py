@@ -210,3 +210,61 @@ class ProjectInstallations:
             })
         self.save_meta(**upd)
         return {"removed": install_id, "remaining": len(remaining)}
+
+    def set_engine(self, new_engine: str) -> dict:
+        """手动或重新识别更新引擎类型，并同步当前激活版本记录、指纹与内容签名。"""
+        from adapters import BY_NAME
+        from core.identity import compute_content_signature_from_dir
+
+        eng = str(new_engine or "").strip().lower()
+        if eng not in BY_NAME:
+            raise ValueError(f"不支持的引擎类型：{new_engine}")
+        old_eng = str(self.meta.get("engine") or "generic").strip().lower()
+        gdir = str(self.meta.get("game_dir") or "").strip()
+        insts = self.get_installations()
+        active_id = self.meta.get("active_installation_id") or (insts[0]["id"] if insts else "")
+        for item in insts:
+            if item.get("id") == active_id or (
+                gdir and os.path.normcase(os.path.abspath(item["game_dir"])) == os.path.normcase(os.path.abspath(gdir))
+            ):
+                item["engine"] = eng
+        upd = {"engine": eng, "installations": insts}
+        if gdir and os.path.isdir(gdir):
+            fp = compute_game_fingerprint(gdir, eng)
+            if fp:
+                upd["fingerprint"] = fp
+            csig = compute_content_signature_from_dir(gdir, eng)
+            if csig:
+                upd["content_sig"] = csig
+        self.save_meta(**upd)
+        return {"previous_engine": old_eng, "engine": eng, "changed": old_eng != eng}
+
+    def redetect_engine(self) -> dict:
+        """基于游戏目录重新识别引擎（支持套娃解包探测），并自动同步至项目与当前版本。"""
+        from adapters import detect_adapter, get_adapter
+        from core.library.import_hygiene import unwrap_single_game_dir
+
+        gdir = str(self.meta.get("game_dir") or "").strip()
+        if not gdir or not os.path.isdir(gdir):
+            raise ValueError(f"游戏目录不存在，无法重新识别：{gdir or '（空）'}")
+        old_eng = str(self.meta.get("engine") or "generic").strip().lower()
+        ad = detect_adapter(gdir)
+        effective_dir = gdir
+        if ad is None:
+            unwrapped = unwrap_single_game_dir(gdir)
+            if unwrapped != os.path.abspath(gdir):
+                ad2 = detect_adapter(unwrapped)
+                if ad2 is not None:
+                    ad = ad2
+                    effective_dir = unwrapped
+        if ad is None:
+            ad = get_adapter("generic")
+        res = self.set_engine(ad.name)
+        return {
+            "previous_engine": old_eng,
+            "detected_engine": ad.name,
+            "display_name": ad.display_name,
+            "changed": res["changed"],
+            "game_dir": effective_dir,
+        }
+

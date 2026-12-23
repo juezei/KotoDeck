@@ -13,17 +13,18 @@ DICT_FILE = "nexttrans_dict.json"
 
 
 def resolve_rm_dirs(game_dir):
-    """兼容 MV（www/）、MZ（根目录）及 Electron 封装（resources/app/{www,src,.}）。"""
+    """兼容 MV（www/）、MZ（根目录）、game/ 子目录及 Electron 封装（resources/app/{www,src,.}）。"""
     p = os.path.abspath(game_dir)
     for base in (
         os.path.join(p, "www"),
         p,
+        os.path.join(p, "game"),
         os.path.join(p, "resources", "app", "www"),
         os.path.join(p, "resources", "app", "src"),
         os.path.join(p, "resources", "app"),
     ):
         ddir, jdir = os.path.join(base, "data"), os.path.join(base, "js")
-        if os.path.isdir(ddir) and os.path.exists(os.path.join(ddir, "System.json")):
+        if os.path.isdir(ddir) and os.path.isfile(os.path.join(ddir, "System.json")):
             return base, ddir, jdir
     return p, os.path.join(p, "data"), os.path.join(p, "js")
 
@@ -195,10 +196,24 @@ class RPGMakerAdapter(EngineAdapter):
 
     def detect(self, game_dir: str) -> bool:
         _, ddir, jdir = resolve_rm_dirs(game_dir)
-        return os.path.exists(os.path.join(ddir, "System.json")) and os.path.isdir(jdir)
+        if not os.path.isfile(os.path.join(ddir, "System.json")):
+            return False
+        if os.path.isdir(jdir):
+            return True
+        return any(
+            os.path.isfile(os.path.join(ddir, fn))
+            for fn in ("MapInfos.json", "Actors.json", "CommonEvents.json")
+        )
 
     def extract(self, proj, game_dir: str) -> dict:
         _, ddir, jdir = resolve_rm_dirs(game_dir)
+        if not os.path.isdir(ddir) or not os.path.isfile(os.path.join(ddir, "System.json")):
+            return {
+                "characters": 0,
+                "scenes": 0,
+                "ui_items": 0,
+                "reason": "未在游戏目录找到 RPG Maker MV/MZ 的 data/System.json，请确认引擎选择是否正确或点击「重新识别」",
+            }
         scenes, ui_items = [], []
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, [])}
         glossary = []

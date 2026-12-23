@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 P1 问题 62：引擎误判逃生口（手动改引擎 + 重新识别）与 generic 通用文本扫描
+- **RPG Maker 散文件识别与 generic 通用扫描**：`adapters/rpgmaker/adapter.py` 支持 `game/` 与单层嵌套目录及无 `js/` 散文件 MZ 布局探测；新增 `adapters/generic/text_scanner.py` 并接入 `adapters/generic/adapter.py`，`generic` 模式开放 JSON/PO/CSV/INI/YAML/XML 与文本子目录通用扫描及 MTool 导出，0 句返回中文切换引擎/OCR 引导。
+- **引擎手动修正与重新识别闭环**：`core/library/installations.py` 新增 `set_engine()`（同步更新当前版本记录、指纹与内容签名）与 `redetect_engine()`；`server/routes_projects.py` 新增 `POST /api/projects/<id>/redetect-engine`；`DetailHeroBanner.vue`、`DetailOverviewTab.vue`、`PipelineStepsGrid.vue` 与 `TabPipeline.vue` 提供引擎下拉切换与一键「重新识别」。
+- **回归验证**：新增 `tests/test_adapter_generic_and_redetect.py` 与 `desktop/tests/unit/engineOverride.test.ts`；`.\scripts\check.ps1`、Vitest 与 `vue-tsc` + `vite build` 全绿。下一步：修复 P1 问题 61（刮削过滤父目录名与低置信待确认队列）。
+
 ### 2026-12-23 · 修复 P1 问题 59：启动探活防秒退、禁止假报「在玩」与一键打开日志
 - **启动探活与环境净化**：重写 `core/runtime/process_manager.py`（新增 `GameLaunchError`、`logs/launch_<id>.log` 输出捕获、清理 `ELECTRON_RUN_AS_NODE`/`NODE_OPTIONS`/`_MEIPASS*` 等 Sidecar 遗留变量、1.2s 启动探活与 Windows 子进程存活检测、5 秒内异步崩溃回滚 `play_status`）；`core/runtime/launch_service.py` 改为探活通过后才将 `unplayed` 推进为 `playing`，启动失败自动回滚本次自动挂载。
 - **Tyrano 挂载与错误出口加固**：`adapters/tyrano/adapter.py` 缺失 `index.html` 时明确报错且 `</body>` 大小写无关匹配；`import_hygiene.py` 排除 Electron 辅助进程；`server/routes_projects.py`（422 透出 `log_path`/`exit_code`）与 `server/routes_system.py`（`/api/diagnostics/open-logs`、`recent_failures`）补全日志定位接口。
