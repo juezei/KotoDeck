@@ -268,3 +268,63 @@ test('ScanModal 在后端拦截低置信不同名归并时进入待确认队列�
   w.unmount()
 })
 
+test('ScanModal 取消勾选 Bing 搜图兜底后，autoResolveMissingTitles 实际传递 bing_cover_fallback=false', async () => {
+  const app = useAppStore()
+  const refreshSpy = vi.spyOn(app, 'refreshProjects').mockResolvedValue()
+
+  mocks.scanGamesRoot.mockResolvedValue({
+    root_dir: 'D:\\Games',
+    count: 1,
+    games: [
+      {
+        game_dir: 'D:\\Games\\NoBingGame',
+        name: 'NoBingGame',
+        engine: 'renpy',
+        matched: false,
+        status: 'new',
+      },
+    ],
+  })
+  mocks.batchOpenProjects.mockResolvedValueOnce({
+    imported: 1,
+    merged: 0,
+    skipped: 0,
+    failed: 0,
+    errors: [],
+    touched_ids: ['no_bing_1'],
+    projects: [{ id: 'no_bing_1', name: 'NoBingGame', engine: 'renpy', game_dir: 'D:\\Games\\NoBingGame' }],
+  })
+
+  const w = mount(ScanModal)
+  await w.get('input[type="text"]').setValue('D:\\Games')
+  await w.findAll('button').find((b) => b.text().includes('开始扫描'))!.trigger('click')
+  await flushPromises()
+
+  const bingCheckbox = w
+    .findAll('label')
+    .find((l) => l.text().includes('Bing 搜图兜底'))!
+    .get('input[type="checkbox"]')
+  await bingCheckbox.setValue(false)
+  await w.findAll('button').find((b) => b.text().includes('入库选中'))!.trigger('click')
+  await flushPromises()
+
+  expect(refreshSpy).toHaveBeenCalledWith({
+    bingFallbackIds: [],
+    disableBingIds: ['no_bing_1'],
+    preserveOrder: true,
+  })
+  w.unmount()
+
+  refreshSpy.mockRestore()
+  mocks.translateLibraryTitles.mockResolvedValue({
+    result: { total: 1, updated: 0, skipped: 0, failed: 0, items: [] },
+    projects: app.projects,
+  })
+  await app.autoResolveMissingTitles({ disableBingIds: ['no_bing_1'] })
+  expect(mocks.translateLibraryTitles).toHaveBeenCalledWith({
+    project_ids: ['no_bing_1'],
+    force: false,
+    use_online_db: true,
+    bing_cover_fallback: false,
+  })
+})

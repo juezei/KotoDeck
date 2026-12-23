@@ -55,6 +55,31 @@ def is_real_chinese_title(text: str) -> bool:
     return bool(_HANZI_RE.search(s))
 
 
+def is_confirmed_local_chinese_title(text: str) -> bool:
+    """判断无外部来源背书的本地标题是否为确凿中文（排除纯汉字日文如「時姦勇者」「清掃員伝説」）。"""
+    s = str(text or "").strip()
+    if not is_real_chinese_title(s):
+        return False
+    clean = _TITLE_NOISE_TAG_RE.sub(" ", s).strip()
+    return (
+        bool(_ZH_DIR_RE.search(s))
+        or _has_simplified_only_hanzi(clean)
+        or _looks_like_chinese_text(clean, 1)
+    )
+
+
+def is_likely_japanese_title(text: str, *, rj_code: str = "") -> bool:
+    """判断标题是否属于日文/DLsite 作品（含 RJ 号、日文假名，或不含简体/中文特征词的纯汉字日文）。"""
+    if str(rj_code or "").strip():
+        return True
+    s = _TITLE_NOISE_TAG_RE.sub(" ", str(text or "")).strip()
+    if not s:
+        return False
+    if _KANA_RE.search(s):
+        return True
+    return bool(_HANZI_RE.search(s)) and not is_confirmed_local_chinese_title(s)
+
+
 def is_container_or_noise_dir_name(name: str) -> bool:
     """判断目录名/候选标题是否属于测试/归档/容器/工具目录名（绝不能当作游戏作品名）。"""
     raw = str(name or "").strip()

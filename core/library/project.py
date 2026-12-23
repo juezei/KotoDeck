@@ -163,6 +163,7 @@ class Project(ProjectInstallations, ProjectCache):
             "id": self.id,
             "name": m.get("name", self.id),
             "title_zh": m.get("title_zh", ""),
+            "search_title_zh": str(m.get("search_title_zh") or ""),
             "original_title": m.get("original_title", ""),
             "developer": m.get("developer", ""),
             "aliases": m.get("aliases") if isinstance(m.get("aliases"), list) else [],

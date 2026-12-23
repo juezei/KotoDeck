@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **277 项 Python 单测、55 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、254 文件体积检查、163 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **283 项 Python 单测、56 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、254 文件体积检查、163 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 入库封面/译名抓取全链路修复与隐藏式 Google 中文检索名（`search_title_zh`）
+- **隐藏式中文检索译名（不展示仅检索）**：`core/library/title_translator.py`（`fill_hidden_search_title_zh`）、`batch_scrape.py`、`project.py`、`collections.py`、`server/routes_library.py` 与前端 `client.ts`、`projectSearch.ts`、`CommandPaletteModal.vue` 新增 `search_title_zh` 字段——权威库无译名时默认用 Google 翻译后台补齐隐藏中文名供游戏库搜索框、`Ctrl+K` 命令面板与智能合集检索命中，绝不写入 `title_zh`/`aliases`/`game_catalog.db` 且界面不展示（同步更新 `docs/DATA_MODEL.md`）。
+- **入库封面与译名 P0/P1 修复**：修复 `ScanModal.vue` + `appAutoMetadata.ts` 取消勾选 Bing 兜底无效；`routes_project_media.py` 为画廊选图/换图标记 `cover_source="manual"` 防后续覆盖；`extra_scrapers.py` 重写 `scrape_itchio` 嵌套 `div` 切片解析并保留浏览器 UA；`dlsite_cover_upgrader.py` + `routes_library.py` 改为去重后台队列 `enqueue_dlsite_bg_upgrade` 解决分片丢批；`chinese_detector.py`/`title_translator.py`/`metadata_scraper.py` 区分纯汉字日文并接入 DLsite 优先轨；`cover_extractor.py` 补齐 RGSS `Graphics/Titles1` 扫描与旧封面清理，`analytics.py` 补齐 `cover_is_icon` 筛选与质检下载。
+- **全量回归验收**：新增 `tests/test_scrape_cover_and_search_title.py`（6 项）并扩展 `p2UxSemantics.test.ts` 与 `scanModal.test.ts`；Ruff、254 文件体积、163 文件架构、JS 语法、Python 283 项单测、Vitest 56 项、Playwright E2E 2 项、`vue-tsc` + `vite build` 与 `cargo check --locked` 全绿。
 
 ### 2026-12-23 · 更新器 SHA256 校验闭环（问题 17）与版本基线升级至 `v0.20.4`
 - **自动更新 SHA256 全链路闭环**：`core/runtime/updater.py` 新增 `_parse_digest_sha256()`、`_parse_checksum_file()` 与 `_resolve_release_sha256()`，`check_update()` 按 **GitHub 资产 `digest` 字段 → Release 正文 → 伴随 `<installer>.sha256` / `SHA256SUMS.txt` 文件**（自动透传代理前缀、异常优雅降级）解析安装包 SHA256，与 `.github/workflows/release.yml` 产出的 `.sha256` 校验文件及 `UpdateCard.vue` 的 `applyUpdate` 校验无缝衔接。

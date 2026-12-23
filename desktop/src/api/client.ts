@@ -36,6 +36,7 @@ export interface ProjectSummary {
   id: string
   name: string
   title_zh?: string
+  search_title_zh?: string
   original_title?: string
   developer?: string
   aliases?: string[]

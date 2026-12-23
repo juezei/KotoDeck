@@ -68,7 +68,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         cover_url = str(body.get("cover_url") or "").strip()
         if bool(body.get("apply_cover", True)) and cover_url:
             try:
-                cover_downloaded = download_cover_to_project(proj, cover_url)
+                cover_downloaded = download_cover_to_project(proj, cover_url, cover_source="manual")
             except Exception as e:
                 cover_error = str(e)
 
@@ -162,7 +162,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             handler._send_json(200, {"result": {"deleted": True}, "project": proj.stats()})
             return True
         if body.get("cover_url"):
-            fname = download_cover_to_project(proj, str(body.get("cover_url")).strip())
+            fname = download_cover_to_project(proj, str(body.get("cover_url")).strip(), cover_source="manual")
             handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         if body.get("data_b64"):

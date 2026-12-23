@@ -107,6 +107,7 @@ export interface TranslateTitlesResult {
   total: number
   updated: number
   covers_updated?: number
+  search_titles_updated?: number
   needs_confirm?: number
   needs_confirm_items?: Array<{
     project_id: string
@@ -198,6 +199,7 @@ export function translateLibraryTitles(payload: {
   use_online_db?: boolean
   allow_machine_translate?: boolean
   bing_cover_fallback?: boolean
+  fill_search_title_zh?: boolean
 } = {}) {
   return apiRequest<{ result: TranslateTitlesResult; projects: ProjectSummary[] }>(
     '/api/library/translate-titles',

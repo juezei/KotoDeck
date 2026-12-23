@@ -39,7 +39,7 @@ const commands = computed<CmdItem[]>(() => {
       id: `proj:${p.id}`,
       label: `打开作品：${getProjectDisplayTitle(p)}`,
       meta: [p.rj_code, p.engine].filter(Boolean).join(' · ') || p.name,
-      searchText: `${getProjectDisplayTitle(p)} ${p.title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.engine || ''} ${p.id || ''}`,
+      searchText: `${getProjectDisplayTitle(p)} ${p.title_zh || ''} ${p.search_title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.engine || ''} ${p.id || ''}`,
       icon: Gamepad2,
       run: () => app.openWorkbench(p.id, 'overview'),
     }

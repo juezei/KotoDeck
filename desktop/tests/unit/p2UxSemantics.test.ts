@@ -46,7 +46,7 @@ test('已提取但未翻译的游戏在卡片与详情头统一展示「已提�
   hero.unmount()
 })
 
-test('matchesProjectSearch 支持忽略空格/符号差异、全角归一化与多词 AND 容错搜索', () => {
+test('matchesProjectSearch 支持忽略空格/符号差异、全角归一化、隐藏中文检索名 search_title_zh 与多词 AND 容错搜索', () => {
   const proj: ProjectSummary = {
     id: 'sky_1',
     name: 'The Sky Above (PT-BR)',
@@ -62,6 +62,33 @@ test('matchesProjectSearch 支持忽略空格/符号差异、全角归一化与�
   expect(matchesProjectSearch(proj, 'Ｓｋｙ－Ａｂｏｖｅ')).toBe(true)
   expect(matchesProjectSearch(proj, 'rj01234567')).toBe(true)
   expect(matchesProjectSearch(proj, '不存在的游戏')).toBe(false)
+
+  // 无权威译名但有隐藏 Google 翻译检索名：卡片不展示，但搜索框能命中
+  const hiddenProj: ProjectSummary = {
+    id: 'hidden_1',
+    name: 'Shadow Chronicle',
+    original_title: 'Shadow Chronicle',
+    title_zh: '',
+    search_title_zh: '暗影编年史',
+    engine: 'renpy',
+    game_dir: 'D:\\Games\\Shadow Chronicle',
+  }
+  expect(matchesProjectSearch(hiddenProj, '暗影编年史')).toBe(true)
+  expect(matchesProjectSearch(hiddenProj, '编年史 renpy')).toBe(true)
+  const hiddenCard = mount(LibraryGameCard, {
+    props: {
+      project: hiddenProj,
+      portraitMode: false,
+      canLoadCovers: false,
+      coverRev: 0,
+      selected: false,
+      batchMode: false,
+      launching: false,
+    },
+  })
+  expect(hiddenCard.text()).toContain('Shadow Chronicle')
+  expect(hiddenCard.text()).not.toContain('暗影编年史')
+  hiddenCard.unmount()
 })
 
 test('ProjectSavesCard 在尚未生成存档或目录无文件时禁用「立即备份存档」按钮', async () => {

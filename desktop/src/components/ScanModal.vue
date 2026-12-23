@@ -98,8 +98,15 @@ function mergeTouchedIds(ids?: string[], projects?: Array<{ id: string }>) {
 async function finalizeAndClose(msg: string) {
   toast.success(msg)
   app.setBatchImporting(false)
-  const bingFallbackIds = bingCoverFallback.value ? [...accumulatedTouchedIds.value] : []
-  await app.refreshProjects({ bingFallbackIds, preserveOrder: true })
+  if (bingCoverFallback.value) {
+    await app.refreshProjects({ bingFallbackIds: [...accumulatedTouchedIds.value], preserveOrder: true })
+  } else {
+    await app.refreshProjects({
+      bingFallbackIds: [],
+      disableBingIds: [...accumulatedTouchedIds.value],
+      preserveOrder: true,
+    })
+  }
   emit('close')
 }
 

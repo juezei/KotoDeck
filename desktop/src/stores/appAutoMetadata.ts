@@ -90,14 +90,31 @@ export function createAutoTitleResolver(deps: {
   let bgUpgradeTimer: ReturnType<typeof setTimeout> | null = null
   const autoTranslatedIds = new Set<string>()
   const pendingBingFallbackIds = new Set<string>()
+  const disabledBingIds = new Set<string>()
 
-  function rememberBingIds(ids?: string[]) {
-    if (!Array.isArray(ids)) return
-    for (const id of ids) if (id) pendingBingFallbackIds.add(id)
+  function rememberBingIds(ids?: string[], disableIds?: string[]) {
+    if (Array.isArray(ids)) {
+      for (const id of ids) {
+        if (!id) continue
+        pendingBingFallbackIds.add(id)
+        disabledBingIds.delete(id)
+      }
+    }
+    if (Array.isArray(disableIds)) {
+      for (const id of disableIds) {
+        if (!id) continue
+        disabledBingIds.add(id)
+        pendingBingFallbackIds.delete(id)
+      }
+    }
   }
 
-  async function autoResolveMissingTitles(opts?: { bingFallbackIds?: string[]; forceRetryTitles?: boolean }) {
-    rememberBingIds(opts?.bingFallbackIds)
+  async function autoResolveMissingTitles(opts?: {
+    bingFallbackIds?: string[]
+    disableBingIds?: string[]
+    forceRetryTitles?: boolean
+  }) {
+    rememberBingIds(opts?.bingFallbackIds, opts?.disableBingIds)
     if (opts?.forceRetryTitles) {
       for (const p of deps.projects.value) {
         if (!hasRealChineseTitle(p.title_zh)) autoTranslatedIds.delete(p.id)
@@ -127,8 +144,10 @@ export function createAutoTitleResolver(deps: {
     for (const id of missingIds) autoTranslatedIds.add(id)
     try {
       const CHUNK = 4
-      const retryQueue: string[] = []
+      const retryWithBing: string[] = []
+      const retryNoBing: string[] = []
       const runGroup = async (ids: string[], useBing: boolean, collectRetry: boolean) => {
+        const retryBucket = useBing ? retryWithBing : retryNoBing
         for (let i = 0; i < ids.length; i += CHUNK) {
           const batch = ids.slice(i, i + CHUNK)
           try {
@@ -151,21 +170,29 @@ export function createAutoTitleResolver(deps: {
             }
             const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])
             for (const id of batch) {
-              if (retrySet.has(id) && !retryQueue.includes(id)) retryQueue.push(id)
-              else if (!retrySet.has(id)) pendingBingFallbackIds.delete(id)
+              if (retrySet.has(id) && !retryBucket.includes(id)) retryBucket.push(id)
+              else if (!retrySet.has(id)) {
+                pendingBingFallbackIds.delete(id)
+                disabledBingIds.delete(id)
+              }
             }
           } catch {
             for (const id of batch) {
               autoTranslatedIds.delete(id)
               pendingBingFallbackIds.delete(id)
+              disabledBingIds.delete(id)
             }
           }
         }
       }
-      if (missingIds.length > 0) await runGroup(missingIds, true, true)
-      if (retryQueue.length > 0) {
+      const withBingIds = missingIds.filter((id) => !disabledBingIds.has(id))
+      const noBingIds = missingIds.filter((id) => disabledBingIds.has(id))
+      if (withBingIds.length > 0) await runGroup(withBingIds, true, true)
+      if (noBingIds.length > 0) await runGroup(noBingIds, false, true)
+      if (retryWithBing.length > 0 || retryNoBing.length > 0) {
         await new Promise((resolve) => setTimeout(resolve, 1500))
-        await runGroup(retryQueue, true, false)
+        if (retryWithBing.length > 0) await runGroup(retryWithBing, true, false)
+        if (retryNoBing.length > 0) await runGroup(retryNoBing, false, false)
       }
     } finally {
       autoTranslating = false

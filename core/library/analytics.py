@@ -204,7 +204,7 @@ def batch_scrape_projects(
         m = p.meta
         cur_zh = str(m.get("title_zh") or "").strip()
         need_zh = not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, str(m.get("game_dir") or ""))
-        need_cov = apply_cover and not bool(p.cover_path())
+        need_cov = apply_cover and (not bool(p.cover_path()) or bool(m.get("cover_is_icon", False)))
         if not only_missing or need_zh or need_cov:
             targets.append(p)
 
@@ -265,8 +265,19 @@ def batch_scrape_projects(
 
                 added_cover = ""
                 if cov_url:
+                    cov_src = str(best.get("source") or "").strip().lower()
                     try:
-                        added_cover = str(download_cover_to_project(proj, cov_url, timeout=timeout) or "")
+                        added_cover = str(
+                            download_cover_to_project(
+                                proj, cov_url, timeout=timeout, reject_low_quality=True, cover_source=cov_src
+                            )
+                            or ""
+                        )
+                    except TypeError:
+                        try:
+                            added_cover = str(download_cover_to_project(proj, cov_url, timeout=timeout) or "")
+                        except Exception:
+                            added_cover = ""
                     except Exception:
                         added_cover = ""
 

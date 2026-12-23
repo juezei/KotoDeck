@@ -215,8 +215,12 @@ export const useAppStore = defineStore('app', () => {
     refreshProjects: (opts) => refreshProjects(opts),
   })
 
-  async function refreshProjects(opts?: { bingFallbackIds?: string[]; preserveOrder?: boolean }) {
-    rememberBingIds(opts?.bingFallbackIds)
+  async function refreshProjects(opts?: {
+    bingFallbackIds?: string[]
+    disableBingIds?: string[]
+    preserveOrder?: boolean
+  }) {
+    rememberBingIds(opts?.bingFallbackIds, opts?.disableBingIds)
     loadingProjects.value = true
     try {
       const res = await fetchProjects()

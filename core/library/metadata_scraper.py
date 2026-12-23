@@ -13,7 +13,7 @@ import urllib.request
 
 from core.common import APP_VERSION
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
-from core.library.game_inspector import is_real_chinese_title
+from core.library.game_inspector import is_likely_japanese_title, is_real_chinese_title
 from core.library.http_client import detect_image_ext as _detect_image_ext, run_source_tasks, source_circuit, urlopen_read_with_retry
 
 _REPO_URL = urllib.parse.urlunsplit(("https", "github.com", "/juezei/KotoDeck", "", ""))
@@ -396,10 +396,10 @@ def search_metadata(
         if not (best and best.get("cover_url") and has_zh):
             run_source_tasks({k: v for k, v in tasks.items() if k not in t1}, results, errors)
         elif "dlsite" in tasks and "dlsite" not in t1:
-            # 日文标题即使 Steam/Bangumi 已命中，也不短路 DLsite，确保有机会换用 DLsite 高清封面
+            # 日文标题（含纯汉字日文）即使 Steam/Bangumi 已命中，也不短路 DLsite，确保有机会换用 DLsite 高清封面
             tm = target_meta or {}
-            jp_txt = f"{q} {tm.get('original_title') or ''} {tm.get('name') or ''}"
-            if re.search(r"[\u3040-\u30ff]", jp_txt):
+            jp_txt = f"{q} {tm.get('original_title') or ''} {tm.get('name') or ''}".strip()
+            if is_likely_japanese_title(jp_txt, rj_code=rj):
                 run_source_tasks({"dlsite": tasks["dlsite"]}, results, errors)
     elif tasks:
         run_source_tasks(tasks, results, errors)

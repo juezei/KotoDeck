@@ -11,12 +11,12 @@ USER_AGENT = f"KotoDeck/{APP_VERSION} (https://github.com/juezei/KotoDeck)"
 
 _BRACKET_PREFIX_RE = re.compile(r"^[\[(（【][^\]\)）】]{1,24}[\])）】]\s*")
 _SUBTITLE_SPLIT_RE = re.compile(r"\s*[～〜~：:－—\-]\s*")
-_ITCH_CARD_RE = re.compile(
-    r'<div[^>]+class="[^"]*game_cell[^"]*"[^>]*data-game_id="(\d+)"[^>]*>(.*?)</div>\s*</div>',
-    re.S | re.I,
+_ITCH_CARD_START_RE = re.compile(
+    r'<div[^>]+(?:data-game_id="(\d+)"[^>]*class="[^"]*game_cell[^"]*"|class="[^"]*game_cell[^"]*"[^>]*data-game_id="(\d+)")[^>]*>',
+    re.I,
 )
-_ITCH_TITLE_RE = re.compile(r'class="title game_link"[^>]*>([^<]+)<', re.I)
-_ITCH_AUTHOR_RE = re.compile(r'class="game_author"[^>]*>.*?<a[^>]*>([^<]+)<', re.S | re.I)
+_ITCH_TITLE_RE = re.compile(r'<a[^>]+class="[^"]*\bgame_link\b[^"]*"[^>]*>([^<]+)<', re.I)
+_ITCH_AUTHOR_RE = re.compile(r'class="[^"]*\bgame_author\b[^"]*"[^>]*>.*?<a[^>]*>([^<]+)<', re.S | re.I)
 _ITCH_IMG_RE = re.compile(r'(?:data-lazy_src|src)="(https://img\.itch\.zone/[^"]+)"', re.I)
 
 # 玩家社区广泛公认、且与字面机翻差异较大的高频中文译名映射（norm_key -> 公认中文译名）
@@ -168,40 +168,47 @@ def scrape_itchio(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict
     if not q or re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", q):
         # itch.io 主要面向英文独立游戏/欧美 Ren'Py & Unity，纯日文/中文查询直接跳过节省耗时
         return []
-    url = _build_https_url("itch.io", "/search", f"q={urllib.parse.quote(q)}")
-    body = _http_get_text_retry(url, timeout=timeout, headers={"User-Agent": USER_AGENT})
-
+    variants = build_scrape_query_variants(q)[:2]
+    max_lim = max(1, min(10, int(limit)))
     out: list[dict] = []
     seen_ids: set[str] = set()
-    for m in _ITCH_CARD_RE.finditer(body):
-        gid, chunk = m.group(1), m.group(2)
-        if gid in seen_ids:
-            continue
-        tm = _ITCH_TITLE_RE.search(chunk)
-        if not tm:
-            continue
-        title = html.unescape(tm.group(1)).strip()
-        if not title:
-            continue
-        am = _ITCH_AUTHOR_RE.search(chunk)
-        dev = html.unescape(am.group(1)).strip() if am else ""
-        im = _ITCH_IMG_RE.search(chunk)
-        cover = html.unescape(im.group(1)).strip() if im else ""
-        seen_ids.add(gid)
-        out.append(
-            {
-                "source": "itchio",
-                "external_id": gid,
-                "rj_code": "",
-                "title_zh": lookup_known_chinese_title(title),
-                "original_title": title,
-                "canonical_title": title,
-                "developer": dev,
-                "aliases": [title],
-                "cover_url": cover,
-            }
-        )
-        if len(out) >= max(1, min(10, int(limit))):
+    for cand_q in variants:
+        url = _build_https_url("itch.io", "/search", f"q={urllib.parse.quote(cand_q)}")
+        body = _http_get_text_retry(url, timeout=timeout, max_bytes=512 * 1024)
+        starts = list(_ITCH_CARD_START_RE.finditer(body))
+        for idx, m in enumerate(starts):
+            gid = m.group(1) or m.group(2)
+            if not gid or gid in seen_ids:
+                continue
+            end_pos = starts[idx + 1].start() if idx + 1 < len(starts) else min(len(body), m.end() + 8192)
+            chunk = body[m.end() : end_pos]
+            tm = _ITCH_TITLE_RE.search(chunk)
+            if not tm:
+                continue
+            title = html.unescape(tm.group(1)).strip()
+            if not title:
+                continue
+            am = _ITCH_AUTHOR_RE.search(chunk)
+            dev = html.unescape(am.group(1)).strip() if am else ""
+            im = _ITCH_IMG_RE.search(chunk)
+            cover = html.unescape(im.group(1)).strip() if im else ""
+            seen_ids.add(gid)
+            out.append(
+                {
+                    "source": "itchio",
+                    "external_id": gid,
+                    "rj_code": "",
+                    "title_zh": lookup_known_chinese_title(title),
+                    "original_title": title,
+                    "canonical_title": title,
+                    "developer": dev,
+                    "aliases": [title],
+                    "cover_url": cover,
+                }
+            )
+            if len(out) >= max_lim:
+                return out
+        if out:
             break
     return out
 

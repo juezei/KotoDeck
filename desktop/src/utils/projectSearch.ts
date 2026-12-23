@@ -22,7 +22,7 @@ export function matchesProjectSearch(p: ProjectSummary, rawQuery: string): boole
   if (!qNorm) return true
 
   const aliasStr = Array.isArray(p.aliases) ? p.aliases.join(' ') : ''
-  const rawHay = `${p.title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.engine || ''} ${p.developer || ''} ${p.id || ''} ${p.game_dir || ''} ${p.note || ''}`
+  const rawHay = `${p.title_zh || ''} ${p.search_title_zh || ''} ${p.name || ''} ${p.original_title || ''} ${aliasStr} ${p.rj_code || ''} ${p.engine || ''} ${p.developer || ''} ${p.id || ''} ${p.game_dir || ''} ${p.note || ''}`
   const hayNorm = normalizeText(rawHay)
   if (hayNorm.includes(qNorm)) return true
 

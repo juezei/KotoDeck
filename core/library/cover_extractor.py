@@ -146,6 +146,14 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
                         stem = os.path.splitext(fn)[0].strip().lower()
                         prio = 0 if (sub == "titles1" and sys_title1 and stem == sys_title1) else (1 if sub == "titles1" else 2)
                         add(os.path.join(tdir, fn), prio)
+        for rgss_dir in (
+            os.path.join(gdir, "Graphics", "Titles1"),
+            os.path.join(gdir, "Graphics", "Titles"),
+        ):
+            if os.path.isdir(rgss_dir):
+                for fn in sorted(os.listdir(rgss_dir)):
+                    if not _is_rpgm_stock_title(fn):
+                        add(os.path.join(rgss_dir, fn), 1)
         if include_icons:
             for rel in (
                 os.path.join("www", "icon", "icon.png"),
@@ -320,6 +328,13 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
             return ""
     eng = (proj.meta.get("engine") or "").lower()
 
+    def _remove_stale_cover(new_fname: str):
+        if existing and os.path.isfile(existing) and os.path.basename(existing) != new_fname:
+            try:
+                os.remove(existing)
+            except OSError:
+                pass
+
     # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 或纯色占位图抢占封面）
     found_real = find_plain_cover_image(gdir, eng, include_icons=False)
     if found_real:
@@ -329,6 +344,7 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
             with open(found_real, "rb") as rf:
                 raw, ext = normalize_cover_bytes(rf.read(), ext)
             fname = f"cover{ext}"
+            _remove_stale_cover(fname)
             with open(os.path.join(proj.dir, fname), "wb") as wf:
                 wf.write(raw)
             is_ic = bool(q["is_icon"] or is_rpgmaker_default_icon(found_real))
@@ -351,6 +367,7 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         if q["usable"]:
             raw, ext = normalize_cover_bytes(raw, ext)
             fname = f"cover{ext}"
+            _remove_stale_cover(fname)
             with open(os.path.join(proj.dir, fname), "wb") as f:
                 f.write(raw)
             is_ic = bool(q["is_icon"])
@@ -364,12 +381,14 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
     found_icon = find_plain_cover_image(gdir, eng, include_icons=True)
     if found_icon:
         q = inspect_cover_quality(found_icon)
-        ext = os.path.splitext(found_icon)[1].lower() or ".png"
-        fname = f"cover{ext}"
-        shutil.copy2(found_icon, os.path.join(proj.dir, fname))
-        is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon))
-        proj.save_meta(cover=fname, cover_is_icon=is_icon, cover_source="icon" if is_icon else "local")
-        return fname
+        if q["usable"]:
+            ext = os.path.splitext(found_icon)[1].lower() or ".png"
+            fname = f"cover{ext}"
+            _remove_stale_cover(fname)
+            shutil.copy2(found_icon, os.path.join(proj.dir, fname))
+            is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon))
+            proj.save_meta(cover=fname, cover_is_icon=is_icon, cover_source="icon" if is_icon else "local")
+            return fname
 
     # 4. 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标
     from core.library.pe_icon_extractor import extract_exe_icon_png

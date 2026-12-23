@@ -1,11 +1,18 @@
 """三轨权威封面源优先级、标题源选举与日文作品 DLsite 高清封面二次升级通道。"""
+import os
 import re
+import threading
 import time
 
 from core.library.batch_scrape import _clean_scrape_query
 from core.library.catalog import get_default_catalog
-from core.library.game_inspector import is_real_chinese_title
+from core.library.game_inspector import is_likely_japanese_title, is_real_chinese_title
 from core.library.scrape_matcher import evaluate_scrape_candidates
+
+_DLSITE_QUEUE_LOCK = threading.Lock()
+_DLSITE_PENDING_QUEUE: list[tuple[object, bool, float]] = []
+_DLSITE_PENDING_KEYS: dict[tuple[str, str], int] = {}
+_DLSITE_WORKER_RUNNING = False
 
 _COVER_SOURCE_PRIORITY_JP = {
     "dlsite": 1, "steam": 2, "bangumi": 3, "vndb": 4, "ymgal": 5, "booth": 6, "itchio": 7,
@@ -25,7 +32,7 @@ def select_cover_priority(meta: dict) -> dict[str, int]:
     """按语种/作品特征选择三轨权威封面源优先级（与中文标题源解耦）。"""
     rj = str(meta.get("rj_code") or "").strip()
     orig_txt = f"{meta.get('original_title') or ''} {meta.get('name') or ''}".strip()
-    if rj or re.search(r"[\u3040-\u30ff]", orig_txt):
+    if is_likely_japanese_title(orig_txt, rj_code=rj):
         return _COVER_SOURCE_PRIORITY_JP
     has_cjk = bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", orig_txt))
     has_latin = bool(re.search(r"[A-Za-z]", orig_txt))
@@ -123,8 +130,8 @@ def upgrade_jp_covers_from_dlsite(
         raw_title, rj = _clean_scrape_query(m)
         if not raw_title:
             raw_title = str(m.get("original_title") or m.get("name") or "").strip()
-        jp_txt = f"{raw_title} {m.get('original_title') or ''} {m.get('name') or ''}"
-        if not (bool(rj) or bool(re.search(r"[\u3040-\u30ff]", jp_txt))):
+        jp_txt = f"{raw_title} {m.get('original_title') or ''} {m.get('name') or ''}".strip()
+        if not is_likely_japanese_title(jp_txt, rj_code=rj):
             continue
         checked += 1
         try:
@@ -168,3 +175,73 @@ def upgrade_jp_covers_from_dlsite(
         "skipped_cooldown": skipped_cooldown,
         "upgraded_ids": upgraded_ids,
     }
+
+
+_DLSITE_IDLE_EVENT = threading.Event()
+_DLSITE_IDLE_EVENT.set()
+
+
+def _is_dlsite_upgrade_candidate(proj) -> bool:
+    m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
+    cur_src = str(m.get("cover_source") or "").strip().lower()
+    if cur_src in ("manual", "dlsite"):
+        return False
+    raw_title, rj = _clean_scrape_query(m)
+    if not raw_title:
+        raw_title = str(m.get("original_title") or m.get("name") or "").strip()
+    jp_txt = f"{raw_title} {m.get('original_title') or ''} {m.get('name') or ''}".strip()
+    return is_likely_japanese_title(jp_txt, rj_code=rj)
+
+
+def _dlsite_bg_worker() -> None:
+    global _DLSITE_WORKER_RUNNING
+    try:
+        while True:
+            with _DLSITE_QUEUE_LOCK:
+                if not _DLSITE_PENDING_QUEUE:
+                    _DLSITE_WORKER_RUNNING = False
+                    _DLSITE_IDLE_EVENT.set()
+                    return
+                batch = list(_DLSITE_PENDING_QUEUE)
+                _DLSITE_PENDING_QUEUE.clear()
+                _DLSITE_PENDING_KEYS.clear()
+            for proj, item_force, item_to in batch:
+                try:
+                    upgrade_jp_covers_from_dlsite([proj], timeout=item_to, force=item_force)
+                except Exception:
+                    continue
+    except Exception:
+        with _DLSITE_QUEUE_LOCK:
+            _DLSITE_WORKER_RUNNING = False
+            _DLSITE_IDLE_EVENT.set()
+
+
+def enqueue_dlsite_bg_upgrade(
+    projects: list,
+    *,
+    timeout: float = 10.0,
+    force: bool = False,
+) -> bool:
+    """将日文/RJ 作品加入单一去重后台队列执行 DLsite 高清封面升级（分片请求不再丢弃）。"""
+    global _DLSITE_WORKER_RUNNING
+    cands = [p for p in (projects or []) if _is_dlsite_upgrade_candidate(p)]
+    if not cands:
+        return False
+    start_worker = False
+    with _DLSITE_QUEUE_LOCK:
+        for proj in cands:
+            key = (str(getattr(proj, "id", "")), os.path.normcase(os.path.abspath(str(getattr(proj, "dir", "")))))
+            idx = _DLSITE_PENDING_KEYS.get(key)
+            if idx is not None and idx < len(_DLSITE_PENDING_QUEUE):
+                old_p, old_f, old_to = _DLSITE_PENDING_QUEUE[idx]
+                _DLSITE_PENDING_QUEUE[idx] = (old_p, bool(old_f or force), max(old_to, float(timeout)))
+            else:
+                _DLSITE_PENDING_KEYS[key] = len(_DLSITE_PENDING_QUEUE)
+                _DLSITE_PENDING_QUEUE.append((proj, bool(force), float(timeout)))
+        if not _DLSITE_WORKER_RUNNING and _DLSITE_PENDING_QUEUE:
+            _DLSITE_WORKER_RUNNING = True
+            _DLSITE_IDLE_EVENT.clear()
+            start_worker = True
+    if start_worker:
+        threading.Thread(target=_dlsite_bg_worker, name="kotodeck-dlsite-upgrade", daemon=True).start()
+    return True

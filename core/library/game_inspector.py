@@ -11,7 +11,9 @@ import struct
 from core.library.chinese_detector import (
     detect_bundled_chinese as detect_bundled_chinese,
     extract_local_chinese_title as extract_local_chinese_title,
+    is_confirmed_local_chinese_title as is_confirmed_local_chinese_title,
     is_container_or_noise_dir_name as is_container_or_noise_dir_name,
+    is_likely_japanese_title as is_likely_japanese_title,
     is_polluted_dir_title as is_polluted_dir_title,
     is_real_chinese_title as is_real_chinese_title,
 )

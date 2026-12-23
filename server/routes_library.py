@@ -1,6 +1,5 @@
 """专项 E / C1 路由模块：游戏库游玩统计看板与批量元数据刮削（预览/确认/撤销）。"""
 import os
-import threading
 import urllib.parse
 
 from core.library.analytics import batch_scrape_projects, compute_library_analytics
@@ -19,8 +18,6 @@ from core.library.collections import (
 )
 from core.project import Project, list_project_objects, list_projects
 from server.tasks import TaskConflictError, start_bg_task
-
-_DLSITE_BG_LOCK = threading.Lock()
 
 
 def handle_library_get(handler, path: str, qs: str) -> bool:
@@ -229,14 +226,15 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         return True
 
     if path == "/api/library/translate-titles":
-        import threading
-        from core.library.title_translator import resolve_chinese_titles, upgrade_jp_covers_from_dlsite
+        from core.library.dlsite_cover_upgrader import enqueue_dlsite_bg_upgrade
+        from core.library.title_translator import resolve_chinese_titles
         raw_ids = body.get("project_ids") if isinstance(body.get("project_ids"), list) else None
         id_filter = {str(x).strip() for x in raw_ids if str(x).strip()} if raw_ids else None
         force = bool(body.get("force", False))
         use_online_db = bool(body.get("use_online_db", True))
         bing_cover_fallback = bool(body.get("bing_cover_fallback", True))
         dlsite_bg_upgrade = bool(body.get("dlsite_bg_upgrade", True))
+        fill_search_title_zh = bool(body.get("fill_search_title_zh", True))
         projs = list_project_objects()
         if id_filter is not None:
             projs = [p for p in projs if p.id in id_filter]
@@ -253,23 +251,11 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             use_online_db=use_online_db,
             allow_machine_translate=allow_mt,
             bing_cover_fallback=bing_cover_fallback,
+            fill_search_title_zh=fill_search_title_zh,
         )
         bg_scheduled = False
         if use_online_db and dlsite_bg_upgrade and projs:
-            lock = getattr(handler, "_dlsite_bg_lock", None)
-            if lock is None:
-                lock = _DLSITE_BG_LOCK
-            if lock.acquire(blocking=False):
-                bg_scheduled = True
-                target_projs = list(projs)
-                def _bg_dlsite_upgrade():
-                    try:
-                        upgrade_jp_covers_from_dlsite(target_projs, timeout=10.0, force=force)
-                    except Exception:
-                        pass
-                    finally:
-                        lock.release()
-                threading.Thread(target=_bg_dlsite_upgrade, name="kotodeck-dlsite-upgrade", daemon=True).start()
+            bg_scheduled = enqueue_dlsite_bg_upgrade(projs, timeout=10.0, force=force)
         res["dlsite_bg_upgrade_scheduled"] = bg_scheduled
         handler._send_json(200, {"result": res, "projects": list_projects()})
         return True

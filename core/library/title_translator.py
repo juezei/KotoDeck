@@ -11,9 +11,11 @@ from core.library.batch_scrape import _clean_scrape_query
 from core.library.catalog import get_default_catalog
 from core.library.game_inspector import (
     extract_local_chinese_title,
+    is_confirmed_local_chinese_title,
     is_polluted_dir_title,
     is_real_chinese_title,
 )
+from core.library.http_client import source_circuit
 from core.library.metadata_scraper import search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.translation.llm import call_llm
@@ -216,6 +218,31 @@ def _upgrade_cover_from_online(
         return False, True
 
 
+def fill_hidden_search_title_zh(proj, raw_title: str, *, timeout: float = 4.0) -> str:
+    """为无权威中文译名的作品生成隐藏式 Google 翻译检索名（写入 search_title_zh，绝不展示、不入词库）。"""
+    from core.library.extra_scrapers import decircle_censored_jp
+
+    m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
+    gdir = str(m.get("game_dir") or "").strip()
+    if is_real_chinese_title(m.get("title_zh") or ""):
+        return ""
+    cur_hidden = str(m.get("search_title_zh") or "").strip()
+    if is_real_chinese_title(cur_hidden) and not is_polluted_dir_title(cur_hidden, gdir):
+        return ""
+    q = str(raw_title or m.get("original_title") or m.get("name") or "").strip()
+    if not q or source_circuit.is_open("google_translate"):
+        return ""
+    try:
+        gt = _clean_translated_title(google_translate(decircle_censored_jp(q), target="zh-CN", timeout=timeout))
+        source_circuit.record_success("google_translate")
+        if is_real_chinese_title(gt) and not is_polluted_dir_title(gt, gdir):
+            proj.save_meta(search_title_zh=gt)
+            return gt
+    except Exception:
+        source_circuit.record_failure("google_translate")
+    return ""
+
+
 def resolve_chinese_titles(
     projects: list,
     settings_cfg: dict | None = None,
@@ -224,6 +251,7 @@ def resolve_chinese_titles(
     use_online_db: bool = True,
     allow_machine_translate: bool = False,
     bing_cover_fallback: bool = False,
+    fill_search_title_zh: bool = False,
     timeout: float = 8.0,
 ) -> dict:
     """为一组项目并发补全权威中文显示标题与封面（优先级：权威库 > 权威CDN型Bing > 正常本地图 > 高置信度Bing）。"""
@@ -269,7 +297,7 @@ def resolve_chinese_titles(
                 l1_cover_queue.append((proj, raw_title, rj))
             continue
 
-        if is_real_chinese_title(raw_title) and not is_polluted_dir_title(raw_title, gdir) and not force:
+        if is_confirmed_local_chinese_title(raw_title) and not is_polluted_dir_title(raw_title, gdir) and not force:
             proj.save_meta(title_zh=raw_title)
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
             if use_online_db and need_cover:
@@ -403,8 +431,9 @@ def resolve_chinese_titles(
                 elif cov_err and pid not in retryable_ids:
                     retryable_ids.append(pid)
 
-    # 3. L3/L4 机翻回退默认关闭：仅当调用方显式传 allow_machine_translate=True 时才启用
+    # 3. L3/L4 机翻回退默认关闭；关闭时按需生成隐藏式 search_title_zh 专供中文检索（绝不展示）
     failed = 0
+    search_titles_updated = 0
     if allow_machine_translate and pending_ai:
         ai_map: dict[str, str] = {}
         if _has_usable_llm(settings_cfg):
@@ -443,11 +472,19 @@ def resolve_chinese_titles(
                         updated_items.append({"project_id": proj.id, "title_zh": gt, "source": "google_fallback"})
                     else:
                         failed += 1
+    elif fill_search_title_zh and pending_ai:
+        hidden_jobs = [(p, info["raw_title"]) for p, info in pending_ai if not is_real_chinese_title(p.meta.get("search_title_zh") or "")]
+        if hidden_jobs:
+            with ThreadPoolExecutor(max_workers=min(4, len(hidden_jobs))) as pool:
+                for fut in as_completed([pool.submit(fill_hidden_search_title_zh, p, rt, timeout=min(timeout, 4.0)) for p, rt in hidden_jobs]):
+                    if fut.result():
+                        search_titles_updated += 1
 
     return {
         "total": len(projects),
         "updated": len(updated_items),
         "covers_updated": covers_updated,
+        "search_titles_updated": search_titles_updated,
         "needs_confirm": len(needs_confirm_items),
         "needs_confirm_items": needs_confirm_items,
         "skipped": skipped,

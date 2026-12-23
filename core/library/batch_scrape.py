@@ -112,8 +112,8 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         if known_zh and proj.meta.get("title_zh") != known_zh and not is_real_chinese_title(proj.meta.get("title_zh") or ""):
             proj.save_meta(title_zh=known_zh)
             known_updated = True
-        from core.library.dlsite_cover_upgrader import cover_upgrade_flags
-        from core.library.title_translator import _download_best_cover
+        from core.library.dlsite_cover_upgrader import cover_upgrade_flags, pick_best_zh_title
+        from core.library.title_translator import _download_best_cover, fill_hidden_search_title_zh
         need_auth_cover, is_local_cover, _ = cover_upgrade_flags(proj)
         has_real_zh = bool(known_zh) or is_real_chinese_title(proj.meta.get("title_zh") or "")
         if not need_auth_cover and has_real_zh:
@@ -130,15 +130,20 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         if ev.get("status") != "matched" or not best or (not rj and top_score < 80):
             if is_local_cover and not errs:
                 proj.save_meta(auth_cover_checked_at=time.time())
-            return known_updated
+            hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0)))
+            return bool(known_updated or hidden_ok)
         patch = compute_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
+        cand_zh, _ = pick_best_zh_title(ev, best)
+        if cand_zh and not is_real_chinese_title(proj.meta.get("title_zh") or "") and not is_polluted_dir_title(cand_zh, str(proj.meta.get("game_dir") or "")):
+            patch["meta_updates"]["title_zh"] = cand_zh
         if patch["meta_updates"]:
             proj.save_meta(**patch["meta_updates"])
         cov_ok = bool(patch["cover_url"]) and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
         if not cov_ok and is_local_cover and not errs:
             proj.save_meta(auth_cover_checked_at=time.time())
+        hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0))) if not is_real_chinese_title(proj.meta.get("title_zh") or "") else False
         catalog.record_from_project(proj)
-        return bool(known_updated or patch["meta_updates"] or cov_ok)
+        return bool(known_updated or patch["meta_updates"] or cov_ok or hidden_ok)
     except Exception:
         return False
 

@@ -16,7 +16,7 @@
 
 | 存储路径 | 格式与引擎 | 版本标识 | 核心内容 |
 |---|---|---|---|
-| `<PROJECTS_DIR>/<project_id>/meta.json` | JSON（原子写入） | `schema_version: 2` | 作品名称、中译名/原名/别名/RJ 号、多版本 `installations[]`、激活版本、指纹、独立 `runtime_token`、游玩状态与统计 |
+| `<PROJECTS_DIR>/<project_id>/meta.json` | JSON（原子写入） | `schema_version: 2` | 作品名称、中译名/隐藏检索译名（`search_title_zh`，不展示不入名称库）/原名/别名/RJ 号、多版本 `installations[]`、激活版本、指纹、独立 `runtime_token`、游玩状态与统计 |
 | `<PROJECTS_DIR>/<project_id>/cache.db` | SQLite WAL | `PRAGMA user_version = 2` + `schema_migrations` | 双层词库：`entries`（全局译文与锁定状态）与 `context_entries`（场景/说话人/前后句覆盖层） |
 | `<PROJECTS_DIR>/<project_id>/translation_cache.json` | JSON（历史兼容） | 无（v0.9.x 遗留） | 旧版全量词库 JSON；首次打开旧项目时自动导入 `cache.db` 并保留原文件作只读留档 |
 | `<PROJECTS_DIR>/<project_id>/glossary.json` | JSON 列表 | 兼容无版本字段 | 角色人设卡与玩家确认的人名/昵称/称呼（`var`/`name`、`zh`、`style`、`relations`、`note`） |

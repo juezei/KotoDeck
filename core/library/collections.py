@@ -111,6 +111,7 @@ def match_project_rules(stats: dict, rules: dict, *, now_ts: int | None = None) 
         hay = " ".join([
             str(stats.get("name") or ""),
             str(stats.get("title_zh") or ""),
+            str(stats.get("search_title_zh") or ""),
             str(stats.get("original_title") or ""),
             str(stats.get("developer") or ""),
             " ".join(str(x) for x in (stats.get("tags") or [])),
