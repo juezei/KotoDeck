@@ -65,6 +65,8 @@ const engineFilters = [
   { key: 'tyrano', label: 'Tyrano' },
   { key: 'godot', label: 'Godot' },
   { key: 'wolf', label: 'Wolf' },
+  { key: 'kirikiri', label: '吉里吉里' },
+  { key: 'nscripter', label: 'NScripter' },
   { key: 'generic', label: '通用' },
 ]
 

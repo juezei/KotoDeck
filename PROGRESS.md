@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 P1 问题 56/57：吉里吉里（含内嵌 XP3 exe）与 NScripter 扫盘识别及中文说明
+- **轻量特征探测与双适配器落地**：新增 `core/library/archive_probes.py`（毫秒级 PE overlay 偏移解析与 XP3 11 字节魔数探测，支持 True Remembrance 类内嵌 XP3 exe 及 May Sky 类 `0.txt + arc.nsa` / `nscript.dat`）；新增 `adapters/kirikiri/` 与 `adapters/nscripter/` 并注册至 `adapters/__init__.py` 与 `import_hygiene.py`，提取时返回清晰中文「暂不支持静态提取，建议局内 OCR」说明并兼容 `ManualTransFile*.json` 桥接。
+- **前端引擎能力与扫盘提示同步**：`projectMetadata.ts`、`LibraryToolbar.vue` 与 `ScanModal.vue` 补全 `kirikiri`/`nscripter` 选项、不可挂载中文说明、引擎筛选及扫盘列表「暂不支持提取（可用 OCR）」徽标。
+- **回归验证**：新增 `tests/test_adapter_kirikiri_and_nscripter.py` 并扩展 `desktop/tests/unit/taskReport.test.ts`；`.\scripts\check.ps1`、Vitest 与 `vue-tsc` + `vite build` 全绿。下一步：进入 P2 修复（状态语义统一、搜索容错、`\game` 路径与 0 句细化原因）。
+
 ### 2026-12-23 · 修复 P1 问题 61：刮削过滤父目录名与低置信结果，打通待确认队列批量处理
 - **阻断父目录名错当作品名**：`core/library/chinese_detector.py` 新增 `is_container_or_noise_dir_name()`、`_is_multi_game_parent()` 与 `is_polluted_dir_title()`，收紧 `extract_local_chinese_title()` / `detect_bundled_chinese()` 仅在结构子目录且非多游戏/容器父目录下才参考父目录；`import_hygiene.py`、`batch_scrape.py`、`title_translator.py` 与 `routes_library.py`（`auto-fill-covers`）全链路过滤并自动清洗「Koto Deck测试」类历史污染名。
 - **低置信结果宁可留空并进待确认队列**：`core/library/scrape_matcher.py` 将无 RJ 号且得分 `< 80` 的匹配统一转入 `needs_confirm`；`title_translator.py` 与 `analytics.py` 透出 `needs_confirm_items`；`BatchScrapeModal.vue` 与 `BatchScrapePreviewPanel.vue` 承接一键补全与批量刮削的低置信队列，支持按「待确认队列」筛选及「待确认全跳过 / 全采首项」批量处理。

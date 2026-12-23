@@ -95,7 +95,9 @@ export function startBatchScrape(payload: {
   })
 }
 
-const NON_MOUNTABLE_ENGINES = new Set(['generic', 'wolf', 'godot', 'rpgmaker_rgss'])
+const NON_MOUNTABLE_ENGINES = new Set([
+  'generic', 'wolf', 'godot', 'rpgmaker_rgss', 'kirikiri', 'nscripter',
+])
 
 export const ENGINE_OPTIONS = [
   { key: 'renpy', label: "Ren'Py" },
@@ -105,6 +107,8 @@ export const ENGINE_OPTIONS = [
   { key: 'unity', label: 'Unity (BepInEx/XUnity)' },
   { key: 'godot', label: 'Godot' },
   { key: 'wolf', label: 'Wolf RPG Editor' },
+  { key: 'kirikiri', label: '吉里吉里 (Kirikiri/KAG)' },
+  { key: 'nscripter', label: 'NScripter / ONScripter' },
   { key: 'generic', label: '通用本地游戏 (Generic)' },
 ] as const
 
@@ -140,6 +144,8 @@ export function getMountUnsupportedReason(engine?: string): string {
   if (key === 'wolf') return 'Wolf RPG 当前仅支持离线提取与词库管理，暂不支持运行期挂载（可使用局内 OCR）'
   if (key === 'godot') return 'Godot 当前仅支持离线提取，暂不支持运行期挂载（可使用局内 OCR）'
   if (key === 'rpgmaker_rgss') return 'RPG Maker XP/VX/VX Ace 当前仅支持离线提取，暂不支持运行期挂载（可使用局内 OCR）'
+  if (key === 'kirikiri') return '吉里吉里 (Kirikiri/KAG) 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
+  if (key === 'nscripter') return 'NScripter 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
   return '当前引擎暂不支持运行期自动挂载（可使用局内 OCR）'
 }
 

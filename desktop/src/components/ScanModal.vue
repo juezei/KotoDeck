@@ -360,6 +360,13 @@ async function applyPendingConfirmations() {
                     {{ g.engine_display || g.engine }}
                   </span>
                   <span
+                    v-if="g.engine === 'kirikiri' || g.engine === 'nscripter'"
+                    class="rounded bg-zinc-500/15 px-1.5 py-0.5 text-[11px] kt-text-sec"
+                    title="已识别引擎并可入库启动与备份存档，暂不支持静态提取，建议使用局内 OCR"
+                  >
+                    暂不支持提取（可用 OCR）
+                  </span>
+                  <span
                     v-if="isAlreadyInstalled(g)"
                     class="rounded bg-[var(--emerald)]/15 px-1.5 py-0.5 text-[11px] text-[var(--emerald)]"
                   >

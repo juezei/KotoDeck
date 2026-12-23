@@ -30,6 +30,7 @@ _EXT_TR_CACHE_MAX = 128
 _GENERIC_SIG_LABELS = {
     "rgss": "RPG Maker VX/Ace",
     "kirikiri": "吉里吉里/KAG",
+    "nscripter": "NScripter",
     "wolfrpg": "Wolf RPG",
     "godot": "Godot",
     "unreal": "Unreal Engine",
@@ -186,9 +187,12 @@ def detect_generic_game_signature(cur_dir: str) -> str:
         if any(fn.endswith(".wolf") for fn in data_low):
             return "wolfrpg"
 
-    # 2. 吉里吉里 / KAG (.xp3)
-    if "data.xp3" in lower_set or any(fn.endswith(".xp3") for fn in lower_set):
+    # 2. 吉里吉里 / KAG（外置 .xp3、内嵌 XP3 exe 或特征 DLL）与 NScripter（0.txt + arc.nsa / nscript.dat）
+    from core.library.archive_probes import probe_kirikiri_dir, probe_nscripter_dir
+    if "data.xp3" in lower_set or any(fn.endswith(".xp3") for fn in lower_set) or probe_kirikiri_dir(cur_dir)["detected"]:
         return "kirikiri"
+    if probe_nscripter_dir(cur_dir)["detected"]:
+        return "nscripter"
 
     # 3. Wolf RPG (.wolf)
     if any(fn.endswith(".wolf") for fn in lower_set):

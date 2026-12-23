@@ -207,11 +207,13 @@ test('getTaskPercent 在预算暂停或 149/58870 未完成时按条目数计算
   expect(getTaskPercent(cancelledTask)).toBe(0)
 })
 
-test('不支持挂载的引擎（wolf/godot/rpgmaker_rgss/generic）禁用挂载按钮并透传 skipped reason', async () => {
-  const { describeMountResponse, isEngineMountSupported } = await import('@/api/projects')
-  for (const eng of ['wolf', 'godot', 'rpgmaker_rgss', 'generic']) {
+test('不支持挂载的引擎（wolf/godot/rpgmaker_rgss/kirikiri/nscripter/generic）禁用挂载按钮并透传 skipped reason', async () => {
+  const { describeMountResponse, getMountUnsupportedReason, isEngineMountSupported } = await import('@/api/projects')
+  for (const eng of ['wolf', 'godot', 'rpgmaker_rgss', 'kirikiri', 'nscripter', 'generic']) {
     expect(isEngineMountSupported(eng)).toBe(false)
   }
+  expect(getMountUnsupportedReason('kirikiri')).toContain('吉里吉里')
+  expect(getMountUnsupportedReason('nscripter')).toContain('NScripter')
   for (const eng of ['renpy', 'rpgmaker', 'tyrano', 'unity']) {
     expect(isEngineMountSupported(eng)).toBe(true)
   }
