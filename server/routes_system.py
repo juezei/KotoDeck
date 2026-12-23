@@ -17,7 +17,13 @@ from core.runtime.diagnostics import (
     preview_backup_retention_cleanup,
     run_recovery_drill,
 )
-from core.updater import check_update, download_update, schedule_frozen_replace, schedule_nsis_upgrade
+from core.updater import (
+    check_update,
+    download_update,
+    format_github_http_error,
+    schedule_frozen_replace,
+    schedule_nsis_upgrade,
+)
 from server.project_helpers import pick_dialog as _pick_dialog
 from server.tasks import TERMINAL_STATUSES, TaskConflictError, cancel_task, get_task, list_tasks, start_bg_task
 
@@ -115,7 +121,7 @@ def handle_system_post(handler, path, body, *, load_settings_fn) -> bool:
         except Exception as exc:
             logging.getLogger("kotodeck").warning("Update check failed: %s", exc)
             if isinstance(exc, urllib.error.HTTPError):
-                msg = f"检查更新失败：GitHub 返回 HTTP {exc.code}，请稍后重试或切换更新通道"
+                msg = format_github_http_error(exc)
             elif isinstance(exc, (urllib.error.URLError, ConnectionError)):
                 msg = "检查更新失败：无法连接更新服务器，请检查网络连接或代理设置"
             elif isinstance(exc, TimeoutError):

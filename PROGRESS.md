@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **293 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、261 文件体积检查、166 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **301 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、263 文件体积检查、168 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,10 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 自动更新防 GitHub 403 限流三层容错（CI `latest.json` + ETag 缓存 + Atom/网页降级）
+- **CI 发布产物与三层容错检查**：`.github/workflows/release.yml` 打 Tag 时自动生成并随 Release 上传 `latest.json`；将更新器拆分为 `core/runtime/updater.py`（325 行）、`core/runtime/updater_github.py`（326 行）与 `core/runtime/updater_parsers.py`（213 行），实现 Stable 优先直拉 CDN `latest.json`、REST API 启用 `ETag` / `304` 缓存、遇到 `403/429` 自动降级重定向 / `releases.atom` 与 `expanded_assets` HTML 解析（兼容伴随 `.sha256` 校验与代理前缀）。
+- **限流报错去误导与全量验收**：`server/routes_system.py` 接入 `format_github_http_error()` 准确识别限流响应头并提示预计恢复分钟数（不再误导切换更新通道）；新增 `tests/test_updater_resilience.py`（8 项），`.\scripts\check.ps1`（Ruff、263 文件体积、168 文件架构边界与 301/301 Python 单测）全绿。下一步：按需提交并发布新版本。
 
 ### 2026-12-23 · NSIS 自动多语言安装引导、安装目录防污染守卫与轻量化 `i18n` 底座预留
 - **NSIS 安装引导自动跟随系统语言 + 防共享目录污染**：更新 `desktop/src-tauri/tauri.conf.json` 配置 `languages: ["English", "SimpChinese", "TradChinese", "Japanese"]`、`displayLanguageSelector: false` 与 `installerIcon: "icons/icon.ico"`，安装与卸载向导自动匹配 Windows 系统语言；扩展 `desktop/src-tauri/nsis/hooks.nsh`（保留 UTF-8 BOM 并通过 `makensis /WX` 严格零警告编译）：新增 `NSIS_HOOK_PREINSTALL` 在交互式安装中若用户手动粘贴已有其他文件的共享目录（如 `C:\Users\...\software`）或盘符根目录则自动落入 `\KotoDeck` 子目录（空目录、原地升级、静默更新 `/S` 均不误伤），并为 `NSIS_HOOK_POSTUNINSTALL` 卸载清数据确认弹窗补齐简中/繁中/日文/英文四语切换。
