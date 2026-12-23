@@ -36,13 +36,17 @@
 
 ## 待推进任务池（Backlog）
 
-- [ ] **D1 · 实机兼容性矩阵扩充与文档基线刷新**：用仓库外授权样本回填 Ren'Py 7、TyranoScript 与 Unity Mono/IL2CPP 的局内显示、存读档与零残留卸载实测至 [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md)，并同步刷新 `CLAUDE.md` / `README.md` 顶部旧版本号。
+- [ ] **D1 · 实机局内渲染与存读档补测**：沙盒提取与零残留卸载已覆盖 Ren'Py 7/8、RPG Maker MV/MZ、Tyrano V5 Electron、Unity Mono/IL2CPP 及 7 类扩展引擎只读实测；后续在真实游戏窗口人工补测「局内显示」与「存读档」并回填 [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md)。
 - [ ] **英文界面增量国际化（`desktop/src/i18n/` 底座已预留）**：按「顶栏/设置 → 游戏库 → 详情/工作台 → 弹窗/悬浮窗」分批接入 `t()`，全量覆盖后再将 `'en'` 加入 `AUTO_ENABLED_LOCALES` 开放系统语言自动跟随。
 - [ ] **D3 · 新引擎适配器深度边界评估**：Godot（PCK v1–v4）、RGSS（`rgss3a/2a/ad`）、Wolf（未加密二进制/LZ4）、吉里吉里（XP3 探针）与 NScripter 均已落地识别或只读提取，后续按真实样本决定是否投入加密归档/运行期挂载，或明确收敛为「离线提取 + 局内原生 OCR」。
 
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-24；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-24 · D1 兼容性矩阵沙盒实测刷新与 `CLAUDE.md` / `README.md` 基线对齐
+- **D1 兼容性台账刷新**：在隔离沙盒中对仓库外匿名授权样本实测通过 Ren'Py 7.3.5 (Py2)、Tyrano V5 Electron、Unity Mono（预置 BepInEx/XUnity）与第二份 RPG Maker MV 的识别、提取、挂载与 SHA-256 零残留卸载，并补充 RPG Maker MZ EVB / RGSS2A / Godot 3&4 / Wolf / Kirikiri / NScripter 共 7 类扩展引擎只读实测至 `docs/COMPATIBILITY_MATRIX.md`（未在真机窗口人工验收的「局内显示」「存读档」严格保持 `待验证`）。
+- **文档基线同步**：将 `CLAUDE.md`、`README.md` 顶部旧版本 `v0.20.0` 刷新至 `v0.20.10`，补齐 `ADR-012` Rust OCR/截屏热路径、`server/route_registry.py` 模块边界及全引擎支持范围说明。
 
 ### 2026-12-24 · 高水位核心模块预防性纯重构（6 个 >480 行文件全部压至 335 行以内）
 - **后端 4 模块解耦（零破坏导出兼容）**：

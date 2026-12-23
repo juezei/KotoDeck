@@ -6,9 +6,11 @@
 
 ## 1. 项目定位与现有基线
 
-- **项目名称**：KotoDeck（原 NextTrans，仓库 `juezei/KotoDeck`，当前基线 `v0.20.0`）
+- **项目名称**：KotoDeck（原 NextTrans，仓库 `juezei/KotoDeck`，当前基线 `v0.20.10`）
 - **核心定位**：面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 多套译文包管理 + 双轨智能翻译工作台**（静态结构化提取 + 运行期非侵入式挂载）。
-- **已支持引擎**：Ren'Py、RPG Maker MV / MZ、TyranoScript、Unity（BepInEx / XUnity AutoTranslator）、Generic（通用入库 / 存档备份 / 局内连续 OCR）。
+- **已支持引擎**：
+  - **完整提取 + 非侵入式挂载**：Ren'Py（Py2/3 双兼容）、RPG Maker MV / MZ（含 EVB 封包识别）、TyranoScript、Unity（BepInEx / XUnity AutoTranslator）；
+  - **离线提取 / 扫盘识别 + 局内 OCR**：RPG Maker XP / VX / VX Ace（RGSS）、Godot（PCK v1–v4）、Wolf RPG（未加密散文件）、吉里吉里（Kirikiri / KAG）、NScripter、Generic（通用入库 / 通用文本扫描 / 存档备份 / 局内连续 OCR）。
 
 ---
 
@@ -18,7 +20,7 @@
 - **保留现有架构**：Python 3.11+、标准库 `ThreadingHTTPServer` + SQLite，默认监听 `127.0.0.1:8765`，健康检查接口 `GET /api/ping`，鉴权请求头 `X-NT-Token`。
 - **纯 API 化**：`server/` 只负责提供本地 HTTP / SSE 接口，不托管任何前端静态网页。
 - **禁止破坏兼容性**：严禁重写或破坏 `adapters/` 现有引擎适配器，必须持续兼容历史 `projects/` 目录结构、SQLite 词库以及 `.ntpack` / `ManualTransFile.json` 格式。
-- **模块化边界**：`server/app.py`（~11.8KB）仅做网关分发与鉴权，业务路由独立位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 四子包归类并在根目录保留 `sys.modules` 兼容薄壳，禁止往 `server/app.py` 堆积业务逻辑。
+- **模块化边界**：`server/app.py`（纯鉴权与 HTTP 网关）+ `server/route_registry.py`（路由懒加载与分发链），业务路由独立位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 四子包归类并在根目录保留 `sys.modules` 兼容薄壳，禁止往 `server/app.py` 堆积业务逻辑。
 
 ### 2.2 新一代桌面端（`desktop/`）
 - **技术栈**：**严格使用 Tauri v2** + Rust + Vue 3（`<script setup lang="ts">`）+ TypeScript + Tailwind CSS + Pinia。
