@@ -252,6 +252,76 @@ class ScrapeEnhancementsTests(unittest.TestCase):
         self.assertTrue(is_polluted_dir_title("测试目录", ""))
         self.assertTrue(is_polluted_dir_title("中文测试样本", ""))
 
+    def test_hidden_search_title_batches_google_and_falls_back_to_youdao_and_mymemory_on_429(self):
+        """无 LLM 时合并批量请求；Google 429 触发熔断并自动回退有道 -> MyMemory 补全 search_title_zh。"""
+        from core.library import search_title_helper as sth
+
+        g1 = self.tmp / "Agent 17"
+        g2 = self.tmp / "The Pet Whisperer"
+        g3 = self.tmp / "あ、幽霊"
+        for d in (g1, g2, g3):
+            d.mkdir()
+        with (
+            patch.object(common_mod, "PROJECTS_DIR", str(self.proj_root)),
+            patch.object(project_mod, "PROJECTS_DIR", str(self.proj_root)),
+        ):
+            p1 = project_mod.open_or_create_project(str(g1), "renpy")
+            p2 = project_mod.open_or_create_project(str(g2), "rpgmaker")
+            p3 = project_mod.open_or_create_project(str(g3), "rpgmaker")
+
+            # 1) Google 返回 429 -> 立即熔断并无感回退有道批量翻译
+            err_429 = urllib.error.HTTPError("https://example.invalid", 429, "Too Many Requests", {}, None)
+            youdao_en_html = b'<ul id="translateResult"><li>\xe7\x89\xb9\xe5\xb7\xa517\n\xe5\xae\xa0\xe7\x89\xa9\xe8\xaf\xad\xe8\x80\x85</li></ul>'
+            youdao_ja_html = b'<ul id="translateResult"><li>\xe5\x95\x8a\xef\xbc\x8c\xe5\xb9\xbd\xe7\x81\xb5</li></ul>'
+
+            def _fake_youdao_read(req, **kw):
+                body = (req.data or b"").decode("utf-8", errors="ignore")
+                if "JA2ZH_CN" in body:
+                    return youdao_ja_html, "text/html", req.full_url
+                return youdao_en_html, "text/html", req.full_url
+
+            with (
+                patch("core.library.title_translator.search_metadata", return_value={"results": [], "errors": {}}),
+                patch("core.library.title_translator.google_translate", side_effect=err_429) as mock_gt,
+                patch.object(sth, "urlopen_read_with_retry", side_effect=_fake_youdao_read) as mock_http,
+            ):
+                res = resolve_chinese_titles(
+                    [p1, p2, p3],
+                    settings_cfg={},
+                    use_online_db=True,
+                    allow_machine_translate=False,
+                    fill_search_title_zh=True,
+                )
+            # 遇 429 后熔断，仅调用 1 次 Google 即跳过后续语种的 Google 调用
+            self.assertEqual(mock_gt.call_count, 1)
+            self.assertTrue(source_circuit.is_open("google_translate"))
+            self.assertEqual(mock_http.call_count, 2)
+            self.assertEqual(res["updated"], 0)
+            self.assertEqual(res["search_titles_updated"], 3)
+            self.assertEqual(p1.meta.get("title_zh", ""), "")
+            self.assertEqual(p1.meta.get("search_title_zh"), "特工17")
+            self.assertEqual(p2.meta.get("search_title_zh"), "宠物语者")
+            self.assertEqual(p3.meta.get("search_title_zh"), "啊，幽灵")
+
+            # 2) 有道失败时继续回退 MyMemory 批量翻译
+            source_circuit.reset()
+            g4 = self.tmp / "Mystery Manor"
+            g4.mkdir()
+            p4 = project_mod.open_or_create_project(str(g4), "renpy")
+            mm_json = json.dumps({"responseStatus": 200, "responseData": {"translatedText": "神秘庄园"}}, ensure_ascii=False).encode("utf-8")
+
+            def _fake_youdao_fail_mm_ok(req, **kw):
+                if "youdao" in req.full_url:
+                    raise TimeoutError("youdao timeout")
+                return mm_json, "application/json", req.full_url
+
+            with (
+                patch.object(sth, "urlopen_read_with_retry", side_effect=_fake_youdao_fail_mm_ok),
+            ):
+                got = sth.fill_hidden_search_title_zh(p4, "Mystery Manor", google_translate_fn=lambda *a, **k: (_ for _ in ()).throw(err_429))
+            self.assertEqual(got, "神秘庄园")
+            self.assertEqual(p4.meta.get("search_title_zh"), "神秘庄园")
+
 
 if __name__ == "__main__":
     unittest.main()

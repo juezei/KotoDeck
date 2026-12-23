@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生薄壳)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **289 项 Python 单测、59 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、258 文件体积检查、166 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，当前覆盖 **290 项 Python 单测、59 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、258 文件体积检查、166 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 Rust Cargo 检查**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,10 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · 隐藏检索词（`search_title_zh`）多通道免 Key 批量翻译防 429 修复
+- **合并批量请求 + 三级免 Key 自动回退**：重构 `core/library/search_title_helper.py`，无 LLM 时按日/英分组每批最多 8 条合并提交，遇 Google `HTTP 429` 立即触发 180 秒熔断并无缝回退至 **有道移动免 Key 批量翻译（`m.youdao.com/translate`）** 与 **MyMemory 免 Key 批量翻译（`api.mymemory.translated.net/get`）**；严格保持仅写入 `search_title_zh`、不展示、不入词库。
+- **单测与 24 款实机复测**：`tests/test_scrape_enhancements.py` 新增 Google 429 熔断 + 有道/MyMemory 逐级回退回归单测（Python 单测达 290/290 全绿，Ruff/文件体积/架构边界全绿）；对 61 款真实样本中 24 款无权威译名作品实机复测，无 LLM Key 下命中率由 `0/24` 提升至 `23/24`（95.8%，总耗时 8.05s）。
 
 ### 2026-12-23 · 封面与译名抓取全面增强（本地精确锚点、Steam 616x353、框选截屏设封面、简繁/拼音检索）与 CI 容器词误伤修复
 - **本地精确锚点与高清封面升级**：新增 `core/library/local_anchors.py`（提取 `steam_appid.txt`/`steam_emu.ini`/顶层 `README` RJ 号与 Unity `app.info`/RPGM/Ren'Py/Tyrano 内部原名与开发商）并接入 `project.py` 与 `scrape_matcher.py`（支持 `steam_app_id` 100 分精准匹配）；拆出 `core/library/steam_scraper.py` 支持 AppID 直查与优先下载 `capsule_616x353.jpg`（404 无缝回退 `header.jpg`）；`metadata_scraper.py` `scrape_dlsite` 透出 `sample_covers` 样品 CG；`routes_project_media.py` 新增 `POST /capture-cover` 框选截屏设为手动锁定封面。

@@ -1,15 +1,33 @@
-"""隐藏式中文检索名（search_title_zh）生成器：有可用 LLM 优先润色并补充俗称，否则回退 Google 翻译。
+"""隐藏式中文检索名（search_title_zh）生成器：有可用 LLM 优先润色并补充俗称，否则走免 Key 多通道批量翻译。
+
+免费翻译通道顺序（合并批量请求降低限流，逐级熔断自动回退）：
+  Google Translate (批量) -> 有道移动免 Key (m.youdao.com 批量) -> MyMemory 免 Key (批量)
 
 仅写入 meta.json 的 search_title_zh 字段供中文检索使用，绝不展示在界面、绝不写入 title_zh / aliases / game_catalog.db。
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import html
 import json
 import re
+import urllib.error
+import urllib.parse
+import urllib.request
 
-from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
-from core.library.http_client import source_circuit
+from core.library.game_inspector import (
+    is_likely_japanese_title,
+    is_polluted_dir_title,
+    is_real_chinese_title,
+)
+from core.library.http_client import source_circuit, urlopen_read_with_retry
+
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+_YOUDAO_UL_RE = re.compile(r'<ul[^>]+id=["\']translateResult["\'][^>]*>(.*?)</ul>', re.S | re.I)
+_YOUDAO_LI_RE = re.compile(r"<li[^>]*>(.*?)</li>", re.S | re.I)
+_FREE_BATCH_CHUNK = 8
 
 
 def clean_search_title(raw: str) -> str:
@@ -27,6 +45,151 @@ def has_usable_llm(cfg: dict | None) -> bool:
     if protocol == "ollama":
         return bool(base or cfg.get("model"))
     return bool(key and "*" not in key)
+
+
+def _https_url(host: str, path: str, query: str = "") -> str:
+    return urllib.parse.urlunsplit(("https", host, path, query, ""))
+
+
+def _split_translated_lines(raw_text: str, expected: int) -> list[str]:
+    if not raw_text:
+        return []
+    lines = [clean_search_title(ln) for ln in str(raw_text).replace("\r\n", "\n").split("\n")]
+    if len(lines) == expected:
+        return lines
+    non_empty = [ln for ln in lines if ln]
+    return non_empty if len(non_empty) == expected else []
+
+
+def _batch_google_translate(texts: list[str], *, google_translate_fn, timeout: float = 5.0) -> list[str]:
+    if not texts or source_circuit.is_open("google_translate"):
+        return []
+    joined = "\n".join(texts)
+    try:
+        translated = google_translate_fn(joined, target="zh-CN", timeout=timeout)
+        source_circuit.record_success("google_translate")
+        return _split_translated_lines(str(translated or ""), len(texts))
+    except urllib.error.HTTPError as e:
+        if getattr(e, "code", 0) == 429:
+            source_circuit.trip("google_translate", 180.0)
+        else:
+            source_circuit.record_failure("google_translate")
+    except Exception:
+        source_circuit.record_failure("google_translate")
+    return []
+
+
+def _batch_youdao_translate(texts: list[str], *, lang: str = "en", timeout: float = 5.0) -> list[str]:
+    """有道免 Key 批量翻译（国内直连，单次批量 ~0.2s）。"""
+    if not texts or source_circuit.is_open("youdao_translate"):
+        return []
+    yd_type = "JA2ZH_CN" if lang == "ja" else "EN2ZH_CN"
+    body = urllib.parse.urlencode({"inputtext": "\n".join(texts), "type": yd_type}).encode("utf-8")
+    req = urllib.request.Request(
+        _https_url("m.youdao.com", "/translate"),
+        data=body,
+        headers={"User-Agent": _BROWSER_UA, "Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        raw, _, _ = urlopen_read_with_retry(req, timeout=timeout, retries=1, max_bytes=256 * 1024)
+        page = raw.decode("utf-8", errors="replace")
+        m = _YOUDAO_UL_RE.search(page)
+        if not m:
+            source_circuit.record_failure("youdao_translate")
+            return []
+        li_items = [html.unescape(re.sub(r"<[^>]+>", "", x)).strip() for x in _YOUDAO_LI_RE.findall(m.group(1))]
+        merged = "\n".join(x for x in li_items if x)
+        out = _split_translated_lines(merged, len(texts))
+        if out:
+            source_circuit.record_success("youdao_translate")
+        else:
+            source_circuit.record_failure("youdao_translate")
+        return out
+    except Exception:
+        source_circuit.record_failure("youdao_translate")
+        return []
+
+
+def _batch_mymemory_translate(texts: list[str], *, lang: str = "en", timeout: float = 6.0) -> list[str]:
+    """MyMemory 免 Key 公共翻译兜底（支持 en|zh-CN 与 ja|zh-CN 换行批量）。"""
+    if not texts or source_circuit.is_open("mymemory_translate"):
+        return []
+    lp = "ja|zh-CN" if lang == "ja" else "en|zh-CN"
+    # MyMemory 单次查询有 ~500 字符上限，超限时自动拆小批
+    out: list[str] = [""] * len(texts)
+    cur_idx: list[int] = []
+    cur_len = 0
+
+    def _flush(indices: list[int]) -> None:
+        if not indices or source_circuit.is_open("mymemory_translate"):
+            return
+        chunk_txt = "\n".join(texts[i] for i in indices)
+        qs = urllib.parse.urlencode({"q": chunk_txt, "langpair": lp})
+        req = urllib.request.Request(
+            _https_url("api.mymemory.translated.net", "/get", qs),
+            headers={"User-Agent": _BROWSER_UA, "Accept": "application/json"},
+            method="GET",
+        )
+        try:
+            raw, _, _ = urlopen_read_with_retry(req, timeout=timeout, retries=1, max_bytes=128 * 1024)
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+            if int(data.get("responseStatus") or 0) == 429:
+                source_circuit.trip("mymemory_translate", 180.0)
+                return
+            tr_txt = str(((data.get("responseData") or {}) if isinstance(data, dict) else {}).get("translatedText") or "")
+            if "MYMEMORY WARNING" in tr_txt.upper():
+                source_circuit.trip("mymemory_translate", 300.0)
+                return
+            lines = _split_translated_lines(tr_txt, len(indices))
+            if lines:
+                for pos, idx in enumerate(indices):
+                    out[idx] = lines[pos]
+                source_circuit.record_success("mymemory_translate")
+            else:
+                source_circuit.record_failure("mymemory_translate")
+        except Exception:
+            source_circuit.record_failure("mymemory_translate")
+
+    for i, t in enumerate(texts):
+        if cur_idx and cur_len + len(t) + 1 > 400:
+            _flush(cur_idx)
+            cur_idx = []
+            cur_len = 0
+        cur_idx.append(i)
+        cur_len += len(t) + 1
+    _flush(cur_idx)
+    return out if any(out) else []
+
+
+def _free_translate_group(
+    texts: list[str],
+    *,
+    lang: str,
+    timeout: float,
+    google_translate_fn,
+) -> list[str]:
+    """对同语种的一组标题依次尝试 Google -> 有道 -> MyMemory 免 Key 批量翻译。"""
+    results = [""] * len(texts)
+    providers = (
+        ("google", lambda batch: _batch_google_translate(batch, google_translate_fn=google_translate_fn, timeout=timeout)),
+        ("youdao", lambda batch: _batch_youdao_translate(batch, lang=lang, timeout=timeout)),
+        ("mymemory", lambda batch: _batch_mymemory_translate(batch, lang=lang, timeout=max(timeout, 6.0))),
+    )
+    for _name, fn in providers:
+        pending_idx = [i for i, v in enumerate(results) if not is_real_chinese_title(v)]
+        if not pending_idx:
+            break
+        for off in range(0, len(pending_idx), _FREE_BATCH_CHUNK):
+            sub_idx = pending_idx[off : off + _FREE_BATCH_CHUNK]
+            sub_texts = [texts[i] for i in sub_idx]
+            translated = fn(sub_texts)
+            if len(translated) == len(sub_idx):
+                for pos, idx in enumerate(sub_idx):
+                    cand = clean_search_title(translated[pos])
+                    if is_real_chinese_title(cand):
+                        results[idx] = cand
+    return results
 
 
 def _llm_generate_search_titles_batch(items: list[dict], cfg: dict, *, call_llm_fn) -> dict[str, str]:
@@ -80,7 +243,7 @@ def fill_hidden_search_title_zh(
     timeout: float = 4.0,
     google_translate_fn=None,
 ) -> str:
-    """为单个无权威中文译名的作品生成隐藏式 Google 翻译检索名（写入 search_title_zh，绝不展示、不入词库）。"""
+    """为单个无权威中文译名的作品生成隐藏式检索名（Google -> 有道 -> MyMemory，绝不展示、不入词库）。"""
     from core.library.extra_scrapers import decircle_censored_jp
 
     if google_translate_fn is None:
@@ -95,16 +258,15 @@ def fill_hidden_search_title_zh(
     if is_real_chinese_title(cur_hidden) and not is_polluted_dir_title(cur_hidden, gdir):
         return ""
     q = str(raw_title or m.get("original_title") or m.get("name") or "").strip()
-    if not q or source_circuit.is_open("google_translate"):
+    if not q:
         return ""
-    try:
-        gt = clean_search_title(google_translate_fn(decircle_censored_jp(q), target="zh-CN", timeout=timeout))
-        source_circuit.record_success("google_translate")
-        if is_real_chinese_title(gt) and not is_polluted_dir_title(gt, gdir):
-            proj.save_meta(search_title_zh=gt)
-            return gt
-    except Exception:
-        source_circuit.record_failure("google_translate")
+    clean_q = decircle_censored_jp(q)
+    lang = "ja" if is_likely_japanese_title(clean_q, rj_code=str(m.get("rj_code") or "")) else "en"
+    res = _free_translate_group([clean_q], lang=lang, timeout=timeout, google_translate_fn=google_translate_fn)
+    cand = res[0] if res else ""
+    if is_real_chinese_title(cand) and not is_polluted_dir_title(cand, gdir):
+        proj.save_meta(search_title_zh=cand)
+        return cand
     return ""
 
 
@@ -116,7 +278,9 @@ def fill_hidden_search_titles_batch(
     call_llm_fn=None,
     google_translate_fn=None,
 ) -> int:
-    """批量补全隐藏式 search_title_zh：有可用 LLM 时优先走一次批量 LLM，未命中或无 Key 时无缝回退 Google 翻译。"""
+    """批量补全隐藏式 search_title_zh：有可用 LLM 优先批量 LLM，未命中或无 Key 时走多通道免 Key 批量翻译。"""
+    from core.library.extra_scrapers import decircle_censored_jp
+
     targets: list[tuple[object, dict]] = []
     for proj, info in pending_items or []:
         m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
@@ -131,7 +295,7 @@ def fill_hidden_search_titles_batch(
         return 0
 
     updated = 0
-    remaining: list[tuple[object, str]] = []
+    remaining: list[tuple[object, str, str]] = []
     llm_map: dict[str, str] = {}
     if has_usable_llm(settings_cfg):
         if call_llm_fn is None:
@@ -147,27 +311,36 @@ def fill_hidden_search_titles_batch(
             llm_map = {}
 
     for proj, info in targets:
-        gdir = str(proj.meta.get("game_dir") or "").strip()
+        m = proj.meta
+        gdir = str(m.get("game_dir") or "").strip()
         cand = llm_map.get(proj.id, "")
         if is_real_chinese_title(cand) and not is_polluted_dir_title(cand, gdir):
             proj.save_meta(search_title_zh=cand)
             updated += 1
         else:
-            remaining.append((proj, str(info.get("raw_title") or "")))
+            raw_t = str(info.get("raw_title") or m.get("original_title") or m.get("name") or "").strip()
+            if raw_t:
+                clean_q = decircle_censored_jp(raw_t)
+                lang = "ja" if is_likely_japanese_title(clean_q, rj_code=str(info.get("rj_code") or m.get("rj_code") or "")) else "en"
+                remaining.append((proj, clean_q, lang))
 
     if remaining:
-        with ThreadPoolExecutor(max_workers=min(4, len(remaining))) as pool:
-            futs = [
-                pool.submit(
-                    fill_hidden_search_title_zh,
-                    p,
-                    rt,
-                    timeout=timeout,
-                    google_translate_fn=google_translate_fn,
-                )
-                for p, rt in remaining
-            ]
-            for fut in as_completed(futs):
-                if fut.result():
+        if google_translate_fn is None:
+            from core.library import title_translator as _tt
+            google_translate_fn = _tt.google_translate
+        for lang in ("ja", "en"):
+            grp = [(p, q) for p, q, l in remaining if l == lang]
+            if not grp:
+                continue
+            translated = _free_translate_group(
+                [q for _, q in grp],
+                lang=lang,
+                timeout=timeout,
+                google_translate_fn=google_translate_fn,
+            )
+            for (proj, _), cand in zip(grp, translated):
+                gdir = str(proj.meta.get("game_dir") or "").strip()
+                if is_real_chinese_title(cand) and not is_polluted_dir_title(cand, gdir):
+                    proj.save_meta(search_title_zh=cand)
                     updated += 1
     return updated
