@@ -271,14 +271,19 @@ class ScrapeEnhancementsTests(unittest.TestCase):
 
             # 1) Google 返回 429 -> 立即熔断并无感回退有道批量翻译
             err_429 = urllib.error.HTTPError("https://example.invalid", 429, "Too Many Requests", {}, None)
-            youdao_en_html = b'<ul id="translateResult"><li>\xe7\x89\xb9\xe5\xb7\xa517\n\xe5\xae\xa0\xe7\x89\xa9\xe8\xaf\xad\xe8\x80\x85</li></ul>'
-            youdao_ja_html = b'<ul id="translateResult"><li>\xe5\x95\x8a\xef\xbc\x8c\xe5\xb9\xbd\xe7\x81\xb5</li></ul>'
+            youdao_map = {
+                "Agent 17": "特工17",
+                "The Pet Whisperer": "宠物语者",
+                "あ、幽霊": "啊，幽灵",
+            }
 
             def _fake_youdao_read(req, **kw):
                 body = (req.data or b"").decode("utf-8", errors="ignore")
-                if "JA2ZH_CN" in body:
-                    return youdao_ja_html, "text/html", req.full_url
-                return youdao_en_html, "text/html", req.full_url
+                qs = urllib.parse.parse_qs(body)
+                lines = [ln.strip() for ln in (qs.get("inputtext") or [""])[0].splitlines() if ln.strip()]
+                translated = "\n".join(youdao_map.get(ln, ln) for ln in lines)
+                raw_html = f'<ul id="translateResult"><li>{translated}</li></ul>'.encode("utf-8")
+                return raw_html, "text/html", req.full_url
 
             with (
                 patch("core.library.title_translator.search_metadata", return_value={"results": [], "errors": {}}),
