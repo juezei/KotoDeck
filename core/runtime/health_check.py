@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from adapters import detect_adapter
+from core.library.path_normalizer import normalize_game_root_dir
 from core.library.saves import detect_save_dirs, get_vault_dir, list_backups
 from core.runtime.health_repair import export_project_diagnostic_report, repair_project_health
 
@@ -46,6 +47,7 @@ def _find_exe_in_dir(game_dir: str) -> str:
 
 def _check_executable(proj) -> dict[str, Any]:
     gdir = str(proj.meta.get("game_dir") or "").strip()
+    eng = str(proj.meta.get("engine") or "").strip().lower()
     exe = str(proj.meta.get("exe_path") or "").strip()
     if not gdir or not os.path.isdir(gdir):
         return {
@@ -56,6 +58,17 @@ def _check_executable(proj) -> dict[str, Any]:
             "detail": f"当前记录目录不可访问：{gdir or '未设置'}",
             "repair_action": "open_migrate",
             "repair_label": "前往目录迁移",
+        }
+    norm_root = normalize_game_root_dir(gdir, eng)
+    if norm_root != os.path.abspath(gdir):
+        return {
+            "key": "executable",
+            "title": "主程序与游戏目录",
+            "status": "warn",
+            "summary": f"游戏目录指向内部子目录（{os.path.basename(os.path.abspath(gdir))}），建议归位至根目录",
+            "detail": f"归位后将指向：{os.path.basename(norm_root)}，可避免启动路径、版本识别与挂载残留检测错位。",
+            "repair_action": "normalize_game_dir",
+            "repair_label": "归位至游戏根目录",
         }
     if exe and os.path.isfile(exe):
         return {

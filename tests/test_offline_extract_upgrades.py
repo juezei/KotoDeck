@@ -65,13 +65,15 @@ class TestOfflineExtractUpgrades(unittest.TestCase):
             res = RPGMakerAdapter().extract(proj, gdir)
             self.assertEqual(res["plugin_params"], 2)
 
-            ui = json.load(open(proj.ui_path, "r", encoding="utf-8"))
+            with open(proj.ui_path, "r", encoding="utf-8") as f:
+                ui = json.load(f)
             ui_texts = {it["text"] for it in ui["items"]}
             self.assertIn("Active Quests", ui_texts)
             self.assertIn("Track your missions", ui_texts)
             self.assertNotIn("Should Skip", ui_texts)
 
-            ctxs = json.load(open(proj.contexts_path, "r", encoding="utf-8"))
+            with open(proj.contexts_path, "r", encoding="utf-8") as f:
+                ctxs = json.load(f)
             ev_texts = {e["text"] for s in ctxs["scenes"] for e in s["entries"]}
             self.assertIn("Quest Updated!", ev_texts)
             self.assertIn("Secret Shop Open", ev_texts)
@@ -95,7 +97,8 @@ class TestOfflineExtractUpgrades(unittest.TestCase):
             res = TyranoAdapter().extract(proj, gdir)
             self.assertEqual(res["lang_items"], 2)
 
-            ui = json.load(open(proj.ui_path, "r", encoding="utf-8"))
+            with open(proj.ui_path, "r", encoding="utf-8") as f:
+                ui = json.load(f)
             ui_texts = {it["text"] for it in ui["items"]}
             self.assertIn("Return to Title", ui_texts)
             self.assertIn("Save Complete", ui_texts)
@@ -118,7 +121,8 @@ class TestOfflineExtractUpgrades(unittest.TestCase):
 
             proj = _FakeProj(pdir)
             RenPyAdapter().extract(proj, gdir)
-            audit = json.load(open(proj.audit_path, "r", encoding="utf-8"))
+            with open(proj.audit_path, "r", encoding="utf-8") as f:
+                audit = json.load(f)
             self.assertEqual(audit.get("rpyc_failed_count"), 2)
             failed_names = {it["file"] for it in audit.get("rpyc_failed", [])}
             self.assertIn("broken.rpyc", failed_names)

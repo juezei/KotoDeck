@@ -391,7 +391,16 @@ class ImportPipelineFixesTests(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
-        http_client._conn_pool.clear()
+        def _drain_pool():
+            for bucket in list(http_client._conn_pool.values()):
+                for conn, _ in bucket:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+            http_client._conn_pool.clear()
+
+        _drain_pool()
         srv = ThreadingHTTPServer(("127.0.0.1", 0), _KAHandler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
@@ -405,7 +414,7 @@ class ImportPipelineFixesTests(unittest.TestCase):
                 self.assertIn("ok", extra_scrapers._http_get_text_retry(url, timeout=3.0))
                 self.assertEqual(len(http_client._conn_pool.get(key) or []), 1)
         finally:
-            http_client._conn_pool.clear()
+            _drain_pool()
             srv.shutdown()
             srv.server_close()
 

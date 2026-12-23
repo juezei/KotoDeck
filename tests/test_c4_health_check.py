@@ -169,3 +169,31 @@ class C4HealthCheckTests(unittest.TestCase):
             st_e, edata = req("POST", f"/api/projects/{self.proj.id}/health-export", {"out_path": str(self.tmp / "http_diag.zip")})
             self.assertEqual(st_e, 200)
             self.assertTrue(Path(edata["result"]["zip_path"]).is_file())
+
+    def test_health_check_detects_and_repairs_legacy_game_subdir_path(self):
+        """C4 体检识别历史遗留的 \\game 内部子目录，并支持 normalize_game_dir 一键归位至根目录。"""
+        sub_game = str(self.gdir / "game")
+        (self.gdir / "renpy").mkdir(exist_ok=True)
+        insts = self.proj.get_installations()
+        insts[0]["game_dir"] = sub_game
+        insts[0]["exe_path"] = ""
+        self.proj.save_meta(game_dir=sub_game, exe_path="", installations=insts)
+
+        rep = run_project_health_check(self.proj, settings={"save_backup_dir": self.vault, "auto_font": True})
+        exe_chk = next(c for c in rep["checks"] if c["key"] == "executable")
+        self.assertEqual(exe_chk["status"], "warn")
+        self.assertEqual(exe_chk["repair_action"], "normalize_game_dir")
+        self.assertIn("内部子目录", exe_chk["summary"])
+
+        repaired = repair_project_health(
+            self.proj,
+            "normalize_game_dir",
+            settings={"save_backup_dir": self.vault, "auto_font": True},
+        )
+        self.assertTrue(repaired["ok"])
+        self.assertEqual(Path(self.proj.meta["game_dir"]).resolve(), self.gdir.resolve())
+        self.assertTrue(self.proj.meta["exe_path"].endswith("RenPySample.exe"))
+        self.assertEqual(Path(self.proj.get_installations()[0]["game_dir"]).resolve(), self.gdir.resolve())
+        after_chk = next(c for c in repaired["health"]["checks"] if c["key"] == "executable")
+        self.assertEqual(after_chk["status"], "ok")
+

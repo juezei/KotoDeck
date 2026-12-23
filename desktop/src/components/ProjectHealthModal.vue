@@ -43,6 +43,7 @@ const busyAction = ref<string | null>(null)
 const lastExportPath = ref('')
 
 const BACKEND_REPAIR_ACTIONS = new Set([
+  'normalize_game_dir',
   'redetect_exe',
   'sync_versions',
   'remount',

@@ -41,7 +41,7 @@ test('ProjectHealthModal 展示 6 项健康检查、触发自动修复、导航�
       score: 80,
       counts: { ok: 4, warn: 2, error: 0 },
       checks: [
-        { key: 'executable', title: '主程序与游戏目录', status: 'ok', summary: '正常', detail: '', repair_action: '', repair_label: '' },
+        { key: 'executable', title: '主程序与游戏目录', status: 'warn', summary: '游戏目录指向内部子目录（game），建议归位至根目录', detail: '', repair_action: 'normalize_game_dir', repair_label: '归位至游戏根目录' },
         { key: 'versions', title: '版本与多安装记录', status: 'ok', summary: '正常', detail: '', repair_action: '', repair_label: '' },
         { key: 'mount_deps', title: '挂载依赖与环境', status: 'ok', summary: '正常', detail: '', repair_action: '', repair_label: '' },
         { key: 'residue', title: '挂载残留检查', status: 'warn', summary: '发现 1 个残留文件', detail: 'game/zz_nexttrans_hook.rpy', repair_action: 'clean_residue', repair_label: '一键清理残留' },
@@ -74,7 +74,7 @@ test('ProjectHealthModal 展示 6 项健康检查、触发自动修复、导航�
   const w = mount(ProjectHealthModal, { props: { project: sampleProject } })
   await flushPromises()
 
-  for (const txt of ['健康分 80', '主程序与游戏目录', '挂载残留检查', '一键清理残留', '前往存档管理']) {
+  for (const txt of ['健康分 80', '主程序与游戏目录', '归位至游戏根目录', '挂载残留检查', '一键清理残留', '前往存档管理']) {
     expect(w.text()).toContain(txt)
   }
 
@@ -82,10 +82,10 @@ test('ProjectHealthModal 展示 6 项健康检查、触发自动修复、导航�
   await w.findAll('button').find((b) => b.text().includes('前往存档管理'))!.trigger('click')
   expect(w.emitted('navigate')?.[0]).toEqual(['saves'])
 
-  // 点击一键清理残留 -> 调用后端 repairProjectHealth
-  await w.findAll('button').find((b) => b.text().includes('一键清理残留'))!.trigger('click')
+  // 点击归位至游戏根目录 -> 调用后端 repairProjectHealth(id, 'normalize_game_dir')
+  await w.findAll('button').find((b) => b.text().includes('归位至游戏根目录'))!.trigger('click')
   await flushPromises()
-  expect(mocks.repairProjectHealth).toHaveBeenCalledWith('p_c4', 'clean_residue')
+  expect(mocks.repairProjectHealth).toHaveBeenCalledWith('p_c4', 'normalize_game_dir')
   expect(w.text()).toContain('健康分 100')
 
   // 点击导出脱敏诊断报告
