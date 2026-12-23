@@ -1,10 +1,13 @@
 """Keep update comparisons, package metadata, lock files, and release workflow aligned."""
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 from core.common import APP_VERSION
 
@@ -14,6 +17,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import bump_version  # noqa: E402
+import release_manifest  # noqa: E402
 
 
 def _create_mock_repo(root: Path, version: str = '0.20.8') -> None:
@@ -62,6 +66,16 @@ def _create_mock_repo(root: Path, version: str = '0.20.8') -> None:
         '[[package]]\nname = "serde"\nversion = "1.0.210"\n\n'
         f'[[package]]\nname = "kotodeck-desktop"\nversion = "{version}"\ndependencies = ["serde"]\n',
         encoding='utf-8',
+    )
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ['git', *args],
+        cwd=str(repo),
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
 
 
@@ -118,6 +132,102 @@ class BuildVersionTests(unittest.TestCase):
             cargo_toml.write_text(cargo_toml.read_text(encoding='utf-8').replace('0.20.8', '0.20.9'), encoding='utf-8')
             self.assertEqual(bump_version.main(['--check', '--root', str(repo)]), 1)
 
+    def test_select_previous_published_tag_skips_orphans_drafts_and_respects_channels(self):
+        releases = [
+            {'tagName': 'v0.20.10', 'isPrerelease': False, 'isDraft': False},
+            {'tagName': 'v0.20.10-beta.1', 'isPrerelease': True, 'isDraft': False},
+            {'tagName': 'v0.20.9-draft', 'isPrerelease': False, 'isDraft': True},
+            {'tagName': 'v0.20.8', 'isPrerelease': False, 'isDraft': False},
+            {'tagName': 'v0.20.7', 'isPrerelease': False, 'isDraft': False},
+            {'tagName': 'v0.20.8-missing', 'isPrerelease': False, 'isDraft': False},
+        ]
+        # Note: v0.20.9 exists in git as an orphan failed tag, NOT in `releases`.
+        local_tags = {'v0.20.7', 'v0.20.8', 'v0.20.9', 'v0.20.10-beta.1', 'v0.20.10'}
+
+        # Stable release v0.20.10 skips orphan v0.20.9 and beta v0.20.10-beta.1 -> anchors to v0.20.8
+        self.assertEqual(
+            release_manifest.select_previous_published_tag('v0.20.10', releases, existing_tags=local_tags),
+            'v0.20.8',
+        )
+        # Beta release v0.20.10-beta.2 anchors to latest published prerelease v0.20.10-beta.1
+        self.assertEqual(
+            release_manifest.select_previous_published_tag('v0.20.10-beta.2', releases, existing_tags=local_tags),
+            'v0.20.10-beta.1',
+        )
+        # First stable release with only published prereleases falls back to highest prerelease
+        only_betas = [
+            {'tagName': 'v0.10.0-beta.6', 'isPrerelease': True, 'isDraft': False},
+            {'tagName': 'v0.10.0-beta.7', 'isPrerelease': True, 'isDraft': False},
+        ]
+        self.assertEqual(
+            release_manifest.select_previous_published_tag(
+                'v0.10.0', only_betas, existing_tags={'v0.10.0-beta.6', 'v0.10.0-beta.7', 'v0.10.0'}
+            ),
+            'v0.10.0-beta.7',
+        )
+        # Published tag missing from local git tags is skipped in favor of next valid published tag
+        self.assertEqual(
+            release_manifest.select_previous_published_tag('v0.20.10', releases, existing_tags={'v0.20.7', 'v0.20.10'}),
+            'v0.20.7',
+        )
+
+    def test_release_manifest_anchors_to_published_release_skipping_orphan_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / 'repo'
+            nsis_dir = root / 'nsis'
+            repo.mkdir()
+            nsis_dir.mkdir()
+
+            _git(repo, 'init')
+            _git(repo, 'config', 'user.email', 'ci@kotodeck.local')
+            _git(repo, 'config', 'user.name', 'KotoDeck CI')
+
+            def commit_file(name: str, content: str, msg: str) -> None:
+                (repo / name).write_text(content, encoding='utf-8')
+                _git(repo, 'add', name)
+                _git(repo, 'commit', '-m', msg)
+
+            commit_file('a.txt', '1', 'chore(release): bump v0.20.8')
+            _git(repo, 'tag', 'v0.20.8')
+            commit_file('ocr.txt', '2', 'feat(ocr): Rust WinRT OCR bridge (ADR-012)')
+            commit_file('v9.txt', '3', 'chore(release): bump v0.20.9')
+            _git(repo, 'tag', 'v0.20.9')  # Orphan failed release tag (never published)
+            commit_file('nsis.txt', '4', 'fix(installer): purge stale _internal on upgrade')
+            commit_file('v10.txt', '5', 'chore(release): bump v0.20.10')
+            _git(repo, 'tag', 'v0.20.10')
+
+            installer = nsis_dir / 'KotoDeck_0.20.10_x64-setup.exe'
+            payload = b'fake-nsis-binary-v0.20.10'
+            installer.write_bytes(payload)
+
+            published = [{'tagName': 'v0.20.8', 'isPrerelease': False, 'isDraft': False}]
+            manifest, prev_tag, source = release_manifest.build_latest_manifest(
+                tag='v0.20.10',
+                repo='juezei/KotoDeck',
+                server_url='https://github.com',
+                nsis_dir=nsis_dir,
+                repo_dir=repo,
+                published_releases=published,
+            )
+
+            self.assertEqual(prev_tag, 'v0.20.8')
+            self.assertEqual(source, 'github_release')
+            self.assertEqual(manifest['version'], '0.20.10')
+            self.assertEqual(manifest['channel'], 'stable')
+            self.assertFalse(manifest['prerelease'])
+            self.assertEqual(manifest['sha256'], hashlib.sha256(payload).hexdigest())
+            self.assertIn('feat(ocr): Rust WinRT OCR bridge (ADR-012)', manifest['notes'])
+            self.assertIn('fix(installer): purge stale _internal on upgrade', manifest['notes'])
+            self.assertNotIn('chore(release): bump v0.20.9', manifest['notes'])
+            self.assertNotIn('chore(release): bump v0.20.10', manifest['notes'])
+
+            # When gh CLI fails / returns empty, falls back gracefully to git describe
+            with mock.patch.object(release_manifest, 'fetch_published_releases', return_value=[]):
+                fb_tag, fb_source = release_manifest.resolve_previous_tag('v0.20.10', repo_dir=repo)
+            self.assertEqual(fb_tag, 'v0.20.9')
+            self.assertEqual(fb_source, 'git_describe')
+
     def test_release_workflow_supports_preview_artifact_and_guards_tag_publish(self):
         wf = (ROOT / '.github' / 'workflows' / 'release.yml').read_text(encoding='utf-8')
         self.assertIn('workflow_dispatch:', wf)
@@ -126,5 +236,8 @@ class BuildVersionTests(unittest.TestCase):
         self.assertIn('actions/upload-artifact@v4', wf)
         self.assertIn('desktop/src-tauri/target/release/bundle/nsis/*.exe', wf)
         self.assertIn('desktop/src-tauri/target/release/bundle/nsis/*.sha256', wf)
+        self.assertIn('python scripts/release_manifest.py', wf)
+        # Ensure both acceptance gate and latest.json generation receive GH_TOKEN
+        self.assertGreaterEqual(wf.count('GH_TOKEN: ${{ github.token }}'), 2)
         # Ensure Release publication and latest.json remain strictly gated on v* tags
         self.assertGreaterEqual(wf.count("if: startsWith(github.ref, 'refs/tags/v')"), 2)

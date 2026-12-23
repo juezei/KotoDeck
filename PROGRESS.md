@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**308 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**310 项 Python 单测、61 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、268 文件体积检查、169 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,6 +42,10 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-23 · `latest.json` 更新日志锚定上一版已发布 GitHub Release（跳过孤儿失败标签）
+- **锚定逻辑抽离与接入**：新增 `scripts/release_manifest.py` 并接入 `.github/workflows/release.yml`（注入 `GH_TOKEN`），生成 `latest.json` 时优先通过 `gh release list --exclude-drafts` 选取严格更旧且已发布（按 Stable/Beta 通道与 SemVer 排序）且存在于本地 Git 的最高版本 Release 标签，跳过未发包的失败孤儿标签（如 `v0.20.9`）并自动过滤例行 `chore(release): bump` 提交，`gh` 不可用时无缝回退 `git describe`。
+- **回归验证**：扩展 `tests/test_build_versions.py`（6/6 通过，覆盖孤儿标签跳过、草稿忽略、Stable/Beta 通道分流、真实临时 Git 仓库端到端生成与回退路径），并以本机仓库实测 `v0.20.10` 准确锚定至 `v0.20.8`；Ruff、文件体积、架构边界与单测全绿。
 
 ### 2026-12-23 · 修复 NSIS 覆装升级与卸载遗留旧版 `_internal/` 运行库文件（解决 `v0.20.9` 验收阻断）
 - **根因与修复**：`v0.20.8 → v0.20.9` 因 ADR-012 剔除 `tkinter` 使 `_internal/` 由 1003 文件瘦身至 104 文件，覆装升级后旧版 Tcl/Tk 文件遗留导致新版卸载无法清空 `_internal/`；更新 `desktop/src-tauri/nsis/hooks.nsh`（保留 UTF-8 BOM 并通过本机 `makensis /WX` 零警告编译），在 `NSIS_HOOK_PREINSTALL` 识别已有安装时先清空旧 `$INSTDIR\_internal`，并在 `NSIS_HOOK_POSTUNINSTALL`（`$UpdateMode <> 1`）兜底清理 `$INSTDIR\_internal` 且保持 `projects/`、`config/`、`saves/`、`cache/`、`logs/` 零误伤。

@@ -153,46 +153,14 @@ jobs:
       - name: Generate latest.json manifest (tag release)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $dir = "desktop/src-tauri/target/release/bundle/nsis"
-          $installer = Get-ChildItem -LiteralPath $dir -Filter "*-setup.exe" | Select-Object -First 1
-          if (-not $installer) {
-            $installer = Get-ChildItem -LiteralPath $dir -Filter "*.exe" | Select-Object -First 1
-          }
-          if (-not $installer) {
-            throw "No NSIS installer found in $dir to generate latest.json"
-          }
-          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          $tag = $env:GITHUB_REF_NAME
-          $repo = $env:GITHUB_REPOSITORY
-          $serverUrl = $env:GITHUB_SERVER_URL.TrimEnd('/')
-          $version = $tag.TrimStart('v', 'V')
-          $isPrerelease = $tag.Contains('-')
-          $prevTag = (git describe --tags --abbrev=0 "$tag^" 2>$null | Select-Object -First 1)
-          $noteLines = if ($prevTag) {
-            git log "$prevTag..HEAD" --no-merges --pretty=format:"- %s" -n 20 2>$null
-          } else {
-            git log -n 5 --no-merges --pretty=format:"- %s" 2>$null
-          }
-          $notes = (($noteLines | Where-Object { $_ }) -join "`n").Trim()
-          $manifest = [ordered]@{
-            schema_version = 1
-            version        = $version
-            tag_name       = $tag
-            channel        = if ($isPrerelease) { "beta" } else { "stable" }
-            prerelease     = $isPrerelease
-            asset_name     = $installer.Name
-            asset_kind     = "nsis_installer"
-            download_url   = "$serverUrl/$repo/releases/download/$tag/$($installer.Name)"
-            sha256         = $hash
-            release_url    = "$serverUrl/$repo/releases/tag/$tag"
-            published_at   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            notes          = $notes
-          }
-          $manifestPath = Join-Path $dir "latest.json"
-          $jsonText = $manifest | ConvertTo-Json -Depth 4
-          [System.IO.File]::WriteAllText($manifestPath, $jsonText + "`n", [System.Text.UTF8Encoding]::new($false))
-          Write-Host "Generated $manifestPath for $tag ($($installer.Name))"
+          python scripts/release_manifest.py `
+            --tag "$env:GITHUB_REF_NAME" `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --server-url "$env:GITHUB_SERVER_URL" `
+            --nsis-dir "desktop/src-tauri/target/release/bundle/nsis"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
