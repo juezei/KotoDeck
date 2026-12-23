@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 根治 P0 问题 52：统一 OCR 日志落盘至 `kotodeck.log` 与失败分因透传
+- **日志命名空间对齐**：将 `core/ocr/{recognition,screen_ocr,live_ocr}.py`、`core/runtime/runtime_translator.py` 与 `server/{routes_ocr,routes_live_ocr}.py` 日志器统一归入 `kotodeck.*` 层级并在 `server/app.py` 预热阶段写入启动记录，彻底解决 `logs/kotodeck.log` 持续 0 字节且 OCR 故障无记录的问题。
+- **失败分因与防静默留白**：`screen_ocr.py` / `routes_ocr.py` 新增 `capture_screen_region_detailed()` 区分主动取消、框选过小与抓屏失败并校验失效 `project_id`；`recognition.py` 支持 `-PreferredLang` 并回传 `lang`/`available_langs`；`screen_ocr.py`、`live_ocr.py` 与 `runtime_translator.py` 严格分开回报 `ocr_empty` / `ocr_failed` / `no_api_key` / `translate_failed` 中文提示；`OverlayApp.vue` 与 `LiveOcrOverlayPanel.vue` 持久展示中文提示条。
+- **回归验证**：扩展 `tests/test_d2_live_ocr.py` 与 `desktop/tests/unit/liveOcrOverlay.test.ts`；`.\scripts\check.ps1`、Vitest（19 文件 46/46）、Playwright E2E、`vue-tsc` + `vite build` 与 `cargo check --locked` 全绿。下一步：修复 P0 问题 58（Ren'Py 7 / Python 2 挂载崩溃）。
+
 ### 2026-12-23 · 版本基线升级至 v0.20.3 与 Release 打包前置检查
 - **全栈版本同步至 `0.20.3`**：统一更新 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/Cargo.lock` 与 `PROGRESS.md` 基线版本。
 - **Release 打包前置加固**：补齐 `desktop/src-tauri/nsis/hooks.nsh` UTF-8 BOM（避免英文 Windows CI 下 `makensis` 按 ACP 解码导致卸载提示中文乱码），并以本机 `NSIS-3.13/makensis.exe` 实测通过；核验 `.github/workflows/release.yml`、`.gitignore` 与 `build_exe.py` 无遗漏资源。

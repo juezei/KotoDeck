@@ -40,6 +40,7 @@ const showBilingual = ref(true)
 const stableFrames = ref(2)
 const tickStatus = ref<string>('idle')
 const currentResult = ref<LiveOcrTickResponse | null>(null)
+const tickWarning = ref('')
 const tickError = ref('')
 
 const showHistory = ref(false)
@@ -151,6 +152,14 @@ async function runSingleTick(reset = false) {
       reset,
     })
     tickStatus.value = res.status
+    if (res.error) tickError.value = res.error
+    if (res.warning) {
+      tickWarning.value = res.warning
+    } else if (res.status === 'empty') {
+      tickWarning.value = '当前区域未识别到文字，请确认框选位置包含游戏对话框'
+    } else if (res.status === 'translated') {
+      tickWarning.value = ''
+    }
     if (res.status === 'translated') {
       currentResult.value = res
       if (showHistory.value) void loadHistory()
@@ -219,6 +228,8 @@ const statusBadge = computed(() => {
   if (tickStatus.value === 'stabilizing') return '等待画面稳定...'
   if (tickStatus.value === 'translated') return currentResult.value?.cache_hit ? '缓存命中' : '已实时翻译'
   if (tickStatus.value === 'unchanged') return '画面静止（已去重）'
+  if (tickStatus.value === 'empty') return '未识别到文字'
+  if (tickStatus.value === 'error') return '识别异常'
   return '监听中'
 })
 
@@ -345,6 +356,9 @@ onBeforeUnmount(() => {
       <div v-if="tickError" class="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-[11px] text-rose-300">
         {{ tickError }}
       </div>
+      <div v-if="tickWarning" class="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+        {{ tickWarning }}
+      </div>
 
       <!-- 2. 当前双语识别展示与局内校对回写 -->
       <div
@@ -385,11 +399,12 @@ onBeforeUnmount(() => {
 
         <div v-else class="flex items-start justify-between gap-2">
           <p
-            class="flex-1 cursor-text break-words text-sm leading-relaxed text-zinc-100 hover:text-[var(--accent)]"
+            class="flex-1 cursor-text break-words text-sm leading-relaxed hover:text-[var(--accent)]"
+            :class="currentResult.dst ? 'text-zinc-100' : 'text-amber-300/80 italic'"
             title="点击进行局内校对并回写词库"
             @click="startCorrect(currentResult.src!, currentResult.dst || '')"
           >
-            {{ currentResult.dst }}
+            {{ currentResult.dst || '（暂无译文，请检查上方提示或大模型配置）' }}
           </p>
           <button
             type="button"

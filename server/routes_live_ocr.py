@@ -1,5 +1,6 @@
 """D2 局内连续 OCR HTTP 路由模块：区域记忆、连续帧识别、历史搜索与局内校对回写。"""
 import base64
+import logging
 import urllib.parse
 
 from core.ocr.live_ocr import (
@@ -14,6 +15,8 @@ from core.ocr.live_ocr import (
 )
 from core.ocr.screen_ocr import pick_screen_box
 from core.project import Project
+
+_LOG = logging.getLogger("kotodeck.ocr.live_routes")
 
 
 def handle_project_live_ocr_get(handler, proj: Project, sub: str, qs: str) -> bool:
@@ -90,8 +93,14 @@ def handle_project_live_ocr_post(handler, proj: Project, action: str, body: dict
                 stable_frames=int(body.get("stable_frames") or 2),
                 hash_threshold=int(body.get("hash_threshold") if body.get("hash_threshold") is not None else 4),
             )
+            if res.get("warning") or res.get("error"):
+                _LOG.warning(
+                    "live OCR tick issue: project_id=%s status=%s reason_code=%s",
+                    proj.id, res.get("status"), res.get("reason_code") or "-",
+                )
             handler._send_json(200, res)
         except ValueError as e:
+            _LOG.warning("live OCR tick invalid args: project_id=%s err=%s", proj.id, e)
             handler._send_json(400, {"error": str(e)})
         return True
 

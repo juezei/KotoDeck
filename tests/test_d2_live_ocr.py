@@ -271,3 +271,106 @@ class D2LiveOcrTests(unittest.TestCase):
         self.assertEqual(res_generic["lines"][0]["dst"], "晚上好")
         self.assertNotIn("warning", res_generic)
 
+    def test_screen_ocr_separates_reasons_and_writes_kotodeck_log(self):
+        """回归问题 52：分开报没识别到/没 Key/翻译失败/框选过小，并真实写入 logs/kotodeck.log。"""
+        import logging
+        from logging.handlers import RotatingFileHandler
+        from core.ocr.screen_ocr import ocr_and_translate_image
+        from core.runtime.diagnostics import configure_rotating_logging
+
+        log_path = Path(configure_rotating_logging(str(self.tmp / "projects")))
+
+        def _cleanup_log_handlers():
+            lg = logging.getLogger("kotodeck")
+            for h in list(lg.handlers):
+                if isinstance(h, RotatingFileHandler):
+                    lg.removeHandler(h)
+                    try:
+                        h.close()
+                    except Exception:
+                        pass
+
+        self.addCleanup(_cleanup_log_handlers)
+        raw_img = _make_frame(1)
+
+        # 1. 没识别到（且系统仅含英文 OCR 包、未配大模型 Key）
+        with patch("core.ocr.screen_ocr.win_ocr_bytes", return_value={
+            "text": "", "lines": [], "error": "", "lang": "en-US", "available_langs": ["en-US", "zh-Hans-CN"],
+        }):
+            r_empty = ocr_and_translate_image(raw_img, {"engine": "llm", "api_key": ""}, proj=None)
+        self.assertEqual(r_empty["reason_code"], "ocr_empty")
+        self.assertIn("日语语言包", r_empty["warning"])
+
+        # 2. 识别到原文但没配置 API Key（且关闭 Google 回退）
+        with patch("core.ocr.screen_ocr.win_ocr_bytes", return_value={
+            "text": "Hello", "lines": [{"text": "Hello", "box": [0, 0, 40, 20]}], "error": "", "lang": "en-US",
+        }):
+            r_nokey = ocr_and_translate_image(
+                raw_img, {"engine": "llm", "api_key": "", "google_fallback": False}, proj=self.proj,
+            )
+        self.assertEqual(r_nokey["reason_code"], "no_api_key")
+        self.assertIn("API Key", r_nokey["warning"])
+
+        # 3. Vision 模式未配置 API Key 直接明确报错
+        r_vkey = ocr_and_translate_image(raw_img, {"engine": "llm", "api_key": ""}, proj=None, engine="vision")
+        self.assertFalse(r_vkey["ok"])
+        self.assertEqual(r_vkey["reason_code"], "no_api_key")
+        self.assertIn("API Key", r_vkey["error"])
+
+        # 4. 连续 OCR 没配 Key 不再静默伪装成译文
+        reset_session_state(self.proj.id)
+        reg = save_ocr_region(self.proj, name="对话框", box={"x1": 0, "y1": 0, "x2": 100, "y2": 50})["region"]
+        with patch("core.ocr.live_ocr.win_ocr_bytes", return_value={
+            "text": "Good evening", "lines": [{"text": "Good evening"}], "error": "",
+        }):
+            r_live = run_live_ocr_tick(
+                self.proj, {"engine": "llm", "api_key": "", "google_fallback": False},
+                region_id=reg["id"], img_bytes=raw_img, stable_frames=1, require_focus=False,
+            )
+        self.assertEqual(r_live["reason_code"], "no_api_key")
+        self.assertEqual(r_live["dst"], "")
+        self.assertIn("API Key", r_live["warning"])
+
+        # 5. HTTP /api/ocr/screen 区分框选过小与抓屏失败，且对无效 project_id 不新建空目录
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server_app.Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+
+        def post_screen(body):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            headers = {"X-NT-Token": server_app.API_TOKEN, "Content-Type": "application/json"}
+            conn.request("POST", "/api/ocr/screen", json.dumps(body), headers)
+            resp = conn.getresponse()
+            data = json.loads(resp.read().decode("utf-8"))
+            conn.close()
+            return resp.status, data
+
+        with patch("server.routes_ocr.capture_screen_region_detailed", return_value={
+            "status": "too_small", "image_bytes": None, "box": None, "reason": "框选区域过小，请按住左键拖出矩形",
+        }):
+            st, d_small = post_screen({"project_id": "missing_ghost_id"})
+        self.assertEqual(st, 200)
+        self.assertTrue(d_small["cancelled"])
+        self.assertEqual(d_small["reason_code"], "box_too_small")
+        self.assertIn("框选区域过小", d_small["warning"])
+        self.assertFalse((self.tmp / "projects" / "missing_ghost_id").exists())
+
+        with patch("server.routes_ocr.capture_screen_region_detailed", return_value={
+            "status": "error", "image_bytes": None, "box": None, "reason": "无法截取当前屏幕",
+        }):
+            st, d_err = post_screen({})
+        self.assertEqual(st, 200)
+        self.assertFalse(d_err["ok"])
+        self.assertEqual(d_err["reason_code"], "capture_failed")
+        self.assertIn("无法截取当前屏幕", d_err["error"])
+
+        # 6. 校验 logs/kotodeck.log 已落盘且非空（不再是 0 字节）
+        for h in logging.getLogger("kotodeck").handlers:
+            h.flush()
+        self.assertTrue(log_path.is_file())
+        log_text = log_path.read_text(encoding="utf-8")
+        self.assertGreater(len(log_text), 0)
+        self.assertIn("screen OCR", log_text)
+
+

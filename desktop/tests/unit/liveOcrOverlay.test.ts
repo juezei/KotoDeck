@@ -181,3 +181,54 @@ test('OverlayApp 兼容后端 text 字段并在翻译失败/无译文时展示�
   expect(w.text()).toContain('暂无译文')
   w.unmount()
 })
+
+test('OverlayApp 在框选区域过小或取消时保留中文提示条，避免结果区静默空白', async () => {
+  vi.spyOn(clientApi, 'waitForBackendReady').mockResolvedValue({
+    service: 'KotoDeck API',
+    version: '0.20.3',
+    ok: true,
+    token: 'tok',
+  })
+  vi.spyOn(projectsApi, 'fetchProjects').mockResolvedValue({
+    projects: [{ id: 'g1', name: 'TestGame', engine: 'renpy', game_dir: 'D:\\G1' }],
+  })
+  vi.spyOn(projectsApi, 'fetchRunningGames').mockResolvedValue({ running: [] })
+  mocks.listenOcrTrigger.mockResolvedValue(() => {})
+  mocks.notifyOverlayReady.mockResolvedValue(true)
+  mocks.runScreenOcr.mockResolvedValue({
+    ok: true,
+    cancelled: true,
+    reason_code: 'box_too_small',
+    warning: '框选区域过小（需至少 10×10 像素），请按住鼠标左键拖出一个矩形区域',
+  })
+
+  const w = mount(OverlayApp)
+  await flushPromises()
+  await new Promise((r) => setTimeout(r, 140))
+  await flushPromises()
+  expect(w.text()).toContain('框选区域过小')
+  w.unmount()
+})
+
+test('LiveOcrOverlayPanel 在连续识别未识出文字或缺少 API Key 时展示明确中文提示', async () => {
+  mocks.runLiveOcrTick.mockResolvedValueOnce({
+    ok: true,
+    status: 'translated',
+    reason_code: 'no_api_key',
+    region_id: 'reg_1',
+    region_name: '对话框',
+    src: 'Hello world',
+    dst: '',
+    warning: '已识别原文，但尚未配置大模型 API Key 且免费翻译不可用',
+  })
+  const w = mount(LiveOcrOverlayPanel, { props: { projectId: 'p_d2' } })
+  await flushPromises()
+  await w.findAll('button').find((b) => b.text().includes('开始连续识别'))!.trigger('click')
+  await flushPromises()
+  expect(w.text()).toContain('Hello world')
+  expect(w.text()).toContain('尚未配置大模型 API Key')
+  expect(w.text()).toContain('暂无译文')
+  await w.findAll('button').find((b) => b.text().includes('暂停连续识别'))!.trigger('click')
+  w.unmount()
+})
+

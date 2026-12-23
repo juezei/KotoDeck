@@ -1,5 +1,6 @@
 """截屏 OCR 与游戏图片汉化路由模块（从 server/app.py 解耦）。"""
 import base64
+import logging
 import mimetypes
 import os
 import urllib.parse
@@ -13,24 +14,62 @@ from core.image_ocr import (
     translate_and_render_images,
     update_single_image,
 )
-from core.project import Project
-from core.screen_ocr import capture_screen_region, ocr_and_translate_image
+from core.project import Project, project_dir_exists
+from core.screen_ocr import capture_screen_region_detailed, ocr_and_translate_image
 from server.tasks import TaskConflictError, start_bg_task
+
+_LOG = logging.getLogger("kotodeck.ocr.routes")
+
+
+def _resolve_optional_project(pid: str):
+    if not pid:
+        return None
+    if not project_dir_exists(pid):
+        _LOG.warning("OCR request referenced missing project_id=%s; falling back to generic mode", pid)
+        return None
+    return Project(pid)
 
 
 def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
     if path == "/api/ocr/screen":
-        raw = capture_screen_region()
-        if not raw:
-            handler._send_json(200, {"ok": True, "cancelled": True})
-            return True
         pid = (body.get("project_id") or "").strip()
-        proj = Project(pid) if pid else None
+        engine = body.get("engine") or "auto"
+        cap = capture_screen_region_detailed()
+        status = cap.get("status")
+        if status in ("cancelled", "too_small"):
+            rc = "box_too_small" if status == "too_small" else "cancelled"
+            _LOG.info("screen OCR capture ended: status=%s reason_code=%s project_id=%s", status, rc, pid or "-")
+            handler._send_json(200, {
+                "ok": True,
+                "cancelled": True,
+                "reason_code": rc,
+                "warning": cap.get("reason") or "已取消框选截屏",
+            })
+            return True
+        if status != "ok" or not cap.get("image_bytes"):
+            err = cap.get("reason") or "截屏失败，请稍后重试"
+            _LOG.warning("screen OCR capture failed: project_id=%s err=%s", pid or "-", err)
+            handler._send_json(200, {"ok": False, "reason_code": "capture_failed", "error": err, "lines": []})
+            return True
+        raw = cap["image_bytes"]
+        box = cap.get("box")
+        _LOG.info(
+            "screen OCR captured: project_id=%s engine=%s bytes=%d box=%s",
+            pid or "-", engine, len(raw), box,
+        )
+        proj = _resolve_optional_project(pid)
         cfg = load_settings_fn()
         res = ocr_and_translate_image(
             raw, cfg, proj=proj,
-            engine=body.get("engine") or "auto",
+            engine=engine,
             redraw_mode=body.get("redraw_mode") or "erase",
+        )
+        lines = res.get("lines") or []
+        tr_cnt = sum(1 for ln in lines if isinstance(ln, dict) and ln.get("dst"))
+        _LOG.info(
+            "screen OCR finished: project_id=%s engine=%s lang=%s lines=%d translated=%d reason_code=%s",
+            pid or "-", res.get("engine") or "-", res.get("ocr_lang") or "-",
+            len(lines), tr_cnt, res.get("reason_code") or "ok",
         )
         handler._send_json(200, res)
         return True
@@ -44,12 +83,16 @@ def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
             return True
         raw = base64.b64decode(b64)
         pid = (body.get("project_id") or "").strip()
-        proj = Project(pid) if pid else None
+        proj = _resolve_optional_project(pid)
         cfg = load_settings_fn()
         res = ocr_and_translate_image(
             raw, cfg, proj=proj,
             engine=body.get("engine") or "auto",
             redraw_mode=body.get("redraw_mode") or "erase",
+        )
+        _LOG.info(
+            "image OCR finished: project_id=%s engine=%s lines=%d reason_code=%s",
+            pid or "-", res.get("engine") or "-", len(res.get("lines") or []), res.get("reason_code") or "ok",
         )
         handler._send_json(200, res)
         return True

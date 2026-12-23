@@ -21,7 +21,7 @@ from core.runtime_guard import (
 )
 from core.translation_protocol import build_system_prompt, parse_json_array
 
-_LOG = logging.getLogger(__name__)
+_LOG = logging.getLogger("kotodeck.runtime.translator")
 _RUNTIME_LOCK = threading.Lock()
 _INFLIGHT_LOCK = threading.Lock()
 _INFLIGHT_EVENTS = {}  # (project_id, src) -> threading.Event
@@ -153,15 +153,18 @@ def translate_runtime_texts(
     circuit_open = False
     dropped = 0
     last_error = ""
+    no_api_key = False
     if own_missing:
         acquired = False
         try:
             if not circuit.allow(proj.id):
                 circuit_open = True
                 metrics.inc("circuit_open_blocked")
+                _LOG.warning("runtime translate (%s) blocked by circuit breaker for project=%s", source, proj.id)
             elif not concurrency.try_acquire(proj.id):
                 dropped = len(own_missing)
                 metrics.inc("dropped", dropped)
+                _LOG.warning("runtime translate (%s) dropped %d items due to concurrency limit", source, dropped)
             else:
                 acquired = True
                 pre_missing, dnt_by_idx = [], {}
@@ -173,8 +176,9 @@ def translate_runtime_texts(
 
                 eng = (cfg.get("engine") or "llm").lower()
                 proto = (cfg.get("protocol") or "openai").lower()
-                has_llm = (eng != "google") and (proto == "ollama" or bool(cfg.get("api_key")))
+                has_llm = (eng != "google") and (proto == "ollama" or bool(str(cfg.get("api_key") or "").strip()))
                 llm_failed = False
+                no_api_key = not has_llm
 
                 if has_llm:
                     metrics.inc("llm_calls")
@@ -223,8 +227,10 @@ def translate_runtime_texts(
                             dst = apply_post_rules(raw_g, rules, dnt_by_idx.get(i))
                             if dst and not validate(src, dst, engine=engine, source_lang=src_lang):
                                 new_map[src] = dst
-                        except Exception:
-                            pass
+                        except Exception as ge:
+                            if not last_error:
+                                last_error = str(ge)
+                            _LOG.warning("runtime google fallback (%s) failed: %s", source, ge)
 
                 if new_map:
                     circuit.record_success(proj.id)
@@ -263,9 +269,14 @@ def translate_runtime_texts(
     out = {"translations": result, "newly_translated": len(new_map)}
     if circuit_open:
         out["circuit_open"] = True
+        out["error"] = "运行期翻译因连续失败触发临时熔断，请稍后再试或检查大模型配置"
     if dropped:
         out["dropped"] = dropped
-    if last_error and not new_map:
+        if "error" not in out:
+            out["error"] = "运行期翻译并发繁忙，请稍后重试"
+    if no_api_key and not new_map:
+        out["no_api_key"] = True
+    if last_error and not new_map and "error" not in out:
         out["error"] = last_error
     return out
 

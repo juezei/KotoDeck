@@ -12,7 +12,7 @@ from core.common import google_translate, load_json
 from core.image_ocr import render_translated_image, vision_ocr_translate, win_ocr_bytes
 from core.translator import translate_runtime_texts
 
-_LOG = logging.getLogger(__name__)
+_LOG = logging.getLogger("kotodeck.ocr.screen")
 
 def _enable_dpi_aware():
     try:
@@ -24,17 +24,23 @@ def _enable_dpi_aware():
             pass
 
 
-def _pick_screen_box_with_shot():
-    """弹出全屏半透明框选遮罩，返回 (shot, box)；按 Esc/右键取消返回 (shot, None)。"""
+def _pick_screen_box_state():
+    """弹出全屏半透明框选遮罩，返回 (shot, box, status)；status 为 ok / cancelled / too_small。"""
     import tkinter as tk
 
     _enable_dpi_aware()
     time.sleep(0.18)
-    shot = ImageGrab.grab()
+    try:
+        shot = ImageGrab.grab()
+    except Exception as e:
+        _LOG.warning("screen grab failed: %s", e)
+        raise RuntimeError(
+            "无法截取当前屏幕（游戏可能处于独占全屏或受系统权限保护，请切换为无边框/窗口化后重试）"
+        ) from e
     w, h = shot.size
 
     dim = Image.eval(shot, lambda p: int(p * 0.55))
-    result = {"box": None}
+    result = {"box": None, "status": "cancelled"}
 
     root = tk.Tk()
     root.overrideredirect(True)
@@ -46,10 +52,7 @@ def _pick_screen_box_with_shot():
     tk_dim = ImageTk.PhotoImage(dim, master=root)
     canvas.create_image(0, 0, anchor="nw", image=tk_dim)
     cx = w // 2
-    canvas.create_rectangle(
-        cx - 310, 14, cx + 310, 56,
-        fill="#0f172a", outline="#38bdf8", width=2,
-    )
+    canvas.create_rectangle(cx - 310, 14, cx + 310, 56, fill="#0f172a", outline="#38bdf8", width=2)
     canvas.create_text(
         cx - 46, 35,
         text="拖拽框选要翻译的区域  ·  按 Esc 或右键取消",
@@ -57,21 +60,17 @@ def _pick_screen_box_with_shot():
         font=("Microsoft YaHei UI", 12, "bold"),
     )
     cancel_btn_box = (cx + 218, 21, cx + 298, 49)
-    canvas.create_rectangle(
-        *cancel_btn_box, fill="#e11d48", outline="#fda4af", width=1, tags="cancel_btn",
-    )
+    canvas.create_rectangle(*cancel_btn_box, fill="#e11d48", outline="#fda4af", width=1, tags="cancel_btn")
     canvas.create_text(
         (cancel_btn_box[0] + cancel_btn_box[2]) // 2, 35,
-        text="取消",
-        fill="#ffffff",
-        font=("Microsoft YaHei UI", 11, "bold"),
-        tags="cancel_btn",
+        text="取消", fill="#ffffff", font=("Microsoft YaHei UI", 11, "bold"), tags="cancel_btn",
     )
 
     state = {"x0": 0, "y0": 0, "rect": None}
 
     def on_cancel(_ev=None):
         result["box"] = None
+        result["status"] = "cancelled"
         root.quit()
 
     def on_down(ev):
@@ -95,6 +94,10 @@ def _pick_screen_box_with_shot():
         x2, y2 = max(state["x0"], ev.x), max(state["y0"], ev.y)
         if x2 - x1 >= 10 and y2 - y1 >= 10:
             result["box"] = (x1, y1, x2, y2)
+            result["status"] = "ok"
+        else:
+            result["box"] = None
+            result["status"] = "too_small"
         root.quit()
 
     canvas.bind("<ButtonPress-1>", on_down)
@@ -113,15 +116,18 @@ def _pick_screen_box_with_shot():
     try:
         root.mainloop()
     finally:
-        try:
-            root.grab_release()
-        except Exception:
-            pass
-        try:
-            root.destroy()
-        except Exception:
-            pass
-    return shot, result["box"]
+        for fn in (root.grab_release, root.destroy):
+            try:
+                fn()
+            except Exception:
+                pass
+    return shot, result["box"], result["status"]
+
+
+def _pick_screen_box_with_shot():
+    """弹出全屏半透明框选遮罩，返回 (shot, box)；按 Esc/右键取消返回 (shot, None)。"""
+    shot, box, _ = _pick_screen_box_state()
+    return shot, box
 
 
 def pick_screen_box():
@@ -133,15 +139,32 @@ def pick_screen_box():
     return {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2)}
 
 
-def capture_screen_region():
-    """弹出全屏半透明框选遮罩，让用户拖拽截取屏幕任意区域，返回 PNG 字节（按 Esc/右键取消返回 None）。"""
-    shot, box = _pick_screen_box_with_shot()
-    if not box:
-        return None
+def capture_screen_region_detailed() -> dict:
+    """弹出框选遮罩截取区域并返回结构化状态，区分主动取消、框选过小与抓屏失败。"""
+    try:
+        shot, box, status = _pick_screen_box_state()
+    except Exception as e:
+        _LOG.warning("capture_screen_region failed: %s", e)
+        return {"status": "error", "image_bytes": None, "box": None, "reason": str(e)}
+    if status == "too_small" or (status != "ok" and not box):
+        reason = (
+            "框选区域过小（需至少 10×10 像素），请按住鼠标左键拖出一个矩形区域"
+            if status == "too_small"
+            else "已取消框选截屏"
+        )
+        return {"status": "too_small" if status == "too_small" else "cancelled", "image_bytes": None, "box": None, "reason": reason}
     cropped = shot.crop(box)
     buf = io.BytesIO()
     cropped.save(buf, format="PNG")
-    return buf.getvalue()
+    return {"status": "ok", "image_bytes": buf.getvalue(), "box": list(box), "reason": ""}
+
+
+def capture_screen_region():
+    """弹出全屏半透明框选遮罩，让用户拖拽截取屏幕任意区域，返回 PNG 字节（取消返回 None）。"""
+    cap = capture_screen_region_detailed()
+    if cap["status"] == "error":
+        raise RuntimeError(cap["reason"])
+    return cap["image_bytes"]
 
 
 def capture_screen_box(box) -> bytes:
@@ -293,31 +316,40 @@ def ocr_and_translate_image(img_bytes, cfg, proj=None, engine="auto", redraw_mod
             glossary_hint = "参考角色译名：" + "，".join(pairs) + "\n"
 
     has_llm = (cfg.get("engine") or "llm").lower() != "google" and (
-        (cfg.get("protocol") or "openai").lower() == "ollama" or bool(cfg.get("api_key"))
+        (cfg.get("protocol") or "openai").lower() == "ollama" or bool(str(cfg.get("api_key") or "").strip())
     )
+    pref_lang = str(
+        (proj.meta.get("source_lang") if proj is not None else "") or cfg.get("source_lang") or "auto"
+    ).strip().lower()
 
-    if eng_mode == "vision" and has_llm:
+    if eng_mode == "vision":
+        if not has_llm:
+            warn_msg = "已选择大模型识图，但尚未配置大模型 API Key，请在「设置 → 大模型配置」填写后重试"
+            _LOG.warning("screen OCR vision blocked: %s", warn_msg)
+            return {
+                "ok": False, "engine": "vision", "reason_code": "no_api_key",
+                "error": warn_msg, "warning": warn_msg, "ocr_text": "", "translated": "",
+                "lines": [], "orig_b64": base64.b64encode(img_bytes).decode("ascii"), "preview_b64": "",
+            }
         try:
             vres = vision_ocr_translate(img_bytes, cfg, glossary_hint=glossary_hint)
             ocr_t = vres.get("ocr_text", "")
             tr_t = vres.get("translated", "")
             return {
-                "ok": True,
-                "engine": "vision",
-                "ocr_text": ocr_t,
-                "translated": tr_t,
+                "ok": True, "engine": "vision", "reason_code": "ok",
+                "ocr_text": ocr_t, "translated": tr_t,
                 "lines": _build_vision_lines(ocr_t, tr_t),
-                "orig_b64": base64.b64encode(img_bytes).decode("ascii"),
-                "preview_b64": "",
+                "orig_b64": base64.b64encode(img_bytes).decode("ascii"), "preview_b64": "",
             }
         except Exception as e:
             _LOG.warning("screen OCR vision mode failed: %s", e)
-            if eng_mode == "vision":
-                raise RuntimeError(f"Vision 识图失败：{e}") from e
+            raise RuntimeError(f"大模型识图失败：{e}") from e
 
     # Windows 原生离线 OCR（拿精确坐标框 + 原文）
-    wres = win_ocr_bytes(img_bytes)
+    wres = win_ocr_bytes(img_bytes, preferred_lang=pref_lang) if pref_lang not in ("", "auto") else win_ocr_bytes(img_bytes)
     win_ocr_err = str(wres.get("error") or "").strip()
+    win_lang = str(wres.get("lang") or "").strip()
+    avail_langs = [str(x) for x in (wres.get("available_langs") or []) if x]
     lines = wres.get("lines") or []
     texts = [ln["text"].strip() for ln in lines if (ln.get("text") or "").strip()]
 
@@ -328,44 +360,51 @@ def ocr_and_translate_image(img_bytes, cfg, proj=None, engine="auto", redraw_mod
             vres = vision_ocr_translate(img_bytes, cfg, glossary_hint=glossary_hint)
             ocr_t = vres.get("ocr_text", "")
             tr_t = vres.get("translated", "")
-            return {
-                "ok": True,
-                "engine": "vision",
-                "ocr_text": ocr_t,
-                "translated": tr_t,
-                "lines": _build_vision_lines(ocr_t, tr_t),
-                "orig_b64": base64.b64encode(img_bytes).decode("ascii"),
-                "preview_b64": "",
-            }
+            if ocr_t or tr_t:
+                return {
+                    "ok": True, "engine": "vision", "reason_code": "ok",
+                    "ocr_text": ocr_t, "translated": tr_t,
+                    "lines": _build_vision_lines(ocr_t, tr_t),
+                    "orig_b64": base64.b64encode(img_bytes).decode("ascii"), "preview_b64": "",
+                }
         except Exception as e:
             vision_err = str(e)
             _LOG.warning("screen OCR vision fallback failed: %s", e)
 
     if not texts:
         reasons = [r for r in (win_ocr_err, vision_err) if r]
-        warn_msg = (
-            f"OCR 识别失败：{'；'.join(reasons)}"
-            if reasons
-            else "未识别到外文文字，请放大框选范围或切换大模型识图再试"
-        )
+        if reasons:
+            reason_code = "ocr_failed"
+            warn_msg = f"OCR 识别失败：{'；'.join(reasons)}"
+        else:
+            reason_code = "ocr_empty"
+            has_ja = any(t.lower().startswith("ja") for t in avail_langs)
+            if avail_langs and not has_ja and not has_llm:
+                warn_msg = (
+                    f"未识别到文字（系统离线 OCR 仅检测到 {', '.join(avail_langs)}，缺少日语语言包且未配置大模型 API Key）；"
+                    "请放大框选范围、安装 Windows 日语语言包或在设置中配置大模型"
+                )
+            elif avail_langs and not has_ja:
+                warn_msg = f"未识别到文字（系统离线 OCR 仅检测到 {', '.join(avail_langs)}，缺少日语语言包）；请放大框选范围或切换大模型识图"
+            else:
+                warn_msg = "未识别到外文文字，请放大框选范围或切换大模型识图再试"
+        _LOG.warning("screen OCR no text: reason_code=%s lang=%s avail=%s msg=%s", reason_code, win_lang, avail_langs, warn_msg)
         return {
-            "ok": True,
-            "engine": "winocr",
-            "ocr_text": "",
-            "translated": f"（{warn_msg}）",
-            "warning": warn_msg,
-            "lines": [],
-            "orig_b64": base64.b64encode(img_bytes).decode("ascii"),
-            "preview_b64": "",
+            "ok": True, "engine": "winocr", "ocr_lang": win_lang, "reason_code": reason_code,
+            "ocr_text": "", "translated": f"（{warn_msg}）", "warning": warn_msg, "lines": [],
+            "orig_b64": base64.b64encode(img_bytes).decode("ascii"), "preview_b64": "",
         }
 
     # 翻译识别出的文本行
     tr_map: dict[str, str] = {}
     tr_err = ""
+    tr_no_key = not has_llm
     if proj is not None:
         tr_res = translate_runtime_texts(proj, texts, cfg, source="ocr") or {}
         tr_map = tr_res.get("translations") or {}
         tr_err = str(tr_res.get("error") or "").strip()
+        if "no_api_key" in tr_res:
+            tr_no_key = bool(tr_res.get("no_api_key"))
     else:
         tr_map, tr_err = _translate_generic_texts(texts, cfg, has_llm)
 
@@ -378,14 +417,22 @@ def ocr_and_translate_image(img_bytes, cfg, proj=None, engine="auto", redraw_mod
         out_lines.append({"src": t, "text": t, "dst": dst, "box": ln.get("box")})
 
     warning = ""
+    reason_code = "ok"
     if not any(x["dst"] for x in out_lines):
-        if tr_err:
+        if tr_no_key:
+            reason_code = "no_api_key"
+            warning = (
+                f"已识别原文，但尚未配置大模型 API Key（免费翻译不可用：{tr_err}），请在「设置 → 大模型配置」填写后重试"
+                if tr_err else
+                "已识别原文，但尚未配置大模型 API Key 且免费翻译不可用，请在「设置 → 大模型配置」填写后重试"
+            )
+        elif tr_err:
+            reason_code = "translate_failed"
             warning = f"已识别原文，但翻译失败：{tr_err}"
-        elif not has_llm:
-            warning = "已识别原文，但尚未配置大模型 API Key 且免费翻译不可用，请在「设置 → 大模型配置」填写后重试"
         else:
+            reason_code = "translate_failed"
             warning = "已识别原文，但翻译未返回结果，请检查大模型配置或网络后重试"
-        _LOG.warning("screen OCR translation empty: %s", warning)
+        _LOG.warning("screen OCR translation empty: reason_code=%s warning=%s", reason_code, warning)
 
     preview_b64 = ""
     if any(x["dst"] for x in out_lines):
@@ -396,8 +443,7 @@ def ocr_and_translate_image(img_bytes, cfg, proj=None, engine="auto", redraw_mod
             pass
 
     res = {
-        "ok": True,
-        "engine": "winocr",
+        "ok": True, "engine": "winocr", "ocr_lang": win_lang, "reason_code": reason_code,
         "ocr_text": "\n".join(x["text"] for x in out_lines),
         "translated": "\n".join(x["dst"] or x["text"] for x in out_lines),
         "lines": out_lines,

@@ -117,9 +117,16 @@ async function handleCaptureOcr() {
     await new Promise((r) => window.setTimeout(r, 120))
     const res = await runScreenOcr(selectedProjectId.value, 'auto', 'erase')
     if (res.cancelled) {
-      showTip('已取消框选截屏')
+      const tip =
+        res.warning ||
+        (res.reason_code === 'box_too_small'
+          ? '框选区域过小，请按住鼠标左键拖出一个矩形区域'
+          : '已取消框选截屏')
+      ocrWarning.value = tip
+      showTip(tip)
     } else if (res.error) {
       ocrError.value = res.error
+      ocrLines.value = []
     } else {
       const normalized = (res.lines || [])
         .map((ln) => ({ src: String(ln.src ?? ln.text ?? '').trim(), dst: String(ln.dst ?? '').trim() }))
@@ -128,7 +135,7 @@ async function handleCaptureOcr() {
         normalized.push({ src: String(res.ocr_text || '').trim(), dst: String(res.translated || '').trim() })
       }
       ocrLines.value = normalized
-      ocrEngine.value = res.engine || ''
+      ocrEngine.value = res.ocr_lang ? `${res.engine || 'winocr'} (${res.ocr_lang})` : (res.engine || '')
       ocrWarning.value = res.warning || ''
       if (normalized.length === 0 && !ocrWarning.value) {
         ocrWarning.value = '未识别到有效文字，请放大框选范围或确认画面清晰度'

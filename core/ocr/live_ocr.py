@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 import threading
 from typing import Any
@@ -26,6 +27,7 @@ from core.ocr.recognition import vision_ocr_translate, win_ocr_bytes
 from core.ocr.screen_ocr import capture_screen_box, is_project_window_focused
 from core.translator import translate_runtime_texts
 
+_LOG = logging.getLogger("kotodeck.ocr.live")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 _STATE_LOCK = threading.Lock()
@@ -164,25 +166,41 @@ def run_live_ocr_tick(
     ocr_src = ""
     ocr_engine_used = "winocr"
     vision_dst = ""
+    ocr_err = ""
+    vision_err = ""
+    has_llm = (cfg.get("engine") or "llm").lower() != "google" and (
+        (cfg.get("protocol") or "openai").lower() == "ollama" or bool(str(cfg.get("api_key") or "").strip())
+    )
     if callable(ocr_fn):
         ores = ocr_fn(img_bytes)
         if isinstance(ores, dict):
             ocr_src = str(ores.get("ocr_text") or "").strip()
             vision_dst = str(ores.get("translated") or "").strip()
             ocr_engine_used = str(ores.get("engine") or "custom")
+            ocr_err = str(ores.get("error") or "").strip()
         else:
             ocr_src = str(ores or "").strip()
     else:
-        has_llm = (cfg.get("engine") or "llm").lower() != "google" and (
-            (cfg.get("protocol") or "openai").lower() == "ollama" or bool(cfg.get("api_key"))
-        )
-        if eng_mode == "vision" and has_llm:
-            vres = vision_ocr_translate(img_bytes, cfg)
-            ocr_src = str(vres.get("ocr_text") or "").strip()
-            vision_dst = str(vres.get("translated") or "").strip()
-            ocr_engine_used = "vision"
+        if eng_mode == "vision":
+            if not has_llm:
+                warn = "已选择大模型识图，但尚未配置大模型 API Key，请在「设置 → 大模型配置」填写后重试"
+                _LOG.warning("live OCR vision blocked (no_api_key): project=%s", proj.id)
+                return {
+                    "ok": True, "status": "error", "reason_code": "no_api_key", "warning": warn,
+                    "region_id": eff_region_id, "region_name": eff_region_name,
+                }
+            try:
+                vres = vision_ocr_translate(img_bytes, cfg)
+                ocr_src = str(vres.get("ocr_text") or "").strip()
+                vision_dst = str(vres.get("translated") or "").strip()
+                ocr_engine_used = "vision"
+            except Exception as e:
+                vision_err = str(e)
+                _LOG.warning("live OCR vision failed: project=%s err=%s", proj.id, e)
         else:
-            wres = win_ocr_bytes(img_bytes)
+            pref_lang = str(proj.meta.get("source_lang") or cfg.get("source_lang") or "auto").strip().lower()
+            wres = win_ocr_bytes(img_bytes, preferred_lang=pref_lang) if pref_lang not in ("", "auto") else win_ocr_bytes(img_bytes)
+            ocr_err = str(wres.get("error") or "").strip()
             lines = [str(ln.get("text") or "").strip() for ln in (wres.get("lines") or []) if str(ln.get("text") or "").strip()]
             ocr_src = "\n".join(lines).strip()
             if not ocr_src and eng_mode == "auto" and has_llm:
@@ -191,17 +209,24 @@ def run_live_ocr_tick(
                     ocr_src = str(vres.get("ocr_text") or "").strip()
                     vision_dst = str(vres.get("translated") or "").strip()
                     ocr_engine_used = "vision"
-                except Exception:
-                    pass
+                except Exception as e:
+                    vision_err = str(e)
+                    _LOG.warning("live OCR vision fallback failed: project=%s err=%s", proj.id, e)
 
     norm_src = _norm_ocr_text(ocr_src)
     if not norm_src:
-        return {
+        reasons = [r for r in (ocr_err, vision_err) if r]
+        res_empty: dict[str, Any] = {
             "ok": True,
-            "status": "empty",
+            "status": "error" if reasons else "empty",
+            "reason_code": "ocr_failed" if reasons else "ocr_empty",
             "region_id": eff_region_id,
             "region_name": eff_region_name,
         }
+        if reasons:
+            res_empty["warning"] = f"OCR 识别失败：{'；'.join(reasons)}"
+            _LOG.warning("live OCR failed: project=%s reason=%s", proj.id, res_empty["warning"])
+        return res_empty
 
     # 文本级去重：画面有微小闪烁（如光标动画）但识别出的文本完全一致，直接返回 unchanged
     with _STATE_LOCK:
@@ -217,6 +242,8 @@ def run_live_ocr_tick(
 
     # 5. 缓存优先：命中项目词库/人工锁定/OCR缓存直接返回，零模型请求
     cached_dst, cached_source = _lookup_project_cache(proj, ocr_src)
+    warning = ""
+    reason_code = "ok"
     if cached_dst:
         dst = cached_dst
         cache_hit = True
@@ -224,6 +251,8 @@ def run_live_ocr_tick(
     else:
         cache_hit = False
         src_tag = "ocr"
+        tr_err = ""
+        tr_no_key = not has_llm
         if vision_dst:
             dst = vision_dst
         elif callable(translate_fn):
@@ -231,11 +260,31 @@ def run_live_ocr_tick(
         else:
             tr_res = translate_runtime_texts(proj, [ocr_src], cfg, source="ocr") or {}
             dst = str((tr_res.get("translations") or {}).get(ocr_src) or "").strip()
-            if not dst:
+            tr_err = str(tr_res.get("error") or "").strip()
+            if "no_api_key" in tr_res:
+                tr_no_key = bool(tr_res.get("no_api_key"))
+            if not dst and cfg.get("google_fallback", True):
                 try:
-                    dst = google_translate(ocr_src) or ocr_src
-                except Exception:
-                    dst = ocr_src
+                    dst = str(google_translate(ocr_src) or "").strip()
+                except Exception as ge:
+                    if not tr_err:
+                        tr_err = str(ge)
+                    _LOG.warning("live OCR google fallback failed: project=%s err=%s", proj.id, ge)
+            if not dst:
+                if tr_no_key:
+                    reason_code = "no_api_key"
+                    warning = (
+                        f"已识别原文，但尚未配置大模型 API Key（免费翻译不可用：{tr_err}），请在「设置 → 大模型配置」填写后重试"
+                        if tr_err else
+                        "已识别原文，但尚未配置大模型 API Key 且免费翻译不可用，请在「设置 → 大模型配置」填写后重试"
+                    )
+                elif tr_err:
+                    reason_code = "translate_failed"
+                    warning = f"已识别原文，但翻译失败：{tr_err}"
+                else:
+                    reason_code = "translate_failed"
+                    warning = "已识别原文，但翻译未返回结果，请检查大模型配置或网络后重试"
+                _LOG.warning("live OCR translation empty: project=%s reason_code=%s warning=%s", proj.id, reason_code, warning)
         if dst and dst != ocr_src:
             proj.update_cache({ocr_src: dst}, source="ocr", status="auto", respect_locked=True, return_dict=False)
 
@@ -251,6 +300,7 @@ def run_live_ocr_tick(
     payload = {
         "ok": True,
         "status": "translated",
+        "reason_code": reason_code,
         "region_id": eff_region_id,
         "region_name": eff_region_name,
         "engine": ocr_engine_used,
@@ -261,6 +311,8 @@ def run_live_ocr_tick(
         "history_id": hist_entry["id"],
         "ts": hist_entry["ts"],
     }
+    if warning:
+        payload["warning"] = warning
     with _STATE_LOCK:
         st = _SESSION_STATES[skey]
         st["last_norm_text"] = norm_src

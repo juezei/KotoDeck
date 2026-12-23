@@ -14,7 +14,9 @@ export interface ScreenOcrLine {
 export interface ScreenOcrResult {
   ok?: boolean
   cancelled?: boolean
+  reason_code?: string
   engine?: string
+  ocr_lang?: string
   ocr_text?: string
   translated?: string
   lines?: ScreenOcrLine[]

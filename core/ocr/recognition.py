@@ -12,11 +12,12 @@ from PIL import Image
 from core.common import load_json
 from core.llm import _http_json, get_llm_adapter
 
-_LOG = logging.getLogger(__name__)
+_LOG = logging.getLogger("kotodeck.ocr.recognition")
 
 WIN_OCR_PS = r"""
-param([string]$InJson, [string]$OutJson)
+param([string]$InJson, [string]$OutJson, [string]$PreferredLang = 'auto')
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
@@ -34,15 +35,28 @@ function Await($WinRtTask, $ResultType) {
 }
 
 $engine = $null
+$availTags = @()
+$usedTag = ''
+$prefList = switch ($PreferredLang.ToLowerInvariant()) {
+    'ja' { @('ja-JP','en-US','en-GB','ko-KR') }
+    'ko' { @('ko-KR','en-US','en-GB','ja-JP') }
+    'zh' { @('zh-Hans-CN','zh-Hant-TW','en-US','en-GB') }
+    default { @('en-US','en-GB','ja-JP','ko-KR') }
+}
 try {
     $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
-    foreach ($pref in @('en-US','en-GB','ja-JP','ko-KR')) {
+    $availTags = @($langs | ForEach-Object { $_.LanguageTag })
+    foreach ($pref in $prefList) {
         $hit = $langs | Where-Object { $_.LanguageTag -eq $pref } | Select-Object -First 1
-        if ($hit) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($hit); break }
+        if ($hit) {
+            $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($hit)
+            if ($engine) { $usedTag = $hit.LanguageTag; break }
+        }
     }
 } catch {}
 if (-not $engine) {
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($engine -and $engine.RecognizerLanguage) { $usedTag = $engine.RecognizerLanguage.LanguageTag }
 }
 
 $paths = Get-Content -LiteralPath $InJson -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -50,7 +64,12 @@ if ($paths -is [string]) { $paths = @($paths) }
 $results = @()
 
 foreach ($p in $paths) {
-    $entry = [ordered]@{ path = $p; text = ''; lines = @() }
+    $entry = [ordered]@{ path = $p; text = ''; lines = @(); lang = $usedTag; available_langs = $availTags }
+    if (-not $engine) {
+        $entry.error = 'NO_WIN_OCR_ENGINE'
+        $results += $entry
+        continue
+    }
     try {
         $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
         $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
@@ -87,25 +106,31 @@ $results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $OutJson -Encoding
 """
 
 
-def win_ocr_files(file_paths):
+def win_ocr_files(file_paths, preferred_lang="auto"):
     """使用 Windows 10/11 原生离线 OCR 批量识别图片文字与精确坐标框（无黑窗、零额外模型）。"""
     if not file_paths:
         return {}
     out_map = {}
+    pref = str(preferred_lang or "auto").strip().lower() or "auto"
     with tempfile.TemporaryDirectory(prefix="nt_ocr_") as td:
         ps_path = os.path.join(td, "ocr.ps1")
         in_path = os.path.join(td, "in.json")
         out_path = os.path.join(td, "out.json")
-        with open(ps_path, "w", encoding="utf-8") as f:
+        with open(ps_path, "w", encoding="utf-8-sig") as f:
             f.write(WIN_OCR_PS)
         with open(in_path, "w", encoding="utf-8") as f:
             json.dump([os.path.abspath(p) for p in file_paths], f, ensure_ascii=False)
 
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps_path, "-InJson", in_path, "-OutJson", out_path],
+            [
+                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", ps_path, "-InJson", in_path, "-OutJson", out_path, "-PreferredLang", pref,
+            ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=max(60, len(file_paths) * 2),
             creationflags=flags,
         )
@@ -116,22 +141,35 @@ def win_ocr_files(file_paths):
             for it in raw:
                 if isinstance(it, dict) and it.get("path"):
                     err_msg = str(it.get("error") or "").strip()
+                    if err_msg == "NO_WIN_OCR_ENGINE":
+                        err_msg = "系统未安装可用的 Windows OCR 语言包，请在 Windows 设置中安装语言包或改用大模型识图"
+                    avail = it.get("available_langs")
+                    if isinstance(avail, str):
+                        avail = [avail] if avail else []
+                    elif not isinstance(avail, list):
+                        avail = []
                     if err_msg:
                         _LOG.warning("Windows OCR item error (%s): %s", it.get("path"), err_msg)
                     out_map[os.path.abspath(it["path"])] = {
                         "text": it.get("text") or "",
                         "lines": it.get("lines") or [],
                         "error": err_msg,
+                        "lang": str(it.get("lang") or ""),
+                        "available_langs": [str(x) for x in avail if x],
                     }
-        elif proc.returncode != 0:
-            err_msg = (proc.stderr or proc.stdout or "").strip() or f"PowerShell 退出码 {proc.returncode}"
+        else:
+            err_msg = (proc.stderr or proc.stdout or "").strip() or (
+                f"PowerShell 退出码 {proc.returncode}" if proc.returncode != 0 else "Windows OCR 未输出识别结果文件"
+            )
             _LOG.warning("Windows OCR powershell failed (rc=%s): %s", proc.returncode, err_msg)
             for p in file_paths:
-                out_map[os.path.abspath(p)] = {"text": "", "lines": [], "error": err_msg}
+                out_map[os.path.abspath(p)] = {
+                    "text": "", "lines": [], "error": err_msg, "lang": "", "available_langs": [],
+                }
     return out_map
 
 
-def win_ocr_bytes(img_bytes):
+def win_ocr_bytes(img_bytes, preferred_lang="auto"):
     """对内存中的图片字节运行 Windows 原生离线 OCR。"""
     with tempfile.TemporaryDirectory(prefix="nt_ocr1_") as td:
         im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
@@ -141,7 +179,9 @@ def win_ocr_bytes(img_bytes):
             im = im.resize((im.width * scale, im.height * scale), Image.LANCZOS)
         p = os.path.join(td, "img.png")
         im.save(p, "PNG")
-        res = win_ocr_files([p]).get(os.path.abspath(p), {"text": "", "lines": []})
+        res = win_ocr_files([p], preferred_lang=preferred_lang).get(
+            os.path.abspath(p), {"text": "", "lines": [], "error": "", "lang": "", "available_langs": []}
+        )
         if scale > 1:
             for ln in res.get("lines", []):
                 b = ln.get("box")

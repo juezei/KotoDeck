@@ -469,6 +469,7 @@ def _warmup_background():
     try:
         from core.runtime.diagnostics import configure_rotating_logging
         configure_rotating_logging()
+        _LOG.info("KotoDeck API server ready (version=%s)", APP_VERSION)
     except Exception:
         pass
     _import_routes()

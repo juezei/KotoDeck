@@ -17,7 +17,8 @@ export interface OcrRegionItem {
 
 export interface LiveOcrTickResponse {
   ok: boolean
-  status: 'translated' | 'unchanged' | 'stabilizing' | 'paused_unfocused' | 'empty' | string
+  status: 'translated' | 'unchanged' | 'stabilizing' | 'paused_unfocused' | 'empty' | 'error' | string
+  reason_code?: string
   paused_unfocused?: boolean
   stable_count?: number
   required_stable?: number
@@ -30,6 +31,8 @@ export interface LiveOcrTickResponse {
   source?: string
   history_id?: string
   ts?: number
+  warning?: string
+  error?: string
   last?: LiveOcrTickResponse
 }
 
