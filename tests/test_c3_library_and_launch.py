@@ -341,3 +341,73 @@ class C3LibraryAndLaunchTests(unittest.TestCase):
         self.assertEqual(st_log, 200)
         self.assertTrue(d_log["ok"])
 
+    def test_launch_auto_refreshes_stale_mounted_dict_across_engines(self):
+        """P2：已挂载游戏启动前自动比对词库指纹——未变化跳过写盘，有变化静默刷新挂载词典。"""
+        import zlib
+        from core.runtime.mount_sync import install_hook_with_digest
+
+        pm = GameProcessManager(poll_interval=0.02)
+
+        # 1) Ren'Py：首次挂载后未修改词库直接启动 -> mount_refreshed=False 且不重复 install_hook
+        self.p1.update_cache({"Hello": "初版你好"}, source="llm", status="auto")
+        ad_rp = get_adapter("renpy")
+        install_hook_with_digest(ad_rp, self.p1, str(self.game1_dir))
+
+        proc1 = _FakeProc(pid=9101)
+        with patch.object(ad_rp, "install_hook", wraps=ad_rp.install_hook) as spy_rp:
+            res1 = launch_game_project(
+                self.p1,
+                settings={"auto_mount_on_launch": True},
+                body={},
+                process_manager=pm,
+                popen_fn=lambda cmd, cwd=None: proc1,
+            )
+            self.assertFalse(res1["mount_refreshed"])
+            spy_rp.assert_not_called()
+        proc1.finish()
+        time.sleep(0.06)
+
+        # 修改词库后再启动 -> mount_refreshed=True 且游戏目录 nexttrans_dict.zlib 自动更新为新版译文
+        self.p1.update_cache({"Hello": "校对新版你好"}, source="manual", status="locked")
+        proc2 = _FakeProc(pid=9102)
+        res2 = launch_game_project(
+            self.p1,
+            settings={"auto_mount_on_launch": True},
+            body={},
+            process_manager=pm,
+            popen_fn=lambda cmd, cwd=None: proc2,
+        )
+        self.assertTrue(res2["mount_refreshed"])
+        rp_dict = json.loads(
+            zlib.decompress((self.game1_dir / "game" / "nexttrans_dict.zlib").read_bytes()).decode("utf-8")
+        )
+        self.assertEqual(rp_dict.get("Hello"), "校对新版你好")
+        proc2.finish()
+        time.sleep(0.06)
+
+        # 2) RPG Maker MZ：同样支持启动前词库变化自动静默重刷 data/nexttrans_dict.json
+        rm_dir = self.tmp / "LaunchRMZ"
+        (rm_dir / "data").mkdir(parents=True)
+        (rm_dir / "js" / "plugins").mkdir(parents=True)
+        (rm_dir / "data" / "System.json").write_text('{"gameTitle":"RMZ"}', encoding="utf-8")
+        (rm_dir / "js" / "plugins.js").write_text("var $plugins = [];\n", encoding="utf-8")
+        (rm_dir / "Game.exe").write_bytes(b"MZ")
+        p_rm = project_mod.open_or_create_project(str(rm_dir), "rpgmaker", exe_path=str(rm_dir / "Game.exe"))
+        p_rm.update_cache({"Start": "旧开始"}, source="llm", status="auto")
+        install_hook_with_digest(get_adapter("rpgmaker"), p_rm, str(rm_dir))
+
+        p_rm.update_cache({"Start": "新开始"}, source="manual", status="locked")
+        proc3 = _FakeProc(pid=9103)
+        res3 = launch_game_project(
+            p_rm,
+            settings={"auto_mount_on_launch": True},
+            body={},
+            process_manager=pm,
+            popen_fn=lambda cmd, cwd=None: proc3,
+        )
+        self.assertTrue(res3["mount_refreshed"])
+        rm_dict = json.loads((rm_dir / "data" / "nexttrans_dict.json").read_text(encoding="utf-8"))
+        self.assertEqual(rm_dict.get("Start"), "新开始")
+        proc3.finish()
+        time.sleep(0.06)
+

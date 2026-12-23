@@ -93,15 +93,35 @@ test('展示多套译文包元数据（作者/来源/适配版本/摘要/启用�
     })
 
   mocks.activateTranslationPack.mockResolvedValue({
-    result: { ok: true, pack_id: 'pack_b', pack_name: '汉化组B润色', previous_pack_id: 'pack_a', applied_entries: 140, preserved_manual: 5, cache_size: 145 },
+    result: {
+      ok: true,
+      pack_id: 'pack_b',
+      pack_name: '汉化组B润色',
+      previous_pack_id: 'pack_a',
+      applied_entries: 140,
+      preserved_manual: 5,
+      cache_size: 145,
+      mount_sync: { action: 'remounted', synced: true, entries: 145 },
+    },
     project: { ...sampleProject, active_pack_id: 'pack_b', active_pack_name: '汉化组B润色' },
   })
   mocks.deactivateTranslationPack.mockResolvedValue({
-    result: { ok: true, previous_pack_id: 'pack_b', preserved_manual: 5, cache_size: 5 },
-    project: { ...sampleProject, active_pack_id: '', active_pack_name: '' },
+    result: {
+      ok: true,
+      previous_pack_id: 'pack_b',
+      preserved_manual: 5,
+      cache_size: 5,
+      mount_sync: { action: 'unmounted', synced: true, removed: ['00_nexttrans_loader.rpy'] },
+    },
+    project: { ...sampleProject, active_pack_id: '', active_pack_name: '', hook_installed: false },
   })
   mocks.deleteTranslationPack.mockResolvedValue({
-    result: { ok: true, deleted: 'pack_a', was_active: false },
+    result: {
+      ok: true,
+      deleted: 'pack_a',
+      was_active: false,
+      mount_sync: { action: 'failed', synced: false, error: '目录只读' },
+    },
     project: sampleProject,
   })
 
@@ -112,22 +132,25 @@ test('展示多套译文包元数据（作者/来源/适配版本/摘要/启用�
     expect(wrapper.text()).toContain(txt)
   }
 
-  // 切换到包 B
+  // 切换到包 B -> 提示已自动同步刷新游戏挂载词典
   await wrapper.findAll('button').find((b) => b.text().includes('切换启用'))!.trigger('click')
   await flushPromises()
   expect(mocks.activateTranslationPack).toHaveBeenCalledWith('p_a3', 'pack_b')
+  expect(toast.items.some((it) => it.message.includes('已自动同步刷新游戏挂载词典'))).toBe(true)
 
-  // 停用当前包
+  // 停用当前包 -> 提示已自动卸载游戏挂载补丁
   await wrapper.findAll('button').find((b) => b.text().includes('停用'))!.trigger('click')
   await flushPromises()
   expect(mocks.deactivateTranslationPack).toHaveBeenCalledWith('p_a3')
+  expect(toast.items.some((it) => it.message.includes('已自动卸载游戏挂载补丁'))).toBe(true)
 
-  // 删除包 A
+  // 删除包 A -> 挂载同步失败时额外弹出中文错误提示
   await wrapper.findAll('button[title="删除译文包"]')[0].trigger('click')
   await flushPromises()
   expect(toast.confirmState?.title).toBe('删除译文包')
   toast.resolveConfirm(true)
   await flushPromises()
   expect(mocks.deleteTranslationPack).toHaveBeenCalledWith('p_a3', 'pack_a')
+  expect(toast.items.some((it) => it.type === 'error' && it.message.includes('目录只读'))).toBe(true)
   wrapper.unmount()
 })

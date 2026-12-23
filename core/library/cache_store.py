@@ -136,6 +136,28 @@ class CacheStore(CacheQueryMixin):
                 rows = conn.execute("SELECT src, dst FROM entries").fetchall()
         return {k: v for k, v in rows}
 
+    def content_digest(self, exclude_sources=None) -> str:
+        """计算当前词库条目的稳定 SHA-256 内容摘要，用于判断已挂载词典是否需要刷新。"""
+        self._ensure_init()
+        h = hashlib.sha256()
+        with self._connect() as conn:
+            if exclude_sources:
+                excl = tuple(exclude_sources)
+                placeholders = ",".join("?" for _ in excl)
+                cur = conn.execute(
+                    f"SELECT src, dst FROM entries WHERE source NOT IN ({placeholders}) ORDER BY src",
+                    excl,
+                )
+            else:
+                cur = conn.execute("SELECT src, dst FROM entries ORDER BY src")
+            for k, v in cur:
+                if isinstance(k, str) and isinstance(v, str):
+                    h.update(k.encode("utf-8"))
+                    h.update(b"\x1f")
+                    h.update(v.encode("utf-8"))
+                    h.update(b"\x1e")
+        return h.hexdigest()
+
     def get_meta_map(self):
         self._ensure_init()
         with self._connect() as conn:

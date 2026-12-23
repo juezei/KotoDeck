@@ -211,7 +211,7 @@ def dispatch_post(
             return True
         if rt["handle_project_name_locks_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
             return True
-        if rt["handle_project_packs_post"](handler, proj, action, body):
+        if rt["handle_project_packs_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
             return True
         if rt["handle_project_quality_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
             return True

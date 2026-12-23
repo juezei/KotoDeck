@@ -17,6 +17,7 @@ from core.profiler import build_profiles
 from core.project import Project
 from core.qa import export_review_csv, import_review_csv, run_qa
 from core.rules import load_rules, save_rules
+from core.runtime.mount_sync import install_hook_with_digest, uninstall_hook_and_clear_digest
 from core.term_extractor import extract_terms
 from core.translator import retranslate_single_line
 from server.project_helpers import (
@@ -149,13 +150,12 @@ def handle_project_translate_post(
         kw = {"capture_missed": bool(body.get("capture_missed", st.get("capture_missed", True)))}
         if ad.name == "renpy":
             kw["auto_font"] = bool(body.get("auto_font", st.get("auto_font", True)))
-        handler._send_json(200, {"result": ad.install_hook(proj, gdir, **kw), "project": proj.stats()})
+        handler._send_json(200, {"result": install_hook_with_digest(ad, proj, gdir, **kw), "project": proj.stats()})
         return True
 
     if action == "unmount":
-        handler._send_json(200, {"result": ad.uninstall_hook(proj, gdir), "project": proj.stats()})
+        handler._send_json(200, {"result": uninstall_hook_and_clear_digest(ad, proj, gdir), "project": proj.stats()})
         return True
-
     if action == "export-csv":
         out_csv = os.path.join(proj.dir, "review.csv")
         src_j = proj.google_path if body.get("source") == "google" else proj.qa_path

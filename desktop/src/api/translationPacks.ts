@@ -1,5 +1,14 @@
 import { apiRequest, type ProjectSummary } from './client'
 
+export interface MountSyncResult {
+  action: 'not_mounted' | 'remounted' | 'unmounted' | 'up_to_date' | 'skipped' | 'failed' | string
+  synced: boolean
+  entries?: number
+  removed?: string[]
+  error?: string
+  reason?: string
+}
+
 export interface TranslationPackItem {
   id: string
   name: string
@@ -36,7 +45,10 @@ export function addTranslationPack(
     activate?: boolean
   }
 ) {
-  return apiRequest<{ result: { pack: TranslationPackItem }; project: ProjectSummary }>(
+  return apiRequest<{
+    result: { pack: TranslationPackItem; activated?: { mount_sync?: MountSyncResult } | null }
+    project: ProjectSummary
+  }>(
     `/api/projects/${encodeURIComponent(projectId)}/packs-add`,
     { method: 'POST', body: JSON.stringify(payload) }
   )
@@ -52,6 +64,7 @@ export function activateTranslationPack(projectId: string, packId: string) {
       applied_entries: number
       preserved_manual: number
       cache_size: number
+      mount_sync?: MountSyncResult
     }
     project: ProjectSummary
   }>(`/api/projects/${encodeURIComponent(projectId)}/packs-activate`, {
@@ -62,7 +75,13 @@ export function activateTranslationPack(projectId: string, packId: string) {
 
 export function deactivateTranslationPack(projectId: string) {
   return apiRequest<{
-    result: { ok: boolean; previous_pack_id: string; preserved_manual: number; cache_size: number }
+    result: {
+      ok: boolean
+      previous_pack_id: string
+      preserved_manual: number
+      cache_size: number
+      mount_sync?: MountSyncResult
+    }
     project: ProjectSummary
   }>(`/api/projects/${encodeURIComponent(projectId)}/packs-deactivate`, {
     method: 'POST',
@@ -88,7 +107,10 @@ export function updateTranslationPack(
 }
 
 export function deleteTranslationPack(projectId: string, packId: string) {
-  return apiRequest<{ result: { ok: boolean; deleted: string; was_active: boolean }; project: ProjectSummary }>(
+  return apiRequest<{
+    result: { ok: boolean; deleted: string; was_active: boolean; mount_sync?: MountSyncResult }
+    project: ProjectSummary
+  }>(
     `/api/projects/${encodeURIComponent(projectId)}/packs-delete`,
     { method: 'POST', body: JSON.stringify({ pack_id: packId }) }
   )

@@ -9,6 +9,7 @@ import {
   deactivateTranslationPack,
   deleteTranslationPack,
   fetchTranslationPacks,
+  type MountSyncResult,
   type TranslationPackItem,
 } from '@/api/translationPacks'
 import { useAppStore } from '@/stores/app'
@@ -114,15 +115,30 @@ async function handleSaveWorkspace() {
   }
 }
 
+function formatMountSyncSuffix(sync?: MountSyncResult): string {
+  if (!sync) return ''
+  if (sync.action === 'remounted') return '，已自动同步刷新游戏挂载词典'
+  if (sync.action === 'unmounted') return '，已自动卸载游戏挂载补丁'
+  return ''
+}
+
+function notifyMountSyncFailure(sync?: MountSyncResult) {
+  if (sync?.action === 'failed') {
+    toast.error(`词库已更新，但自动同步游戏挂载失败：${sync.error || '请手动重新挂载'}`)
+  }
+}
+
 async function handleActivate(pack: TranslationPackItem) {
   busy.value = `act:${pack.id}`
   try {
     const res = await activateTranslationPack(props.project.id, pack.id)
     if (res.project) app.upsertProject(res.project)
     await refreshPacks()
+    const suffix = formatMountSyncSuffix(res.result.mount_sync)
     toast.success(
-      `已切换至「${pack.name}」（生效 ${res.result.applied_entries} 条，保留个人修改 ${res.result.preserved_manual} 条）`
+      `已切换至「${pack.name}」（生效 ${res.result.applied_entries} 条，保留个人修改 ${res.result.preserved_manual} 条）${suffix}`
     )
+    notifyMountSyncFailure(res.result.mount_sync)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '切换译文包失败')
   } finally {
@@ -136,7 +152,9 @@ async function handleDeactivate() {
     const res = await deactivateTranslationPack(props.project.id)
     if (res.project) app.upsertProject(res.project)
     await refreshPacks()
-    toast.info(`已停用当前译文包（保留个人修改 ${res.result.preserved_manual} 条）`)
+    const suffix = formatMountSyncSuffix(res.result.mount_sync)
+    toast.info(`已停用当前译文包（保留个人修改 ${res.result.preserved_manual} 条）${suffix}`)
+    notifyMountSyncFailure(res.result.mount_sync)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '停用失败')
   } finally {
@@ -157,7 +175,9 @@ async function handleDelete(pack: TranslationPackItem) {
     const res = await deleteTranslationPack(props.project.id, pack.id)
     if (res.project) app.upsertProject(res.project)
     await refreshPacks()
-    toast.success(`已删除译文包「${pack.name}」`)
+    const suffix = formatMountSyncSuffix(res.result.mount_sync)
+    toast.success(`已删除译文包「${pack.name}」${suffix}`)
+    notifyMountSyncFailure(res.result.mount_sync)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '删除失败')
   } finally {

@@ -11,6 +11,7 @@ from core.library.dict_preview import META_KEY_PREFIX, parse_dict_file
 from core.library.project_cache import get_cache_lock
 from core.library.recovery import importing
 from core.library.storage_migration import CrossMediaJournal
+from core.runtime.mount_sync import sync_mounted_hook
 
 PACKS_DIR_NAME = "translation_packs"
 REGISTRY_FILENAME = "registry.json"
@@ -151,6 +152,7 @@ def register_pack_from_file(
     target_version: str = "",
     note: str = "",
     activate: bool = False,
+    settings: dict | None = None,
 ) -> dict:
     """从本地 JSON/zlib 或 .ntpack 文件登记为项目的一套译文包，可选立即启用。"""
     extracted = _extract_entries_from_file(proj, src_path)
@@ -190,7 +192,7 @@ def register_pack_from_file(
 
     activated_info = None
     if activate:
-        activated_info = activate_translation_pack(proj, pack_id)
+        activated_info = activate_translation_pack(proj, pack_id, settings=settings)
         record["active"] = True
     else:
         record["active"] = False
@@ -252,8 +254,14 @@ def save_current_as_pack(
         return {"pack": record}
 
 
-def activate_translation_pack(proj, pack_id: str) -> dict:
-    """切换启用指定译文包：清除上一包独有译文，写入目标包译文并完整保留用户个人修改。"""
+def activate_translation_pack(
+    proj,
+    pack_id: str,
+    *,
+    settings: dict | None = None,
+    sync_mount: bool = True,
+) -> dict:
+    """切换启用指定译文包：清除上一包独有译文，写入目标包译文并完整保留用户个人修改；已挂载时同步刷新游戏词典。"""
     pid = (pack_id or "").strip()
     if not pid:
         raise ValueError("缺少译文包 ID")
@@ -290,6 +298,11 @@ def activate_translation_pack(proj, pack_id: str) -> dict:
             journal.rollback()
             raise
 
+        mount_sync = (
+            sync_mounted_hook(proj, settings=settings, uninstall_if_empty=False)
+            if sync_mount
+            else {"action": "skipped", "synced": False}
+        )
         return {
             "ok": True,
             "pack_id": pid,
@@ -298,11 +311,17 @@ def activate_translation_pack(proj, pack_id: str) -> dict:
             "applied_entries": apply_res["applied_entries"],
             "preserved_manual": apply_res["preserved_manual"],
             "cache_size": proj.count_cache(),
+            "mount_sync": mount_sync,
         }
 
 
-def deactivate_translation_pack(proj) -> dict:
-    """停用当前译文包：清除包译文，保留用户个人修改与 OCR 词条，不删除译文包本身。"""
+def deactivate_translation_pack(
+    proj,
+    *,
+    settings: dict | None = None,
+    sync_mount: bool = True,
+) -> dict:
+    """停用当前译文包：清除包译文，保留用户个人修改与 OCR 词条；已挂载时按剩余词库自动重刷或卸载补丁。"""
     with importing(proj):
         reg = _load_registry(proj)
         prev_active = reg["active_pack_id"]
@@ -316,11 +335,17 @@ def deactivate_translation_pack(proj) -> dict:
         except Exception:
             journal.rollback()
             raise
+        mount_sync = (
+            sync_mounted_hook(proj, settings=settings, uninstall_if_empty=True)
+            if sync_mount
+            else {"action": "skipped", "synced": False}
+        )
         return {
             "ok": True,
             "previous_pack_id": prev_active,
             "preserved_manual": apply_res["preserved_manual"],
             "cache_size": proj.count_cache(),
+            "mount_sync": mount_sync,
         }
 
 
@@ -358,8 +383,14 @@ def update_translation_pack(
         return {**target, "active": reg["active_pack_id"] == pid}
 
 
-def delete_translation_pack(proj, pack_id: str) -> dict:
-    """删除指定译文包；若该包当前处于启用状态，则先清除其包译文并保留用户个人修改。"""
+def delete_translation_pack(
+    proj,
+    pack_id: str,
+    *,
+    settings: dict | None = None,
+    sync_mount: bool = True,
+) -> dict:
+    """删除指定译文包；若该包当前处于启用状态，则先清除其包译文并保留用户个人修改，并同步已挂载文件。"""
     pid = (pack_id or "").strip()
     with importing(proj):
         reg = _load_registry(proj)
@@ -379,4 +410,9 @@ def delete_translation_pack(proj, pack_id: str) -> dict:
                 os.remove(dp)
             except OSError:
                 pass
-        return {"ok": True, "deleted": pid, "was_active": was_active}
+        mount_sync = (
+            sync_mounted_hook(proj, settings=settings, uninstall_if_empty=True)
+            if (was_active and sync_mount)
+            else {"action": "skipped", "synced": False}
+        )
+        return {"ok": True, "deleted": pid, "was_active": was_active, "mount_sync": mount_sync}

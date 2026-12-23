@@ -14,7 +14,7 @@
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**311 项 Python 单测、62 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、277 文件体积检查（0 超 480 行）、175 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**313 项 Python 单测、62 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、278 文件体积检查（0 超 480 行）、176 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -43,6 +43,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-24；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-24 · 多引擎切包/停用自动同步挂载与启动前词库指纹静默刷新
+- **核心机制（四大挂载引擎通用）**：新增 `core/runtime/mount_sync.py` 与 `CacheStore.content_digest()`，基于 SQLite 流式摘要与人名/术语表状态计算 `mounted_cache_digest`；切包/停用/删除已启用译文包时（`translation_packs.py` / `routes_packs.py`），对已挂载游戏自动重刷目录词典（Ren'Py / RPG Maker MV·MZ / TyranoScript / Unity）或在剩余非 OCR 词库为空时自动卸载零残留还原，不支持挂载的引擎安静跳过。
+- **启动前增量刷新与前端反馈**：`launch_service.py` 在从 KotoDeck 启动已挂载游戏前校验词库指纹，未变更跳过写盘，变更时静默重刷挂载词典后再拉起进程（返回 `mount_refreshed`）；`TranslationPacksManager.vue` 按 `mount_sync` 状态展示同步刷新/自动卸载/失败提醒。
+- **回归验证**：扩展 `tests/test_a3_translation_packs.py`（覆盖四大挂载引擎幂等重刷 + 自动卸载 + 通用模式跳过）、`tests/test_c3_library_and_launch.py`（覆盖 Ren'Py 与 RPG Maker MZ 启动前指纹跳过与自动重刷）及 `desktop/tests/unit/translationPacks.test.ts`；全量 313 Python 单测、62 Vitest、2 E2E、Vue 构建、`cargo check --locked`、Ruff/体积/架构门禁全绿。
 
 ### 2026-12-24 · D1 兼容性矩阵沙盒实测刷新与 `CLAUDE.md` / `README.md` 基线对齐
 - **D1 兼容性台账刷新**：在隔离沙盒中对仓库外匿名授权样本实测通过 Ren'Py 7.3.5 (Py2)、Tyrano V5 Electron、Unity Mono（预置 BepInEx/XUnity）与第二份 RPG Maker MV 的识别、提取、挂载与 SHA-256 零残留卸载，并补充 RPG Maker MZ EVB / RGSS2A / Godot 3&4 / Wolf / Kirikiri / NScripter 共 7 类扩展引擎只读实测至 `docs/COMPATIBILITY_MATRIX.md`（未在真机窗口人工验收的「局内显示」「存读档」严格保持 `待验证`）。

@@ -19,7 +19,10 @@ def handle_project_packs_get(handler, proj: Project, sub: str, _qs: str) -> bool
     return False
 
 
-def handle_project_packs_post(handler, proj: Project, action: str, body: dict) -> bool:
+def handle_project_packs_post(handler, proj: Project, action: str, body: dict, *, load_settings_fn=None) -> bool:
+    def _st():
+        return load_settings_fn() if callable(load_settings_fn) else None
+
     if action == "upgrade-preview":
         new_dir = str(body.get("new_game_dir") or "").strip()
         try:
@@ -52,6 +55,7 @@ def handle_project_packs_post(handler, proj: Project, action: str, body: dict) -
                     target_version=str(body.get("target_version") or ""),
                     note=str(body.get("note") or ""),
                     activate=bool(body.get("activate", False)),
+                    settings=_st(),
                 )
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except ValueError as e:
@@ -60,7 +64,7 @@ def handle_project_packs_post(handler, proj: Project, action: str, body: dict) -
 
     if action == "packs-activate":
         try:
-            res = activate_translation_pack(proj, str(body.get("pack_id") or ""))
+            res = activate_translation_pack(proj, str(body.get("pack_id") or ""), settings=_st())
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
@@ -68,7 +72,7 @@ def handle_project_packs_post(handler, proj: Project, action: str, body: dict) -
 
     if action == "packs-deactivate":
         try:
-            res = deactivate_translation_pack(proj)
+            res = deactivate_translation_pack(proj, settings=_st())
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
@@ -92,7 +96,7 @@ def handle_project_packs_post(handler, proj: Project, action: str, body: dict) -
 
     if action == "packs-delete":
         try:
-            res = delete_translation_pack(proj, str(body.get("pack_id") or ""))
+            res = delete_translation_pack(proj, str(body.get("pack_id") or ""), settings=_st())
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})

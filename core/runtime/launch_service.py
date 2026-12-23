@@ -6,6 +6,11 @@ import shlex
 
 from adapters import get_adapter
 from core.process_manager import GAME_PROCESSES
+from core.runtime.mount_sync import (
+    install_hook_with_digest,
+    sync_mounted_hook,
+    uninstall_hook_and_clear_digest,
+)
 from core.saves import create_backup
 
 
@@ -72,30 +77,43 @@ def launch_game_project(
         mount_kw["auto_font"] = auto_font
 
     mounted_now = False
+    mount_refreshed = False
     temporarily_unmounted = False
 
     if vanilla:
         if not install_id and meta.get("hook_installed") and target_ad.name != "generic":
-            target_ad.uninstall_hook(proj, target_gdir)
+            uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
             temporarily_unmounted = True
     else:
         is_no_tr = (meta.get("translation_mode") == "official_zh") or (target_ad.name == "generic")
         auto_mount = False if is_no_tr else b.get("auto_mount", st.get("auto_mount_on_launch", True))
         if auto_mount and not install_id and not meta.get("hook_installed") and proj.load_cache():
-            target_ad.install_hook(proj, target_gdir, **mount_kw)
+            install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
             mounted_now = True
+        elif not is_no_tr and not install_id and meta.get("hook_installed"):
+            sync_res = sync_mounted_hook(
+                proj,
+                settings=st,
+                uninstall_if_empty=False,
+                only_if_stale=True,
+                capture_missed=capture_missed,
+                auto_font=auto_font if target_ad.name == "renpy" else None,
+                adapter=target_ad,
+                game_dir=target_gdir,
+            )
+            mount_refreshed = (sync_res.get("action") == "remounted")
 
     was_unplayed = (meta.get("play_status") or "unplayed") == "unplayed"
     exe = target_exe if (target_exe and os.path.isfile(target_exe)) else _find_exe_in_dir(target_gdir)
     if not exe:
         if mounted_now:
             try:
-                target_ad.uninstall_hook(proj, target_gdir)
+                uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
             except Exception:
                 pass
         if temporarily_unmounted:
             try:
-                target_ad.install_hook(proj, target_gdir, **mount_kw)
+                install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
             except Exception:
                 pass
         raise ValueError("未在游戏目录找到可启动的 .exe")
@@ -121,7 +139,7 @@ def launch_game_project(
     def _on_exit(p_obj, elapsed_sec):
         if temporarily_unmounted:
             try:
-                target_ad.install_hook(p_obj, target_gdir, **mount_kw)
+                install_hook_with_digest(target_ad, p_obj, target_gdir, **mount_kw)
             except Exception:
                 pass
         if should_backup_on_exit and (explicit_exit_backup or elapsed_sec >= min_exit_backup_sec):
@@ -142,12 +160,12 @@ def launch_game_project(
     except Exception:
         if mounted_now:
             try:
-                target_ad.uninstall_hook(proj, target_gdir)
+                uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
             except Exception:
                 pass
         if temporarily_unmounted:
             try:
-                target_ad.install_hook(proj, target_gdir, **mount_kw)
+                install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
             except Exception:
                 pass
         raise
@@ -163,6 +181,7 @@ def launch_game_project(
         "vanilla": vanilla,
         "temporarily_unmounted": temporarily_unmounted,
         "auto_mounted": mounted_now,
+        "mount_refreshed": mount_refreshed,
         "auto_backup": auto_backed,
         "backup_on_exit": should_backup_on_exit,
     }

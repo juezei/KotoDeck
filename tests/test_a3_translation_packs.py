@@ -8,7 +8,9 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+import zlib
 
+from adapters import get_adapter
 import core.library.project as project_mod
 from core.library.packaging import export_ntpack
 from core.library.translation_packs import (
@@ -20,6 +22,7 @@ from core.library.translation_packs import (
     save_current_as_pack,
     update_translation_pack,
 )
+from core.runtime.mount_sync import install_hook_with_digest
 from server import app as server_app
 
 
@@ -184,3 +187,111 @@ class A3TranslationPacksTests(unittest.TestCase):
         st, dl = req("POST", f"/api/projects/{pid}/packs-delete", {"pack_id": pack_id})
         self.assertEqual(st, 200)
         self.assertTrue(dl["result"]["ok"])
+
+    def test_mounted_pack_switch_and_deactivate_syncs_across_engines(self):
+        """P0：已挂载游戏切包/停用/删包时，四大挂载引擎自动刷新或卸载目录词典且保持幂等。"""
+        pa = self.tmp / "sync_pack_a.json"
+        pb = self.tmp / "sync_pack_b.json"
+        pa.write_text(json.dumps({"Hello": "你好A", "OnlyA": "仅A"}, ensure_ascii=False), encoding="utf-8")
+        pb.write_text(json.dumps({"Hello": "你好B", "OnlyB": "仅B"}, ensure_ascii=False), encoding="utf-8")
+
+        # 1) Ren'Py：切包刷新 nexttrans_dict.zlib；留手工项停用重刷；无手工项停用自动卸载
+        rp_dir = self.tmp / "SyncRenPy"
+        (rp_dir / "game").mkdir(parents=True)
+        (rp_dir / "game" / "script.rpy").write_text('label start:\n    "Hello"\n', encoding="utf-8")
+        p_rp = project_mod.open_or_create_project(str(rp_dir), "renpy")
+        ra = register_pack_from_file(p_rp, str(pa), name="包A", activate=True)
+        rb = register_pack_from_file(p_rp, str(pb), name="包B", activate=False)
+        install_hook_with_digest(get_adapter("renpy"), p_rp, str(rp_dir))
+        dict_zlib = rp_dir / "game" / "nexttrans_dict.zlib"
+        self.assertEqual(json.loads(zlib.decompress(dict_zlib.read_bytes()).decode("utf-8"))["Hello"], "你好A")
+
+        sw = activate_translation_pack(p_rp, rb["pack"]["id"])
+        self.assertEqual(sw["mount_sync"]["action"], "remounted")
+        d_after = json.loads(zlib.decompress(dict_zlib.read_bytes()).decode("utf-8"))
+        self.assertEqual(d_after.get("Hello"), "你好B")
+        self.assertEqual(d_after.get("OnlyB"), "仅B")
+        self.assertNotIn("OnlyA", d_after)
+
+        # 有手工锁定项时停用包：保持挂载但仅剩手工项
+        p_rp.update_cache({"ManualOnly": "手工锁定"}, source="manual", status="locked")
+        de1 = deactivate_translation_pack(p_rp)
+        self.assertEqual(de1["mount_sync"]["action"], "remounted")
+        self.assertTrue(p_rp.meta["hook_installed"])
+        d_manual = json.loads(zlib.decompress(dict_zlib.read_bytes()).decode("utf-8"))
+        self.assertEqual(d_manual.get("ManualOnly"), "手工锁定")
+        self.assertNotIn("OnlyB", d_manual)
+
+        # 无手工项时停用包：自动卸载补丁零残留
+        p_rp2 = project_mod.open_or_create_project(str(rp_dir), "renpy")
+        p_rp2.cache_store.restore_translation_entries([])
+        r_clean = register_pack_from_file(p_rp2, str(pa), name="净包A", activate=True)
+        install_hook_with_digest(get_adapter("renpy"), p_rp2, str(rp_dir))
+        de2 = deactivate_translation_pack(p_rp2)
+        self.assertEqual(de2["mount_sync"]["action"], "unmounted")
+        self.assertFalse(p_rp2.meta["hook_installed"])
+        self.assertFalse(dict_zlib.exists())
+        self.assertFalse((rp_dir / "game" / "00_nexttrans_loader.rpy").exists())
+        self.assertTrue(r_clean["pack"]["id"])
+
+        # 2) RPG Maker MZ：切包刷新 data/nexttrans_dict.json 且 plugins.js 不重复注册；删激活包自动卸载
+        rm_dir = self.tmp / "SyncRMZ"
+        (rm_dir / "data").mkdir(parents=True)
+        (rm_dir / "js" / "plugins").mkdir(parents=True)
+        (rm_dir / "data" / "System.json").write_text('{"gameTitle":"Demo"}', encoding="utf-8")
+        orig_plugins = 'var $plugins = [\n{"name":"Core","status":true,"description":"","parameters":{}}\n];\n'
+        (rm_dir / "js" / "plugins.js").write_text(orig_plugins, encoding="utf-8")
+        p_rm = project_mod.open_or_create_project(str(rm_dir), "rpgmaker")
+        register_pack_from_file(p_rm, str(pa), name="RM包A", activate=True)
+        rm_b = register_pack_from_file(p_rm, str(pb), name="RM包B", activate=False)
+        install_hook_with_digest(get_adapter("rpgmaker"), p_rm, str(rm_dir))
+        sw_rm = activate_translation_pack(p_rm, rm_b["pack"]["id"])
+        self.assertEqual(sw_rm["mount_sync"]["action"], "remounted")
+        rm_dict = json.loads((rm_dir / "data" / "nexttrans_dict.json").read_text(encoding="utf-8"))
+        self.assertEqual(rm_dict.get("Hello"), "你好B")
+        self.assertNotIn("OnlyA", rm_dict)
+        self.assertEqual((rm_dir / "js" / "plugins.js").read_text(encoding="utf-8").count("NextTransLoader"), 1)
+        dl_rm = delete_translation_pack(p_rm, rm_b["pack"]["id"])
+        self.assertEqual(dl_rm["mount_sync"]["action"], "unmounted")
+        self.assertFalse(p_rm.meta["hook_installed"])
+        self.assertFalse((rm_dir / "data" / "nexttrans_dict.json").exists())
+
+        # 3) TyranoScript：切包刷新 data/nexttrans_dict.json 且 index.html 不重复插入 script 标签
+        ty_dir = self.tmp / "SyncTyrano"
+        ty_dir.mkdir(parents=True)
+        (ty_dir / "index.html").write_text("<html><body><div>Hi</div></body></html>", encoding="utf-8")
+        p_ty = project_mod.open_or_create_project(str(ty_dir), "tyrano")
+        register_pack_from_file(p_ty, str(pa), name="Ty包A", activate=True)
+        ty_b = register_pack_from_file(p_ty, str(pb), name="Ty包B", activate=False)
+        install_hook_with_digest(get_adapter("tyrano"), p_ty, str(ty_dir))
+        sw_ty = activate_translation_pack(p_ty, ty_b["pack"]["id"])
+        self.assertEqual(sw_ty["mount_sync"]["action"], "remounted")
+        ty_dict = json.loads((ty_dir / "data" / "nexttrans_dict.json").read_text(encoding="utf-8"))
+        self.assertEqual(ty_dict.get("Hello"), "你好B")
+        self.assertNotIn("OnlyA", ty_dict)
+        self.assertEqual((ty_dir / "index.html").read_text(encoding="utf-8").count("nexttrans_loader.js"), 1)
+
+        # 4) Unity (BepInEx/XUnity)：切包刷新 NextTrans.txt 且保留原始 .ntbak
+        un_dir = self.tmp / "SyncUnity"
+        (un_dir / "BepInEx" / "config").mkdir(parents=True)
+        ini_p = un_dir / "BepInEx" / "config" / "AutoTranslatorConfig.ini"
+        ini_p.write_text("[Service]\nEndpoint=GoogleTranslate\n", encoding="utf-8")
+        p_un = project_mod.open_or_create_project(str(un_dir), "unity")
+        register_pack_from_file(p_un, str(pa), name="Un包A", activate=True)
+        un_b = register_pack_from_file(p_un, str(pb), name="Un包B", activate=False)
+        install_hook_with_digest(get_adapter("unity"), p_un, str(un_dir))
+        sw_un = activate_translation_pack(p_un, un_b["pack"]["id"])
+        self.assertEqual(sw_un["mount_sync"]["action"], "remounted")
+        nt_txt = (un_dir / "BepInEx" / "Translation" / "zh-CN" / "Text" / "NextTrans.txt").read_text(encoding="utf-8")
+        self.assertIn("Hello=你好B", nt_txt)
+        self.assertNotIn("OnlyA=仅A", nt_txt)
+        self.assertTrue((un_dir / "BepInEx" / "config" / "AutoTranslatorConfig.ini.ntbak").is_file())
+
+        # 5) 通用模式等不支持挂载的引擎安静跳过
+        gen_dir = self.tmp / "SyncGeneric"
+        gen_dir.mkdir(parents=True)
+        p_gen = project_mod.open_or_create_project(str(gen_dir), "generic")
+        p_gen.save_meta(hook_installed=True)
+        gen_a = register_pack_from_file(p_gen, str(pa), name="GenA", activate=True)
+        self.assertEqual(gen_a["activated"]["mount_sync"]["action"], "skipped")
+        self.assertTrue(ra["pack"]["id"])
