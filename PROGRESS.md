@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.8`（已完成自动更新防 GitHub 403 限流三层容错：CI `latest.json` + ETag 缓存 + Atom/网页降级，及 NSIS 自动多语言安装引导与安装目录防污染守卫）
+- **当前基线版本**：`v0.20.9`（已完成 `ADR-012` Rust 原生 WinRT OCR 与 Win32 截屏/框选回环桥接及 Sidecar 剔除 `tkinter` 瘦身，并补齐 CI 预览打包与一键升版闭环）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
