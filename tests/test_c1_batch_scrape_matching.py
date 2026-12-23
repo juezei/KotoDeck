@@ -303,3 +303,83 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         fname2 = extract_and_save_auto_cover(p2, str(g2))
         self.assertEqual(fname2, "cover.png")
         self.assertTrue(p2.meta.get("cover_is_icon"))
+
+    def test_parent_dir_and_container_dir_never_pollute_title_zh_and_low_conf_queues(self):
+        """回归问题 61：严禁把父目录名（如 KotoDeck测试）当中文作品名，低置信结果留空并进待确认队列。"""
+        from core.library.game_inspector import (
+            detect_bundled_chinese,
+            extract_local_chinese_title,
+            is_polluted_dir_title,
+        )
+        from core.library.title_translator import resolve_chinese_titles
+
+        # 1. 多款英文游戏位于「KotoDeck测试」父目录下：绝不能把父目录名写入 title_zh
+        parent = self.tmp / "KotoDeck测试"
+        games = []
+        for name in ("ButterflySoup", "Nothing", "SkyAbove", "Digital", "ChristmasEve"):
+            g = parent / name
+            g.mkdir(parents=True)
+            (g / f"{name}.exe").write_bytes(b"MZ")
+            games.append(g)
+
+        for g in games:
+            self.assertEqual(extract_local_chinese_title(str(g), "generic"), "")
+            p = project_mod.open_or_create_project(str(g), "generic")
+            self.assertEqual(p.meta.get("title_zh", ""), "")
+            self.assertTrue(is_polluted_dir_title("Koto Deck测试", str(g)))
+            self.assertTrue(is_polluted_dir_title("KotoDeck测试", str(g)))
+
+        # 中文测试合集父目录不误判内部英文游戏为自带官中
+        zh_parent = self.tmp / "中文测试样本"
+        for name in ("GameAlpha", "GameBeta"):
+            d = zh_parent / name
+            d.mkdir(parents=True)
+            self.assertFalse(detect_bundled_chinese(str(d), "generic")["has_chinese"])
+
+        # 2. 即使上游候选夹带父目录污染名，也会被清洗留空；低置信度候选（<80 分）转入待确认队列
+        p_bt = project_mod.open_or_create_project(str(games[0]), "renpy")
+        p_bt.save_meta(title_zh="Koto Deck测试")  # 模拟历史已污染记录
+
+        ev_polluted = evaluate_scrape_candidates(
+            {"name": "ButterflySoup", "original_title": "ButterflySoup", "game_dir": str(games[0])},
+            [{"source": "local", "original_title": "ButterflySoup", "title_zh": "Koto Deck测试"}],
+        )
+        self.assertEqual((ev_polluted.get("best") or {}).get("title_zh", ""), "")
+
+        low_conf_agg = {
+            "results": [{
+                "source": "bangumi",
+                "external_id": "999",
+                "original_title": "Butterfly Story",
+                "title_zh": "蝴蝶物语",
+                "developer": "OtherStudio",
+                "cover_url": "",
+            }],
+            "errors": {},
+        }
+        with patch("core.library.title_translator.search_metadata", return_value=low_conf_agg):
+            res = resolve_chinese_titles([p_bt], settings_cfg={}, use_online_db=True)
+        # 历史污染名被清空且低置信结果未自动写入（宁可留空），而是进入 needs_confirm_items
+        self.assertEqual(p_bt.meta.get("title_zh", ""), "")
+        self.assertEqual(res["updated"], 0)
+        self.assertEqual(res["needs_confirm"], 1)
+        self.assertEqual(res["needs_confirm_items"][0]["project_id"], p_bt.id)
+        self.assertEqual(res["needs_confirm_items"][0]["candidates"][0]["title_zh"], "蝴蝶物语")
+
+        # 3. /api/library/auto-fill-covers 自动清洗历史残留的「Koto Deck测试」污染名
+        p_bt.save_meta(title_zh="Koto Deck测试")
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server_app.Handler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("POST", "/api/library/auto-fill-covers", b"{}", {
+            "X-NT-Token": server_app.API_TOKEN, "Content-Type": "application/json",
+        })
+        resp = conn.getresponse()
+        data = json.loads(resp.read().decode("utf-8"))
+        conn.close()
+        self.assertEqual(resp.status, 200)
+        self.assertGreaterEqual(data["result"]["titles_fixed"], 1)
+        self.assertEqual(project_mod.Project(p_bt.id).meta.get("title_zh", ""), "")
+

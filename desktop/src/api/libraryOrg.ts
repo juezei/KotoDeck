@@ -107,6 +107,41 @@ export interface TranslateTitlesResult {
   total: number
   updated: number
   covers_updated?: number
+  needs_confirm?: number
+  needs_confirm_items?: Array<{
+    project_id: string
+    name: string
+    status: 'needs_confirm'
+    reason: string
+    proposed: Record<string, unknown>
+    cover_url: string
+    candidates: Array<{
+      source: string
+      external_id: string
+      title_zh: string
+      original_title: string
+      developer: string
+      rj_code: string
+      cover_url: string
+      aliases: string[]
+      relation: 'same' | 'uncertain' | 'conflict'
+      score: number
+      reasons: string[]
+    }>
+    conflicts: Array<{
+      source: string
+      external_id: string
+      title_zh: string
+      original_title: string
+      developer: string
+      rj_code: string
+      cover_url: string
+      aliases: string[]
+      relation: 'same' | 'uncertain' | 'conflict'
+      score: number
+      reasons: string[]
+    }>
+  }>
   skipped: number
   failed: number
   retryable_ids?: string[]

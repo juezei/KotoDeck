@@ -143,7 +143,26 @@ async function handleBatchTranslateTitles() {
   try {
     const res = await translateLibraryTitles({ force: !onlyMissing.value, use_online_db: true })
     if (res.projects) app.mergeProjects(res.projects)
-    toast.success(`中文译名补全完成：更新 ${res.result.updated} 款，跳过 ${res.result.skipped} 款`)
+    const pendingItems = res.result.needs_confirm_items || []
+    if (pendingItems.length > 0) {
+      preview.value = {
+        total: pendingItems.length,
+        ready: 0,
+        needs_confirm: pendingItems.length,
+        skipped: 0,
+        failed: 0,
+        cancelled: false,
+        items: pendingItems,
+      }
+      const init: Record<string, ScrapeCandidate | null> = {}
+      for (const it of pendingItems) init[it.project_id] = null
+      pickedCandidates.value = init
+      toast.info(
+        `中文译名补全完成：更新 ${res.result.updated} 款，另有 ${pendingItems.length} 款低置信结果已进入下方待确认队列`
+      )
+    } else {
+      toast.success(`中文译名补全完成：更新 ${res.result.updated} 款，跳过 ${res.result.skipped} 款`)
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '补全中文译名失败')
   } finally {
@@ -191,9 +210,31 @@ async function handleStart() {
         app.bumpCoverRev()
         await refreshHistory()
         if (finalTask.status === 'done') {
-          const r = (finalTask.result || {}) as Record<string, number>
-          const confNote = r.needs_confirm ? `，待确认冲突 ${r.needs_confirm} 款` : ''
-          toast.success(`批量刮削完成：更新 ${r.updated || 0} 款${confNote}，跳过 ${r.skipped || 0} 款`)
+          const r = (finalTask.result || {}) as Record<string, unknown>
+          const rawDetails = Array.isArray(r.details) ? r.details : []
+          const pendingItems = rawDetails.filter(
+            (d): d is NonNullable<BatchScrapePreviewResult['items'][number]> =>
+              Boolean(d && typeof d === 'object' && (d as Record<string, unknown>).status === 'needs_confirm')
+          )
+          if (pendingItems.length > 0) {
+            preview.value = {
+              total: pendingItems.length,
+              ready: 0,
+              needs_confirm: pendingItems.length,
+              skipped: 0,
+              failed: 0,
+              cancelled: false,
+              items: pendingItems,
+            }
+            const init: Record<string, ScrapeCandidate | null> = {}
+            for (const it of pendingItems) init[it.project_id] = null
+            pickedCandidates.value = init
+          }
+          const updNum = Number(r.updated || 0)
+          const ncNum = Number(r.needs_confirm || 0)
+          const skNum = Number(r.skipped || 0)
+          const confNote = ncNum ? `，${ncNum} 款低置信/冲突已进入待确认队列` : ''
+          toast.success(`批量刮削完成：更新 ${updNum} 款${confNote}，跳过 ${skNum} 款`)
         } else if (finalTask.status === 'cancelled' || finalTask.status === 'stopped') {
           toast.info('已取消批量刮削')
         } else {
@@ -310,6 +351,7 @@ onBeforeUnmount(() => {
           :task-state="taskState"
           :running="running"
           @pick="(pid, cand) => { pickedCandidates[pid] = cand }"
+          @batch-pick="(updates) => { pickedCandidates = { ...pickedCandidates, ...updates } }"
         />
       </div>
 

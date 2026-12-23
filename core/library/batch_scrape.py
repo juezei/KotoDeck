@@ -7,7 +7,7 @@ import uuid
 
 from core.common import load_json, save_json
 from core.library.catalog import get_default_catalog
-from core.library.game_inspector import is_real_chinese_title
+from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.name_parser import parse_release_name
 import core.library.project as project_mod
@@ -33,9 +33,13 @@ def compute_safe_meta_patch(
 ) -> dict:
     """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段；默认不覆盖本地已有封面（权威库自动升级时可显式开启）。"""
     m = proj.meta
+    gdir = str(m.get("game_dir") or "").strip()
     upd: dict = {}
-    if not is_real_chinese_title(m.get("title_zh") or "") and is_real_chinese_title(candidate.get("title_zh") or ""):
-        upd["title_zh"] = str(candidate["title_zh"]).strip()
+    cand_zh = str(candidate.get("title_zh") or "").strip()
+    cur_zh = str(m.get("title_zh") or "").strip()
+    has_valid_cur_zh = is_real_chinese_title(cur_zh) and not is_polluted_dir_title(cur_zh, gdir)
+    if not has_valid_cur_zh and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
+        upd["title_zh"] = cand_zh
     if not (m.get("original_title") or "").strip() and (candidate.get("original_title") or "").strip():
         upd["original_title"] = str(candidate["original_title"]).strip()
     if not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():
@@ -176,7 +180,13 @@ _SCRAPE_BRACKET_NOISE_RE = re.compile(
 
 
 def _clean_scrape_query(meta: dict) -> tuple[str, str]:
-    raw_q = (meta.get("original_title") or meta.get("name") or meta.get("title_zh") or "").strip()
+    gdir = str(meta.get("game_dir") or "").strip()
+    raw_q = ""
+    for k in ("original_title", "name", "title_zh"):
+        v = str(meta.get(k) or "").strip()
+        if v and not is_polluted_dir_title(v, gdir):
+            raw_q = v
+            break
     rj = (meta.get("rj_code") or "").strip().upper()
     parsed = parse_release_name(raw_q) if raw_q else {}
     if not rj and parsed.get("rj_code"):
@@ -233,9 +243,11 @@ def preview_batch_scrape(
                     "candidates": [], "conflicts": [],
                 }
             if ev["status"] == "needs_confirm":
+                top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
+                reason_txt = "；".join(top_reasons[:2]) if top_reasons else "低置信或疑似续作/开发商冲突，已转入待确认队列"
                 return idx, pname, errs, {
                     "project_id": proj.id, "name": pname, "status": "needs_confirm",
-                    "reason": "疑似续作/FD/重制版或开发商冲突，请人工确认",
+                    "reason": reason_txt,
                     "proposed": {}, "cover_url": "",
                     "candidates": ev["candidates"], "conflicts": ev["conflicts"],
                 }

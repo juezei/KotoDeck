@@ -5,7 +5,28 @@ import json
 import os
 import re
 
-from core.library.name_parser import parse_release_name
+from core.library.name_parser import normalize_title_key, parse_release_name
+
+_STRUCTURAL_SUBDIRS = {
+    "data", "www", "game", "app", "src", "files", "bin", "win64", "win32",
+    "pc", "resources", "internal", "内层", "內層", "外层", "外層", "本体",
+}
+_CONTAINER_DIR_EXACT = {
+    "games", "game", "mygame", "mygames", "galgame", "galgames", "vn", "vns",
+    "visualnovels", "ending", "playing", "backlog", "completed", "engingupdate",
+    "telegram desktop", "downloads", "download", "desktop", "documents",
+    "program files", "program files (x86)", "users", "temp", "tmp",
+    "test", "tests", "testing", "sample", "samples", "demo", "demos",
+    "kotodeck", "koto deck", "nexttrans", "backup", "backups", "archive",
+    "archives", "collection", "collections", "library", "steamapps", "common",
+    "dlsite", "itch", "rpg", "slg", "adv", "new folder", "新建文件夹", "新文件夹",
+} | _STRUCTURAL_SUBDIRS
+_CONTAINER_DIR_RE = re.compile(
+    r"(?:koto\s*deck|next\s*trans|测试|样本|样例|用例|深测|实测|回归|"
+    r"游戏库|游戏目录|游戏合集|合集|文件夹|下载目录|备份目录|压缩包|安装包|"
+    r"待整理|已通关|待测|试玩目录|^我的游戏|^本地游戏)",
+    re.I,
+)
 
 _ZH_DIR_RE = re.compile(
     r"(?:官中|官方中文|简体|繁体|中文版|汉化|漢化|精翻|巴比伦|冷狐|桃子|schinese|tchinese|zh[-_]?(?:cn|hans|hant|tw)|chinese)",
@@ -32,6 +53,77 @@ def is_real_chinese_title(text: str) -> bool:
     if not s or _KANA_RE.search(s):
         return False
     return bool(_HANZI_RE.search(s))
+
+
+def is_container_or_noise_dir_name(name: str) -> bool:
+    """判断目录名/候选标题是否属于测试/归档/容器/工具目录名（绝不能当作游戏作品名）。"""
+    raw = str(name or "").strip()
+    if not raw:
+        return True
+    low = re.sub(r"\s+", " ", raw.lower()).strip(" -_/")
+    if not low or low in _CONTAINER_DIR_EXACT or re.fullmatch(r"[a-z]:", low):
+        return True
+    if _CONTAINER_DIR_RE.search(raw):
+        return True
+    canon = str(parse_release_name(raw).get("canonical_name") or "").strip().lower()
+    if canon and (canon in _CONTAINER_DIR_EXACT or _CONTAINER_DIR_RE.search(canon)):
+        return True
+    return False
+
+
+def _is_multi_game_parent(parent_dir: str) -> bool:
+    """若父目录包含 >=2 个非结构化子目录，则它是游戏总目录/合集目录，而非单个游戏的外层名。"""
+    if not parent_dir or not os.path.isdir(parent_dir):
+        return False
+    skip = _STRUCTURAL_SUBDIRS | {"save", "saves", "saved", "logs", "cache", "__macosx"}
+    count = 0
+    try:
+        for fn in os.listdir(parent_dir):
+            if fn.startswith(".") or fn.lower() in skip:
+                continue
+            if os.path.isdir(os.path.join(parent_dir, fn)):
+                count += 1
+                if count >= 2:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def is_polluted_dir_title(title: str, game_dir: str = "") -> bool:
+    """判断标题是否被容器目录名或父目录名污染（例如把父目录「KotoDeck测试」当作品名）。"""
+    raw = str(title or "").strip()
+    if not raw:
+        return False
+    if is_container_or_noise_dir_name(raw):
+        return True
+    if not game_dir:
+        return False
+    norm = os.path.abspath(game_dir).rstrip("\\/")
+    cur_name = os.path.basename(norm)
+    cur_is_struct = cur_name.lower() in _STRUCTURAL_SUBDIRS
+    t_key = normalize_title_key(parse_release_name(raw).get("canonical_name") or raw)
+    if not t_key:
+        return True
+    cur_key = normalize_title_key(parse_release_name(cur_name).get("canonical_name") or cur_name) if not cur_is_struct else ""
+    if cur_key and t_key == cur_key:
+        return False
+    anc = os.path.dirname(norm)
+    for level in range(1, 4):
+        if not anc or anc == norm:
+            break
+        anc_name = os.path.basename(anc.rstrip("\\/"))
+        if anc_name:
+            anc_key = normalize_title_key(parse_release_name(anc_name).get("canonical_name") or anc_name)
+            if anc_key and anc_key == t_key:
+                # 若当前目录本身有独立作品名，或该祖先是容器/多游戏父目录，则视为父目录错名污染
+                if not cur_is_struct or level >= 2 or is_container_or_noise_dir_name(anc_name) or _is_multi_game_parent(anc):
+                    return True
+        nxt = os.path.dirname(anc)
+        if nxt == anc:
+            break
+        anc = nxt
+    return False
 
 
 def _has_simplified_only_hanzi(text: str) -> bool:
@@ -108,15 +200,31 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
                 except OSError:
                     pass
 
-    # 3. 当前目录或父目录名本身已是干净的中文译名（无日文假名，且含简体特征或明确中文标识）
-    for folder in (os.path.basename(norm_dir), os.path.basename(os.path.dirname(norm_dir))):
-        if not folder or folder.lower() in ("games", "mygame", "game", "desktop", "downloads", "ending"):
+    # 3. 仅检查当前游戏目录名；仅当当前目录为 data/www/game 等结构子目录且父目录非多游戏/容器目录时才回溯一层
+    cur_name = os.path.basename(norm_dir)
+    parent_dir = os.path.dirname(norm_dir)
+    parent_name = os.path.basename(parent_dir)
+    folder_cands = [cur_name]
+    if (
+        cur_name.lower() in _STRUCTURAL_SUBDIRS
+        and parent_name
+        and not is_container_or_noise_dir_name(parent_name)
+        and not _is_multi_game_parent(parent_dir)
+    ):
+        folder_cands.append(parent_name)
+
+    for folder in folder_cands:
+        if not folder or is_container_or_noise_dir_name(folder):
             continue
         has_zh_tag = bool(_ZH_DIR_RE.search(folder))
         cleaned = _TITLE_NOISE_TAG_RE.sub(" ", folder)
         parsed = parse_release_name(cleaned).get("canonical_name") or cleaned
         parsed = re.sub(r"\s+", " ", parsed).strip(" -_/")
-        if is_real_chinese_title(parsed) and (has_zh_tag or _has_simplified_only_hanzi(parsed) or _looks_like_chinese_text(parsed, 1)):
+        if (
+            is_real_chinese_title(parsed)
+            and not is_container_or_noise_dir_name(parsed)
+            and (has_zh_tag or _has_simplified_only_hanzi(parsed) or _looks_like_chinese_text(parsed, 1))
+        ):
             return parsed
 
     return ""
@@ -129,10 +237,18 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
     norm_dir = os.path.abspath(game_dir)
     eng = (engine or "").lower()
 
-    # 1. 检查当前目录及向上 1 层父目录名中的明确中文版标识
+    # 1. 检查当前目录名中的明确中文版标识；仅在结构子目录或单游戏包裹目录下才参考父目录名
     cur_name = os.path.basename(norm_dir)
-    parent_name = os.path.basename(os.path.dirname(norm_dir))
-    for folder_name in (cur_name, parent_name):
+    parent_dir = os.path.dirname(norm_dir)
+    parent_name = os.path.basename(parent_dir)
+    folder_checks = [cur_name]
+    if (
+        parent_name
+        and not is_container_or_noise_dir_name(parent_name)
+        and not _is_multi_game_parent(parent_dir)
+    ):
+        folder_checks.append(parent_name)
+    for folder_name in folder_checks:
         m = _ZH_DIR_RE.search(folder_name or "")
         if m:
             return {"has_chinese": True, "reason": f"目录名称含中文标识（{m.group(0)}）"}

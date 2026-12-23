@@ -39,7 +39,9 @@ _GENERIC_SIG_LABELS = {
 
 
 def resolve_meaningful_dir_name(game_dir: str) -> str:
-    """若当前目录名是 data/www/game 等结构子目录，向上回溯至真正的作品目录名。"""
+    """若当前目录名是 data/www/game 等结构子目录，向上回溯至真正的作品目录名（跳过容器/测试目录）。"""
+    from core.library.chinese_detector import is_container_or_noise_dir_name
+
     cur = os.path.abspath(game_dir).rstrip("\\/")
     base = os.path.basename(cur)
     if base.lower() not in STRUCTURAL_DIR_NAMES:
@@ -52,7 +54,13 @@ def resolve_meaningful_dir_name(game_dir: str) -> str:
         parent = next_p
         cand = os.path.basename(parent.rstrip("\\/"))
         low = cand.lower()
-        if cand and low not in STRUCTURAL_DIR_NAMES and low not in BUCKET_DIR_NAMES and not re.fullmatch(r"[a-z]:", low):
+        if (
+            cand
+            and low not in STRUCTURAL_DIR_NAMES
+            and low not in BUCKET_DIR_NAMES
+            and not is_container_or_noise_dir_name(cand)
+            and not re.fullmatch(r"[a-z]:", low)
+        ):
             return cand
     return base or "game"
 

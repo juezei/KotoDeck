@@ -8,6 +8,7 @@ from core.library.batch_scrape import (
     compute_safe_meta_patch,
 )
 from core.library.catalog import get_default_catalog
+from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
@@ -201,7 +202,8 @@ def batch_scrape_projects(
     targets = []
     for p in projects:
         m = p.meta
-        need_zh = not (m.get("title_zh") or "").strip()
+        cur_zh = str(m.get("title_zh") or "").strip()
+        need_zh = not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, str(m.get("game_dir") or ""))
         need_cov = apply_cover and not bool(p.cover_path())
         if not only_missing or need_zh or need_cov:
             targets.append(p)
@@ -240,11 +242,14 @@ def batch_scrape_projects(
                 details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "未找到候选"})
             elif ev["status"] == "needs_confirm":
                 needs_confirm += 1
+                top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
                 details.append({
                     "project_id": proj.id,
                     "name": pname,
                     "status": "needs_confirm",
-                    "reason": "疑似续作/FD/重制版或开发商冲突，需人工确认",
+                    "reason": "；".join(top_reasons[:2]) if top_reasons else "低置信度或疑似续作/开发商冲突，已转入待确认队列",
+                    "proposed": {},
+                    "cover_url": "",
                     "candidates": ev["candidates"],
                     "conflicts": ev["conflicts"],
                 })

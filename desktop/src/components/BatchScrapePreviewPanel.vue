@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { AlertTriangle } from 'lucide-vue-next'
 import type { BatchScrapePreviewResult, ScrapeCandidate } from '@/api/batchScrape'
 import { getTaskPercent, type TaskItem } from '@/api/projects'
@@ -14,20 +14,94 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   pick: [projectId: string, candidate: ScrapeCandidate | null]
+  batchPick: [updates: Record<string, ScrapeCandidate | null>]
 }>()
+
+const filterTab = ref<'all' | 'needs_confirm' | 'ready' | 'skipped'>('all')
+
+watch(
+  () => props.preview,
+  (val) => {
+    if (val && val.needs_confirm > 0 && val.ready === 0) {
+      filterTab.value = 'needs_confirm'
+    } else {
+      filterTab.value = 'all'
+    }
+  },
+  { immediate: true }
+)
+
+const visibleItems = computed(() => {
+  const list = props.preview?.items || []
+  if (filterTab.value === 'all') return list
+  return list.filter((it) => it.status === filterTab.value)
+})
+
+const pendingItems = computed(() =>
+  (props.preview?.items || []).filter((it) => it.status === 'needs_confirm')
+)
+
+function batchPickPending(mode: 'first' | 'skip') {
+  const updates: Record<string, ScrapeCandidate | null> = {}
+  for (const it of pendingItems.value) {
+    updates[it.project_id] = mode === 'first' ? (it.candidates?.[0] || null) : null
+  }
+  emit('batchPick', updates)
+}
 
 const progressObj = computed(() => (props.taskState?.progress || {}) as Record<string, unknown>)
 </script>
 
 <template>
-  <!-- 预览与冲突确认区 -->
+  <!-- 预览与低置信待确认队列 -->
   <div v-if="preview" class="kt-elevated kt-border space-y-3 rounded-lg border p-3">
     <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
       <span>
-        预览完成：可安全应用 {{ preview.ready }} · 疑似冲突 {{ preview.needs_confirm }} · 跳过 {{ preview.skipped }}
+        预览完成：可安全应用 {{ preview.ready }} · 待确认队列 {{ preview.needs_confirm }} · 跳过 {{ preview.skipped }}
       </span>
       <span class="text-[var(--accent)]">已选 {{ selectedApplyCount }} 款</span>
     </div>
+
+    <div v-if="preview.needs_confirm > 0" class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <div class="flex flex-wrap items-center gap-1">
+        <button
+          v-for="tab in [
+            { key: 'all', label: `全部 (${preview.items.length})` },
+            { key: 'needs_confirm', label: `待确认队列 (${preview.needs_confirm})` },
+            { key: 'ready', label: `安全匹配 (${preview.ready})` },
+            { key: 'skipped', label: `跳过 (${preview.skipped})` },
+          ] as const"
+          :key="tab.key"
+          type="button"
+          class="rounded-md border px-2 py-0.5 transition-colors"
+          :class="
+            filterTab === tab.key
+              ? 'border-[var(--accent)] bg-[var(--accent)]/15 font-medium text-[var(--accent)]'
+              : 'kt-surface kt-border kt-text-sec hover:bg-[var(--bg-hover)]'
+          "
+          @click="filterTab = tab.key"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="kt-surface kt-border kt-text-sec rounded border px-2 py-0.5 hover:bg-[var(--bg-hover)]"
+          @click="batchPickPending('skip')"
+        >
+          待确认全跳过
+        </button>
+        <button
+          type="button"
+          class="rounded border border-[var(--amber)]/40 bg-[var(--amber)]/10 px-2 py-0.5 text-[var(--amber)] hover:bg-[var(--amber)]/18"
+          @click="batchPickPending('first')"
+        >
+          待确认全采首项
+        </button>
+      </div>
+    </div>
+
     <div
       v-if="preview.source_errors && Object.keys(preview.source_errors).length > 0"
       class="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300"
@@ -38,7 +112,7 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
 
     <div class="max-h-60 space-y-2 overflow-y-auto">
       <div
-        v-for="item in preview.items"
+        v-for="item in visibleItems"
         :key="item.project_id"
         class="kt-surface kt-border rounded-md border p-2.5"
       >
@@ -54,7 +128,7 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
                   : 'kt-elevated kt-text-sec'
             "
           >
-            {{ item.status === 'ready' ? '安全匹配' : item.status === 'needs_confirm' ? '疑似冲突' : '跳过' }}
+            {{ item.status === 'ready' ? '安全匹配' : item.status === 'needs_confirm' ? '低置信待确认' : '跳过' }}
           </span>
         </div>
 
@@ -87,7 +161,7 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
                 :checked="pickedCandidates[item.project_id] === null"
                 @change="emit('pick', item.project_id, null)"
               />
-              <span>跳过此游戏（推荐）</span>
+              <span>跳过此游戏，保留原名留空（推荐）</span>
             </label>
             <label
               v-for="(cand, ci) in item.candidates"
@@ -102,7 +176,7 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
               />
               <span>
                 <strong>{{ cand.title_zh || cand.original_title }}</strong>
-                <span class="text-zinc-400"> · {{ cand.source }}{{ cand.developer ? ` · ${cand.developer}` : '' }}</span>
+                <span class="text-zinc-400"> · {{ cand.source }} · 分数 {{ cand.score }}{{ cand.developer ? ` · ${cand.developer}` : '' }}</span>
                 <span v-if="cand.reasons.length" class="block text-[10px] text-amber-600 dark:text-amber-400">
                   {{ cand.reasons.join('；') }}
                 </span>

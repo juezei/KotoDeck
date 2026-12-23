@@ -9,7 +9,11 @@ import time
 from core.common import google_translate
 from core.library.batch_scrape import _clean_scrape_query
 from core.library.catalog import get_default_catalog
-from core.library.game_inspector import extract_local_chinese_title, is_real_chinese_title
+from core.library.game_inspector import (
+    extract_local_chinese_title,
+    is_polluted_dir_title,
+    is_real_chinese_title,
+)
 from core.library.metadata_scraper import search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.translation.llm import call_llm
@@ -229,6 +233,7 @@ def resolve_chinese_titles(
 
     catalog = get_default_catalog()
     updated_items: list[dict] = []
+    needs_confirm_items: list[dict] = []
     skipped = 0
     covers_updated = 0
     retryable_ids: list[str] = []
@@ -239,7 +244,11 @@ def resolve_chinese_titles(
     # 1. 本地零耗时层（L1：本地文件提取 / 社区公认译名词典）
     for proj in projects:
         m = proj.meta
+        gdir = str(m.get("game_dir") or "").strip()
         cur_zh = str(m.get("title_zh") or "").strip()
+        if cur_zh and is_polluted_dir_title(cur_zh, gdir):
+            proj.save_meta(title_zh="")
+            cur_zh = ""
         raw_title, rj = _clean_scrape_query(m)
         if not raw_title:
             raw_title = str(m.get("original_title") or m.get("name") or proj.id).strip()
@@ -252,7 +261,7 @@ def resolve_chinese_titles(
             continue
 
         known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
-        if known_zh:
+        if known_zh and not is_polluted_dir_title(known_zh, gdir):
             proj.save_meta(title_zh=known_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
@@ -260,15 +269,15 @@ def resolve_chinese_titles(
                 l1_cover_queue.append((proj, raw_title, rj))
             continue
 
-        if is_real_chinese_title(raw_title) and not force:
+        if is_real_chinese_title(raw_title) and not is_polluted_dir_title(raw_title, gdir) and not force:
             proj.save_meta(title_zh=raw_title)
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
             if use_online_db and need_cover:
                 l1_cover_queue.append((proj, raw_title, rj))
             continue
 
-        local_zh = extract_local_chinese_title(m.get("game_dir", ""), m.get("engine", ""))
-        if is_real_chinese_title(local_zh):
+        local_zh = extract_local_chinese_title(gdir, m.get("engine", ""))
+        if is_real_chinese_title(local_zh) and not is_polluted_dir_title(local_zh, gdir):
             proj.save_meta(title_zh=local_zh)
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": local_zh, "source": "game_files"})
@@ -314,24 +323,38 @@ def resolve_chinese_titles(
                 if not cov_ok and bing_cover_fallback:
                     cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout)
                 cand_zh, zh_src = _pick_best_zh_title(ev, best)
-                if is_real_chinese_title(cand_zh):
+                gdir = str(proj.meta.get("game_dir") or "").strip()
+                if is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
                     if proj.meta.get("title_zh") != cand_zh:
                         proj.save_meta(title_zh=cand_zh)
                     if cov_from_auth or not cov_ok:
                         catalog.record_from_project(proj)
-                    return ("matched", proj, raw_title, rj, cand_zh, zh_src or "online_db", cov_ok, False)
+                    return ("matched", proj, raw_title, rj, cand_zh, zh_src or "online_db", cov_ok, False, None)
                 if cov_from_auth:
                     catalog.record_from_project(proj)
                 elif not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
                     proj.save_meta(auth_cover_checked_at=time.time())
-                return ("cover_only", proj, raw_title, rj, "", "", cov_ok, bool(errs))
+                return ("cover_only", proj, raw_title, rj, "", "", cov_ok, bool(errs), None)
+            if ev.get("status") == "needs_confirm" and ev.get("candidates"):
+                top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
+                nc_entry = {
+                    "project_id": proj.id,
+                    "name": (proj.meta.get("name") or raw_title or proj.id).strip(),
+                    "status": "needs_confirm",
+                    "reason": "；".join(top_reasons[:2]) if top_reasons else "低置信度或疑似冲突，请人工确认",
+                    "proposed": {},
+                    "cover_url": "",
+                    "candidates": ev["candidates"],
+                    "conflicts": ev.get("conflicts") or [],
+                }
+                return ("needs_confirm", proj, raw_title, rj, "", "", False, bool(errs), nc_entry)
             cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout) if bing_cover_fallback else False
             if not cov_ok and not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
                 proj.save_meta(auth_cover_checked_at=time.time())
-            return ("miss", proj, raw_title, rj, "", "", cov_ok, bool(errs))
+            return ("miss", proj, raw_title, rj, "", "", cov_ok, bool(errs), None)
         except Exception:
             cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout) if bing_cover_fallback else False
-            return ("miss", proj, raw_title, rj, "", "", cov_ok, True)
+            return ("miss", proj, raw_title, rj, "", "", cov_ok, True, None)
 
     if l2_queue or l1_cover_queue:
         workers = min(3, max(1, len(l2_queue) + len(l1_cover_queue)))
@@ -351,12 +374,14 @@ def resolve_chinese_titles(
                 for p, rt, rj in l1_cover_queue
             }
             for fut in as_completed(l2_futs):
-                kind, proj, raw_title, rj, cand_zh, src, cov_ok, has_err = fut.result()
+                kind, proj, raw_title, rj, cand_zh, src, cov_ok, has_err, nc_entry = fut.result()
                 if cov_ok:
                     covers_updated += 1
                 if kind == "matched":
                     updated_items.append({"project_id": proj.id, "title_zh": cand_zh, "source": src})
                 else:
+                    if kind == "needs_confirm" and nc_entry:
+                        needs_confirm_items.append(nc_entry)
                     if has_err and proj.id not in retryable_ids:
                         retryable_ids.append(proj.id)
                     pending_ai.append(
@@ -423,6 +448,8 @@ def resolve_chinese_titles(
         "total": len(projects),
         "updated": len(updated_items),
         "covers_updated": covers_updated,
+        "needs_confirm": len(needs_confirm_items),
+        "needs_confirm_items": needs_confirm_items,
         "skipped": skipped,
         "failed": failed,
         "items": updated_items,

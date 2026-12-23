@@ -187,6 +187,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         from core.library.extra_scrapers import lookup_known_chinese_title
         from core.library.game_inspector import (
             detect_bundled_chinese,
+            is_polluted_dir_title,
             is_real_chinese_title,
         )
         from core.library.import_hygiene import inspect_cover_quality
@@ -206,9 +207,9 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             if not cov_p and gdir and extract_and_save_auto_cover(p, gdir):
                 filled += 1
             cur_zh = str(m.get("title_zh") or "").strip()
-            if cur_zh and not is_real_chinese_title(cur_zh):
+            if cur_zh and (not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, gdir)):
                 known_zh = lookup_known_chinese_title(m.get("original_title", ""), m.get("name", ""))
-                if not known_zh or cur_zh != known_zh:
+                if not known_zh or cur_zh != known_zh or is_polluted_dir_title(cur_zh, gdir):
                     p.save_meta(title_zh="")
                     titles_fixed += 1
             if gdir and not m.get("chinese_checked"):

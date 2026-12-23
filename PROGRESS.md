@@ -43,6 +43,11 @@
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-23；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
 
+### 2026-12-23 · 修复 P1 问题 61：刮削过滤父目录名与低置信结果，打通待确认队列批量处理
+- **阻断父目录名错当作品名**：`core/library/chinese_detector.py` 新增 `is_container_or_noise_dir_name()`、`_is_multi_game_parent()` 与 `is_polluted_dir_title()`，收紧 `extract_local_chinese_title()` / `detect_bundled_chinese()` 仅在结构子目录且非多游戏/容器父目录下才参考父目录；`import_hygiene.py`、`batch_scrape.py`、`title_translator.py` 与 `routes_library.py`（`auto-fill-covers`）全链路过滤并自动清洗「Koto Deck测试」类历史污染名。
+- **低置信结果宁可留空并进待确认队列**：`core/library/scrape_matcher.py` 将无 RJ 号且得分 `< 80` 的匹配统一转入 `needs_confirm`；`title_translator.py` 与 `analytics.py` 透出 `needs_confirm_items`；`BatchScrapeModal.vue` 与 `BatchScrapePreviewPanel.vue` 承接一键补全与批量刮削的低置信队列，支持按「待确认队列」筛选及「待确认全跳过 / 全采首项」批量处理。
+- **回归验证**：扩展 `tests/test_c1_batch_scrape_matching.py` 与新增 `desktop/tests/unit/batchScrapeQueue.test.ts`；`.\scripts\check.ps1`、Vitest 与 `vue-tsc` + `vite build` 全绿。下一步：修复 P1 问题 56/57（吉里吉里 XP3 内嵌与 NScripter 扫盘识别及中文说明）。
+
 ### 2026-12-23 · 修复 P1 问题 62：引擎误判逃生口（手动改引擎 + 重新识别）与 generic 通用文本扫描
 - **RPG Maker 散文件识别与 generic 通用扫描**：`adapters/rpgmaker/adapter.py` 支持 `game/` 与单层嵌套目录及无 `js/` 散文件 MZ 布局探测；新增 `adapters/generic/text_scanner.py` 并接入 `adapters/generic/adapter.py`，`generic` 模式开放 JSON/PO/CSV/INI/YAML/XML 与文本子目录通用扫描及 MTool 导出，0 句返回中文切换引擎/OCR 引导。
 - **引擎手动修正与重新识别闭环**：`core/library/installations.py` 新增 `set_engine()`（同步更新当前版本记录、指纹与内容签名）与 `redetect_engine()`；`server/routes_projects.py` 新增 `POST /api/projects/<id>/redetect-engine`；`DetailHeroBanner.vue`、`DetailOverviewTab.vue`、`PipelineStepsGrid.vue` 与 `TabPipeline.vue` 提供引擎下拉切换与一键「重新识别」。

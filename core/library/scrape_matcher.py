@@ -3,6 +3,10 @@ from difflib import SequenceMatcher
 import re
 import unicodedata
 
+from core.library.chinese_detector import is_polluted_dir_title
+
+AUTO_SCRAPE_MIN_SCORE = 80
+
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _VERSION_RE = re.compile(r"(?:^|[\s_\-\[(（])(?:ver\.?|v)\s*\d+(?:\.\d+)*[a-z]?(?=$|[\s_\-\])）])", re.I)
 _YEAR_RE = re.compile(r"[\[(（]?\b(?:19|20)\d{2}\b[\])）]?")
@@ -314,18 +318,22 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         "bing_img": 9,
     }
     target_id = extract_work_identity(target_meta) if isinstance(target_meta, dict) else None
+    target_gdir = str((target_meta or {}).get("game_dir") or "").strip() if isinstance(target_meta, dict) else ""
 
     evaluated = []
     for raw in results:
         if not isinstance(raw, dict):
             continue
-        cid = extract_work_identity(raw)
+        item_copy = dict(raw)
+        if item_copy.get("title_zh") and is_polluted_dir_title(str(item_copy.get("title_zh") or ""), target_gdir):
+            item_copy["title_zh"] = ""
+        cid = extract_work_identity(item_copy)
         if target_id is not None:
             rel = classify_work_relation(target_id, cid)
         else:
             rel = {"relation": "same", "score": 80, "reasons": []}
         evaluated.append({
-            "item": dict(raw),
+            "item": item_copy,
             "identity": cid,
             "relation": rel["relation"],
             "score": rel["score"],
@@ -363,6 +371,22 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         all_cands = [_pack_cand(r) for r in (uncertain + rejected)[:6]]
         return {
             "status": "needs_confirm" if all_cands else "empty",
+            "best": None,
+            "candidates": all_cands,
+            "conflicts": [c for c in all_cands if c["relation"] != "same"],
+        }
+
+    # 低置信度结果（无 RJ 号且最高分 < 80）严禁自动落库，转入待确认队列（宁可留空）
+    if not has_rj and matched[0]["score"] < AUTO_SCRAPE_MIN_SCORE:
+        all_cands = []
+        for r in (matched + uncertain + rejected)[:6]:
+            c = _pack_cand(r)
+            if c["relation"] == "same":
+                c["relation"] = "uncertain"
+                c["reasons"] = list(c["reasons"]) + [f"匹配置信度偏低（{c['score']} < {AUTO_SCRAPE_MIN_SCORE}），请人工确认"]
+            all_cands.append(c)
+        return {
+            "status": "needs_confirm",
             "best": None,
             "candidates": all_cands,
             "conflicts": [c for c in all_cands if c["relation"] != "same"],
