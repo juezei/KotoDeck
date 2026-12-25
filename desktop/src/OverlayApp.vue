@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Copy, Eye, Loader2, Lock, MessageSquareText, ScanText, X } from 'lucide-vue-next'
 import { waitForBackendReady, type ProjectSummary } from '@/api/client'
 import {
   hideOverlayWindow,
+  isTauriRuntime,
+  listenActiveProjectChanged,
   listenOcrTrigger,
   notifyOverlayReady,
+  readStoredActiveProjectId,
   runScreenOcr,
   showOverlayWindow,
   syncNativeBridgeToBackend,
 } from '@/api/overlay'
+import { openLogsDirectory } from '@/api/launchHelper'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
 import { saveOverrideEntry } from '@/api/workbench'
 import OverlayLiveProofreadPanel from '@/components/OverlayLiveProofreadPanel.vue'
@@ -39,6 +43,15 @@ const busySrc = ref<string | null>(null)
 const flashTip = ref('')
 
 let unlistenTrigger: (() => void) | null = null
+let unlistenProject: (() => void) | null = null
+let activeProjectId = readStoredActiveProjectId()
+
+watch(selectedProjectId, () => {
+  ocrLines.value = []
+  ocrEngine.value = ''
+  ocrWarning.value = ''
+  ocrError.value = ''
+}, { flush: 'sync' })
 
 const panelStyle = computed(() => ({
   backgroundColor: `rgba(9, 9, 11, ${opacityLevel.value})`,
@@ -71,10 +84,12 @@ async function syncProjectsAndActive() {
         ? Object.values(rawRunning as Record<string, { project_id?: string }>)
         : []
     const runningId = runningList[0]?.project_id || ''
-    if (runningId && projects.value.some((p) => p.id === runningId)) {
+    if (activeProjectId && projects.value.some((p) => p.id === activeProjectId)) {
+      selectedProjectId.value = activeProjectId
+    } else if (runningId && projects.value.some((p) => p.id === runningId)) {
       selectedProjectId.value = runningId
-    } else if (!selectedProjectId.value && projects.value.length > 0) {
-      selectedProjectId.value = projects.value[0].id
+    } else if (!projects.value.some((p) => p.id === selectedProjectId.value)) {
+      selectedProjectId.value = projects.value[0]?.id || ''
     }
   } catch {
     // ignore transient sync error
@@ -82,15 +97,33 @@ async function syncProjectsAndActive() {
 }
 
 async function handleCaptureOcr() {
-  if (!backendReady.value || capturing.value) return
+  if (capturing.value) return
   activeTab.value = 'ocr'
+  if (!backendReady.value) {
+    try {
+      await waitForBackendReady(2500)
+      backendReady.value = true
+      statusText.value = ''
+    } catch {
+      ocrError.value = '本地后端未连接，无法发起截屏 OCR，请确认 KotoDeck 主程序正在运行或点击「打开日志」排查'
+      return
+    }
+  }
   capturing.value = true
+  const projectId = selectedProjectId.value
   ocrError.value = ''
   ocrWarning.value = ''
   try {
-    await hideOverlayWindow()
-    await new Promise((r) => window.setTimeout(r, 120))
-    const res = await runScreenOcr(selectedProjectId.value, 'auto', 'erase')
+    try {
+      await hideOverlayWindow()
+    } catch {
+      // 隐藏失败不阻断发起截屏请求
+    }
+    if (!isTauriRuntime()) {
+      await new Promise((r) => window.setTimeout(r, 80))
+    }
+    const res = await runScreenOcr(projectId, 'auto', 'erase')
+    if (selectedProjectId.value !== projectId) return
     if (res.cancelled) {
       const tip =
         res.warning ||
@@ -117,7 +150,9 @@ async function handleCaptureOcr() {
       }
     }
   } catch (err) {
-    ocrError.value = err instanceof Error ? err.message : '截屏 OCR 失败'
+    if (selectedProjectId.value === projectId) {
+      ocrError.value = err instanceof Error ? err.message : '截屏 OCR 失败'
+    }
   } finally {
     capturing.value = false
     try {
@@ -125,6 +160,14 @@ async function handleCaptureOcr() {
     } catch {
       // ignore
     }
+  }
+}
+
+async function handleOpenLogs() {
+  try {
+    await openLogsDirectory('')
+  } catch {
+    showTip('无法自动打开日志目录，请到安装目录 logs/ 下查看 kotodeck.log')
   }
 }
 
@@ -163,12 +206,19 @@ onMounted(async () => {
   unlistenTrigger = await listenOcrTrigger(() => {
     void handleCaptureOcr()
   })
+  unlistenProject = await listenActiveProjectChanged((id) => {
+    if (activeProjectId === id) return
+    activeProjectId = id
+    if (projects.value.some((p) => p.id === id)) selectedProjectId.value = id
+    else if (backendReady.value) void syncProjectsAndActive()
+  })
+  activeProjectId = readStoredActiveProjectId()
 
   try {
     await waitForBackendReady(8000)
     backendReady.value = true
     statusText.value = ''
-    syncNativeBridgeToBackend().catch(() => {})
+    await syncNativeBridgeToBackend().catch(() => {})
     await syncProjectsAndActive()
   } catch (err) {
     statusText.value = err instanceof Error ? err.message : '未连接到 KotoDeck 后端'
@@ -176,13 +226,14 @@ onMounted(async () => {
 
   // 主动向 Tauri 原生层握手就绪并消费首次懒创建窗口积压的 Alt+Q 截屏请求
   const shouldTriggerInitialOcr = await notifyOverlayReady().catch(() => false)
-  if (shouldTriggerInitialOcr && backendReady.value) {
+  if (shouldTriggerInitialOcr) {
     void handleCaptureOcr()
   }
 })
 
 onBeforeUnmount(() => {
   unlistenTrigger?.()
+  unlistenProject?.()
 })
 </script>
 
@@ -268,7 +319,7 @@ onBeforeUnmount(() => {
 
     <!-- 主内容区 -->
     <main class="min-h-0 flex-1 overflow-y-auto p-3 select-text">
-      <div v-if="!backendReady" class="py-10 text-center text-xs text-zinc-400">
+      <div v-if="!backendReady && (activeTab !== 'ocr' || !ocrError)" class="py-10 text-center text-xs text-zinc-400">
         {{ statusText || '正在连接本地后端...' }}
       </div>
 
@@ -285,10 +336,62 @@ onBeforeUnmount(() => {
           <span>{{ capturing ? '正在截屏并识别翻译...' : '框选截屏并翻译（支持全局热键 Alt+Q）' }}</span>
         </button>
 
-        <div v-if="ocrError" class="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{{ ocrError }}</div>
-        <div v-if="ocrWarning" class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">{{ ocrWarning }}</div>
+        <div
+          v-if="ocrError"
+          role="alert"
+          class="space-y-2 rounded-lg border border-rose-500/35 bg-rose-500/10 p-2.5 text-xs text-rose-300"
+        >
+          <p class="break-words leading-snug">{{ ocrError }}</p>
+          <div class="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              class="rounded border border-rose-400/40 px-2 py-0.5 text-[11px] font-medium hover:bg-rose-500/15"
+              @click="handleOpenLogs"
+            >
+              打开日志
+            </button>
+            <button
+              type="button"
+              class="text-[11px] opacity-75 hover:opacity-100"
+              @click="ocrError = ''"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="ocrWarning"
+          role="status"
+          class="space-y-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-xs text-amber-200"
+        >
+          <p class="break-words leading-snug">{{ ocrWarning }}</p>
+          <div class="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              class="rounded border border-amber-400/40 px-2 py-0.5 text-[11px] font-medium hover:bg-amber-500/15"
+              @click="handleOpenLogs"
+            >
+              打开日志
+            </button>
+            <button
+              type="button"
+              class="text-[11px] opacity-75 hover:opacity-100"
+              @click="ocrWarning = ''"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
 
-        <div v-if="ocrLines.length === 0 && !capturing && !ocrError && !ocrWarning" class="py-10 text-center text-xs text-zinc-500">
+        <div
+          v-if="capturing && ocrLines.length === 0"
+          class="flex items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/5 py-8 text-xs text-zinc-300"
+        >
+          <Loader2 class="h-4 w-4 animate-spin text-[var(--accent)]" />
+          <span>正在框选并识别翻译，请稍候...</span>
+        </div>
+
+        <div v-else-if="ocrLines.length === 0 && !capturing && !ocrError && !ocrWarning" class="py-10 text-center text-xs text-zinc-500">
           按下全局热键或点击上方按钮框选游戏画面，<br />识别与译文将显示在这里
         </div>
 

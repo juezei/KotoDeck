@@ -136,3 +136,27 @@ test('ProjectSavesCard 在尚未生成存档或目录无文件时禁用「立即
   expect(btn2.attributes('disabled')).toBeUndefined()
   w2.unmount()
 })
+
+test('项目 WebDAV 按备份快照启用，并持久显示同步失败', async () => {
+  const game = { id: 'with_backup', name: 'Game', engine: 'renpy', game_dir: 'Game' }
+  vi.spyOn(systemApi, 'fetchProjectSaveDirs').mockResolvedValue({ primary: '', candidates: [] })
+  vi.spyOn(systemApi, 'fetchSaves')
+    .mockResolvedValueOnce({ vault_dir: 'vault', backups: [{ id: 'snapshot', project_id: game.id }] })
+    .mockResolvedValueOnce({ vault_dir: 'vault', backups: [] })
+  const sync = vi.spyOn(systemApi, 'syncSavesCloud').mockRejectedValue(new Error('连接超时'))
+  const w = mount(ProjectSavesCard, { props: { project: game } })
+  const syncButton = () => w.findAll('button').find((b) => b.text().includes('WebDAV 云同步'))!
+
+  await flushPromises()
+  expect(syncButton().attributes('disabled')).toBeUndefined()
+  await syncButton().trigger('click')
+  await flushPromises()
+  expect(sync).toHaveBeenCalledWith(game.id, 'both')
+  expect(w.get('[role="alert"]').text()).toContain('连接超时')
+
+  await w.setProps({ project: { ...game, id: 'no_backup' } })
+  await flushPromises()
+  expect(syncButton().attributes('disabled')).toBeDefined()
+  expect(w.find('[role="alert"]').exists()).toBe(false)
+  w.unmount()
+})

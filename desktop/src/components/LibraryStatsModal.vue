@@ -133,7 +133,10 @@ onBeforeUnmount(() => {
             <p class="mt-0.5 text-[11px] text-zinc-400">共启动 {{ data.overview.total_launches }} 次</p>
           </div>
 
-          <div class="rounded-xl border border-zinc-200 p-3.5 dark:border-white/10">
+          <div
+            class="rounded-xl border border-zinc-200 p-3.5 dark:border-white/10"
+            :title="`已汉化口径：自带官中 ${data.overview.official_zh_games ?? 0} 款 + 已挂载 ${data.overview.mounted_games ?? 0} 款 + 有词库 ${data.overview.dict_translated_games ?? 0} 款`"
+          >
             <div class="flex items-center gap-1.5 text-xs text-zinc-500">
               <Gamepad2 class="h-3.5 w-3.5 text-emerald-500" />
               <span>已入库 / 已汉化</span>
@@ -143,10 +146,14 @@ onBeforeUnmount(() => {
               <span class="text-sm font-normal text-zinc-400">/ {{ data.overview.translated_games }}</span>
             </p>
             <p class="mt-0.5 text-[11px] text-zinc-400">
-              已有封面 {{ data.overview.covered_games }} 款
+              <template v-if="data.overview.official_zh_games !== undefined">
+                官中 {{ data.overview.official_zh_games }} · 挂载 {{ data.overview.mounted_games || 0 }} · 词库 {{ data.overview.dict_translated_games || 0 }}
+              </template>
+              <template v-else>
+                已有封面 {{ data.overview.covered_games }} 款
+              </template>
             </p>
           </div>
-
           <div class="rounded-xl border border-zinc-200 p-3.5 dark:border-white/10">
             <div class="flex items-center gap-1.5 text-xs text-zinc-500">
               <Flame class="h-3.5 w-3.5 text-amber-500" />

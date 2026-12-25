@@ -71,19 +71,27 @@ async function loadCollections() {
 
 async function handleCreateCollection() {
   if (!newName.value.trim()) return
+  const rules: Record<string, unknown> = {}
+  if (newFavoriteOnly.value) rules.favorite = true
+  const tags = newTag.value.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean)
+  if (tags.length) rules.tags = tags
+  if (Object.keys(rules).length === 0) {
+    if (props.selectedIds.length > 0) {
+      rules.project_ids = [...props.selectedIds]
+    } else {
+      toast.error('请至少填写一个标签、勾选「仅含收藏」，或先勾选要加入集合的游戏（禁止创建匹配全库的空条件集合）')
+      return
+    }
+  }
   busy.value = true
   try {
-    const rules: Record<string, unknown> = {}
-    if (newFavoriteOnly.value) rules.favorite = true
-    const tags = newTag.value.split(/[,，\s]+/).map((x) => x.trim()).filter(Boolean)
-    if (tags.length) rules.tags = tags
     const res = await saveSmartCollection(newName.value.trim(), rules)
     collections.value = res.collections || []
     newName.value = ''
     newTag.value = ''
     newFavoriteOnly.value = false
     showCreate.value = false
-    toast.success(`已创建智能集合「${res.collection.name}」`)
+    toast.success(`已创建集合「${res.collection.name}」`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '创建集合失败')
   } finally {
@@ -92,6 +100,13 @@ async function handleCreateCollection() {
 }
 
 async function handleDeleteCollection(col: SmartCollectionItem) {
+  const ok = await toast.confirm({
+    title: '删除自定义集合',
+    message: `确定删除集合「${col.name}」吗？（不会影响游戏库中的任何游戏记录）`,
+    confirmText: '确认删除',
+    danger: true,
+  })
+  if (!ok) return
   busy.value = true
   try {
     const res = await deleteSmartCollection(col.id)

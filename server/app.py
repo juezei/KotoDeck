@@ -183,6 +183,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not is_post and self._is_public_get(path):
             return True
         if not self._has_admin_token():
+            if path.startswith("/api/ocr/"):
+                _LOG.warning("OCR request rejected (401 unauthorized): %s", path)
             self._send_json(401, {"error": "unauthorized"})
             return False
         return True

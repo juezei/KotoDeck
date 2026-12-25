@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { FileArchive, FileCode2, FileJson, FolderOpen, Loader2, Package, Upload } from 'lucide-vue-next'
-import { getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
-import { browsePath } from '@/api/projects'
+import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { browsePath, getEngineCapabilities } from '@/api/projects'
 import {
   exportMtool,
   exportNtpack,
@@ -19,6 +19,36 @@ const props = defineProps<{ project: ProjectSummary }>()
 const app = useAppStore()
 const toast = useToastStore()
 const busyKey = ref<string | null>(null)
+
+const caps = computed(() => getEngineCapabilities(props.project.engine))
+const totalLines = computed(() => getProjectTotalLines(props.project))
+const translatedLines = computed(() => getProjectTranslatedLines(props.project))
+const cacheSize = computed(() => Number(props.project.cache_size ?? translatedLines.value ?? 0))
+const hasTranslated = computed(() => translatedLines.value > 0 || cacheSize.value > 0)
+
+const canExportPatch = computed(() => caps.value.canExportPatch && hasTranslated.value)
+const patchDisabledReason = computed(() => {
+  if (!caps.value.canExportPatch) return caps.value.drawerNotice || '当前引擎暂不支持独立补丁 ZIP 导出'
+  if (!hasTranslated.value) return '当前词库为 0 条译文，请先翻译后再导出独立补丁'
+  return ''
+})
+
+const canExportRenpyTl = computed(() => props.project.engine === 'renpy' && hasTranslated.value)
+const canExportNtpack = computed(() => hasTranslated.value)
+const mtoolIncludeEmpty = ref(getProjectTranslatedLines(props.project) === 0)
+const canExportMtool = computed(() => {
+  if (!caps.value.canExportMtool) return false
+  if (totalLines.value === 0) return false
+  return mtoolIncludeEmpty.value || translatedLines.value > 0
+})
+const mtoolDisabledReason = computed(() => {
+  if (!caps.value.canExportMtool) return '当前引擎暂不支持导出 MTool JSON'
+  if (totalLines.value === 0) return '当前已提取 0 句原文，暂无可导出词条'
+  if (!mtoolIncludeEmpty.value && translatedLines.value === 0) {
+    return '当前已译 0 句；可勾选「包含未翻译原文」导出待翻模板'
+  }
+  return ''
+})
 
 async function runAction(key: string, fn: () => Promise<void>) {
   busyKey.value = key
@@ -82,8 +112,6 @@ function handleImportNtpack() {
   })
 }
 
-const mtoolIncludeEmpty = ref(getProjectTranslatedLines(props.project) === 0)
-
 function handleExportMtool() {
   return runAction('mtool', async () => {
     const res = await exportMtool(props.project.id, { include_empty: mtoolIncludeEmpty.value })
@@ -110,18 +138,23 @@ function handleOpenDir(which: 'game' | 'project') {
             <span>导出独立补丁 ZIP</span>
           </div>
           <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
-            将非侵入式 Loader 与当前词库打包成绿色补丁包，解压到游戏目录即可直接游玩，方便分享给朋友。
+            {{
+              caps.canExportPatch
+                ? '将非侵入式 Loader 与当前词库打包成绿色补丁包，解压到游戏目录即可直接游玩，方便分享给朋友。'
+                : (caps.drawerNotice || '当前引擎暂不支持运行期挂载与独立补丁 ZIP 导出，请使用词库导出或局内 OCR。')
+            }}
           </p>
         </div>
         <div class="mt-4">
           <button
             type="button"
-            :disabled="busyKey !== null"
-            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+            :disabled="busyKey !== null || !canExportPatch"
+            :aria-label="patchDisabledReason || '导出补丁 ZIP'"
+            class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
             @click="handleExportPatch"
           >
             <Loader2 v-if="busyKey === 'patch'" class="h-3.5 w-3.5 animate-spin" />
-            <span>导出补丁 ZIP</span>
+            <span>{{ !caps.canExportPatch ? '当前引擎不支持补丁 ZIP' : !hasTranslated ? '暂无译文（0 条）' : '导出补丁 ZIP' }}</span>
           </button>
         </div>
       </div>
@@ -140,12 +173,13 @@ function handleOpenDir(which: 'game' | 'project') {
         <div class="mt-4">
           <button
             type="button"
-            :disabled="busyKey !== null || project.engine !== 'renpy'"
-            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-40"
+            :disabled="busyKey !== null || !canExportRenpyTl"
+            :aria-label="project.engine !== 'renpy' ? '仅限 Ren\'Py 引擎' : (!hasTranslated ? '当前词库为空（0 条译文）' : '')"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
             @click="handleExportRenpyTl"
           >
             <Loader2 v-if="busyKey === 'renpy'" class="h-3.5 w-3.5 animate-spin" />
-            <span>{{ project.engine === 'renpy' ? '导出 tl/schinese' : '仅限 Ren\'Py 引擎' }}</span>
+            <span>{{ project.engine !== 'renpy' ? '仅限 Ren\'Py 引擎' : !hasTranslated ? '暂无译文（0 条）' : '导出 tl/schinese' }}</span>
           </button>
         </div>
       </div>
@@ -172,12 +206,13 @@ function handleOpenDir(which: 'game' | 'project') {
         <div class="mt-4 flex items-center gap-2">
           <button
             type="button"
-            :disabled="busyKey !== null"
-            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            :disabled="busyKey !== null || !canExportNtpack"
+            :title="canExportNtpack ? '' : '当前词库为空（0 条译文），暂无可导出的 .ntpack'"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
             @click="handleExportNtpack"
           >
             <Loader2 v-if="busyKey === 'ntpack_out'" class="h-3.5 w-3.5 animate-spin" />
-            <span>导出 .ntpack</span>
+            <span>{{ canExportNtpack ? '导出 .ntpack' : '暂无译文（0 条）' }}</span>
           </button>
           <button
             type="button"
@@ -199,9 +234,13 @@ function handleOpenDir(which: 'game' | 'project') {
             <span>导出 MTool ManualTransFile.json</span>
           </div>
           <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
-            兼容 MTool 词典格式导出，适合作为备用方案与其他工具互通词库。
+            {{
+              caps.canExportMtool
+                ? '兼容 MTool 词典格式导出，适合作为备用方案与其他工具互通词库。'
+                : '当前引擎暂不支持导出 MTool JSON 词典（请使用 .ntpack 导出或局内 OCR）。'
+            }}
           </p>
-          <label class="kt-text-sec mt-2.5 inline-flex cursor-pointer items-center gap-1.5 text-xs">
+          <label v-if="caps.canExportMtool" class="kt-text-sec mt-2.5 inline-flex cursor-pointer items-center gap-1.5 text-xs">
             <input v-model="mtoolIncludeEmpty" type="checkbox" class="accent-[var(--accent)]" />
             <span>包含未翻译原文（导出原文待翻模板）</span>
           </label>
@@ -209,34 +248,35 @@ function handleOpenDir(which: 'game' | 'project') {
         <div class="mt-4">
           <button
             type="button"
-            :disabled="busyKey !== null"
-            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            :disabled="busyKey !== null || !canExportMtool"
+            :title="mtoolDisabledReason"
+            class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-45"
             @click="handleExportMtool"
           >
             <Loader2 v-if="busyKey === 'mtool'" class="h-3.5 w-3.5 animate-spin" />
-            <span>导出 MTool JSON</span>
+            <span>{{ !caps.canExportMtool ? '当前引擎不支持 MTool 导出' : totalLines === 0 ? '暂无原文（0 条）' : '导出 MTool JSON' }}</span>
           </button>
         </div>
       </div>
     </div>
 
-    <!-- 快捷目录打开 -->
+    <!-- 快捷目录打开（项目导出与数据目录，避免与下方存档卡片的「打开游戏目录」重复） -->
     <div class="flex flex-wrap items-center gap-2 text-xs">
-      <button
-        type="button"
-        class="kt-border kt-text-sec inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)]"
-        @click="handleOpenDir('game')"
-      >
-        <FolderOpen class="h-3.5 w-3.5" />
-        <span>打开游戏目录</span>
-      </button>
       <button
         type="button"
         class="kt-border kt-text-sec inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)]"
         @click="handleOpenDir('project')"
       >
         <FolderOpen class="h-3.5 w-3.5" />
-        <span>打开项目数据目录</span>
+        <span>打开项目数据目录（导出文件所在位置）</span>
+      </button>
+      <button
+        type="button"
+        class="kt-border kt-text-sec inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)]"
+        @click="handleOpenDir('game')"
+      >
+        <FolderOpen class="h-3.5 w-3.5" />
+        <span>打开游戏安装目录</span>
       </button>
     </div>
   </div>

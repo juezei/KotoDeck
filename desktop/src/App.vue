@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Archive,
   BarChart3,
@@ -17,7 +17,7 @@ import {
   Square,
   X,
 } from 'lucide-vue-next'
-import { toggleOverlayWindow } from '@/api/overlay'
+import { broadcastActiveProject, toggleOverlayWindow } from '@/api/overlay'
 import { getProjectDisplayTitle, getTaskDisplayTitle, getTaskPercent } from '@/api/projects'
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
 import ToastHost from '@/components/ToastHost.vue'
@@ -34,6 +34,9 @@ const SettingsView = namedAsync('SettingsView', () => import('@/views/SettingsVi
 const LibraryStatsModal = namedAsync('LibraryStatsModal', () => import('@/components/LibraryStatsModal.vue'))
 const app = useAppStore()
 const toast = useToastStore()
+watch(() => app.selectedProjectId || app.drawerProjectId, (id) => {
+  void broadcastActiveProject(id || '')
+})
 
 const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const showThemePop = ref(false)

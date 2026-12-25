@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   FileArchive,
   Loader2,
+  MinusCircle,
   RefreshCw,
   ShieldAlert,
   Stethoscope,
@@ -161,6 +162,7 @@ onMounted(() => {
               <span class="text-emerald-600 dark:text-emerald-400">正常 {{ report.counts.ok }}</span>
               <span class="text-amber-600 dark:text-amber-400">需关注 {{ report.counts.warn }}</span>
               <span class="text-rose-600 dark:text-rose-400">异常 {{ report.counts.error }}</span>
+              <span v-if="(report.counts.na || 0) > 0" class="kt-text-muted">不适用 {{ report.counts.na }}</span>
             </div>
             <span class="text-[11px] text-zinc-400">引擎：{{ report.engine }}</span>
           </div>
@@ -175,13 +177,16 @@ onMounted(() => {
                   ? 'border-rose-500/35 bg-rose-500/5'
                   : item.status === 'warn'
                     ? 'border-amber-500/35 bg-amber-500/5'
-                    : 'kt-surface kt-border'
+                    : item.status === 'na'
+                      ? 'kt-elevated kt-border opacity-85'
+                      : 'kt-surface kt-border'
               "
             >
               <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex items-center gap-2">
                   <CheckCircle2 v-if="item.status === 'ok'" class="h-4 w-4 shrink-0 text-emerald-500" />
                   <AlertTriangle v-else-if="item.status === 'warn'" class="h-4 w-4 shrink-0 text-amber-500" />
+                  <MinusCircle v-else-if="item.status === 'na'" class="kt-text-muted h-4 w-4 shrink-0" />
                   <ShieldAlert v-else class="h-4 w-4 shrink-0 text-rose-500" />
                   <span class="font-semibold">{{ item.title }}</span>
                   <span class="kt-text-sec">— {{ item.summary }}</span>

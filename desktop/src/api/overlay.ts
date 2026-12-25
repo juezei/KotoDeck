@@ -49,29 +49,46 @@ export interface ScreenCaptureResult {
   error?: string
 }
 
-export function captureScreenRegion() {
+export function captureScreenRegion(projectId = '', delayMs = 0) {
   return apiRequest<ScreenCaptureResult>('/api/ocr/capture', {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify({
+      project_id: projectId,
+      delay_ms: delayMs,
+    }),
   })
 }
 
-export function runImageOcr(
+export async function runImageOcr(
   imageB64: string,
   projectId = '',
   engine = 'auto',
   redrawMode = 'erase'
 ) {
-  return apiRequest<ScreenOcrResult>('/api/ocr/image', {
-    method: 'POST',
-    body: JSON.stringify({
-      image_b64: imageB64,
-      project_id: projectId,
-      engine,
-      redraw_mode: redrawMode,
-    }),
-  })
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? window.setTimeout(() => controller.abort(), 95000) : null
+  try {
+    return await apiRequest<ScreenOcrResult>('/api/ocr/image', {
+      method: 'POST',
+      signal: controller?.signal,
+      body: JSON.stringify({
+        image_b64: imageB64,
+        project_id: projectId,
+        engine,
+        redraw_mode: redrawMode,
+      }),
+    })
+  } catch (err) {
+    if (controller?.signal.aborted) {
+      throw new Error('截屏识别与翻译超时（超过 95 秒），请点击「打开日志」检查模型或网络状态')
+    }
+    throw err
+  } finally {
+    if (timer !== null) window.clearTimeout(timer)
+  }
 }
+
+let nativeBridgeSynced = false
 
 /** 两段式单次截屏 OCR：先框选抓图，抓完立刻恢复悬浮窗展示进度，再调用识别与翻译。 */
 export async function runScreenOcr(
@@ -79,14 +96,25 @@ export async function runScreenOcr(
   engine = 'auto',
   redrawMode = 'erase'
 ): Promise<ScreenOcrResult> {
-  const cap = await captureScreenRegion()
-  if (cap.cancelled || !cap.ok || !cap.image_b64) {
+  if (isTauriRuntime() && !nativeBridgeSynced) {
+    await syncNativeBridgeToBackend().catch(() => false)
+  }
+  const cap = await captureScreenRegion(projectId, isTauriRuntime() ? 120 : 0)
+  if (cap.cancelled) {
     return {
       ok: cap.ok,
-      cancelled: cap.cancelled,
+      cancelled: true,
       reason_code: cap.reason_code,
       warning: cap.warning,
-      error: cap.error,
+      lines: [],
+    }
+  }
+  if (!cap.ok || !cap.image_b64) {
+    return {
+      ok: false,
+      cancelled: false,
+      reason_code: cap.reason_code || 'capture_failed',
+      error: cap.error || '截屏未能返回有效图片，请点击「打开日志」排查问题',
       lines: [],
     }
   }
@@ -133,6 +161,61 @@ export async function syncMinimizeToTray(enabled: boolean): Promise<void> {
   await invoke('set_minimize_to_tray', { enabled })
 }
 
+export async function quitDesktopApp(): Promise<void> {
+  if (!isTauriRuntime()) return
+  await invoke('quit_app')
+}
+
+export const ACTIVE_PROJECT_STORAGE_KEY = 'kotodeck_active_project_id'
+
+export function readStoredActiveProjectId(): string {
+  try {
+    return (localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY) || '').trim()
+  } catch {
+    return ''
+  }
+}
+
+export async function broadcastActiveProject(projectId: string): Promise<void> {
+  const pid = (projectId || '').trim()
+  try {
+    localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, pid)
+  } catch {
+    // ignore storage errors
+  }
+  if (!isTauriRuntime()) return
+  await invoke('set_overlay_active_project', { projectId: pid }).catch(() => {})
+}
+
+export async function listenActiveProjectChanged(
+  handler: (projectId: string) => void
+): Promise<() => void> {
+  const onStorage = (ev: StorageEvent) => {
+    if (ev.key === ACTIVE_PROJECT_STORAGE_KEY && typeof ev.newValue === 'string') {
+      handler(ev.newValue.trim())
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', onStorage)
+  }
+  let unlistenTauri: (() => void) | null = null
+  if (isTauriRuntime()) {
+    try {
+      unlistenTauri = await listen<string>('kotodeck://active-project-changed', (ev) => {
+        if (typeof ev.payload === 'string') handler(ev.payload.trim())
+      })
+    } catch {
+      unlistenTauri = null
+    }
+  }
+  return () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('storage', onStorage)
+    }
+    unlistenTauri?.()
+  }
+}
+
 export interface NativeBridgeInfo {
   port: number
   token: string
@@ -151,5 +234,7 @@ export async function syncNativeBridgeToBackend(): Promise<boolean> {
     method: 'POST',
     body: JSON.stringify({ port: info.port, token: info.token }),
   })
-  return Boolean(res?.ok && res?.active)
+  const ok = Boolean(res?.ok && res?.active)
+  if (ok) nativeBridgeSynced = true
+  return ok
 }

@@ -1,13 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import {
-  Check,
-  Cloud,
-  Loader2,
-  Save,
-} from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import { Cloud, Loader2, LogOut, Save } from 'lucide-vue-next'
 import { browsePath } from '@/api/projects'
-import { registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
+import { isTauriRuntime, quitDesktopApp, registerGlobalOcrHotkey, syncMinimizeToTray } from '@/api/overlay'
 import {
   fetchLlmPresets,
   fetchSettings,
@@ -27,6 +22,7 @@ import {
 } from '@/constants/titleDisplay'
 import { useAppStore, type ThemePresetKey } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+import { validateGlobalOcrHotkey } from '@/utils/hotkeyValidator'
 
 type SettingsTab = 'llm' | 'ui' | 'general'
 
@@ -38,6 +34,8 @@ const loading = ref(false)
 const saving = ref(false)
 const testingCloud = ref(false)
 const defaultVaultDir = ref('')
+const cloudTestFeedback = ref<{ ok: boolean; message: string } | null>(null)
+const isDesktop = isTauriRuntime()
 
 const form = ref<Partial<AppSettings>>({
   fallback_profile_id: '',
@@ -115,7 +113,13 @@ function handlePickTitleMode(mode: TitleDisplayMode) {
   setTitleDisplayMode(mode)
 }
 
+const hotkeyError = computed(() => validateGlobalOcrHotkey(form.value.hotkey_ocr || ''))
+
 async function handleSave() {
+  if (hotkeyError.value) {
+    toast.error(hotkeyError.value)
+    return
+  }
   saving.value = true
   try {
     const rawVault = (form.value.save_backup_dir || '').trim()
@@ -185,6 +189,7 @@ async function handlePickVaultDir() {
 
 async function handleTestCloud() {
   testingCloud.value = true
+  cloudTestFeedback.value = null
   try {
     const res = await testCloudConnection({
       webdav_url: form.value.webdav_url,
@@ -193,17 +198,22 @@ async function handleTestCloud() {
       webdav_dir: form.value.webdav_dir,
     })
     if (res.ok === false || res.error) {
-      toast.error(res.error || 'WebDAV 连接失败')
+      const msg = res.error || 'WebDAV 连接失败'
+      cloudTestFeedback.value = { ok: false, message: msg }
+      toast.error(msg)
     } else {
-      toast.success(res.message || 'WebDAV 连接测试通过')
+      const msg = res.message || 'WebDAV 连接测试通过'
+      cloudTestFeedback.value = { ok: true, message: msg }
+      toast.success(msg)
     }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : 'WebDAV 连接失败')
+    const msg = err instanceof Error ? err.message : 'WebDAV 连接失败'
+    cloudTestFeedback.value = { ok: false, message: msg }
+    toast.error(msg)
   } finally {
     testingCloud.value = false
   }
 }
-
 onMounted(loadAll)
 </script>
 
@@ -258,198 +268,49 @@ onMounted(loadAll)
       @settings-updated="handleSettingsUpdated"
     />
 
-    <!-- Tab 2: 界面与快捷键 -->
+    <!-- 外观与快捷键 -->
     <div v-else-if="activeTab === 'ui'" class="kt-surface kt-border space-y-4 rounded-xl border p-5">
-      <div class="space-y-2.5">
-        <div>
-          <p class="text-sm font-medium">内置三套外观主题预设</p>
-          <p class="kt-text-muted text-xs">即时切换深曜石、暖墨炭护眼或暖纸白浅色主题（顶栏调色盘亦可快切）</p>
-        </div>
+      <section class="space-y-3">
+        <div><p class="text-sm font-medium">内置三套外观主题预设</p><p class="kt-text-muted text-xs">即时切换深曜石、暖墨炭护眼或暖纸白浅色主题</p></div>
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          <button
-            v-for="tp in themePresets"
-            :key="tp.key"
-            type="button"
-            class="rounded-lg border p-3 text-left transition-colors"
-            :class="
-              app.themePreset === tp.key
-                ? 'border-[var(--accent)] bg-[var(--accent)]/12'
-                : 'kt-elevated kt-border hover:kt-border-strong'
-            "
-            @click="app.setThemePreset(tp.key)"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="inline-flex items-center gap-2 text-xs font-semibold">
-                <span
-                  class="inline-block h-3.5 w-3.5 rounded-full border border-white/25"
-                  :style="{ backgroundColor: tp.swatch }"
-                />
-                <span>{{ tp.label }}</span>
-              </span>
-              <Check
-                v-if="app.themePreset === tp.key"
-                class="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                :stroke-width="2.2"
-              />
-            </div>
+          <button v-for="tp in themePresets" :key="tp.key" type="button" class="rounded-lg border p-3 text-left" :class="app.themePreset === tp.key ? 'border-[var(--accent)] bg-[var(--accent)]/12' : 'kt-elevated kt-border'" @click="app.setThemePreset(tp.key)">
+            <span class="inline-flex items-center gap-2 text-xs font-semibold"><span class="h-3.5 w-3.5 rounded-full border border-white/25" :style="{ backgroundColor: tp.swatch }" />{{ tp.label }}</span>
             <div class="kt-text-muted mt-1 text-[11px]">{{ tp.desc }}</div>
           </button>
         </div>
-      </div>
-
-      <!-- 游戏名称显示偏好 -->
-      <div class="kt-border space-y-3 border-t pt-4">
-        <div>
-          <p class="text-sm font-medium">游戏名称显示方式</p>
-          <p class="kt-text-muted text-xs">控制游戏库卡片与列表的主副标题展示（详情页始终完整显示中文名、原名与目录信息）</p>
-        </div>
+      </section>
+      <section class="kt-border space-y-3 border-t pt-4">
+        <div><p class="text-sm font-medium">游戏名称显示方式</p><p class="kt-text-muted text-xs">控制游戏库卡片与列表的主副标题展示</p></div>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            v-for="opt in TITLE_DISPLAY_OPTIONS"
-            :key="opt.key"
-            type="button"
-            class="rounded-lg border p-3 text-left transition-colors"
-            :class="
-              (form.title_display_mode || 'zh_primary') === opt.key
-                ? 'border-[var(--accent)] bg-[var(--accent)]/12'
-                : 'kt-elevated kt-border hover:kt-border-strong'
-            "
-            @click="handlePickTitleMode(opt.key)"
-          >
-            <div class="text-xs font-semibold">{{ opt.label }}</div>
-            <div class="kt-text-muted mt-0.5 text-[11px]">{{ opt.desc }}</div>
+          <button v-for="opt in TITLE_DISPLAY_OPTIONS" :key="opt.key" type="button" class="rounded-lg border p-3 text-left" :class="(form.title_display_mode || 'zh_primary') === opt.key ? 'border-[var(--accent)] bg-[var(--accent)]/12' : 'kt-elevated kt-border'" @click="handlePickTitleMode(opt.key)">
+            <div class="text-xs font-semibold">{{ opt.label }}</div><div class="kt-text-muted mt-0.5 text-[11px]">{{ opt.desc }}</div>
           </button>
         </div>
-        <label class="flex cursor-pointer items-center gap-2.5 pt-1 text-sm">
-          <input v-model="form.auto_translate_titles" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
-          <span>权威库（Steam / DLsite / Bangumi / 月幕）未收录中文译名时，允许使用 AI / 在线机翻自动兜底（默认关闭，保留原名）</span>
-        </label>
-      </div>
-
-      <div class="kt-border grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2">
-        <label class="space-y-1 text-xs">
-          <span class="kt-text-sec">游戏汉化推荐字体</span>
-          <select
-            v-model="form.font_family"
-            class="kt-surface kt-border w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
-          >
-            <option v-for="f in fontChoices" :key="f" :value="f">{{ f }}</option>
-          </select>
-        </label>
-
-        <label class="space-y-1 text-xs">
-          <span class="kt-text-sec">全局截屏 OCR 快捷键</span>
-          <input
-            v-model="form.hotkey_ocr"
-            type="text"
-            placeholder="例如 Alt+Q"
-            class="kt-border w-full rounded-lg border bg-transparent px-3 py-2 font-mono text-sm outline-none focus:border-[var(--accent)]"
-          />
-        </label>
-      </div>
-
-      <div
-        class="kt-elevated kt-border rounded-lg border p-3 text-sm"
-        :style="{ fontFamily: form.font_family || 'sans-serif' }"
-      >
-        字体实时预览：愿你在每一个夏夜的星光下，读懂每一句心动的对白。123456
-      </div>
-
-      <div class="kt-border space-y-2.5 border-t pt-4 text-sm">
-        <label class="flex cursor-pointer items-center gap-2.5">
-          <input v-model="form.auto_mount_on_launch" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
-          <span>启动游戏时自动挂载最新词库</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2.5">
-          <input v-model="form.auto_font" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
-          <span>Ren'Py 挂载时自动注入中文字体防方块乱码</span>
-        </label>
-        <label class="flex cursor-pointer items-center gap-2.5">
-          <input v-model="form.minimize_to_tray" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
-          <span>关闭主窗口时最小化至系统托盘（取消勾选则直接退出 KotoDeck）</span>
-        </label>
-      </div>
+        <label class="flex cursor-pointer items-center gap-2.5 text-sm"><input v-model="form.auto_translate_titles" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" /><span>允许使用 AI / 在线机翻自动兜底并补全缺失中文译名</span></label>
+      </section>
+      <section class="kt-border grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2">
+        <label class="space-y-1 text-xs"><span class="kt-text-sec">游戏汉化推荐字体</span><select v-model="form.font_family" class="kt-surface kt-border w-full rounded-lg border px-3 py-2 text-sm"><option v-for="f in fontChoices" :key="f" :value="f">{{ f }}</option></select></label>
+        <label class="space-y-1 text-xs"><span class="kt-text-sec">全局截屏 OCR 快捷键</span><input v-model="form.hotkey_ocr" type="text" placeholder="例如 Alt+Q" class="w-full rounded-lg border bg-transparent px-3 py-2 font-mono text-sm" :class="hotkeyError ? 'border-[var(--rose)]' : 'kt-border'" /><p v-if="hotkeyError" role="alert" class="text-[11px] text-[var(--rose)]">{{ hotkeyError }}</p></label>
+        <div class="kt-elevated kt-border rounded-lg border p-3 text-sm sm:col-span-2" :style="{ fontFamily: form.font_family || 'sans-serif' }">字体实时预览：愿你在每一个夏夜的星光下，读懂每一句心动的对白。123456</div>
+      </section>
+      <section class="kt-border space-y-3 border-t pt-4 text-sm">
+        <label class="flex cursor-pointer items-center gap-2.5"><input v-model="form.auto_mount_on_launch" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" /><span>启动游戏时自动挂载最新词库</span></label>
+        <label class="flex cursor-pointer items-center gap-2.5"><input v-model="form.auto_font" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" /><span>Ren'Py 挂载时自动注入中文字体防方块乱码</span></label>
+        <div class="flex flex-wrap items-center justify-between gap-2"><label class="flex cursor-pointer items-center gap-2.5"><input v-model="form.minimize_to_tray" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" /><span>关闭主窗口时最小化至系统托盘（取消勾选则直接退出）</span></label><button v-if="isDesktop" type="button" class="inline-flex items-center gap-1 rounded-lg border border-[var(--rose)]/35 px-2.5 py-1 text-xs text-[var(--rose)]" @click="quitDesktopApp()"><LogOut class="h-3.5 w-3.5" />立即彻底退出</button></div>
+      </section>
     </div>
 
-    <!-- Tab 3: 通用与更新 -->
-    <div v-else class="space-y-4">
-      <div class="kt-surface kt-border space-y-4 rounded-xl border p-5">
-        <h3 class="text-sm font-semibold">存档备份库与 WebDAV 云同步</h3>
-
-        <div class="space-y-1 text-xs">
-          <span class="kt-text-muted">本地存档备份库目录（默认位于安装目录下，可自定义修改）</span>
-          <div class="flex gap-2">
-            <input
-              v-model="form.save_backup_dir"
-              type="text"
-              :placeholder="defaultVaultDir"
-              class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
-            />
-            <button
-              v-if="defaultVaultDir && form.save_backup_dir && form.save_backup_dir !== defaultVaultDir"
-              type="button"
-              class="kt-elevated kt-border hover:kt-border-strong shrink-0 rounded-lg border px-3 py-1.5 text-xs"
-              @click="form.save_backup_dir = defaultVaultDir"
-            >
-              恢复默认
-            </button>
-            <button
-              type="button"
-              class="kt-elevated kt-border hover:kt-border-strong shrink-0 rounded-lg border px-3 py-1.5 text-xs"
-              @click="handlePickVaultDir"
-            >
-              浏览
-            </button>
-          </div>
-        </div>
-
-        <label class="flex cursor-pointer items-center gap-2 text-sm">
-          <input v-model="form.auto_backup_on_launch" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" />
-          <span>启动与退出游戏时自动备份存档快照</span>
-        </label>
-
-        <div class="kt-border grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-2">
-          <label class="space-y-1 text-xs sm:col-span-2">
-            <span class="kt-text-sec">WebDAV 地址</span>
-            <input
-              v-model="form.webdav_url"
-              type="text"
-              placeholder="例如 https://dav.jianguoyun.com/dav/"
-              class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
-            />
-          </label>
-          <label class="space-y-1 text-xs">
-            <span class="kt-text-sec">账号</span>
-            <input
-              v-model="form.webdav_user"
-              type="text"
-              class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
-            />
-          </label>
-          <label class="space-y-1 text-xs">
-            <span class="kt-text-sec">应用密码</span>
-            <input
-              v-model="form.webdav_pass"
-              type="password"
-              autocomplete="off"
-              class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]"
-            />
-          </label>
-        </div>
-
-        <button
-          type="button"
-          :disabled="testingCloud"
-          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
-          @click="handleTestCloud"
-        >
-          <Loader2 v-if="testingCloud" class="h-3.5 w-3.5 animate-spin" />
-          <Cloud v-else class="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span>测试 WebDAV 连接</span>
-        </button>
-      </div>
-
+    <!-- 通用与更新 -->
+    <div v-else class="kt-surface kt-border space-y-4 rounded-xl border p-5">
       <UpdateCard :form="form" :version-info="versionInfo" />
+      <section class="space-y-3">
+        <h3 class="text-sm font-semibold">存档备份库与 WebDAV 云同步</h3>
+        <div class="space-y-1 text-xs"><span class="kt-text-muted">本地存档备份库目录</span><div class="flex gap-2"><input v-model="form.save_backup_dir" type="text" :placeholder="defaultVaultDir" class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-sm" /><button v-if="defaultVaultDir && form.save_backup_dir !== defaultVaultDir" type="button" class="kt-elevated kt-border rounded-lg border px-3 py-1.5 text-xs" @click="form.save_backup_dir = defaultVaultDir">恢复默认</button><button type="button" class="kt-elevated kt-border rounded-lg border px-3 py-1.5 text-xs" @click="handlePickVaultDir">浏览</button></div></div>
+        <label class="flex cursor-pointer items-center gap-2 text-sm"><input v-model="form.auto_backup_on_launch" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" /><span>启动与退出游戏时自动备份存档快照</span></label>
+        <div class="kt-border grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-2"><label class="space-y-1 text-xs sm:col-span-2"><span class="kt-text-sec">WebDAV 地址</span><input v-model="form.webdav_url" type="text" placeholder="例如 https://dav.jianguoyun.com/dav/" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm" /></label><label class="space-y-1 text-xs"><span class="kt-text-sec">账号</span><input v-model="form.webdav_user" type="text" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm" /></label><label class="space-y-1 text-xs"><span class="kt-text-sec">应用密码</span><input v-model="form.webdav_pass" type="password" autocomplete="off" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm" /></label></div>
+        <button type="button" :disabled="testingCloud" class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50" @click="handleTestCloud"><Loader2 v-if="testingCloud" class="h-3.5 w-3.5 animate-spin" /><Cloud v-else class="h-3.5 w-3.5 text-[var(--accent)]" />测试 WebDAV 连接</button>
+        <div v-if="cloudTestFeedback" role="alert" class="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs" :class="cloudTestFeedback.ok ? 'border-[var(--emerald)]/35 bg-[var(--emerald)]/10 text-[var(--emerald)]' : 'border-[var(--rose)]/35 bg-[var(--rose)]/10 text-[var(--rose)]'"><span class="break-all">{{ cloudTestFeedback.message }}</span><button type="button" class="shrink-0" @click="cloudTestFeedback = null">关闭</button></div>
+      </section>
     </div>
   </div>
 </template>

@@ -138,25 +138,34 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
     if path == "/api/saves/cloud/test":
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
-        handler._send_json(200, make_cloud_backend(cfg).test())
+        try:
+            handler._send_json(200, make_cloud_backend(cfg).test())
+        except (ValueError, RuntimeError) as e:
+            handler._send_json(400, {"ok": False, "error": str(e)})
         return True
 
     if path == "/api/saves/cloud/sync":
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
-        res = sync_cloud(
-            cfg.get("save_backup_dir"),
-            cfg,
-            direction=body.get("direction") or "both",
-            project_id=(body.get("project_id") or "").strip(),
-        )
-        handler._send_json(200, {"result": res})
+        try:
+            res = sync_cloud(
+                cfg.get("save_backup_dir"),
+                cfg,
+                direction=body.get("direction") or "both",
+                project_id=(body.get("project_id") or "").strip(),
+            )
+            handler._send_json(200, {"result": res})
+        except (ValueError, RuntimeError) as e:
+            handler._send_json(400, {"ok": False, "error": str(e)})
         return True
 
     if path == "/api/saves/cloud/list":
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
-        handler._send_json(200, {"files": make_cloud_backend(cfg).list_files()})
+        try:
+            handler._send_json(200, {"files": make_cloud_backend(cfg).list_files()})
+        except (ValueError, RuntimeError) as e:
+            handler._send_json(400, {"ok": False, "error": str(e)})
         return True
 
     if path == "/api/saves/cloud/delete":
@@ -165,8 +174,10 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
         if not fn:
             handler._send_json(400, {"error": "缺少云端文件名"})
             return True
-        make_cloud_backend(st).delete(fn)
-        handler._send_json(200, {"result": {"deleted": fn}})
+        try:
+            make_cloud_backend(st).delete(fn)
+            handler._send_json(200, {"result": {"deleted": fn}})
+        except (ValueError, RuntimeError) as e:
+            handler._send_json(400, {"ok": False, "error": str(e)})
         return True
-
     return False

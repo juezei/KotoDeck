@@ -146,6 +146,7 @@ class Project(ProjectInstallations, ProjectCache):
     def stats(self):
         m = self.meta
         cache_size = self.count_cache()
+        locked_count = len(self.get_locked_keys())
         srcs, scenes_cnt, ui_cnt = _load_extracted_summary(self.contexts_path, self.ui_path)
         covered = self.count_cached_sources(srcs) if srcs else 0
         cov_path = self.cover_path()
@@ -183,8 +184,10 @@ class Project(ProjectInstallations, ProjectCache):
             "translated_lines": covered,
             "missing": len(srcs) - covered,
             "cache_size": cache_size,
+            "locked_count": locked_count,
+            "last_extract_at": int(m.get("last_extract_at") or 0),
+            "last_extract_reason": str(m.get("last_extract_reason") or ""),
             "context_cache_size": self.cache_store.context_count(),
-            "coverage_pct": round(covered / len(srcs) * 100, 2) if srcs else 0.0,
             "scenes": scenes_cnt,
             "ui_items": ui_cnt,
             "failed": len(load_json(self.failed_path, {})),

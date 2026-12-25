@@ -6,15 +6,16 @@ import {
   Eye,
   Gamepad2,
   ListTodo,
+  LogOut,
   Palette,
   ScanText,
   Search,
   Settings,
 } from 'lucide-vue-next'
-import { toggleOverlayWindow } from '@/api/overlay'
-import { getProjectDisplayTitle } from '@/api/projects'
+import { isTauriRuntime, quitDesktopApp, toggleOverlayWindow } from '@/api/overlay'
 import { useAppStore } from '@/stores/app'
 import { matchesProjectSearch } from '@/utils/projectSearch'
+import { getProjectDisplayTitle } from '@/api/projects'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -123,9 +124,21 @@ const commands = computed<CmdItem[]>(() => {
       icon: Palette,
       run: () => app.setThemePreset('paper'),
     },
+    ...(isTauriRuntime()
+      ? [
+          {
+            id: 'act:quit',
+            label: '动作：彻底退出 KotoDeck（关闭后台服务与托盘）',
+            meta: '退出应用',
+            searchText: 'quit exit close',
+            icon: LogOut,
+            run: () => {
+              void quitDesktopApp()
+            },
+          },
+        ]
+      : []),
   ]
-
-  if (!q) return [...gameItems, ...actionItems].slice(0, 24)
   const matchedActions = actionItems.filter((x) => `${x.label} ${x.meta} ${x.searchText || ''}`.toLowerCase().includes(q))
   return [...gameItems, ...matchedActions].slice(0, 24)
 })

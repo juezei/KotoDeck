@@ -65,6 +65,9 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
     total_play_seconds = 0
     total_launches = 0
     translated_games = 0
+    official_zh_games = 0
+    mounted_games = 0
+    dict_translated_games = 0
     covered_games = 0
     missing_meta_games = 0
 
@@ -87,7 +90,16 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
         if not (m.get("title_zh") or "").strip() or not has_cov:
             missing_meta_games += 1
 
-        if m.get("hook_installed") or p.count_cache() > 0 or m.get("translation_mode") == "official_zh":
+        is_official = m.get("translation_mode") == "official_zh"
+        is_mounted = bool(m.get("hook_installed"))
+        has_dict = p.count_cache() > 0
+        if is_official:
+            official_zh_games += 1
+        elif is_mounted:
+            mounted_games += 1
+        elif has_dict:
+            dict_translated_games += 1
+        if is_official or is_mounted or has_dict:
             translated_games += 1
 
         st = m.get("play_status") or ("playing" if (psec > 0 or lcnt > 0) else "unplayed")
@@ -169,6 +181,9 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
             "total_play_seconds": total_play_seconds,
             "total_launches": total_launches,
             "translated_games": translated_games,
+            "official_zh_games": official_zh_games,
+            "mounted_games": mounted_games,
+            "dict_translated_games": dict_translated_games,
             "covered_games": covered_games,
             "missing_meta_games": missing_meta_games,
             "active_days": active_days,

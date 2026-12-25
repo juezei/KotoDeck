@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { CheckCircle2, FolderOpen, Layers, Loader2, Plus, PowerOff, Save, Trash2 } from 'lucide-vue-next'
+import { Check, CheckCircle2, FolderOpen, Layers, Loader2, Pencil, Plus, PowerOff, Save, Trash2, X } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { browsePath } from '@/api/projects'
 import {
@@ -9,6 +9,7 @@ import {
   deactivateTranslationPack,
   deleteTranslationPack,
   fetchTranslationPacks,
+  updateTranslationPack,
   type MountSyncResult,
   type TranslationPackItem,
 } from '@/api/translationPacks'
@@ -23,6 +24,9 @@ const packs = ref<TranslationPackItem[]>([])
 const activePackId = ref('')
 const busy = ref<string | null>(null)
 const showAddForm = ref(false)
+const workspacePackName = ref('')
+const renamingId = ref<string | null>(null)
+const renameDraft = ref('')
 
 const formPath = ref('')
 const formName = ref('')
@@ -30,7 +34,6 @@ const formAuthor = ref('')
 const formSource = ref('')
 const formVersion = ref('')
 const formActivate = ref(false)
-
 async function refreshPacks() {
   try {
     const res = await fetchTranslationPacks(props.project.id)
@@ -102,10 +105,12 @@ async function handleSaveWorkspace() {
   try {
     const res = await addTranslationPack(props.project.id, {
       mode: 'workspace',
+      name: workspacePackName.value.trim(),
       source: '自主翻译',
       activate: true,
     })
     if (res.project) app.upsertProject(res.project)
+    workspacePackName.value = ''
     await refreshPacks()
     toast.success(`已将当前词库保存为译文包「${res.result.pack.name}」`)
   } catch (err) {
@@ -115,6 +120,30 @@ async function handleSaveWorkspace() {
   }
 }
 
+function startRename(pack: TranslationPackItem) {
+  renamingId.value = pack.id
+  renameDraft.value = pack.name
+}
+
+async function commitRename(pack: TranslationPackItem) {
+  const next = renameDraft.value.trim()
+  if (!next || next === pack.name) {
+    renamingId.value = null
+    return
+  }
+  busy.value = `ren:${pack.id}`
+  try {
+    const res = await updateTranslationPack(props.project.id, { pack_id: pack.id, name: next })
+    if (res.project) app.upsertProject(res.project)
+    renamingId.value = null
+    await refreshPacks()
+    toast.success(`译文包已重命名为「${next}」`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '重命名失败')
+  } finally {
+    busy.value = null
+  }
+}
 function formatMountSyncSuffix(sync?: MountSyncResult): string {
   if (!sync) return ''
   if (sync.action === 'remounted') return '，已自动同步刷新游戏挂载词典'
@@ -204,6 +233,14 @@ onMounted(() => {
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <input
+          v-model="workspacePackName"
+          type="text"
+          placeholder="快照名称（可选）"
+          aria-label="当前词库译文包名称"
+          class="kt-elevated kt-border w-36 rounded-lg border px-2.5 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+          @keydown.enter.prevent="handleSaveWorkspace"
+        />
         <button
           type="button"
           :disabled="busy !== null"
@@ -307,7 +344,44 @@ onMounted(() => {
       >
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-medium">{{ pack.name }}</span>
+            <template v-if="renamingId === pack.id">
+              <input
+                v-model="renameDraft"
+                type="text"
+                aria-label="重命名译文包"
+                class="kt-elevated kt-border w-44 rounded border px-2 py-0.5 text-xs outline-none focus:border-[var(--accent)]"
+                @keydown.enter.prevent="commitRename(pack)"
+                @keydown.esc="renamingId = null"
+              />
+              <button
+                type="button"
+                class="rounded p-0.5 text-[var(--emerald)] hover:bg-[var(--emerald)]/15"
+                title="保存名称"
+                @click="commitRename(pack)"
+              >
+                <Check class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="kt-text-muted rounded p-0.5 hover:bg-[var(--bg-hover)]"
+                title="取消重命名"
+                @click="renamingId = null"
+              >
+                <X class="h-3.5 w-3.5" />
+              </button>
+            </template>
+            <template v-else>
+              <span class="font-medium">{{ pack.name }}</span>
+              <button
+                type="button"
+                :disabled="busy !== null"
+                title="重命名译文包"
+                class="kt-text-muted rounded p-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                @click="startRename(pack)"
+              >
+                <Pencil class="h-3 w-3" />
+              </button>
+            </template>
             <span
               v-if="pack.active"
               class="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
@@ -322,12 +396,20 @@ onMounted(() => {
           <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
             <span>作者：{{ pack.author || '未填写' }}</span>
             <span>来源：{{ pack.source || '外部文件' }}</span>
-            <span class="font-mono tabular-nums" title="保存该译文包快照时的词条总数">快照 {{ pack.entries_count }} 条</span>
+            <span
+              v-if="typeof pack.matched_extracted_count === 'number' && (pack.extra_entries_count || 0) > 0"
+              class="font-mono tabular-nums"
+              :title="`命中本作已提取原文 ${pack.matched_extracted_count} 条，另含内置/包外词条 ${pack.extra_entries_count} 条（快照共 ${pack.entries_count} 条）`"
+            >
+              命中本作 {{ pack.matched_extracted_count }} 条（另含内置/额外 {{ pack.extra_entries_count }} 条）
+            </span>
+            <span v-else class="font-mono tabular-nums" title="保存该译文包快照时的词条总数">
+              快照 {{ pack.entries_count }} 条
+            </span>
             <span v-if="pack.file_digest" class="font-mono">摘要 {{ pack.file_digest.slice(0, 8) }}</span>
           </div>
         </div>
-
-        <div class="flex items-center gap-1.5">
+        <div class="flex shrink-0 items-center gap-1.5">
           <button
             v-if="!pack.active"
             type="button"

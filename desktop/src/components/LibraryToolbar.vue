@@ -34,6 +34,7 @@ defineProps<{
   addingGame: boolean
   translatingZh: boolean
   visibleCount: number
+  sortOrder: 'recent' | 'name' | 'coverage' | 'created'
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   'update:selectedMount': [val: MountFilterKey]
   'update:activeCollection': [val: SmartCollectionItem | null]
   'update:portraitMode': [val: boolean]
+  'update:sortOrder': [val: 'recent' | 'name' | 'coverage' | 'created']
   toggleBatch: []
   resetFilters: []
   reloadCollections: []
@@ -302,6 +304,20 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
           v-if="openPop === 'more'"
           class="kt-surface kt-border-strong absolute top-9.5 right-0 z-40 w-52 rounded-xl border p-1.5 shadow-2xl"
         >
+          <div class="kt-border mb-1 border-b px-2.5 py-2">
+            <label class="kt-text-muted mb-1 block text-[10px]">游戏排序</label>
+            <select
+              :value="sortOrder"
+              aria-label="游戏排序方式"
+              class="kt-elevated kt-border w-full rounded-md border px-2 py-1.5 text-xs"
+              @change="emit('update:sortOrder', ($event.target as HTMLSelectElement).value as 'recent' | 'name' | 'coverage' | 'created')"
+            >
+              <option value="recent">最近游玩 / 更新</option>
+              <option value="name">名称</option>
+              <option value="coverage">翻译覆盖率</option>
+              <option value="created">入库时间</option>
+            </select>
+          </div>
           <button
             type="button"
             class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"

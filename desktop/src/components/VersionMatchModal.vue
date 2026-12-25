@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { FolderSync, Gamepad2, GitMerge, Loader2, PlusCircle, X } from 'lucide-vue-next'
 import { getCoverUrl, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import { getProjectDisplayTitle, getProjectSubtitle, openProject } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+
+const app = useAppStore()
+const toast = useToastStore()
 
 export interface VersionMatchContext {
   pickedPath: string
@@ -19,8 +22,14 @@ export interface VersionMatchContext {
 const props = defineProps<{ context: VersionMatchContext }>()
 const emit = defineEmits<{ close: [] }>()
 
-const app = useAppStore()
-const toast = useToastStore()
+function onEscKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    emit('close')
+  }
+}
+onMounted(() => window.addEventListener('keydown', onEscKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEscKey))
 const busyAction = ref<'attach' | 'relocate' | 'new' | ''>('')
 
 function formatHours(sec?: number): string {

@@ -19,6 +19,8 @@ export interface TranslationPackItem {
   file_name: string
   kind: 'dict_json' | 'ntpack' | 'workspace_snapshot' | string
   entries_count: number
+  matched_extracted_count?: number
+  extra_entries_count?: number
   skipped_invalid?: number
   note?: string
   created_at: number

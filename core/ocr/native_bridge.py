@@ -217,6 +217,7 @@ def native_pick_screen_region() -> dict[str, Any] | None:
     """通过 Rust Win32 原生框选遮罩截取屏幕区域；未配置桥接时返回 None，已配置但超时/异常时返回结构化错误。"""
     if not is_native_bridge_configured():
         return None
+    _LOG.info("Native bridge POST /native/screen/pick start")
     data, err = _request_json_with_error("POST", "/native/screen/pick", {}, timeout=300.0)
     if data is None:
         is_timeout = "timed out" in err.lower() or "timeout" in err.lower()
@@ -233,6 +234,7 @@ def native_pick_screen_region() -> dict[str, Any] | None:
         }
     status = str(data.get("status") or "error")
     box = data.get("box")
+    _LOG.info("Native bridge POST /native/screen/pick done: status=%s box=%s", status, box)
     img_bytes = None
     if data.get("image_b64"):
         try:

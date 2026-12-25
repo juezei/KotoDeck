@@ -1,6 +1,7 @@
 """Keep update comparisons, package metadata, lock files, and release workflow aligned."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -75,7 +76,6 @@ def _git(repo: Path, *args: str) -> None:
         cwd=str(repo),
         check=True,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
     )
 
 
@@ -178,6 +178,14 @@ class BuildVersionTests(unittest.TestCase):
             nsis_dir = root / 'nsis'
             repo.mkdir()
             nsis_dir.mkdir()
+            isolated_config = root / 'gitconfig-empty'
+            isolated_config.touch()
+            git_config = {
+                'GIT_CONFIG_NOSYSTEM': '1',
+                'GIT_CONFIG_GLOBAL': str(isolated_config),
+                'GIT_CONFIG_COUNT': '0',
+            }
+            self.enterContext(mock.patch.dict(os.environ, git_config))
 
             _git(repo, 'init')
             _git(repo, 'config', 'user.email', 'ci@kotodeck.local')

@@ -5,6 +5,8 @@ import type { QaReport } from '@/api/workbench'
 
 const props = defineProps<{
   report: QaReport | null
+  liveLockedCount?: number
+  translatedLines?: number
 }>()
 
 const emit = defineEmits<{
@@ -13,9 +15,32 @@ const emit = defineEmits<{
 
 const summary = computed(() => props.report?.summary || null)
 
+const effectiveLockedCount = computed(() => {
+  if (typeof props.liveLockedCount === 'number' && props.liveLockedCount >= 0) {
+    return props.liveLockedCount
+  }
+  return summary.value?.manual_locked_count ?? 0
+})
+
+const effectiveLockedPct = computed(() => {
+  const denom = Math.max(
+    summary.value?.total_checked ?? 0,
+    typeof props.translatedLines === 'number' ? props.translatedLines : 0,
+  )
+  if (denom <= 0) return 0
+  return Number((Math.min(denom, effectiveLockedCount.value) / denom * 100).toFixed(2))
+})
+
+const qaStaleHint = computed(() => {
+  if (!summary.value || typeof props.translatedLines !== 'number') return ''
+  if (props.translatedLines !== summary.value.total_checked) {
+    return `当前已翻 ${props.translatedLines} 句，上次质检仅覆盖 ${summary.value.total_checked} 句，建议重新运行质检`
+  }
+  return ''
+})
 const gradeClass = computed(() => {
-  const g = summary.value?.grade || '-'
-  if (g === 'S' || g === 'A') return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+  const g = summary.value?.grade || 'F'
+  if (g === 'A') return 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
   if (g === 'B') return 'bg-[var(--accent)]/15 text-[var(--accent)] border-[var(--accent)]/30'
   if (g === 'C') return 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
   return 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
@@ -64,16 +89,13 @@ const activeCounts = computed(() =>
             </span>
           </div>
           <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            已检 {{ summary.total_checked }} / {{ summary.total_unique }} 句（覆盖率 {{ summary.coverage_pct }}%） ·
-            人工锁定 {{ summary.manual_locked_count }} 句（{{ summary.manual_locked_pct }}%） ·
+            质检已检 {{ summary.total_checked }} / {{ summary.total_unique }} 句（覆盖率 {{ summary.coverage_pct }}%） ·
+            人工锁定 {{ effectiveLockedCount }} 句（{{ effectiveLockedPct }}%） ·
             待修问题 {{ summary.total_issues }} 处
           </p>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-x-5 gap-y-1 font-mono text-[11px] text-zinc-500 sm:grid-cols-4 dark:text-zinc-400">
-        <div>
-          <span class="text-zinc-400">占位符异常</span>
+          <p v-if="qaStaleHint" class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+            {{ qaStaleHint }}
+          </p>
           <div class="font-semibold text-[var(--text-primary)]">{{ summary.validate_error_pct }}%</div>
         </div>
         <div>

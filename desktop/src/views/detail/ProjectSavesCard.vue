@@ -7,6 +7,7 @@ import { browsePath } from '@/api/projects'
 import {
   createSaveBackup,
   fetchProjectSaveDirs,
+  fetchSaves,
   syncSavesCloud,
   updateProjectSaveDir,
   type SaveDirCandidateItem,
@@ -23,6 +24,8 @@ const loading = ref(false)
 const busy = ref<'backup' | 'cloud' | 'save_dir' | 'open_save' | 'open_game' | ''>('')
 const saveDirInput = ref('')
 const candidates = ref<SaveDirCandidateItem[]>([])
+const hasSnapshots = ref(false)
+const cloudError = ref('')
 
 function formatSize(bytes?: number): string {
   const n = Number(bytes || 0)
@@ -58,18 +61,24 @@ const backupDisabledTip = computed(() => {
 })
 
 async function loadSaveDirs() {
+  const projectId = props.project.id
   loading.value = true
   try {
-    const res = await fetchProjectSaveDirs(props.project.id)
+    const [res, vault] = await Promise.all([
+      fetchProjectSaveDirs(projectId),
+      fetchSaves(projectId).catch(() => null),
+    ])
+    if (props.project.id !== projectId) return
+    hasSnapshots.value = Boolean(vault?.backups?.length)
     const normalized: SaveDirCandidateItem[] = (res.candidates || []).map((c) =>
       typeof c === 'string' ? { path: c, label: c, exists: true } : c
     )
     candidates.value = normalized
     saveDirInput.value = res.primary || normalized[0]?.path || ''
   } catch {
-    candidates.value = []
+    if (props.project.id === projectId) candidates.value = []
   } finally {
-    loading.value = false
+    if (props.project.id === projectId) loading.value = false
   }
 }
 
@@ -123,9 +132,11 @@ async function handleSaveCustomDir() {
 }
 
 async function handleBackupNow() {
+  const projectId = props.project.id
   busy.value = 'backup'
   try {
-    const res = await createSaveBackup(props.project.id, '详情页手动备份', saveDirInput.value.trim())
+    const res = await createSaveBackup(projectId, '详情页手动备份', saveDirInput.value.trim())
+    if (props.project.id === projectId) hasSnapshots.value = true
     toast.success(`存档已备份（共 ${res.backup.file_count ?? 0} 个文件）`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '备份存档失败（请确认已产生游戏存档）')
@@ -135,18 +146,29 @@ async function handleBackupNow() {
 }
 
 async function handleCloudSync() {
+  if (!hasSnapshots.value || loading.value || busy.value) return
+  const projectId = props.project.id
   busy.value = 'cloud'
+  cloudError.value = ''
   try {
-    await syncSavesCloud(props.project.id, 'both')
+    await syncSavesCloud(projectId, 'both')
     toast.success('本游戏存档已与 WebDAV 云端双向同步')
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : 'WebDAV 同步失败，请点击「云存档设置」检查配置')
+    if (props.project.id === projectId) {
+      cloudError.value = err instanceof Error ? err.message : '请检查云存档设置后重试'
+    }
   } finally {
     busy.value = ''
   }
 }
 
-watch(() => props.project.id, () => void loadSaveDirs())
+watch(() => props.project.id, () => {
+  candidates.value = []
+  saveDirInput.value = ''
+  hasSnapshots.value = false
+  cloudError.value = ''
+  void loadSaveDirs()
+})
 onMounted(() => void loadSaveDirs())
 </script>
 
@@ -265,7 +287,8 @@ onMounted(() => void loadSaveDirs())
 
         <button
           type="button"
-          :disabled="Boolean(busy)"
+          :disabled="Boolean(busy) || loading || !hasSnapshots"
+          :title="hasSnapshots ? undefined : '请先备份本游戏存档，或到存档中心下载云端快照'"
           class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:opacity-50"
           @click="handleCloudSync"
         >
@@ -283,6 +306,9 @@ onMounted(() => void loadSaveDirs())
           <span>WebDAV 云存档设置</span>
         </button>
       </div>
+      <p v-if="cloudError" role="alert" class="rounded-lg border border-[var(--rose)]/40 px-3 py-2 text-[var(--rose)]">
+        WebDAV 同步失败。{{ cloudError }}
+      </p>
     </div>
   </section>
 </template>

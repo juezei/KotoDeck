@@ -17,6 +17,7 @@ import {
 import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import {
   describeMountResponse,
+  getEngineCapabilities,
   getMountUnsupportedReason,
   getProjectDisplayTitle,
   getProjectSubtitle,
@@ -108,8 +109,9 @@ async function handleLaunch(vanilla = false) {
   }
 }
 
+const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
 const canMount = computed(
-  () => !isOfficialZh.value && isEngineMountSupported(props.project.engine)
+  () => !isOfficialZh.value && engineCaps.value.canMount
 )
 
 async function handleToggleMount() {
@@ -338,12 +340,17 @@ function jumpTab(tab: WorkbenchTabKey) {
       </div>
 
       <div
-        v-else-if="project.engine && project.engine !== 'generic'"
+        v-else
         class="kt-surface kt-border rounded-lg border p-3 text-xs"
       >
-        <div class="font-medium">暂不支持运行期挂载</div>
+        <div class="flex items-center justify-between gap-2 font-medium">
+          <span>暂不支持运行期挂载</span>
+          <span class="kt-elevated kt-text-sec rounded px-1.5 py-0.5 font-mono text-[10px]">
+            {{ engineCaps.tierLabel }}
+          </span>
+        </div>
         <div class="kt-text-muted mt-0.5 text-[11px]">
-          {{ getMountUnsupportedReason(project.engine) }}
+          {{ engineCaps.drawerNotice || getMountUnsupportedReason(project.engine) }}
         </div>
       </div>
 

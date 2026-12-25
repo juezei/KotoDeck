@@ -3,6 +3,7 @@ import base64
 import logging
 import mimetypes
 import os
+import time
 import urllib.parse
 
 from core.image_ocr import (
@@ -47,11 +48,16 @@ def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
         return True
 
     if path == "/api/ocr/capture":
+        pid = (body.get("project_id") or "").strip()
+        delay_ms = max(0, min(500, int(body.get("delay_ms") or 0)))
+        _LOG.info("screen capture request received: project_id=%s delay_ms=%d", pid or "-", delay_ms)
+        if delay_ms > 0:
+            time.sleep(delay_ms / 1000.0)
         cap = capture_screen_region_detailed()
         status = cap.get("status")
         if status in ("cancelled", "too_small"):
             rc = "box_too_small" if status == "too_small" else "cancelled"
-            _LOG.info("screen capture ended: status=%s reason_code=%s", status, rc)
+            _LOG.info("screen capture ended: project_id=%s status=%s reason_code=%s", pid or "-", status, rc)
             handler._send_json(200, {
                 "ok": True,
                 "cancelled": True,
@@ -61,11 +67,11 @@ def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
             return True
         if status != "ok" or not cap.get("image_bytes"):
             err = cap.get("reason") or "截屏失败，请稍后重试"
-            _LOG.warning("screen capture failed: err=%s", err)
+            _LOG.warning("screen capture failed: project_id=%s err=%s", pid or "-", err)
             handler._send_json(200, {"ok": False, "reason_code": "capture_failed", "error": err})
             return True
         raw = cap["image_bytes"]
-        _LOG.info("screen capture ok: bytes=%d box=%s", len(raw), cap.get("box"))
+        _LOG.info("screen capture ok: project_id=%s bytes=%d box=%s", pid or "-", len(raw), cap.get("box"))
         handler._send_json(200, {
             "ok": True,
             "reason_code": "ok",
@@ -77,6 +83,7 @@ def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
     if path == "/api/ocr/screen":
         pid = (body.get("project_id") or "").strip()
         engine = body.get("engine") or "auto"
+        _LOG.info("screen OCR request received: project_id=%s engine=%s", pid or "-", engine)
         cap = capture_screen_region_detailed()
         status = cap.get("status")
         if status in ("cancelled", "too_small"):
@@ -121,16 +128,18 @@ def handle_ocr_post(handler, path, body, *, load_settings_fn) -> bool:
         b64 = (body.get("image_b64") or "").strip()
         if "," in b64:
             b64 = b64.split(",", 1)[1]
+        pid = (body.get("project_id") or "").strip()
+        engine = body.get("engine") or "auto"
+        _LOG.info("image OCR request received: project_id=%s engine=%s b64_len=%d", pid or "-", engine, len(b64))
         if not b64:
             handler._send_json(400, {"error": "缺少图片数据"})
             return True
         raw = base64.b64decode(b64)
-        pid = (body.get("project_id") or "").strip()
         proj = _resolve_optional_project(pid)
         cfg = load_settings_fn()
         res = ocr_and_translate_image(
             raw, cfg, proj=proj,
-            engine=body.get("engine") or "auto",
+            engine=engine,
             redraw_mode=body.get("redraw_mode") or "erase",
         )
         _LOG.info(

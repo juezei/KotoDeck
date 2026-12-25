@@ -1,16 +1,29 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
-import { getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
+import { getEngineCapabilities, getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
 import type { TaskCompletionReport } from '@/api/taskReport'
 import TaskReportSummary from '@/components/TaskReportSummary.vue'
 
-defineProps<{
+const props = defineProps<{
+  engine?: string
+  totalLines?: number
+  lastExtractAt?: number
   mountOnPartialFailure: boolean
   busyStep: string | null
   activeTask: TaskItem | null
   activeReport: TaskCompletionReport
   logs: string[]
 }>()
+
+const caps = computed(() => getEngineCapabilities(props.engine))
+const autoDisabledReason = computed(() => {
+  if (!caps.value.canMount) return '当前引擎暂不支持运行期挂载，无法执行全自动流水线'
+  if (props.lastExtractAt && !props.totalLines) return '上次提取结果为 0 句，请确认游戏目录和引擎后重新提取'
+  return ''
+})
+const canRunAutoPipeline = computed(() => !autoDisabledReason.value)
+const canPreserveRetranslate = computed(() => caps.value.canStaticExtract && Number(props.totalLines ?? 0) > 0)
 
 const emit = defineEmits<{
   'update:mountOnPartialFailure': [val: boolean]
@@ -29,9 +42,16 @@ const emit = defineEmits<{
       <div>
         <h3 class="text-sm font-semibold">全自动流水线</h3>
         <p class="kt-text-sec mt-0.5 text-xs">
-          自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载
+          {{
+            canRunAutoPipeline
+              ? '自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载'
+              : autoDisabledReason
+          }}
         </p>
-        <label class="kt-text-sec mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs">
+        <label
+          v-if="canRunAutoPipeline"
+          class="kt-text-sec mt-2 inline-flex cursor-pointer items-center gap-1.5 text-xs"
+        >
           <input
             :checked="mountOnPartialFailure"
             type="checkbox"
@@ -53,8 +73,9 @@ const emit = defineEmits<{
         </button>
         <button
           type="button"
-          :disabled="busyStep !== null || activeTask?.status === 'running'"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3.5 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:opacity-50"
+          :disabled="busyStep !== null || activeTask?.status === 'running' || !canPreserveRetranslate"
+          :title="canPreserveRetranslate ? '' : '请先提取到可翻译文本后再执行保留旧人名重译'"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3.5 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:cursor-not-allowed disabled:opacity-50"
           @click="emit('open-preserve-names')"
         >
           <UserCheck class="h-4 w-4" />
@@ -62,13 +83,14 @@ const emit = defineEmits<{
         </button>
         <button
           type="button"
-          :disabled="busyStep !== null || activeTask?.status === 'running'"
-          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50"
+          :disabled="busyStep !== null || activeTask?.status === 'running' || !canRunAutoPipeline"
+          :title="autoDisabledReason"
+          class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
           @click="emit('run-auto')"
         >
           <Sparkles v-if="busyStep !== 'auto'" class="h-4 w-4" />
           <Loader2 v-else class="h-4 w-4 animate-spin" />
-          <span>一键全自动流水线</span>
+          <span>{{ canRunAutoPipeline ? '一键全自动流水线' : '暂不支持全自动流水线' }}</span>
         </button>
       </div>
     </div>

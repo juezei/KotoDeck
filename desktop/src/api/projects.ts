@@ -196,6 +196,7 @@ export function getTaskProgressDetail(t?: TaskItem | null): string {
   if (!t || !t.progress || typeof t.progress !== 'object') return ''
   const p = t.progress
   const parts: string[] = []
+  if (typeof p.message === 'string' && p.message) return p.message
   if (typeof p.phase === 'string' && p.phase) parts.push(p.phase)
   if (typeof p.translated === 'number' && typeof p.total_items === 'number' && p.total_items > 0) {
     parts.push(`${p.translated}/${p.total_items} 句`)

@@ -4,18 +4,11 @@ import time
 import urllib.parse
 
 from core.common import load_json, save_json, validate
-from core.library.dict_import import (
-    StalePreviewError,
-    apply_dict_import,
-    list_dict_snapshots,
-    preview_dict_import,
-    rollback_dict_import,
-)
-from core.packaging import export_ntpack, export_renpy_tl, export_standalone_patch, import_ntpack
+from core.library.dict_import import list_dict_snapshots
 from core.pipeline import upgrade_project_version
 from core.profiler import build_profiles
 from core.project import Project
-from core.qa import export_review_csv, import_review_csv, run_qa
+from core.qa import run_qa
 from core.rules import load_rules, save_rules
 from core.runtime.mount_sync import install_hook_with_digest, uninstall_hook_and_clear_digest
 from core.term_extractor import extract_terms
@@ -23,11 +16,11 @@ from core.translator import retranslate_single_line
 from server.project_helpers import (
     estimate_translation as _estimate_translation,
     get_scene_entries as _get_scene_entries,
-    import_any_dict as _import_any_dict,
     list_project_scenes as _list_project_scenes,
     search_entries as _search_entries,
 )
 from server.routes_queue import build_translate_cfg as _build_translate_cfg, start_queued_translation as _start_queued_translation
+from server.routes_translate_export import handle_project_export_and_dict_post
 from server.settings_store import resolve_secret as _resolve_secret
 from server.tasks import TaskConflictError, start_bg_task
 
@@ -128,6 +121,12 @@ def _record_live_override(proj_id: str, src: str, dst: str, live_lock, live_rece
         recs.append({"src": src, "dst": dst, "ts": now})
 
 
+def _extraction_response(proj, result):
+    if not result.get("skipped"):
+        proj.save_meta(last_extract_at=int(time.time()), last_extract_reason=str(result.get("reason") or ""))
+    return {"result": result, "project": proj.stats()}
+
+
 def handle_project_translate_post(
     handler,
     proj: Project,
@@ -142,7 +141,20 @@ def handle_project_translate_post(
     live_overrides,
 ) -> bool:
     if action == "extract":
-        handler._send_json(200, {"result": ad.extract(proj, gdir), "project": proj.stats()})
+        if body.get("background") is True:
+            def run_extract(progress_cb, stop_event):
+                result = ad.extract_with_progress(proj, gdir, progress_cb, stop_event)
+                return _extraction_response(proj, result) if result else {}
+
+            try:
+                tid = start_bg_task(run_extract, task_type="extract", project_id=proj.id,
+                                    title=f"提取文本 · {proj.meta.get('name') or proj.id}", exclusive=True)
+            except TaskConflictError as exc:
+                handler._send_json(409, {"error": str(exc)})
+            else:
+                handler._send_json(200, {"task_id": tid})
+            return True
+        handler._send_json(200, _extraction_response(proj, ad.extract(proj, gdir)))
         return True
 
     if action == "mount":
@@ -156,44 +168,7 @@ def handle_project_translate_post(
     if action == "unmount":
         handler._send_json(200, {"result": uninstall_hook_and_clear_digest(ad, proj, gdir), "project": proj.stats()})
         return True
-    if action == "export-csv":
-        out_csv = os.path.join(proj.dir, "review.csv")
-        src_j = proj.google_path if body.get("source") == "google" else proj.qa_path
-        n = export_review_csv(proj, src_j, out_csv, category=body.get("category") or None)
-        handler._send_json(200, {"result": {"csv": out_csv, "rows": n}})
-        return True
-
-    if action == "export-patch":
-        res = export_standalone_patch(proj, out_zip=(body.get("out_path") or "").strip() or None)
-        handler._send_json(200, {"result": res})
-        return True
-
-    if action == "export-renpy-tl":
-        res = export_renpy_tl(
-            proj,
-            lang=(body.get("lang") or "schinese").strip(),
-            out_dir=(body.get("out_dir") or "").strip() or None,
-        )
-        handler._send_json(200, {"result": res})
-        return True
-
-    if action == "export-ntpack":
-        res = export_ntpack(proj, out_path=(body.get("out_path") or "").strip() or None)
-        handler._send_json(200, {"result": res})
-        return True
-
-    if action == "import-ntpack":
-        res = import_ntpack(proj, (body.get("path") or "").strip(), overwrite=body.get("overwrite") is True,
-                            mode=body.get("mode"), confirm_restore=body.get("confirm_restore") is True)
-        handler._send_json(200, {"result": res, "project": proj.stats()})
-        return True
-
-    if action == "import-csv":
-        cp = (body.get("path") or "").strip() or os.path.join(proj.dir, "review.csv")
-        if not os.path.exists(cp):
-            handler._send_json(400, {"error": f"CSV 不存在：{cp}"})
-            return True
-        handler._send_json(200, {"result": import_review_csv(proj, cp), "project": proj.stats()})
+    if handle_project_export_and_dict_post(handler, proj, ad, action, body, load_settings_fn=load_settings_fn):
         return True
 
     if action == "qa":
@@ -203,72 +178,6 @@ def handle_project_translate_post(
             "total_checked": rep["total_checked"],
             "summary": rep.get("summary"),
         })
-        return True
-
-    if action == "export-mtool":
-        res = ad.export_mtool(
-            proj,
-            out_path=(body.get("out_path") or "").strip() or None,
-            template_path=body.get("template_path") or None,
-            include_empty=bool(body.get("include_empty", False)),
-        )
-        handler._send_json(200, {"result": res})
-        return True
-
-    if action == "import-dict-preview":
-        sp = (body.get("path") or "").strip()
-        try:
-            res = preview_dict_import(
-                proj, sp,
-                mode=(body.get("mode") or "fill_blank").strip(),
-                category=(body.get("category") or "").strip(),
-                offset=int(body.get("offset") or 0),
-                limit=int(body.get("limit")) if body.get("limit") is not None else 200,
-            )
-            handler._send_json(200, {"preview": res})
-        except ValueError as e:
-            handler._send_json(400, {"error": str(e)})
-        return True
-
-    if action == "import-dict":
-        sp = (body.get("path") or "").strip()
-        if not sp or not os.path.exists(sp):
-            handler._send_json(400, {"error": f"词库文件不存在：{sp}"})
-            return True
-        mode = (body.get("mode") or "fill_blank").strip()
-        if mode in ("names_only", "polish_base"):
-            handler._send_json(200, {"result": _import_any_dict(proj, sp, mode=mode), "project": proj.stats()})
-            return True
-        try:
-            res = apply_dict_import(
-                proj, sp, mode=mode,
-                preview_token=(body.get("preview_token") or "").strip(),
-                expected_file_fingerprint=(body.get("file_fingerprint") or "").strip(),
-                expected_project_fingerprint=(body.get("project_fingerprint") or "").strip(),
-                sync_names=bool(body.get("sync_names", True)),
-                create_snapshot=bool(body.get("create_snapshot", True)),
-                pack_only=body.get("pack_only") is True,
-            )
-            handler._send_json(200, {"result": res, "project": proj.stats()})
-        except StalePreviewError as e:
-            handler._send_json(409, {
-                "error": str(e), "stale": True,
-                "change_reasons": e.change_reasons, "preview": e.preview,
-            })
-        except ValueError as e:
-            handler._send_json(400, {"error": str(e)})
-        return True
-
-    if action == "import-dict-rollback":
-        try:
-            res = rollback_dict_import(
-                proj,
-                snapshot_id=(body.get("snapshot_id") or "").strip(),
-                snapshot_path=(body.get("snapshot_path") or "").strip(),
-            )
-            handler._send_json(200, {"result": res, "project": proj.stats()})
-        except ValueError as e:
-            handler._send_json(400, {"error": str(e)})
         return True
 
     if action == "glossary":
@@ -388,6 +297,14 @@ def handle_project_translate_post(
         return True
 
     if action in ("translate", "retranslate", "profiles", "extract-terms", "auto-pipeline", "upgrade-version"):
+        if action == "auto-pipeline" and not ad.get_capabilities().get("runtime_translate"):
+            handler._send_json(400, {"error": "当前引擎不支持运行期挂载，无法执行全自动流水线"})
+            return True
+        if action in ("translate", "auto-pipeline"):
+            needs_text = action == "translate" or proj.meta.get("last_extract_at")
+            if needs_text and not proj.stats()["total_lines"]:
+                handler._send_json(400, {"error": "当前没有可翻译文本，请确认游戏目录和引擎后提取文本"})
+                return True
         st = load_settings_fn()
         cfg = _build_translate_cfg(proj, body, st)
         eng, proto = cfg["engine"], cfg["protocol"]

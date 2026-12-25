@@ -14,6 +14,7 @@ import core.common as common_mod
 import core.library.project as project_mod
 import server.app as app_mod
 from core.project import Project
+from server.tasks import get_task
 
 
 class TestTranslateExtractAndMtoolExport(unittest.TestCase):
@@ -108,6 +109,35 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
             json.dump(dc, f)
         self.assertEqual(proj.stats()["total_lines"], 401)
         self.assertEqual(proj.stats()["total_unique"], 401)
+
+    def test_empty_exports_do_not_write_files(self):
+        proj = Project("empty_export")
+        proj.save_meta(engine="rpgmaker", game_dir=self.tmp.name)
+        with open(proj.ui_path, "w", encoding="utf-8") as stream:
+            json.dump({"items": [{"text": "Untranslated text"}]}, stream)
+        target = os.path.join(self.tmp.name, "export.out")
+        for action in ("export-patch", "export-ntpack", "export-mtool"):
+            with self.subTest(action=action), self.assertRaises(urllib.error.HTTPError) as error:
+                self._post(f"/api/projects/{proj.id}/{action}", {"out_path": target})
+            self.assertEqual(error.exception.code, 400)
+            self.assertFalse(os.path.exists(target))
+
+    def test_background_extract_persists_zero_result_and_blocks_auto(self):
+        proj = Project("empty_extract")
+        proj.save_meta(engine="rpgmaker", game_dir=self.tmp.name)
+        status, body = self._post(f"/api/projects/{proj.id}/extract", {"background": True})
+        self.assertEqual(status, 200)
+        deadline = time.monotonic() + 5
+        task = get_task(body["task_id"])
+        while task["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.02)
+            task = get_task(body["task_id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        self.assertEqual(task["result"]["project"]["total_lines"], 0)
+        self.assertGreater(task["result"]["project"]["last_extract_at"], 0)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self._post(f"/api/projects/{proj.id}/auto-pipeline", {})
+        self.assertEqual(error.exception.code, 400)
 
 
 if __name__ == "__main__":

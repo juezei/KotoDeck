@@ -278,13 +278,14 @@ class BudgetGuard:
                 for k in ("prompt_tokens", "completion_tokens", "cached_tokens"):
                     self.usage[k] += max(0, int(delta.get(k) or 0))
             self.actual_cost_cny = calculate_actual_cost(self.usage, self.pricing)
-            if self.limit_cny > 0 and self.actual_cost_cny >= self.limit_cny and not self.paused:
-                self.paused = True
+            if self.limit_cny > 0 and self.actual_cost_cny >= self.limit_cny:
+                if not self.paused:
+                    self.paused = True
+                    if self._stop_event is not None:
+                        self._stop_event.set()
                 self.pause_reason = (
                     f"已达到预算上限（实际 ¥{self.actual_cost_cny:.4f} / 上限 ¥{self.limit_cny:.4f}），任务已暂停，可调整预算后续传"
                 )
-                if self._stop_event is not None:
-                    self._stop_event.set()
             return self.paused
 
     def snapshot(self) -> dict:

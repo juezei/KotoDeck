@@ -51,11 +51,11 @@ const app = useAppStore()
 const toast = useToastStore()
 
 const launching = ref(false)
-const togglingMount = ref(false)
-const updatingStatus = ref(false)
-const switchingVersion = ref(false)
 const showHealthModal = ref(false)
-const showMetaDrawer = ref(true)
+const showMetaDrawer = ref(typeof window === 'undefined' ? true : window.innerWidth >= 768)
+const switchingVersion = ref(false)
+const updatingStatus = ref(false)
+const togglingMount = ref(false)
 
 const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
 
@@ -369,7 +369,7 @@ async function handleToggleMount() {
         <aside
           v-if="showMetaDrawer"
           aria-label="人设与术语同屏参考栏"
-          class="kt-bar kt-border hidden w-[360px] shrink-0 overflow-y-auto border-l p-4 xl:block"
+          class="kt-bar kt-border block w-[320px] shrink-0 overflow-y-auto border-l p-4 xl:w-[360px]"
         >
           <div class="mb-3 flex items-center justify-between">
             <span class="text-xs font-semibold">人设 · 术语 · 条件规则速查</span>

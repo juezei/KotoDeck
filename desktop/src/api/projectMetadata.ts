@@ -52,6 +52,9 @@ export interface LibraryAnalytics {
     total_play_seconds: number
     total_launches: number
     translated_games: number
+    official_zh_games?: number
+    mounted_games?: number
+    dict_translated_games?: number
     covered_games: number
     missing_meta_games: number
     active_days: number
@@ -100,6 +103,105 @@ export function startBatchScrape(payload: {
 const NON_MOUNTABLE_ENGINES = new Set([
   'generic', 'wolf', 'godot', 'rpgmaker_rgss', 'kirikiri', 'nscripter',
 ])
+export type EngineSupportTier = 'full' | 'extract_only' | 'ocr_only'
+
+export interface EngineCapabilities {
+  engine: string
+  canStaticExtract: boolean
+  canMount: boolean
+  canExportPatch: boolean
+  canExportMtool: boolean
+  tier: EngineSupportTier
+  tierLabel: string
+  tierTitle: string
+  pipelineStep4Text: string
+  drawerNotice: string
+}
+
+export function getEngineCapabilities(engine?: string): EngineCapabilities {
+  const key = (engine || '').trim().toLowerCase()
+  const canMount = Boolean(key) && !NON_MOUNTABLE_ENGINES.has(key)
+  if (canMount) {
+    return {
+      engine: key,
+      canStaticExtract: true,
+      canMount: true,
+      canExportPatch: true,
+      canExportMtool: true,
+      tier: 'full',
+      tierLabel: '可挂载',
+      tierTitle: '支持静态提取、离线翻译与非侵入式运行期挂载',
+      pipelineStep4Text: '尚未挂载',
+      drawerNotice: '',
+    }
+  }
+  if (key === 'kirikiri') {
+    const notice = '吉里吉里 (Kirikiri/KAG) 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
+    return {
+      engine: key,
+      canStaticExtract: false,
+      canMount: false,
+      canExportPatch: false,
+      canExportMtool: false,
+      tier: 'ocr_only',
+      tierLabel: '仅 OCR',
+      tierTitle: notice,
+      pipelineStep4Text: '暂不支持静态提取与运行期挂载（建议使用局内 OCR）',
+      drawerNotice: notice,
+    }
+  }
+  if (key === 'nscripter') {
+    const notice = 'NScripter 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
+    return {
+      engine: key,
+      canStaticExtract: false,
+      canMount: false,
+      canExportPatch: false,
+      canExportMtool: false,
+      tier: 'ocr_only',
+      tierLabel: '仅 OCR',
+      tierTitle: notice,
+      pipelineStep4Text: '暂不支持静态提取与运行期挂载（建议使用局内 OCR）',
+      drawerNotice: notice,
+    }
+  }
+  if (key === 'wolf' || key === 'godot' || key === 'rpgmaker_rgss') {
+    const notice = getMountUnsupportedReason(key)
+    return {
+      engine: key,
+      canStaticExtract: true,
+      canMount: false,
+      canExportPatch: false,
+      canExportMtool: false,
+      tier: 'extract_only',
+      tierLabel: '离线提取',
+      tierTitle: notice,
+      pipelineStep4Text: '暂不支持运行期挂载（支持离线提取词库或局内 OCR）',
+      drawerNotice: notice,
+    }
+  }
+  const genericNotice = '通用本地游戏暂不支持运行期挂载（可尝试明文扫描、手动切换真实引擎或直接使用局内 OCR）'
+  return {
+    engine: key || 'generic',
+    canStaticExtract: true,
+    canMount: false,
+    canExportPatch: false,
+    canExportMtool: true,
+    tier: 'ocr_only',
+    tierLabel: '仅 OCR',
+    tierTitle: genericNotice,
+    pipelineStep4Text: '暂不支持运行期挂载（可尝试通用明文扫描或使用局内 OCR）',
+    drawerNotice: genericNotice,
+  }
+}
+
+export function isEngineStaticExtractSupported(engine?: string): boolean {
+  return getEngineCapabilities(engine).canStaticExtract
+}
+
+export function isEngineMtoolExportSupported(engine?: string): boolean {
+  return getEngineCapabilities(engine).canExportMtool
+}
 
 export const ENGINE_OPTIONS = [
   { key: 'renpy', label: "Ren'Py" },
@@ -168,11 +270,12 @@ export function isEngineMountSupported(engine?: string): boolean {
 
 export function getMountUnsupportedReason(engine?: string): string {
   const key = (engine || '').trim().toLowerCase()
-  if (key === 'wolf') return 'Wolf RPG 当前仅支持离线提取与词库管理，暂不支持运行期挂载（可使用局内 OCR）'
-  if (key === 'godot') return 'Godot 当前仅支持离线提取，暂不支持运行期挂载（可使用局内 OCR）'
+  if (key === 'wolf') return 'Wolf RPG 当前仅支持未加密散文件离线提取与词库管理，暂不支持运行期挂载（可使用局内 OCR）'
+  if (key === 'godot') return 'Godot 当前仅支持明文资源离线提取，暂不支持运行期挂载（可使用局内 OCR）'
   if (key === 'rpgmaker_rgss') return 'RPG Maker XP/VX/VX Ace 当前仅支持离线提取，暂不支持运行期挂载（可使用局内 OCR）'
   if (key === 'kirikiri') return '吉里吉里 (Kirikiri/KAG) 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
   if (key === 'nscripter') return 'NScripter 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
+  if (key === 'generic') return '通用本地游戏暂不支持运行期挂载（可尝试明文扫描、切换真实引擎或直接使用局内 OCR）'
   return '当前引擎暂不支持运行期自动挂载（可使用局内 OCR）'
 }
 

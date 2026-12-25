@@ -279,8 +279,18 @@ class DictImportPreviewTests(unittest.TestCase):
         self.assertEqual(load_json(self.proj.glossary_path)[0]["zh"], "美崎")
         self.assertEqual(load_json(self.proj.terms_path).get("美咲"), "美崎")
 
+        self.proj.update_cache({"后来锁定": "后来校对"}, source="manual", status="locked")
+        with patch("core.library.dict_import.os.rename", side_effect=PermissionError("snapshot locked")):
+            with self.assertRaisesRegex(ValueError, "撤销未执行"):
+                rollback_dict_import(self.proj, snapshot_id=applied["snapshot_id"])
+        self.assertEqual(self.proj.get_cached("旧文"), "精修替换文")
+
         rolled = rollback_dict_import(self.proj, snapshot_id=applied["snapshot_id"])
         self.assertTrue(rolled["ok"])
+        self.assertTrue(rolled["snapshot_consumed"])
+        self.assertEqual(self.proj.get_cached("后来锁定"), "后来校对")
+        with self.assertRaises(ValueError):
+            rollback_dict_import(self.proj, snapshot_path=rolled["snapshot_path"] + ".rolled_back")
         self.assertEqual(self.proj.get_cached("旧文"), "机翻旧文")
         self.assertIsNone(self.proj.get_cached("新文"))
         self.assertEqual(self.proj.get_cached("人工文"), "人工精校")
@@ -343,6 +353,8 @@ class DictImportPreviewTests(unittest.TestCase):
         self.assertEqual(st_rb, 200)
         self.assertTrue(rb["result"]["ok"])
         self.assertIsNone(self.proj.get_cached("おはよう"))
+        retry_status, _ = req("POST", f"/api/projects/{pid}/import-dict-rollback", {"snapshot_id": snap_id})
+        self.assertEqual(retry_status, 400)
 
     def test_pack_only_import_rolls_back_on_write_failure(self):
         self._seed_extracted(["おはよう"])

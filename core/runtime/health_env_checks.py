@@ -34,19 +34,43 @@ def _find_residue_files(game_dir: str) -> list[str]:
     return found
 
 
+_MOUNTABLE_ENGINES = frozenset({"renpy", "rpgmaker", "rpgmaker_mv", "rpgmaker_mz", "tyrano", "unity"})
+
+_NON_MOUNTABLE_DETAIL = {
+    "rpgmaker_rgss": "RPG Maker XP/VX/VX Ace 当前专注离线提取（含 .rgss* 归档），暂不支持运行期自动挂载，可导出词库或配合局内 OCR 使用。",
+    "wolf": "Wolf RPG 当前支持未加密散文件离线提取与词库管理，暂不支持运行期自动挂载，可配合局内 OCR 使用。",
+    "godot": "Godot 当前支持明文资源离线提取，暂不支持运行期自动挂载，可配合局内 OCR 使用。",
+    "kirikiri": "吉里吉里 (Kirikiri/KAG) 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载，建议使用局内 OCR 伴随窗。",
+    "nscripter": "NScripter 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载，建议使用局内 OCR 伴随窗。",
+    "generic": "通用本地游戏暂不支持运行期自动挂载；若本作实际属于特定引擎，可在概览页切换引擎或重新识别，否则可直接使用局内 OCR。",
+}
+
+
 def check_mount_deps(proj) -> dict[str, Any]:
     gdir = str(proj.meta.get("game_dir") or "").strip()
     eng = str(proj.meta.get("engine") or "unknown").lower()
     hook_installed = bool(proj.meta.get("hook_installed", False))
     tr_mode = str(proj.meta.get("translation_mode") or "auto")
 
-    if eng == "generic" or tr_mode == "official_zh":
+    if tr_mode == "official_zh":
         return {
             "key": "mount_deps",
             "title": "挂载依赖与环境",
-            "status": "ok",
-            "summary": "官中或通用模式，无需挂载汉化插件",
-            "detail": "可直接启动管理游戏、记录时长、备份存档与使用局内 OCR。",
+            "status": "na",
+            "summary": "不适用（自带官方中文，无需挂载补丁）",
+            "detail": "已识别为官中作品，可直接启动管理游戏、记录时长与备份存档。",
+            "repair_action": "",
+            "repair_label": "",
+        }
+    if eng not in _MOUNTABLE_ENGINES:
+        return {
+            "key": "mount_deps",
+            "title": "挂载依赖与环境",
+            "status": "na",
+            "summary": f"不适用（{eng} 暂不支持运行期挂载）",
+            "detail": _NON_MOUNTABLE_DETAIL.get(
+                eng, "当前引擎暂不支持运行期自动挂载，可使用局内 OCR 伴随窗。"
+            ),
             "repair_action": "",
             "repair_label": "",
         }
@@ -109,17 +133,33 @@ def check_mount_deps(proj) -> dict[str, Any]:
                     "repair_action": "remount",
                     "repair_label": "重新挂载补丁",
                 }
-    elif eng.startswith("rpgmaker"):
+    elif eng in ("rpgmaker", "rpgmaker_mv", "rpgmaker_mz"):
         has_plugins_js = (
             os.path.isfile(os.path.join(gdir, "js", "plugins.js"))
             or os.path.isfile(os.path.join(gdir, "www", "js", "plugins.js"))
+            or os.path.isfile(os.path.join(gdir, "resources", "app", "js", "plugins.js"))
         )
         if not has_plugins_js:
+            has_core_js = (
+                os.path.isfile(os.path.join(gdir, "js", "rmmz_core.js"))
+                or os.path.isfile(os.path.join(gdir, "js", "rpg_core.js"))
+                or os.path.isfile(os.path.join(gdir, "www", "js", "rpg_core.js"))
+            )
+            if has_core_js:
+                return {
+                    "key": "mount_deps",
+                    "title": "挂载依赖与环境",
+                    "status": "warn",
+                    "summary": "检测到 RPG Maker 核心脚本，但缺少明文 js/plugins.js（疑似 EVB 封包）",
+                    "detail": "Enigma Virtual Box 等单文件封包版无法直接注入 plugins.js，建议使用局内 OCR 或先解包。",
+                    "repair_action": "",
+                    "repair_label": "",
+                }
             return {
                 "key": "mount_deps",
                 "title": "挂载依赖与环境",
                 "status": "error",
-                "summary": "缺少 RPG Maker 的 js/plugins.js 入口文件",
+                "summary": "缺少 RPG Maker MV/MZ 的 js/plugins.js 入口文件",
                 "detail": "请确认目录结构完整（支持 MV 的 www/ 与 MZ 根目录）。",
                 "repair_action": "open_migrate",
                 "repair_label": "核对目录",
@@ -128,25 +168,31 @@ def check_mount_deps(proj) -> dict[str, Any]:
             has_nt_js = (
                 os.path.isfile(os.path.join(gdir, "js", "plugins", "NextTrans.js"))
                 or os.path.isfile(os.path.join(gdir, "www", "js", "plugins", "NextTrans.js"))
+                or os.path.isfile(os.path.join(gdir, "js", "plugins", "NextTransLoader.js"))
+                or os.path.isfile(os.path.join(gdir, "www", "js", "plugins", "NextTransLoader.js"))
             )
             if not has_nt_js:
                 return {
                     "key": "mount_deps",
                     "title": "挂载依赖与环境",
                     "status": "error",
-                    "summary": "已标记挂载，但 NextTrans.js 插件缺失",
+                    "summary": "已标记挂载，但 NextTrans 插件文件缺失",
                     "detail": "可点击重新挂载补丁以恢复插件。",
                     "repair_action": "remount",
                     "repair_label": "重新挂载补丁",
                 }
     elif eng == "tyrano":
-        if not os.path.isfile(os.path.join(gdir, "index.html")):
+        has_index = (
+            os.path.isfile(os.path.join(gdir, "index.html"))
+            or os.path.isfile(os.path.join(gdir, "resources", "app", "index.html"))
+        )
+        if not has_index:
             return {
                 "key": "mount_deps",
                 "title": "挂载依赖与环境",
                 "status": "error",
                 "summary": "缺少 TyranoScript 的 index.html 入口文件",
-                "detail": "请核对游戏目录是否完整。",
+                "detail": "请核对游戏目录是否完整（支持根目录或 resources/app/index.html）。",
                 "repair_action": "open_migrate",
                 "repair_label": "核对目录",
             }
@@ -164,13 +210,14 @@ def check_mount_deps(proj) -> dict[str, Any]:
 
 def check_residue(proj) -> dict[str, Any]:
     gdir = str(proj.meta.get("game_dir") or "").strip()
+    eng = str(proj.meta.get("engine") or "unknown").lower()
     hook_installed = bool(proj.meta.get("hook_installed", False))
     tr_mode = str(proj.meta.get("translation_mode") or "auto")
     if not gdir or not os.path.isdir(gdir):
         return {
             "key": "residue",
             "title": "挂载残留检查",
-            "status": "ok",
+            "status": "na",
             "summary": "目录不可访问，跳过残留检查",
             "detail": "",
             "repair_action": "",
@@ -187,6 +234,16 @@ def check_residue(proj) -> dict[str, Any]:
             "repair_action": "clean_residue",
             "repair_label": "一键清理残留",
         }
+    if eng not in _MOUNTABLE_ENGINES or tr_mode == "official_zh":
+        return {
+            "key": "residue",
+            "title": "挂载残留检查",
+            "status": "na",
+            "summary": "不适用（未产生挂载文件）",
+            "detail": "当前引擎或模式不注入挂载文件，目录无残留。",
+            "repair_action": "",
+            "repair_label": "",
+        }
     return {
         "key": "residue",
         "title": "挂载残留检查",
@@ -198,13 +255,26 @@ def check_residue(proj) -> dict[str, Any]:
     }
 
 
-def check_font(proj, settings: dict | None = None) -> dict[str, Any]:
+def check_font(proj, settings: dict | None = None, *, font_candidates=None) -> dict[str, Any]:
     st = settings or {}
     eng = str(proj.meta.get("engine") or "unknown").lower()
+    tr_mode = str(proj.meta.get("translation_mode") or "auto")
     gdir = str(proj.meta.get("game_dir") or "").strip()
     auto_font = bool(st.get("auto_font", True))
 
-    available_sys_fonts = [p for p in _FONT_CANDIDATES if os.path.isfile(p)]
+    if tr_mode == "official_zh" or eng not in _MOUNTABLE_ENGINES:
+        return {
+            "key": "font",
+            "title": "中文字体支持",
+            "status": "na",
+            "summary": "不适用（当前模式无需挂载注入中文字体）",
+            "detail": "官中或不支持运行期挂载的引擎不会向游戏目录注入中文字体配置。",
+            "repair_action": "",
+            "repair_label": "",
+        }
+
+    candidates = _FONT_CANDIDATES if font_candidates is None else font_candidates
+    available_sys_fonts = [p for p in candidates if os.path.isfile(p)]
     game_fonts_dir = os.path.join(gdir, "game", "fonts") if gdir else ""
     has_game_font = bool(
         game_fonts_dir and os.path.isdir(game_fonts_dir) and any(

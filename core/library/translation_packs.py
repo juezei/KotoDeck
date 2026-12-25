@@ -6,7 +6,7 @@ import time
 import uuid
 import zipfile
 
-from core.common import load_json, save_json, validate
+from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.dict_preview import META_KEY_PREFIX, parse_dict_file
 from core.library.project_cache import get_cache_lock
 from core.library.recovery import importing
@@ -128,15 +128,44 @@ def _extract_entries_from_file(proj, src_path: str) -> dict:
     }
 
 
+def _count_extracted_match(proj, entries_map: dict) -> tuple[int, int]:
+    """区分命中本作提取原文的词条数与额外/内置词条数（避免快照总数与已翻句数口径混淆）。"""
+    total = len(entries_map or {})
+    if total == 0:
+        return 0, 0
+    dc = load_json(proj.contexts_path, {"scenes": []}) if os.path.isfile(proj.contexts_path) else {"scenes": []}
+    ui = load_json(proj.ui_path, {"items": []}) if os.path.isfile(proj.ui_path) else {"items": []}
+    srcs = set(unique_source_texts(dc, ui))
+    if not srcs:
+        return 0, total
+    matched = sum(1 for k in entries_map if k in srcs)
+    return matched, max(0, total - matched)
+
+
 def list_translation_packs(proj) -> dict:
     """返回当前游戏保存的全部译文包及其启用状态。"""
     with get_cache_lock(proj.id):
         reg = _load_registry(proj)
         active_id = reg["active_pack_id"]
+        dc = load_json(proj.contexts_path, {"scenes": []}) if os.path.isfile(proj.contexts_path) else {"scenes": []}
+        ui = load_json(proj.ui_path, {"items": []}) if os.path.isfile(proj.ui_path) else {"items": []}
+        extracted_srcs = set(unique_source_texts(dc, ui))
         packs = []
         for p in reg["packs"]:
             row = dict(p)
             row["active"] = (row["id"] == active_id)
+            if extracted_srcs and "matched_extracted_count" not in row:
+                try:
+                    dp = _pack_data_path(proj, row["id"])
+                    if os.path.isfile(dp):
+                        pdata = load_json(dp, {})
+                        ents = pdata.get("entries") if isinstance(pdata, dict) else {}
+                        if isinstance(ents, dict):
+                            matched = sum(1 for k in ents if k in extracted_srcs)
+                            row["matched_extracted_count"] = matched
+                            row["extra_entries_count"] = max(0, len(ents) - matched)
+                except Exception:
+                    pass
             packs.append(row)
         packs.sort(key=lambda x: (not x["active"], -int(x.get("updated_at") or x.get("created_at") or 0)))
         return {"active_pack_id": active_id, "packs": packs}
@@ -163,6 +192,7 @@ def register_pack_from_file(
     pack_id = f"pack_{now}_{uuid.uuid4().hex[:6]}"
     pack_name = (name or "").strip() or extracted["default_name"]
     pack_source = (source or "").strip() or extracted["default_source"]
+    matched_cnt, extra_cnt = _count_extracted_match(proj, extracted["entries"])
     record = {
         "id": pack_id,
         "name": pack_name,
@@ -173,6 +203,8 @@ def register_pack_from_file(
         "file_name": extracted["file_name"],
         "kind": extracted["kind"],
         "entries_count": len(extracted["entries"]),
+        "matched_extracted_count": matched_cnt,
+        "extra_entries_count": extra_cnt,
         "skipped_invalid": extracted["skipped_invalid"],
         "note": (note or "").strip(),
         "created_at": now,
@@ -223,6 +255,7 @@ def save_current_as_pack(
         now = int(time.time())
         pack_id = f"pack_{now}_{uuid.uuid4().hex[:6]}"
         pack_name = (name or "").strip() or f"当前译文快照 {time.strftime('%m-%d %H:%M', time.localtime(now))}"
+        matched_cnt, extra_cnt = _count_extracted_match(proj, cache)
         record = {
             "id": pack_id,
             "name": pack_name,
@@ -233,6 +266,8 @@ def save_current_as_pack(
             "file_name": "",
             "kind": "workspace_snapshot",
             "entries_count": len(cache),
+            "matched_extracted_count": matched_cnt,
+            "extra_entries_count": extra_cnt,
             "skipped_invalid": 0,
             "note": (note or "").strip(),
             "created_at": now,

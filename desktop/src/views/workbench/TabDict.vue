@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Download, Loader2, Search, ShieldAlert, Upload } from 'lucide-vue-next'
-import type { ProjectSummary } from '@/api/client'
+import { Download, Loader2, Replace, Search, ShieldAlert, Upload } from 'lucide-vue-next'
+import { getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import { browsePath } from '@/api/projects'
 import {
   exportReviewCsv,
@@ -14,6 +14,7 @@ import {
   type DictEntry,
   type QaReport,
 } from '@/api/workbench'
+import DictBatchReplaceBar from '@/views/workbench/DictBatchReplaceBar.vue'
 import MemoryHistoryPanel from '@/views/workbench/MemoryHistoryPanel.vue'
 import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
 import SceneProofreader from '@/views/workbench/SceneProofreader.vue'
@@ -21,16 +22,20 @@ import VirtualDictTable from '@/views/workbench/VirtualDictTable.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
+const savedFilterByProject = new Map<string, { filterKey: string; fileFilter: string; searchQuery: string }>()
+
 const props = defineProps<{ project: ProjectSummary }>()
 
 const app = useAppStore()
 const toast = useToastStore()
 
+const initState = savedFilterByProject.get(props.project.id)
 const viewMode = ref<'dict' | 'scene' | 'history'>('dict')
 const historyInspectSrc = ref('')
-const searchQuery = ref('')
-const filterKey = ref('all')
-const fileFilter = ref('')
+const showBatchReplace = ref(false)
+const searchQuery = ref(initState?.searchQuery || '')
+const filterKey = ref(initState?.filterKey || 'all')
+const fileFilter = ref(initState?.fileFilter || '')
 const availableFiles = ref<string[]>([])
 const startPage = ref(1)
 const loadedEndPage = ref(1)
@@ -57,6 +62,14 @@ const filters = [
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 const hasMoreAfter = computed(() => loadedEndPage.value * pageSize.value < total.value)
 
+function persistFilterState() {
+  savedFilterByProject.set(props.project.id, {
+    filterKey: filterKey.value,
+    fileFilter: fileFilter.value,
+    searchQuery: searchQuery.value,
+  })
+}
+
 function handleJumpPage() {
   const n = Number.parseInt(jumpPageInput.value, 10)
   if (!Number.isFinite(n)) return
@@ -79,6 +92,11 @@ async function loadEntries(targetStartPage = 1) {
     })
     items.value = res.items || []
     total.value = Number(res.total || 0)
+    const maxP = Math.max(1, Math.ceil(total.value / pageSize.value))
+    if (startPage.value > maxP) {
+      startPage.value = maxP
+      loadedEndPage.value = maxP
+    }
     if (Array.isArray(res.files)) availableFiles.value = res.files
     tableRef.value?.resetScrollTop()
   } catch (err) {
@@ -121,6 +139,7 @@ async function commitEdit(entry: DictEntry, nextDst: string) {
     const res = await saveOverrideEntry(props.project.id, entry.src, nextDst)
     entry.dst = res.dst
     entry.locked = res.locked
+    if (res.project) app.upsertProject(res.project)
     toast.success('已保存并锁定译文')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '保存失败')
@@ -134,6 +153,7 @@ async function handleRetranslate(entry: DictEntry) {
   try {
     const res = await retranslateSingleLine(props.project.id, entry.src, entry.dst || '')
     entry.dst = res.dst
+    if (res.project) app.upsertProject(res.project)
     toast.success('定向重翻完成')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '重翻失败')
@@ -190,20 +210,28 @@ async function handleImportCsv() {
     const res = await importReviewCsv(props.project.id, picked.path)
     if (res.project) app.upsertProject(res.project)
     toast.success('CSV 校对回填完成')
-    await loadEntries(startPage.value)
+    await Promise.all([loadEntries(startPage.value), loadQaSummary()])
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '导入 CSV 失败')
   }
 }
 
 watch([filterKey, fileFilter, pageSize], () => {
+  persistFilterState()
   void loadEntries(1)
+})
+
+watch(searchQuery, () => {
+  persistFilterState()
 })
 
 watch(
   () => props.project.id,
-  () => {
-    fileFilter.value = ''
+  (pid) => {
+    const saved = savedFilterByProject.get(pid)
+    filterKey.value = saved?.filterKey || 'all'
+    fileFilter.value = saved?.fileFilter || ''
+    searchQuery.value = saved?.searchQuery || ''
     availableFiles.value = []
     void loadEntries(1)
     void loadQaSummary()
@@ -216,6 +244,7 @@ watch(
     if (!prev || (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2])) return
     if (!loading.value && savingSrc.value === null) {
       void loadEntries(startPage.value)
+      void loadQaSummary()
     }
   },
 )
@@ -228,7 +257,12 @@ onMounted(() => {
 
 <template>
   <div class="space-y-4">
-    <QaScoreCard :report="qaReport" @filter-qa="filterKey = 'qa'" />
+    <QaScoreCard
+      :report="qaReport"
+      :live-locked-count="project.locked_count"
+      :translated-lines="getProjectTranslatedLines(project)"
+      @filter-qa="filterKey = 'qa'"
+    />
 
     <!-- 顶部单行工具条 -->
     <div class="flex flex-wrap items-center gap-2.5">
@@ -292,6 +326,16 @@ onMounted(() => {
 
       <div class="ml-auto flex items-center gap-2">
         <button
+          v-if="viewMode === 'dict'"
+          type="button"
+          class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
+          :class="showBatchReplace ? 'border-[var(--accent)] text-[var(--accent)]' : ''"
+          @click="showBatchReplace = !showBatchReplace"
+        >
+          <Replace class="h-3.5 w-3.5" />
+          <span>批量替换</span>
+        </button>
+        <button
           type="button"
           :disabled="runningQa"
           class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
@@ -320,6 +364,12 @@ onMounted(() => {
       </div>
     </div>
 
+    <DictBatchReplaceBar
+      v-if="viewMode === 'dict' && showBatchReplace"
+      :project-id="project.id"
+      @close="showBatchReplace = false"
+      @replaced="loadEntries(startPage); loadQaSummary()"
+    />
     <!-- 场景上下文校对器 -->
     <SceneProofreader v-if="viewMode === 'scene'" :project="project" />
 

@@ -182,6 +182,21 @@ test('OverlayApp 兼容后端 text 字段并在翻译失败/无译文时展示�
   w.unmount()
 })
 
+test('首次 Alt+Q 遇到后端尚未就绪时重试并保留日志入口', async () => {
+  const ready = vi.spyOn(clientApi, 'waitForBackendReady').mockRejectedValue(new Error('连接失败'))
+  mocks.listenOcrTrigger.mockResolvedValue(() => {})
+  mocks.notifyOverlayReady.mockResolvedValue(true)
+
+  const w = mount(OverlayApp)
+  await flushPromises()
+  expect(ready).toHaveBeenCalledWith(2500)
+  expect(w.text()).toContain('本地后端未连接，无法发起截屏 OCR')
+  expect(w.text()).toContain('打开日志')
+  expect(mocks.runScreenOcr).not.toHaveBeenCalled()
+  w.unmount()
+  ready.mockRestore()
+})
+
 test('OverlayApp 在框选区域过小或取消时保留中文提示条，避免结果区静默空白', async () => {
   vi.spyOn(clientApi, 'waitForBackendReady').mockResolvedValue({
     service: 'KotoDeck API',

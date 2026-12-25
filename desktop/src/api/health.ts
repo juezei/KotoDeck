@@ -3,7 +3,7 @@ import { apiRequest, type ProjectSummary } from './client'
 export interface HealthCheckItem {
   key: 'executable' | 'versions' | 'mount_deps' | 'residue' | 'font' | 'backup' | string
   title: string
-  status: 'ok' | 'warn' | 'error'
+  status: 'ok' | 'warn' | 'error' | 'na'
   summary: string
   detail: string
   repair_action: string
@@ -17,7 +17,7 @@ export interface ProjectHealthReport {
   checked_at: number
   overall: 'ok' | 'warn' | 'error'
   score: number
-  counts: { ok: number; warn: number; error: number }
+  counts: { ok: number; warn: number; error: number; na?: number }
   checks: HealthCheckItem[]
 }
 

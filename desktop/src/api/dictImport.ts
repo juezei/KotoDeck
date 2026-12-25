@@ -140,11 +140,30 @@ export function fetchDictSnapshots(projectId: string) {
   )
 }
 
+export interface DictRollbackResult {
+  ok: boolean
+  snapshot_id: string
+  snapshot_path?: string
+  imported_entries?: number
+  preserved_locks?: number
+  preserved_context_locks?: number
+  snapshot_consumed?: boolean
+  remaining_snapshots?: number
+  mount_sync?: {
+    action?: string
+    synced?: boolean
+    entries?: number
+    error?: string
+    reason?: string
+  }
+  [key: string]: unknown
+}
+
 export function rollbackDictImport(
   projectId: string,
-  payload: { snapshot_id?: string; snapshot_path?: string } = {}
+  payload: { snapshot_id?: string; snapshot_path?: string; preserve_current_locks?: boolean } = {}
 ) {
-  return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
+  return apiRequest<{ result: DictRollbackResult; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/import-dict-rollback`,
     { method: 'POST', body: JSON.stringify(payload) }
   )

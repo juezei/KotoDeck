@@ -13,6 +13,7 @@ import { matchesProjectSearch } from '@/utils/projectSearch'
 import { foldZhVariants, toPinyinInitials } from '@/utils/zhSearchNormalize'
 
 vi.mock('@/api/overlay', () => ({
+  isTauriRuntime: vi.fn(() => false),
   toggleOverlayWindow: vi.fn(),
   registerGlobalOcrHotkey: vi.fn().mockResolvedValue(undefined),
   syncMinimizeToTray: vi.fn().mockResolvedValue(undefined),

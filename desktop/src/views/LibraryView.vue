@@ -41,6 +41,7 @@ const searchQuery = ref('')
 const selectedEngine = ref('all')
 const selectedStatus = ref<StatusFilterKey>('all')
 const selectedMount = ref<MountFilterKey>('all')
+const sortOrder = ref<'recent' | 'name' | 'coverage' | 'created'>('recent')
 const activeCollection = ref<SmartCollectionItem | null>(null)
 const smartCollections = ref<SmartCollectionItem[]>([])
 const batchMode = ref(false)
@@ -88,7 +89,7 @@ const activeFilterCount = computed(
 const filteredProjects = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   const colIds = activeCollection.value ? new Set(activeCollection.value.project_ids) : null
-  return app.projects.filter((p) => {
+  const matching = app.projects.filter((p) => {
     if (colIds && !colIds.has(p.id)) return false
     if (selectedStatus.value === 'favorite') {
       if (!p.favorite) return false
@@ -113,6 +114,20 @@ const filteredProjects = computed(() => {
     }
     if (!q) return true
     return matchesProjectSearch(p, q)
+  })
+  const stamp = (p: ProjectSummary, key: 'last_launched_at' | 'created_at' | 'updated_at') => Number(p[key] || 0)
+  return matching.sort((a, b) => {
+    if (sortOrder.value === 'name') return getProjectDisplayTitle(a).localeCompare(getProjectDisplayTitle(b), 'zh-CN')
+    if (sortOrder.value === 'coverage') {
+      const coverage = (p: ProjectSummary) => {
+        const total = Number(p.total_unique ?? p.total_lines ?? 0)
+        return total > 0 ? Number(p.translated ?? p.translated_lines ?? 0) / total : -1
+      }
+      return coverage(b) - coverage(a)
+    }
+    if (sortOrder.value === 'created') return stamp(b, 'created_at') - stamp(a, 'created_at')
+    return Math.max(stamp(b, 'last_launched_at'), stamp(b, 'updated_at'), stamp(b, 'created_at')) -
+      Math.max(stamp(a, 'last_launched_at'), stamp(a, 'updated_at'), stamp(a, 'created_at'))
   })
 })
 
@@ -272,6 +287,7 @@ onMounted(() => {
         :adding-game="addingGame"
         :translating-zh="translatingZh"
         :visible-count="filteredProjects.length"
+        v-model:sort-order="sortOrder"
         @toggle-batch="batchMode = !batchMode; if (!batchMode) selectedBatchIds = []"
         @reset-filters="resetAllFilters"
         @reload-collections="loadCollections"

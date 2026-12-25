@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { CheckCircle2, Loader2, RefreshCw } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { ENGINE_OPTIONS, getMountUnsupportedReason, isEngineMountSupported } from '@/api/projects'
+import { ENGINE_OPTIONS, getEngineCapabilities, getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
 
 const props = defineProps<{
   project: ProjectSummary
@@ -11,10 +11,30 @@ const props = defineProps<{
   progressPct: number
   busyStep: string | null
   running: boolean
+  extractionTask?: TaskItem | null
 }>()
 
-const canMount = computed(() => isEngineMountSupported(props.project.engine))
-const mountUnsupportedTip = computed(() => getMountUnsupportedReason(props.project.engine))
+const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
+const canExtract = computed(() => engineCaps.value.canStaticExtract)
+const canMount = computed(() => engineCaps.value.canMount)
+const canTranslate = computed(() => canExtract.value && props.totalLines > 0)
+const mountUnsupportedTip = computed(() => engineCaps.value.drawerNotice)
+
+const extractStatusText = computed(() => {
+  if (props.extractionTask?.status === 'running') {
+    return getTaskProgressDetail(props.extractionTask) || '正在启动提取'
+  }
+  if (!canExtract.value) return '当前引擎暂不支持静态提取（建议使用局内 OCR）'
+  if (props.totalLines > 0) return `已提取 ${props.totalLines.toLocaleString()} 句`
+  if (Number(props.project.last_extract_at || 0) > 0) return '已尝试提取（0 句可读文本）'
+  return '尚未提取文本'
+})
+
+const translateStatusText = computed(() => {
+  if (!canExtract.value) return '暂不支持离线翻译（建议使用局内 OCR）'
+  if (props.totalLines === 0) return '请先完成步骤 2 提取文本（0 句）'
+  return `进度 ${props.progressPct}% (${props.translatedLines}/${props.totalLines})`
+})
 
 const emit = defineEmits<{
   (e: 'change-engine', engine: string): void
@@ -68,18 +88,26 @@ const emit = defineEmits<{
           <CheckCircle2 v-if="totalLines > 0" class="h-4 w-4 text-[var(--emerald)]" />
         </div>
         <h3 class="mt-1.5 text-sm font-semibold">提取文本</h3>
-        <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums">
-          {{ totalLines > 0 ? `已提取 ${totalLines.toLocaleString()} 句` : '尚未提取文本' }}
+        <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums" :title="String(project.last_extract_reason || '')">
+          {{ extractStatusText }}
         </p>
+        <progress
+          v-if="extractionTask?.status === 'running'"
+          class="mt-1 h-1.5 w-full accent-[var(--accent)]"
+          :value="getTaskPercent(extractionTask) || undefined"
+          max="100"
+          aria-label="文本提取进度"
+        />
       </div>
       <button
         type="button"
-        :disabled="busyStep !== null"
-        class="kt-border mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+        :disabled="busyStep !== null || running || !canExtract"
+        :title="canExtract ? '' : mountUnsupportedTip"
+        class="kt-border mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
         @click="emit('extract')"
       >
         <Loader2 v-if="busyStep === 'extract'" class="h-3.5 w-3.5 animate-spin" />
-        <span>{{ totalLines > 0 ? '重新提取' : '提取文本' }}</span>
+        <span>{{ !canExtract ? '暂不支持静态提取' : totalLines > 0 ? '重新提取' : '提取文本' }}</span>
       </button>
     </div>
 
@@ -92,17 +120,18 @@ const emit = defineEmits<{
         </div>
         <h3 class="mt-1.5 text-sm font-semibold">智能翻译</h3>
         <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums">
-          进度 {{ progressPct }}% ({{ translatedLines }}/{{ totalLines }})
+          {{ translateStatusText }}
         </p>
       </div>
       <button
         type="button"
-        :disabled="busyStep !== null || running"
-        class="kt-accent-btn mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
+        :disabled="busyStep !== null || running || !canTranslate"
+        :title="canTranslate ? '' : translateStatusText"
+        class="kt-accent-btn mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
         @click="emit('translate')"
       >
         <Loader2 v-if="busyStep === 'translate'" class="h-3.5 w-3.5 animate-spin" />
-        <span>开始翻译</span>
+        <span>{{ !canExtract ? '暂不支持离线翻译' : totalLines === 0 ? '需先提取文本' : '开始翻译' }}</span>
       </button>
     </div>
 
@@ -118,7 +147,7 @@ const emit = defineEmits<{
           class="mt-1 text-xs"
           :class="project.hook_installed ? 'text-[var(--emerald)]' : 'kt-text-sec'"
         >
-          {{ !canMount ? '暂不支持运行期挂载（可离线提取/OCR）' : project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
+          {{ !canMount ? engineCaps.pipelineStep4Text : project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
         </p>
       </div>
       <button

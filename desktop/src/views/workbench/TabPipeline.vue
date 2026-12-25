@@ -20,7 +20,7 @@ import {
   updateProjectMeta,
 } from '@/api/projects'
 import {
-  extractProject,
+  startProjectExtraction,
   startAutoPipeline,
   startRetranslate,
   startTranslate,
@@ -98,27 +98,18 @@ async function handleRedetectEngine() {
 async function handleExtract() {
   busyStep.value = 'extract'
   try {
-    const res = await extractProject(props.project.id)
-    if (res.project) app.upsertProject(res.project)
-    syncUnityEnv(res.result as Record<string, unknown> | undefined)
-    if (res.result?.skipped) {
-      appendLog(String(res.result.reason || '当前游戏模式无需提取文本'))
-      toast.info(String(res.result.reason || '当前游戏模式无需提取文本'))
-    } else {
-      const count = getProjectTotalLines(res.project)
-      if (count === 0) {
-        const why = String(
-          res.result?.reason || '未找到可提取的明文文本资源（可能为加密封包、缺少翻译插件或暂不支持的资源格式）'
-        )
-        appendLog(`提取到 0 句：${why}`)
-        toast.info(`提取到 0 句：${why}`)
-      } else {
-        appendLog(
-          `文本提取完成，共 ${count} 句（已保存至项目数据目录 dialogue_contexts.json / ui_texts.json；如需单文件词典可在「导出与存档」导出 MTool JSON）`
-        )
-        toast.success(`静态文本提取完成（共 ${count} 句）`)
-      }
-    }
+    const res = await startProjectExtraction(props.project.id)
+    watchTask(res.task_id, '提取文本', (task) => {
+      const extraction = task.result?.result as Record<string, unknown> | undefined
+      const project = task.result?.project as ProjectSummary | undefined
+      syncUnityEnv(extraction)
+      const count = getProjectTotalLines(project)
+      const reason = String(extraction?.reason || '未找到可提取的文本资源')
+      const message = extraction?.skipped ? reason : count ? `静态文本提取完成（共 ${count} 句）` : `提取到 0 句：${reason}`
+      appendLog(message)
+      if (count && !extraction?.skipped) toast.success(message)
+      else toast.info(message)
+    })
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '提取失败')
   } finally {
@@ -276,6 +267,7 @@ async function handleCancelActive() {
         :progress-pct="progressPct"
         :busy-step="busyStep"
         :running="activeTask?.status === 'running'"
+        :extraction-task="activeTask?.type === 'extract' ? activeTask : null"
         @change-engine="handleChangeEngine"
         @redetect-engine="handleRedetectEngine"
         @extract="handleExtract"
@@ -305,6 +297,9 @@ async function handleCancelActive() {
 
       <PipelineAutoCard
         v-model:mount-on-partial-failure="mountOnPartialFailure"
+        :engine="project.engine"
+        :total-lines="totalLines"
+        :last-extract-at="project.last_extract_at"
         :busy-step="busyStep"
         :active-task="activeTask"
         :active-report="activeReport"

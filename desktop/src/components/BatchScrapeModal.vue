@@ -257,11 +257,20 @@ async function handleCancel() {
   }
 }
 
+function onEscKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    emit('close')
+  }
+}
+
 onMounted(() => {
+  window.addEventListener('keydown', onEscKey)
   void refreshHistory()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onEscKey)
   unsub?.()
 })
 </script>

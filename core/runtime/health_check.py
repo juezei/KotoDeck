@@ -16,9 +16,22 @@ from core.runtime.health_env_checks import (
     check_mount_deps as _check_mount_deps,
     check_residue as _check_residue,
 )
-from core.runtime.health_repair import export_project_diagnostic_report, repair_project_health
 
 _SKIP_EXE_TOKENS = ("unins", "crash", "python", "unitycrash", "dxsetup", "vcredist", "nwjc")
+
+
+def repair_project_health(*args, **kwargs):
+    """Keep the historical import path while avoiding a module cycle."""
+    from core.runtime.health_repair import repair_project_health as repair
+
+    return repair(*args, **kwargs)
+
+
+def export_project_diagnostic_report(*args, **kwargs):
+    """Keep the historical import path while avoiding a module cycle."""
+    from core.runtime.health_repair import export_project_diagnostic_report as export_report
+
+    return export_report(*args, **kwargs)
 
 
 def _find_exe_in_dir(game_dir: str) -> str:
@@ -218,9 +231,8 @@ def _check_backup(proj, vault_dir: str = "") -> dict[str, Any]:
         "repair_label": "",
     }
 
-
 def run_project_health_check(proj, *, settings: dict | None = None, vault_dir: str = "") -> dict[str, Any]:
-    """只读执行 6 项游戏健康检查并返回总体状态与修复入口。"""
+    """只读执行 6 项游戏健康检查并返回总体状态与修复入口（不适用项标记 na，不扣分也不伪装正常）。"""
     st = settings or {}
     vdir = vault_dir or str(st.get("save_backup_dir") or "")
     checks = [
@@ -228,10 +240,10 @@ def run_project_health_check(proj, *, settings: dict | None = None, vault_dir: s
         _check_versions(proj),
         _check_mount_deps(proj),
         _check_residue(proj),
-        _check_font(proj, settings=st),
+        _check_font(proj, settings=st, font_candidates=_FONT_CANDIDATES),
         _check_backup(proj, vault_dir=vdir),
     ]
-    counts = {"ok": 0, "warn": 0, "error": 0}
+    counts = {"ok": 0, "warn": 0, "error": 0, "na": 0}
     for c in checks:
         counts[c["status"]] = counts.get(c["status"], 0) + 1
     overall = "error" if counts["error"] > 0 else ("warn" if counts["warn"] > 0 else "ok")
@@ -246,10 +258,3 @@ def run_project_health_check(proj, *, settings: dict | None = None, vault_dir: s
         "counts": counts,
         "checks": checks,
     }
-
-
-__all__ = [
-    "run_project_health_check",
-    "repair_project_health",
-    "export_project_diagnostic_report",
-]

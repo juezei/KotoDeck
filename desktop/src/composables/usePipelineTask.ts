@@ -76,7 +76,7 @@ export function usePipelineTask(
     if (logs.value.length > 200) logs.value.shift()
   }
 
-  function watchTask(taskId: string, label: string) {
+  function watchTask(taskId: string, label: string, onSuccess?: (task: TaskItem) => void) {
     unsub?.()
     taskBaseTranslated.value = getProjectTranslatedLines(getProject())
     appendLog(`启动任务：${label} (${taskId.slice(0, 8)})`)
@@ -96,10 +96,10 @@ export function usePipelineTask(
       },
       async (finalTask) => {
         activeTask.value = finalTask
-        await app.refreshProjects()
-        await app.refreshStatus()
         if (finalTask.status === 'done') {
-          if (isTaskPartialFailure(finalTask)) {
+          if (onSuccess) {
+            onSuccess(finalTask)
+          } else if (isTaskPartialFailure(finalTask)) {
             const detail = getTaskFailureSummary(finalTask) || '存在少量失败句，请查看质检/词典'
             appendLog(`${label} 部分完成（${detail}）`)
             toast.info(`${label} 部分完成（${detail}）`)
@@ -114,6 +114,7 @@ export function usePipelineTask(
           appendLog(`失败：${finalTask.error || '未知错误'}`)
           toast.error(finalTask.error || `${label} 失败`)
         }
+        await Promise.allSettled([app.refreshProjects(), app.refreshStatus()])
       },
     )
   }

@@ -56,6 +56,13 @@ def match_project_rules(stats: dict, rules: dict, *, now_ts: int | None = None) 
         return True
     now = int(now_ts if now_ts is not None else time.time())
 
+    # 手动加入的项目 ID 列表（支持与动态规则二选一或组合）
+    manual_ids = rules.get("project_ids")
+    if isinstance(manual_ids, list) and len(manual_ids) > 0:
+        allowed = {str(x).strip() for x in manual_ids if str(x).strip()}
+        if str(stats.get("id") or "").strip() not in allowed:
+            return False
+
     if rules.get("favorite") is True and not stats.get("favorite"):
         return False
     if rules.get("favorite") is False and stats.get("favorite"):

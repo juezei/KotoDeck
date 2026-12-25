@@ -203,8 +203,20 @@ fn set_minimize_to_tray(app: AppHandle, enabled: bool) {
 }
 
 #[tauri::command]
-fn window_close(window: WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle();
+fn quit_app(app: AppHandle) {
+    for win in app.webview_windows().values() {
+        let _ = win.hide();
+    }
+    app.exit(0);
+}
+
+#[tauri::command]
+fn set_overlay_active_project(app: AppHandle, project_id: String) {
+    let _ = app.emit("kotodeck://active-project-changed", project_id);
+}
+
+#[tauri::command]
+fn window_close(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     if window.label() == "main" && !app.state::<WindowPrefs>().minimize_to_tray.load(Ordering::Relaxed) {
         for win in app.webview_windows().values() {
             let _ = win.hide();
@@ -250,6 +262,8 @@ pub fn run() {
             notify_overlay_ready,
             get_native_bridge_info,
             set_minimize_to_tray,
+            quit_app,
+            set_overlay_active_project,
             window_minimize,
             window_toggle_maximize,
             window_close,

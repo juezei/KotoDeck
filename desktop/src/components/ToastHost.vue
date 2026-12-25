@@ -1,8 +1,20 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue'
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-vue-next'
 import { useToastStore } from '@/stores/toast'
 
 const toast = useToastStore()
+
+function onKeydown(ev: KeyboardEvent) {
+  if (ev.key === 'Escape' && toast.confirmState) {
+    ev.preventDefault()
+    ev.stopPropagation()
+    toast.resolveConfirm(false)
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>

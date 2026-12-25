@@ -14,9 +14,10 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
     """处理单项目的元数据查询/应用、资料修改、引擎重识与封面上传/提取动作。"""
     if action == "metadata-search":
         from core.library.batch_scrape import rank_metadata_results_for_project
+        from core.library.batch_scrape_helpers import strip_engine_query_prefix
         m = proj.meta
         raw_q = str(body.get("query") or "").strip()
-        default_q = (m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip()
+        default_q = strip_engine_query_prefix((m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip())
         q = raw_q or default_q
         rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()
         sources = body.get("sources") if isinstance(body.get("sources"), list) else None

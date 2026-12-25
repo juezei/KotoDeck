@@ -62,6 +62,9 @@ export interface ProjectSummary {
   launch_args?: string
   backup_on_exit?: boolean | null
   cache_size?: number
+  locked_count?: number
+  last_extract_at?: number
+  last_extract_reason?: string
   total_unique?: number
   translated?: number
   note?: string

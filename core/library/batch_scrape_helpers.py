@@ -10,6 +10,23 @@ _SCRAPE_BRACKET_NOISE_RE = re.compile(
 )
 
 
+_ENGINE_PREFIX_RE = re.compile(
+    r"^(?:renpy\d*|rpgm(?:v|z|vx|xp)?|rpgmv|rpgmz|rpgvx|rpgxp|rgss\d*|tyrano|"
+    r"unity(?:[-_\s]+(?:mono|il2cpp))?|godot\d*|wolf|kirikiri|krkr|nscripter|onscripter)"
+    r"(?:[-_\s]+)",
+    re.I,
+)
+
+
+def strip_engine_query_prefix(text: str) -> str:
+    """剥离测试/归档目录常见的引擎前缀（如 kirikiri-true-remembrance → true remembrance）。"""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    cleaned = _ENGINE_PREFIX_RE.sub("", s, count=1).strip(" -_")
+    return cleaned or s
+
+
 def _clean_scrape_query(meta: dict) -> tuple[str, str]:
     gdir = str(meta.get("game_dir") or "").strip()
     raw_q = ""
@@ -22,7 +39,7 @@ def _clean_scrape_query(meta: dict) -> tuple[str, str]:
     parsed = parse_release_name(raw_q) if raw_q else {}
     if not rj and parsed.get("rj_code"):
         rj = str(parsed["rj_code"]).upper()
-    clean_q = (parsed.get("canonical_name") or raw_q).strip()
+    clean_q = strip_engine_query_prefix((parsed.get("canonical_name") or raw_q).strip())
     stripped = re.sub(r"\s+", " ", _SCRAPE_BRACKET_NOISE_RE.sub(" ", clean_q)).strip()
     return (stripped or clean_q or raw_q), rj
 

@@ -15,6 +15,7 @@ from core.library.dict_preview import (
     preview_dict_import,
 )
 from core.library.packaging import export_ntpack, import_ntpack
+from core.library.project_cache import get_cache_lock
 from core.library.recovery import importing
 from core.library.storage_migration import CrossMediaJournal
 
@@ -230,33 +231,91 @@ def list_dict_snapshots(proj) -> list[dict]:
     return out
 
 
-def rollback_dict_import(proj, *, snapshot_id: str = "", snapshot_path: str = "") -> dict:
-    """将项目词库、来源、锁定状态、上下文覆盖、人设与术语原子回滚到指定导入前快照。"""
-    proj_root = os.path.realpath(proj.dir)
-    target = ""
-    if snapshot_path:
-        cand = os.path.realpath(snapshot_path)
-        if os.path.commonpath([proj_root, cand]) != proj_root or not os.path.isfile(cand):
-            raise ValueError("无效的快照路径（必须位于当前项目目录内）")
-        target = cand
-    elif snapshot_id:
-        for item in list_dict_snapshots(proj):
-            if item["snapshot_id"] == snapshot_id:
-                target = item["path"]
-                break
-        if not target:
-            raise ValueError(f"未找到指定快照：{snapshot_id}")
-    else:
-        snaps = list_dict_snapshots(proj)
-        if not snaps:
-            raise ValueError("当前项目没有可回滚的词典导入快照")
-        target = snaps[0]["path"]
-        snapshot_id = snaps[0]["snapshot_id"]
+def rollback_dict_import(
+    proj,
+    *,
+    snapshot_id: str = "",
+    snapshot_path: str = "",
+    settings: dict | None = None,
+    preserve_current_locks: bool = True,
+    consume_snapshot: bool = True,
+) -> dict:
+    """将项目词库回滚到指定导入前快照；默认保留当前人工校对/锁定项、同步挂载状态并消耗该快照防止重复撤销。"""
+    from core.runtime.mount_sync import sync_mounted_hook
 
-    res = import_ntpack(proj, target, mode="restore", confirm_restore=True)
+    snap_root = os.path.realpath(os.path.join(proj.dir, DICT_SNAPSHOT_DIR))
+    with get_cache_lock(proj.id):
+        snapshots = list_dict_snapshots(proj)
+        if snapshot_path:
+            requested = os.path.normcase(os.path.realpath(snapshot_path))
+            snapshots = [item for item in snapshots if os.path.normcase(os.path.realpath(item["path"])) == requested]
+        if snapshot_id:
+            snapshots = [item for item in snapshots if item["snapshot_id"] == snapshot_id]
+        if not snapshots:
+            raise ValueError("未找到可回滚的词典导入快照（可能已撤销或不存在）")
+        snapshot = snapshots[0]
+        target = os.path.realpath(snapshot["path"])
+        if os.path.dirname(target) != snap_root:
+            raise ValueError("无效的词典导入快照路径")
+        result = _restore_dict_snapshot(proj, target, preserve_current_locks, consume_snapshot)
+        return {
+            "ok": True,
+            "snapshot_id": snapshot["snapshot_id"],
+            "snapshot_path": target,
+            "mount_sync": sync_mounted_hook(proj, settings=settings, uninstall_if_empty=True),
+            "snapshot_consumed": consume_snapshot,
+            "remaining_snapshots": len(list_dict_snapshots(proj)),
+            **result,
+        }
+
+
+def _restore_dict_snapshot(proj, target, preserve_current_locks, consume_snapshot):
+    locked_global: dict[str, str] = {}
+    locked_ctx: list[dict] = []
+    if preserve_current_locks:
+        cur_cache = proj.load_cache()
+        cur_meta = proj.get_cache_meta()
+        for src, meta in cur_meta.items():
+            if src in cur_cache and (meta.get("status") == "locked" or meta.get("source") == "manual"):
+                locked_global[src] = cur_cache[src]
+        for row in proj.list_context_entries(limit=-1):
+            if isinstance(row, dict) and (row.get("status") == "locked" or row.get("source") == "manual"):
+                locked_ctx.append(row)
+
+    def restore_locks(step):
+        if step != "ntpack:cache_written":
+            return
+        if locked_global:
+            proj.update_cache(
+                locked_global,
+                source="manual",
+                status="locked",
+                respect_locked=False,
+                return_dict=False,
+            )
+        if locked_ctx:
+            proj.update_context_cache(
+                locked_ctx,
+                source="manual",
+                status="locked",
+                respect_locked=False,
+            )
+
+    archive = f"{target}.rolled_back" if consume_snapshot else target
+    if consume_snapshot:
+        try:
+            os.rename(target, archive)
+        except OSError as exc:
+            raise ValueError("无法归档导入快照，撤销未执行，请检查项目目录权限") from exc
+    try:
+        result = import_ntpack(proj, archive, mode="restore", confirm_restore=True, step_hook=restore_locks)
+    except Exception:
+        if consume_snapshot:
+            os.rename(archive, target)
+        raise
+
     return {
-        "ok": True,
-        "snapshot_id": snapshot_id or os.path.basename(target)[:-7],
-        "snapshot_path": target,
-        **res,
+        "preserved_locks": len(locked_global),
+        "preserved_context_locks": len(locked_ctx),
+        **result,
     }

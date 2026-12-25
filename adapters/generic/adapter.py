@@ -90,5 +90,6 @@ class GenericAdapter(EngineAdapter):
             else:
                 mtool[src] = dst
                 translated += 1
-        save_json(out_path, mtool, indent=4)
+        if mtool:
+            save_json(out_path, mtool, indent=4)
         return {"out": out_path, "total": len(mtool), "translated": translated, "missing": missing}

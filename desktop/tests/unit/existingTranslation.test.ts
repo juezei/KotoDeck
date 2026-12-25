@@ -190,6 +190,7 @@ test('工作台并列展示使用已有翻译与自主翻译，无模型新项�
 
 test('零匹配错包不提示挂载成功，挂载失败提供重试与回滚快照，Generic/Unity 展示引擎提示', async () => {
   const toast = useToastStore()
+  vi.spyOn(toast, 'confirm').mockResolvedValue(true)
   const baseProj: ProjectSummary = {
     id: 'p_old',
     name: 'UnityGame',
@@ -256,7 +257,10 @@ test('零匹配错包不提示挂载成功，挂载失败提供重试与回滚�
   expect(mocks.mountProject).toHaveBeenCalledTimes(2)
   await w2.findAll('button').find((b) => b.text().includes('撤销上次导入'))!.trigger('click')
   await flushPromises()
-  expect(mocks.rollbackDictImport).toHaveBeenCalledWith('p_old', { snapshot_id: 'snap_old' })
+  expect(mocks.rollbackDictImport).toHaveBeenCalledWith('p_old', {
+    snapshot_id: 'snap_old',
+    preserve_current_locks: true,
+  })
   w2.unmount()
 
   // 3) Generic 引擎提示

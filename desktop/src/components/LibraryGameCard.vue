@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Check, Gamepad2, Play, Star } from 'lucide-vue-next'
 import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
-import { getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
+import { getEngineCapabilities, getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
 
@@ -23,6 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const versionCount = computed(() => props.project.installations?.length || props.project.version_count || 0)
+const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
 
 const statusBadge = computed(() => {
   const p = props.project
@@ -56,6 +57,12 @@ const statusBadge = computed(() => {
   }
   if (p.has_external_translation) {
     return { label: '含汉化包', textClass: 'text-violet-400', dotClass: 'bg-violet-400', title: p.external_translation_hint || undefined }
+  }
+  if (engineCaps.value.tier === 'ocr_only') {
+    return { label: '仅 OCR', textClass: 'text-zinc-400', dotClass: 'bg-zinc-400', title: engineCaps.value.tierTitle }
+  }
+  if (engineCaps.value.tier === 'extract_only') {
+    return { label: '离线提取', textClass: 'text-sky-400/90', dotClass: 'bg-sky-400/80', title: engineCaps.value.tierTitle }
   }
   return { label: '未翻译', textClass: 'kt-text-muted', dotClass: 'bg-[var(--text-muted)]/50', title: undefined }
 })

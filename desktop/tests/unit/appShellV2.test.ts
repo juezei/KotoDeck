@@ -16,7 +16,9 @@ import * as workbenchApi from '@/api/workbench'
 import * as projectsApi from '@/api/projects'
 
 vi.mock('@/api/overlay', () => ({
+  isTauriRuntime: vi.fn(() => false),
   toggleOverlayWindow: vi.fn(),
+  broadcastActiveProject: vi.fn().mockResolvedValue(undefined),
   registerGlobalOcrHotkey: vi.fn().mockResolvedValue(undefined),
   syncMinimizeToTray: vi.fn().mockResolvedValue(undefined),
   syncNativeBridgeToBackend: vi.fn().mockResolvedValue(false),
@@ -199,6 +201,9 @@ test('SettingsView 默认直接显示安装目录下的存档备份路径（支�
 })
 
 test('TabPipeline / WorkbenchView / LibraryQuickDrawer 兼容 total_unique 与 translated 字段并准确记录提取句数', async () => {
+  const app = useAppStore()
+  vi.spyOn(app, 'refreshProjects').mockResolvedValue()
+  vi.spyOn(app, 'refreshStatus').mockResolvedValue()
   const proj = {
     id: 'rp1',
     name: 'Scarlet Law',
@@ -208,9 +213,17 @@ test('TabPipeline / WorkbenchView / LibraryQuickDrawer 兼容 total_unique 与 t
     translated: 11098,
   }
 
-  vi.spyOn(workbenchApi, 'extractProject').mockResolvedValue({
-    result: { characters: 10, scenes: 5 },
-    project: proj,
+  vi.spyOn(workbenchApi, 'startProjectExtraction').mockResolvedValue({ task_id: 'extract-1' })
+  let finishExtraction = () => {}
+  vi.spyOn(workbenchApi, 'subscribeTaskStream').mockImplementation((id, onUpdate, onDone) => {
+    const task = { id, type: 'extract', status: 'running', progress: { message: '正在提取地图 3/9', percent: 25 } }
+    onUpdate(task)
+    finishExtraction = () => {
+      const finished = { ...task, status: 'done', result: { result: { scenes: 5 }, project: proj } }
+      onUpdate(finished)
+      onDone?.(finished)
+    }
+    return () => {}
   })
 
   const wPipe = mount(TabPipeline, {
@@ -234,8 +247,11 @@ test('TabPipeline / WorkbenchView / LibraryQuickDrawer 兼容 total_unique 与 t
   expect(extractBtn).toBeTruthy()
   await extractBtn!.trigger('click')
   await flushPromises()
-  expect(wPipe.text()).toContain('文本提取完成，共 22196 句')
-  expect(wPipe.text()).toContain('MTool JSON')
+  expect(wPipe.text()).toContain('正在提取地图 3/9')
+  expect(wPipe.get('progress').attributes('value')).toBe('25')
+  finishExtraction()
+  await flushPromises()
+  expect(wPipe.text()).toContain('静态文本提取完成（共 22196 句）')
   wPipe.unmount()
 
   const wDrawer = mount(LibraryQuickDrawer, {

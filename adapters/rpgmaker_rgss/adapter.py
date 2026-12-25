@@ -119,6 +119,10 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         return bool(find_rgss_archive(p))
 
     def extract(self, proj, game_dir: str) -> dict:
+        return self.extract_with_progress(proj, game_dir, lambda _progress: None, None)
+
+    def extract_with_progress(self, proj, game_dir: str, progress_cb, stop_event) -> dict:
+        progress_cb({"message": "正在定位 RGSS 游戏数据"})
         root = os.path.abspath(game_dir)
         data_dir = os.path.join(root, "Data")
         ext = _detect_rgss_ext(root)
@@ -141,6 +145,8 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                 if not ext and not failed:
                     failed.append({"file": archive_name, "reason": "encrypted_rgss_archive: no_data_entries"})
 
+        if stop_event and stop_event.is_set():
+            return {}
         if not ext:
             has_arch = bool(archive_name)
             save_json(proj.glossary_path, load_json(proj.glossary_path, []))
@@ -182,9 +188,12 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
 
         # 1. 地图事件
-        for fn in _list_data_files():
-            if not re.fullmatch(rf"Map\d+{re.escape(ext)}", fn, re.I):
-                continue
+        maps = [fn for fn in _list_data_files() if re.fullmatch(rf"Map\d+{re.escape(ext)}", fn, re.I)]
+        total = len(maps) + 4
+        for idx, fn in enumerate(maps):
+            if stop_event and stop_event.is_set():
+                return {}
+            progress_cb({"message": f"正在提取地图 {idx + 1}/{len(maps)}", "done": idx, "total": total})
             try:
                 mp = _load_data(fn)
             except Exception as exc:
@@ -211,6 +220,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                             scenes.append({"scene_id": sid, "file": fn, "label": f"ev{ev_id}_p{pi}", "count": len(ents), "entries": ents})
 
         # 2. 公共事件与战斗事件
+        progress_cb({"message": "正在提取公共事件与战斗事件", "done": len(maps), "total": total})
         for fn, prefix in ((f"CommonEvents{ext}", "ce"), (f"Troops{ext}", "tr")):
             if not _has_file(fn):
                 continue
@@ -240,6 +250,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                             scenes.append({"scene_id": sid, "file": fn, "label": to_text(it.get("@name")) or sid, "count": len(ents), "entries": ents})
 
         # 3. 数据库
+        progress_cb({"message": "正在提取角色、物品与技能", "done": len(maps) + 1, "total": total})
         db_names = ("Actors", "Classes", "Skills", "Items", "Weapons", "Armors", "Enemies", "States")
         db_fields = ("@name", "@nickname", "@profile", "@description", "@message1", "@message2", "@message3", "@message4")
         for base in db_names:
@@ -275,6 +286,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                         ui_items.append({"id": f"{fn}:{iid}:{fld[1:]}", "file": fn, "type": f"db_{fld[1:]}", "text": val, "dst": ""})
 
         # 4. System 词条
+        progress_cb({"message": "正在提取系统词条", "done": len(maps) + 2, "total": total})
         sys_fn = f"System{ext}"
         if _has_file(sys_fn):
             try:
@@ -303,6 +315,9 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             except Exception as exc:
                 failed.append({"file": sys_fn, "reason": str(exc)[:160]})
 
+        if stop_event and stop_event.is_set():
+            return {}
+        progress_cb({"message": "正在保存提取结果", "done": len(maps) + 3, "total": total})
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {
             "engine": "RPG Maker RGSS",

@@ -7,14 +7,14 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.11`（在 `v0.20.10` 原生 Rust OCR/截屏与 NSIS 覆装升级闭环基础上，收口全面测试报告 5 项真机问题、完成 6 个高水位核心模块预防性拆分，并刷新 D1 兼容性矩阵与文档基线）
+- **当前基线版本**：`v0.20.12`（续修两份测试报告，覆盖词典导入撤销、OCR 错误反馈、空导出和流水线入口、伴随窗项目绑定、提取进度与 WebDAV 提示）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
   - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
-- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，最新实测通过：**313 项 Python 单测、62 项 Vitest 组件单测、2 项 Playwright 浏览器 E2E、278 文件体积检查（0 超 480 行）、176 文件架构边界检查、Ruff `E9,F63,F7,F82,F401,F841,B023`、Vue 构建与 `cargo check --locked` 全绿**）。
+- **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，覆盖 Python、Vitest、Playwright、Ruff、文件体积与架构边界、Vue 构建和 `cargo check --locked`）。本轮实测结果见下方迭代日志。
 - **当前已知约束 / 注意事项**：
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -42,7 +42,13 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-24；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-25；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-25 · `v0.20.12` 两份测试报告续修（#99 / #52 / #65 / #70 / #85 / #88 / #90 / #91 / #72 / #76 / #77 / #101）
+- 词典撤销在归档失败时保留现有词库与快照，成功恢复时在同一事务内保留导入后人工锁定，并同步当前挂载。HTTP 导出入口拒绝空词库，已尝试提取 0 句时禁止全自动流水线。
+- 伴随窗跟随主窗口项目并丢弃切换项目时返回的旧 OCR 结果；首次 Alt+Q 唤起遇到后端未连接时重试并在失败时展示日志入口。工作台提取接入后台进度，RGSS 显示地图和数据库阶段，项目 WebDAV 按本地备份快照启用并持久显示错误。
+- 完整门禁通过。Python 316 项、Vitest 64 项、Playwright 2 项、Vue 类型检查与构建、Rust `cargo check --locked` 均通过。
+- Windows 真机待验收包括 Alt+Q 与原生框选、伴随窗切换项目、实际游戏挂载恢复、Monmusu 大库提取和真实 WebDAV。详细状态见 [v0.20.11 修复优先级](测试/kotodeck-v0.20.11-fix-priority-2026-12-24.md)。
 
 ### 2026-12-24 · 多引擎切包/停用自动同步挂载与启动前词库指纹静默刷新
 - **核心机制（四大挂载引擎通用）**：新增 `core/runtime/mount_sync.py` 与 `CacheStore.content_digest()`，基于 SQLite 流式摘要与人名/术语表状态计算 `mounted_cache_digest`；切包/停用/删除已启用译文包时（`translation_packs.py` / `routes_packs.py`），对已挂载游戏自动重刷目录词典（Ren'Py / RPG Maker MV·MZ / TyranoScript / Unity）或在剩余非 OCR 词库为空时自动卸载零残留还原，不支持挂载的引擎安静跳过。
@@ -369,3 +375,9 @@
 - `server/app.py` 与 `server/routes_system.py` 在拆分路径段后对 URL 百分号编码的 `project_id`/动作段执行 `urllib.parse.unquote`，修复含中文/日文 `project_id` 报 `非法的 project_id` 并保持 `validate_project_id` 目录穿越拦截。
 - `core/library/identity.py` `scan_games_root` 补齐 `matched` 布尔字段，`desktop/src/components/ScanModal.vue` 移除硬编码 `force_new: true`，默认跳过已入库项并支持自动归并同作品不同版本（可切换关闭）。
 - 新增 `tests/test_routes_projects.py` 与 `desktop/tests/unit/scanModal.test.ts`，`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 185、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
+### 2026-12-25 · v0.20.11 修复优先级续接（代码与自动化验收完成，未发布）
+- 修复健康检查与翻译路由的工作区结构损坏；新增 15 个仓库外真实样本只读引擎识别回归，并补接库排序、引擎分级徽章、热键与设置反馈等界面。
+- 补齐 P0/P1/P2/P3 自动化回归：词典撤销保留锁定项并需要确认、单次截屏 OCR 请求与持久错误提示、按引擎能力收口导入/流水线/导出入口、体检不适用状态、统计与状态刷新、集合/热键/WebDAV/退出与伴随窗接线。
+- 验证：`GIT_CONFIG_NOSYSTEM=1` 隔离环境下 `scripts/check.ps1 -Full -SkipNpmCi` 全绿，Python 314 项、Vitest、Playwright、Vue 构建与 `cargo check --locked` 均通过。
+- 备注：仅完成自动化验收，单次截屏 OCR、撤销锁定保留和不支持引擎按钮仍需按测试报告进行 P0 真机操作验收；版本未升级，未提交或推送。

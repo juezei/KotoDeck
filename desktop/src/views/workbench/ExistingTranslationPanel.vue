@@ -270,14 +270,54 @@ async function handleRollback(snapshotId?: string) {
     toast.info('当前没有可回滚的导入前快照')
     return
   }
+  const snap = snapshots.value.find((s) => s.snapshot_id === sid) || snapshots.value[0]
+  const snapLabel = snap?.label || sid
+  const snapEntries = Number(snap?.entries_count ?? 0)
+  const mountImpact = isMounted.value
+    ? '• 当前处于已挂载状态：若回滚后词库为空将自动卸载补丁切回原版，否则自动刷新游戏目录挂载词典'
+    : '• 当前未挂载：仅回滚本地项目词库，不改动游戏目录'
+  const confirmed = await toast.confirm({
+    title: '确认撤销词典导入',
+    message:
+      `目标快照：${snapLabel}（快照词条 ${snapEntries.toLocaleString()} 条）\n` +
+      '• 本次导入产生的未锁定译文将被撤销并恢复至导入前快照状态\n' +
+      '• 当前人工校对与锁定项（含上下文锁定）将予以保留\n' +
+      `${mountImpact}\n` +
+      '• 撤销完成后该快照将立即消耗，不可重复撤销',
+    confirmText: '确认撤销导入',
+    cancelText: '取消',
+    danger: true,
+  })
+  if (!confirmed) return
+
   busyAction.value = 'rollback'
   try {
-    const res = await rollbackDictImport(props.project.id, { snapshot_id: sid })
+    const res = await rollbackDictImport(props.project.id, {
+      snapshot_id: sid,
+      preserve_current_locks: true,
+    })
     if (res.project) app.upsertProject(res.project)
+    lastSnapshotId.value = ''
+    lastImportedCount.value = null
     mountError.value = ''
     await refreshSnapshots()
     if (filePath.value) await runPreview('')
-    toast.success('已回滚至导入前快照，人工校对与锁定项完好保留')
+
+    const r = res.result || {}
+    const restoredCount = Number(r.imported_entries ?? 0)
+    const preservedLocks = Number(r.preserved_locks ?? 0)
+    const mountAction = String(r.mount_sync?.action || '')
+    const parts = [`已回滚至导入前快照（恢复 ${restoredCount.toLocaleString()} 条）`]
+    if (preservedLocks > 0) parts.push(`已保留 ${preservedLocks} 条人工锁定项`)
+    if (mountAction === 'unmounted') parts.push('词库为空已自动卸载补丁切回原版')
+    else if (mountAction === 'remounted') parts.push('已同步刷新游戏挂载词典')
+    else if (mountAction === 'failed') {
+      const mErr = String(r.mount_sync?.error || '同步挂载失败')
+      mountError.value = mErr
+      toast.error(`词库已回滚，但同步挂载目录失败：${mErr}`)
+      return
+    }
+    toast.success(parts.join('，'))
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '回滚失败')
   } finally {

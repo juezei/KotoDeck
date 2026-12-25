@@ -60,6 +60,13 @@ export function startTranslate(projectId: string, body: Record<string, unknown> 
   )
 }
 
+export function startProjectExtraction(projectId: string) {
+  return apiRequest<{ task_id: string }>(
+    `/api/projects/${encodeURIComponent(projectId)}/extract`,
+    { method: 'POST', body: JSON.stringify({ background: true }) }
+  )
+}
+
 export function startRetranslate(
   projectId: string,
   source: 'failed' | 'qa' | 'google' = 'failed',
@@ -231,14 +238,40 @@ export function fetchEntries(
 }
 
 export function saveOverrideEntry(projectId: string, src: string, dst: string) {
-  return apiRequest<{ ok: boolean; src: string; dst: string; locked: boolean }>(
+  return apiRequest<{ ok: boolean; src: string; dst: string; locked: boolean; project?: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/live-override`,
     { method: 'POST', body: JSON.stringify({ src, dst }) }
   )
 }
 
+export interface BatchReplaceResult {
+  ok: boolean
+  dry_run: boolean
+  matched: number
+  replaced: number
+  skipped_locked: number
+  skipped_invalid: number
+  samples: Array<{ src: string; before: string; after: string; locked: boolean }>
+}
+
+export function batchReplaceTranslations(
+  projectId: string,
+  payload: {
+    find: string
+    replace: string
+    dry_run?: boolean
+    include_locked?: boolean
+    case_sensitive?: boolean
+  }
+) {
+  return apiRequest<{ result: BatchReplaceResult; project?: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/batch-replace`,
+    { method: 'POST', body: JSON.stringify(payload) }
+  )
+}
+
 export function retranslateSingleLine(projectId: string, src: string, oldDst = '', kind?: 'proofread') {
-  return apiRequest<{ ok: boolean; src: string; dst: string }>(
+  return apiRequest<{ ok: boolean; src: string; dst: string; project?: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/live-retranslate`,
     { method: 'POST', body: JSON.stringify({ src, old_dst: oldDst, prompt_kind: kind }) }
   )
