@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, toRef, watch } from 'vue'
 import {
   Check,
   Crosshair,
@@ -18,13 +18,13 @@ import {
   deleteOcrRegion,
   fetchOcrRegions,
   pickAndSaveOcrRegion,
-  runLiveOcrTick,
-  searchOcrHistory,
   type LiveOcrTickResponse,
   type OcrHistoryItem,
   type OcrRegionItem,
 } from '@/api/liveOcr'
 import { hideOverlayWindow, showOverlayWindow } from '@/api/overlay'
+
+import { useLiveOcrLoop } from '@/composables/useLiveOcrLoop'
 
 const props = defineProps<{ projectId: string }>()
 const emit = defineEmits<{ tip: [msg: string] }>()
@@ -34,67 +34,56 @@ const activeRegionId = ref('')
 const regionNameInput = ref('')
 const picking = ref(false)
 
-const running = ref(false)
-const requireFocus = ref(true)
 const showBilingual = ref(true)
-const stableFrames = ref(2)
-const tickStatus = ref<string>('idle')
-const currentResult = ref<LiveOcrTickResponse | null>(null)
-const tickWarning = ref('')
-const tickError = ref('')
-
-const showHistory = ref(false)
-const historyQuery = ref('')
-const historyItems = ref<OcrHistoryItem[]>([])
-const loadingHistory = ref(false)
+const {
+  running, requireFocus, currentResult, tickWarning, tickError, statusBadge, startLoop, stopLoop,
+  showHistory, historyQuery, historyItems, loadingHistory, loadHistory,
+} = useLiveOcrLoop(toRef(props, 'projectId'), activeRegionId)
 
 const editingSrc = ref<string | null>(null)
 const editingDst = ref('')
 const savingCorrection = ref(false)
 
-let loopTimer: number | null = null
-let inFlight = false
+let projectGeneration = 0
+let regionRequest = 0
+
+function cacheLabel(item: LiveOcrTickResponse | OcrHistoryItem) {
+  const source = item.cache_source || item.source
+  if (source === 'manual') return '人工锁定'
+  if (source === 'ocr') return 'OCR 缓存'
+  if (source === 'project' || (source && source !== 'cache')) return '项目词库'
+  return '来源未知'
+}
 
 const activeRegion = computed(
   () => regions.value.find((r) => r.id === activeRegionId.value) || null
 )
 
 async function loadRegions() {
-  if (!props.projectId) {
-    regions.value = []
-    activeRegionId.value = ''
-    return
-  }
+  if (!props.projectId) return
+  const request = ++regionRequest
   try {
     const res = await fetchOcrRegions(props.projectId)
+    if (request !== regionRequest) return
     regions.value = res.regions || []
     activeRegionId.value = res.active_region_id || ''
-  } catch {
-    regions.value = []
-  }
-}
-
-async function loadHistory() {
-  if (!props.projectId) return
-  loadingHistory.value = true
-  try {
-    const res = await searchOcrHistory(props.projectId, historyQuery.value, '', 50)
-    historyItems.value = res.items || []
-  } catch {
-    historyItems.value = []
-  } finally {
-    loadingHistory.value = false
+  } catch (err) {
+    if (request === regionRequest) emit('tip', err instanceof Error ? err.message : '加载区域失败')
   }
 }
 
 async function handlePickRegion() {
   if (!props.projectId || picking.value) return
   stopLoop()
+  const project = props.projectId
+  const request = ++regionRequest
   picking.value = true
   try {
     await hideOverlayWindow()
     await new Promise((r) => window.setTimeout(r, 120))
-    const res = await pickAndSaveOcrRegion(props.projectId, regionNameInput.value.trim())
+    if (request !== regionRequest) return
+    const res = await pickAndSaveOcrRegion(project, regionNameInput.value.trim())
+    if (request !== regionRequest) return
     if (res.cancelled) {
       emit('tip', '已取消框选区域')
     } else if (res.regions) {
@@ -104,7 +93,7 @@ async function handlePickRegion() {
       emit('tip', `已记住区域：${res.region?.name || '新区域'}`)
     }
   } catch (err) {
-    emit('tip', err instanceof Error ? err.message : '框选区域失败')
+    if (request === regionRequest) emit('tip', err instanceof Error ? err.message : '框选区域失败')
   } finally {
     picking.value = false
     try {
@@ -118,79 +107,29 @@ async function handlePickRegion() {
 async function handleSelectRegion(ev: Event) {
   const rid = (ev.target as HTMLSelectElement).value
   if (!rid || !props.projectId) return
+  const request = ++regionRequest
   try {
     const res = await activateOcrRegion(props.projectId, rid)
+    if (request !== regionRequest) return
     activeRegionId.value = res.active_region_id || rid
     emit('tip', '已切换默认识别区域')
   } catch (err) {
-    emit('tip', err instanceof Error ? err.message : '切换区域失败')
+    if (request === regionRequest) emit('tip', err instanceof Error ? err.message : '切换区域失败')
   }
 }
 
 async function handleDeleteRegion() {
   if (!props.projectId || !activeRegionId.value) return
   stopLoop()
+  const request = ++regionRequest
   try {
     const res = await deleteOcrRegion(props.projectId, activeRegionId.value)
+    if (request !== regionRequest) return
     regions.value = res.regions || []
     activeRegionId.value = res.active_region_id || ''
     emit('tip', '已删除该记忆区域')
   } catch (err) {
-    emit('tip', err instanceof Error ? err.message : '删除区域失败')
-  }
-}
-
-async function runSingleTick(reset = false) {
-  if (!props.projectId || !activeRegionId.value || inFlight) return
-  inFlight = true
-  tickError.value = ''
-  try {
-    const res = await runLiveOcrTick(props.projectId, {
-      region_id: activeRegionId.value,
-      require_focus: requireFocus.value,
-      stable_frames: stableFrames.value,
-      reset,
-    })
-    tickStatus.value = res.status
-    if (res.error) tickError.value = res.error
-    if (res.warning) {
-      tickWarning.value = res.warning
-    } else if (res.status === 'empty') {
-      tickWarning.value = '当前区域未识别到文字，请确认框选位置包含游戏对话框'
-    } else if (res.status === 'translated') {
-      tickWarning.value = ''
-    }
-    if (res.status === 'translated') {
-      currentResult.value = res
-      if (showHistory.value) void loadHistory()
-    } else if (res.status === 'unchanged' && res.last) {
-      currentResult.value = res.last
-    }
-  } catch (err) {
-    tickError.value = err instanceof Error ? err.message : '连续识别失败'
-  } finally {
-    inFlight = false
-  }
-}
-
-function startLoop() {
-  if (!props.projectId || !activeRegionId.value) {
-    emit('tip', '请先框选并记住一个识别区域')
-    return
-  }
-  stopLoop()
-  running.value = true
-  void runSingleTick(true)
-  loopTimer = window.setInterval(() => {
-    void runSingleTick(false)
-  }, 650)
-}
-
-function stopLoop() {
-  running.value = false
-  if (loopTimer !== null) {
-    window.clearInterval(loopTimer)
-    loopTimer = null
+    if (request === regionRequest) emit('tip', err instanceof Error ? err.message : '删除区域失败')
   }
 }
 
@@ -201,55 +140,46 @@ function startCorrect(src: string, dst: string) {
 
 async function commitCorrection(src: string) {
   if (!props.projectId || !src || !editingDst.value.trim()) return
+  const generation = projectGeneration
   savingCorrection.value = true
   try {
     const res = await correctOcrEntry(props.projectId, src, editingDst.value.trim(), activeRegionId.value)
+    if (generation !== projectGeneration) return
     if (currentResult.value && currentResult.value.src === src) {
-      currentResult.value = { ...currentResult.value, dst: res.dst, source: 'manual', cache_hit: true }
+      currentResult.value = { ...currentResult.value, dst: res.dst, source: 'manual', cache_source: 'manual', cache_hit: true }
     }
     for (const h of historyItems.value) {
       if (h.src === src) {
         h.dst = res.dst
         h.corrected = true
+        h.source = 'manual'
+        h.cache_source = 'manual'
       }
     }
     editingSrc.value = null
     emit('tip', '已回写词库并锁定（下次识别直接命中缓存）')
   } catch (err) {
-    emit('tip', err instanceof Error ? err.message : '回写校对失败')
+    if (generation === projectGeneration) emit('tip', err instanceof Error ? err.message : '回写校对失败')
   } finally {
-    savingCorrection.value = false
+    if (generation === projectGeneration) savingCorrection.value = false
   }
 }
 
-const statusBadge = computed(() => {
-  if (!running.value) return '未启动'
-  if (tickStatus.value === 'paused_unfocused') return '失焦已暂停'
-  if (tickStatus.value === 'stabilizing') return '等待画面稳定...'
-  if (tickStatus.value === 'translated') return currentResult.value?.cache_hit ? '缓存命中' : '已实时翻译'
-  if (tickStatus.value === 'unchanged') return '画面静止（已去重）'
-  if (tickStatus.value === 'empty') return '未识别到文字'
-  if (tickStatus.value === 'error') return '识别异常'
-  return '监听中'
-})
-
 watch(() => props.projectId, () => {
-  stopLoop()
-  currentResult.value = null
+  projectGeneration++
+  regionRequest++
+  regions.value = []
+  activeRegionId.value = ''
+  regionNameInput.value = ''
+  editingSrc.value = null
+  editingDst.value = ''
+  savingCorrection.value = false
   void loadRegions()
-  if (showHistory.value) void loadHistory()
-})
-
-watch(showHistory, (val) => {
-  if (val) void loadHistory()
-})
-
-onMounted(() => {
-  void loadRegions()
-})
+}, { immediate: true, flush: 'sync' })
 
 onBeforeUnmount(() => {
-  stopLoop()
+  projectGeneration++
+  regionRequest++
 })
 </script>
 
@@ -349,7 +279,7 @@ onBeforeUnmount(() => {
           <span>状态：{{ statusBadge }}</span>
         </span>
         <span v-if="currentResult?.cache_hit" class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
-          缓存零费用命中
+          {{ cacheLabel(currentResult) }} · 缓存零费用命中
         </span>
       </div>
 
@@ -449,6 +379,7 @@ onBeforeUnmount(() => {
           >
             <div class="flex items-center justify-between gap-2 text-zinc-400">
               <span class="truncate">{{ h.src }}</span>
+              <span v-if="h.cache_hit && !h.corrected" class="shrink-0 text-[10px]">{{ cacheLabel(h) }}</span>
               <span v-if="h.corrected" class="shrink-0 text-[10px] text-emerald-400">已校对</span>
             </div>
             <div class="mt-0.5 flex items-center justify-between gap-2 text-zinc-100">

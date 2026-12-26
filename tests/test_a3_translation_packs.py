@@ -132,12 +132,96 @@ class A3TranslationPacksTests(unittest.TestCase):
         self.assertEqual(updated["name"], "我的自翻精修")
         self.assertEqual(self.proj.stats()["active_pack_name"], "我的自翻精修")
 
-        # 删除当前启用包：清除包译文但保留手工固定项
+        # 删除当前启用包：恢复激活前词库并保留用户随后新增的锁定项
         deleted = delete_translation_pack(self.proj, ws["pack"]["id"])
         self.assertTrue(deleted["was_active"])
-        self.assertIsNone(self.proj.get_cached("台詞1"))
+        self.assertEqual(self.proj.get_cached("台詞1"), "自翻译文1")
         self.assertEqual(self.proj.get_cached("固定句"), "手工固定")
         self.assertEqual(len(list_translation_packs(self.proj)["packs"]), 1)
+
+    def test_activation_baseline_survives_switch_and_deactivation_restores_all_sources(self):
+        """首次激活快照跨切换保留，停用恢复包外自动译文和上下文。"""
+        self.proj.update_cache({"包外原译": "原有译文", "共享原文": "旧版译文"}, source="llm")
+        self.proj.update_cache({"OCR文字": "OCR原译"}, source="ocr")
+        self.proj.update_context_cache([{"src": "包外原译", "dst": "场景原译", "scene_id": "entry"}], source="llm")
+        first = self.tmp / "baseline_a.json"
+        second = self.tmp / "baseline_b.json"
+        first.write_text(json.dumps({"共享原文": "包A译文", "包A新句": "A新译"}, ensure_ascii=False), encoding="utf-8")
+        second.write_text(json.dumps({"共享原文": "包B译文", "包B新句": "B新译"}, ensure_ascii=False), encoding="utf-8")
+        original = self.proj.get_cached("包外原译")
+        a = register_pack_from_file(self.proj, str(first), activate=True)["pack"]["id"]
+        baselines = set(Path(self.proj.dir).glob("cache.db.bak.v0_*"))
+        b = register_pack_from_file(self.proj, str(second), activate=False)["pack"]["id"]
+        activate_translation_pack(self.proj, b)
+        self.assertEqual(set(Path(self.proj.dir).glob("cache.db.bak.v0_*")), baselines)
+        self.assertIsNotNone(original)
+        self.proj.update_cache({"本次人工修改": "应当保留"}, source="manual", status="locked")
+        result = deactivate_translation_pack(self.proj, expected_pack_id=b)
+        self.assertTrue(result["baseline_restored"])
+        self.assertEqual(self.proj.get_cached("包外原译"), original)
+        self.assertEqual(self.proj.get_cached("共享原文"), "旧版译文")
+        self.assertEqual(self.proj.get_cached("本次人工修改"), "应当保留")
+        self.assertEqual(self.proj.get_cached("OCR文字"), "OCR原译")
+        self.assertEqual(self.proj.list_context_entries()[0]["dst"], "场景原译")
+        self.assertEqual(self.proj.stats()["active_pack_id"], "")
+        with self.assertRaises(ValueError):
+            deactivate_translation_pack(self.proj, expected_pack_id=a)
+
+    def test_pack_activation_failure_rolls_back_sqlite_meta_registry_and_file(self):
+        self.proj.update_cache({"Existing": "before"}, source="llm")
+        pack_path = self.tmp / "atomic.json"
+        pack_path.write_text(json.dumps({"New": "after"}), encoding="utf-8")
+        with patch("core.library.translation_packs._save_registry", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                register_pack_from_file(self.proj, str(pack_path), activate=True)
+        self.assertEqual(self.proj.load_cache(), {"Existing": "before"})
+        self.assertEqual(self.proj.meta.get("active_pack_id", ""), "")
+        self.assertEqual(list_translation_packs(self.proj)["packs"], [])
+        self.assertFalse(list(Path(self.proj.dir, "translation_packs").glob("pack_*.json")))
+        self.assertFalse(Path(self.proj.dir, ".migration_journal.json").exists())
+
+    def test_active_baseline_is_verified_before_registry_or_dictionary_changes(self):
+        pack_path = self.tmp / "verify.json"
+        pack_path.write_text(json.dumps({"New": "after"}), encoding="utf-8")
+        pack_id = register_pack_from_file(self.proj, str(pack_path), activate=True)["pack"]["id"]
+        baseline = next(Path(self.proj.dir).glob("cache.db.bak.v0_*"))
+        baseline.write_bytes(b"corrupt")
+        before = self.proj.load_cache()
+        with self.assertRaisesRegex(ValueError, "缺失或损坏"):
+            deactivate_translation_pack(self.proj, expected_pack_id=pack_id)
+        self.assertEqual(self.proj.load_cache(), before)
+        self.assertEqual(self.proj.stats()["active_pack_id"], pack_id)
+
+    def test_real_butterfly_sample_baseline_is_restored_from_minimal_read_only_copy(self):
+        """从 Butterfly 真样本复制共通台词文件到临时目录，以真实 17 条内置词库验证停用恢复。"""
+        import os
+        import shutil
+
+        sample_root = Path(os.environ.get(
+            "KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"
+        ))
+        source = sample_root / "renpy-butterfly-soup" / "ButterflySoup-2.20-pc"
+        common = source / "game/tl/None/common.rpym"
+        if not common.is_file():
+            self.skipTest(f"真实 Butterfly 样本不可用：{common}")
+        copied = self.tmp / "Butterfly-copy" / "game/tl/None/common.rpym"
+        copied.parent.mkdir(parents=True)
+        shutil.copy2(common, copied)
+        real_project = project_mod.Project("butterfly_real_sample", projects_dir=str(self.tmp / "real_projects"))
+        real_project.save_meta(name="蝴蝶汤", engine="renpy", game_dir=str(copied.parents[3]))
+        get_adapter("renpy").extract(real_project, str(copied.parents[3]))
+        before = real_project.load_cache()
+        self.assertEqual(len(before), 17)
+        self.assertIn("Yes", before)
+        self.assertIn("No", before)
+
+        pack_file = self.tmp / "Butterfly-real-lines.json"
+        pack_file.write_text(json.dumps({"Yes": "是-包", "No": "否-包"}, ensure_ascii=False), encoding="utf-8")
+        item = register_pack_from_file(real_project, str(pack_file), activate=True)["pack"]
+        self.assertEqual(real_project.get_cached("Yes"), "是-包")
+        self.assertEqual(real_project.get_cached("No"), "否-包")
+        deactivate_translation_pack(real_project, expected_pack_id=item["id"])
+        self.assertEqual(real_project.load_cache(), before)
 
     def test_http_endpoints_for_translation_packs(self):
         """验证 HTTP 路由端到端：packs / packs-add / packs-activate / packs-update / packs-deactivate / packs-delete。"""

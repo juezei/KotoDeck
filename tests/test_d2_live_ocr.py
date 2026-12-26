@@ -164,6 +164,97 @@ class D2LiveOcrTests(unittest.TestCase):
         h_ja = search_ocr_history(self.proj, query="屋上")
         self.assertEqual(h_ja["total"], 1)
 
+    def test_live_ocr_cache_priority_and_source_labels_use_butterfly_real_locked_entry(self):
+        """报告 #99 的 Butterfly 真机锁定词条仍优先命中并标识来源。"""
+        reg = save_ocr_region(self.proj, name="对话框", box={"x1": 150, "y1": 200, "x2": 650, "y2": 470})["region"]
+        self.proj.update_cache({"Skip": "跳过-人工锁定99"}, source="manual", status="locked")
+        translated = []
+        result = run_live_ocr_tick(
+            self.proj, {}, region_id=reg["id"], img_bytes=_make_frame(1), stable_frames=1,
+            ocr_fn=lambda _img: {"ocr_text": "Skip"},
+            translate_fn=lambda src, _cfg: translated.append(src) or "错误覆盖",
+        )
+        self.assertEqual(result["dst"], "跳过-人工锁定99")
+        self.assertEqual(result["source"], "manual")
+        self.assertEqual(result["cache_source"], "manual")
+        self.assertTrue(result["cache_hit"])
+        self.assertEqual(translated, [])
+        history = search_ocr_history(self.proj)["items"][0]
+        self.assertEqual(history["source"], "manual")
+        self.assertTrue(history["corrected"])
+
+    def test_live_ocr_cache_source_distinguishes_project_and_ocr_entries(self):
+        reg = save_ocr_region(self.proj, name="对话框", box={"x1": 150, "y1": 200, "x2": 650, "y2": 470})["region"]
+        cases = (("project-line", "项目词库译文", "imported", "project"), ("ocr-line", "OCR 缓存译文", "ocr", "ocr"))
+        for index, (src, dst, source, expected_tier) in enumerate(cases, start=1):
+            self.proj.update_cache({src: dst}, source=source, status="auto")
+            result = run_live_ocr_tick(
+                self.proj, {}, region_id=reg["id"], img_bytes=_make_frame(index), stable_frames=1,
+                ocr_fn=lambda _img, line=src: {"ocr_text": line},
+                translate_fn=lambda *_args: self.fail("缓存命中不应发起翻译"),
+            )
+            self.assertEqual(result["dst"], dst)
+            self.assertEqual(result["cache_source"], expected_tier)
+
+    def test_same_project_restart_discards_tick_returning_after_reset(self):
+        """同项目 restart 清理后，已在途 OCR 不得重建旧结果或历史。"""
+        reg = save_ocr_region(self.proj, name="对话框", box={"x1": 150, "y1": 200, "x2": 650, "y2": 470})["region"]
+        entered = threading.Event()
+        release = threading.Event()
+
+        def delayed_ocr(_img):
+            entered.set()
+            self.assertTrue(release.wait(timeout=5))
+            return {"ocr_text": "在途旧台词"}
+
+        result = []
+        worker = threading.Thread(target=lambda: result.append(run_live_ocr_tick(
+            self.proj, {}, region_id=reg["id"], img_bytes=_make_frame(1), stable_frames=1,
+            ocr_fn=delayed_ocr, translate_fn=lambda *_args: "旧译文",
+        )))
+        worker.start()
+        self.assertTrue(entered.wait(timeout=5))
+        reset_session_state(self.proj.id)
+        release.set()
+        worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result[0]["status"], "stale")
+        self.assertEqual(search_ocr_history(self.proj)["total"], 0)
+        self.assertIsNone(self.proj.get_cached("在途旧台词"))
+
+    def test_same_project_restart_guards_translation_cache_write(self):
+        """重启与运行期翻译并发时，旧 OCR 翻译不可写入项目缓存。"""
+        reg = save_ocr_region(
+            self.proj, name="对话框", box={"x1": 150, "y1": 200, "x2": 650, "y2": 470},
+        )["region"]
+        entered = threading.Event()
+        release = threading.Event()
+
+        def delayed_translate(proj, texts, _cfg, *, source, _cache_write_guard):
+            self.assertEqual(source, "ocr")
+            entered.set()
+            self.assertTrue(release.wait(timeout=5))
+            with _cache_write_guard() as may_write:
+                if may_write:
+                    proj.update_cache({texts[0]: "旧译文"}, source="ocr", status="auto")
+            return {"translations": {texts[0]: "旧译文"}}
+
+        result = []
+        with patch("core.ocr.live_ocr.translate_runtime_texts", side_effect=delayed_translate):
+            worker = threading.Thread(target=lambda: result.append(run_live_ocr_tick(
+                self.proj, {}, region_id=reg["id"], img_bytes=_make_frame(1), stable_frames=1,
+                ocr_fn=lambda _img: {"ocr_text": "在途翻译台词"},
+            )))
+            worker.start()
+            self.assertTrue(entered.wait(timeout=5))
+            reset_session_state(self.proj.id)
+            release.set()
+            worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result[0]["status"], "stale")
+        self.assertIsNone(self.proj.get_cached("在途翻译台词"))
+        self.assertEqual(search_ocr_history(self.proj)["total"], 0)
+
     def test_http_live_ocr_endpoints(self):
         """验证 HTTP 路由：ocr-regions / ocr-tick / ocr-history / ocr-correct。"""
         srv = ThreadingHTTPServer(("127.0.0.1", 0), server_app.Handler)

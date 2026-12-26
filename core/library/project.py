@@ -143,6 +143,10 @@ class Project(ProjectInstallations, ProjectCache):
         p = os.path.join(self.dir, cov)
         return p if os.path.isfile(p) else ""
 
+    def extracted_sources(self) -> tuple[str, ...]:
+        """与项目覆盖率共用当前提取结果的去重原文和文件缓存。"""
+        return _load_extracted_summary(self.contexts_path, self.ui_path)[0]
+
     def stats(self):
         m = self.meta
         cache_size = self.count_cache()

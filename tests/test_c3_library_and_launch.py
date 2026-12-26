@@ -194,6 +194,19 @@ class C3LibraryAndLaunchTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(any(c["id"] == "builtin:favorite" for c in cdata["collections"]))
 
+        url = "/api/library/collections"
+        for rules in ({}, None, {"unknown": 1}, {"project_ids": []}, {"tags": [" "]},
+                      {"keyword": " "}, {"recent_days": 0}, {"engine": "renpy", "min_versions": [1]}):
+            with self.subTest(rules=rules):
+                self.assertEqual(req("POST", url, {"name": "空集合测试", "rules": rules})[0], 400)
+        self.assertEqual(req("POST", url, {"name": "未指定规则"})[0], 400)
+        self.assertIn("集合操作", req("POST", url, {"action": "bad"})[1]["error"])
+        status, saved = req("POST", url, {"name": "未收藏", "rules": {"favorite": False}})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(saved["collections"]), len(cdata["collections"]) + 1)
+        self.assertEqual(req("POST", url, {**saved["collection"], "rules": {}})[0], 400)
+        self.assertEqual(req("GET", url)[1]["collections"], saved["collections"])
+
         st, bdata = req("POST", "/api/library/batch-organize", {
             "project_ids": [self.p2.id], "add_tags": ["已整理"], "favorite": True,
         })

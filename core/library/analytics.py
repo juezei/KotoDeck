@@ -1,6 +1,6 @@
 """专项 E：游戏库游玩时长统计、年度游玩热力图与批量多源元数据刮削引擎。"""
-from datetime import date, datetime, timedelta
 import time
+from datetime import date, datetime, timedelta
 
 from core.library.batch_scrape import (
     _save_batch_history,
@@ -64,7 +64,6 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
     total_games = len(projects)
     total_play_seconds = 0
     total_launches = 0
-    translated_games = 0
     official_zh_games = 0
     mounted_games = 0
     dict_translated_games = 0
@@ -90,17 +89,12 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
         if not (m.get("title_zh") or "").strip() or not has_cov:
             missing_meta_games += 1
 
-        is_official = m.get("translation_mode") == "official_zh"
-        is_mounted = bool(m.get("hook_installed"))
-        has_dict = p.count_cache() > 0
-        if is_official:
+        if m.get("translation_mode") == "official_zh":
             official_zh_games += 1
-        elif is_mounted:
+        elif m.get("hook_installed"):
             mounted_games += 1
-        elif has_dict:
+        elif p.count_cache() and p.count_cached_sources(p.extracted_sources()):
             dict_translated_games += 1
-        if is_official or is_mounted or has_dict:
-            translated_games += 1
 
         st = m.get("play_status") or ("playing" if (psec > 0 or lcnt > 0) else "unplayed")
         if st not in status_counts:
@@ -180,7 +174,7 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
             "total_games": total_games,
             "total_play_seconds": total_play_seconds,
             "total_launches": total_launches,
-            "translated_games": translated_games,
+            "translated_games": official_zh_games + mounted_games + dict_translated_games,
             "official_zh_games": official_zh_games,
             "mounted_games": mounted_games,
             "dict_translated_games": dict_translated_games,

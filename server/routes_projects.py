@@ -70,12 +70,24 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
 
     if path == "/api/projects/scan":
         root_dir = (body.get("root_dir") or body.get("path") or "").strip().strip('"')
-        if not root_dir or not os.path.isdir(root_dir):
+        if not root_dir:
             handler._send_json(400, {"error": f"扫描目录不存在：{root_dir}"})
             return True
-        depth = int(body.get("max_depth") or 5)
-        found = scan_games_root(root_dir, list_project_objects(), max_depth=depth)
-        handler._send_json(200, {"root_dir": os.path.abspath(root_dir), "count": len(found), "games": found})
+        skipped = []
+        try:
+            depth = int(body.get("max_depth", 5))
+            found = scan_games_root(root_dir, list_project_objects(), max_depth=depth, skipped=skipped)
+        except (TypeError, ValueError) as exc:
+            handler._send_json(400, {"error": str(exc)})
+            return True
+        warning = ""
+        if skipped:
+            first = skipped[0]
+            warning = f"已跳过 {len(skipped)} 个无法访问的路径，请检查读取权限。{first['path']}（{first['reason']}）"
+        handler._send_json(200, {
+            "root_dir": os.path.abspath(root_dir), "count": len(found), "games": found,
+            "skipped": skipped, "warning": warning,
+        })
         return True
 
     if path == "/api/projects/open":

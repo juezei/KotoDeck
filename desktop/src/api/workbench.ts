@@ -363,22 +363,36 @@ export function getImageFileUrl(projectId: string, imageId: string, kind: 'orig'
   return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/image-file?${qs.toString()}`
 }
 
+export interface TranslationExportResult extends Record<string, unknown> {
+  out?: string
+  path?: string
+  zip_path?: string
+  entries_count?: number
+  matched_extracted_count?: number
+  extra_entries_count?: number
+  untranslated_count?: number
+  entries?: number
+  count?: number
+  total?: number
+  translated?: number
+}
+
 export function exportStandalonePatch(projectId: string) {
-  return apiRequest<{ result: Record<string, unknown> }>(
+  return apiRequest<{ result: TranslationExportResult }>(
     `/api/projects/${encodeURIComponent(projectId)}/export-patch`,
     { method: 'POST', body: JSON.stringify({}) }
   )
 }
 
 export function exportRenpyTl(projectId: string, lang = 'schinese') {
-  return apiRequest<{ result: Record<string, unknown> }>(
+  return apiRequest<{ result: TranslationExportResult }>(
     `/api/projects/${encodeURIComponent(projectId)}/export-renpy-tl`,
     { method: 'POST', body: JSON.stringify({ lang }) }
   )
 }
 
 export function exportNtpack(projectId: string) {
-  return apiRequest<{ result: Record<string, unknown> }>(
+  return apiRequest<{ result: TranslationExportResult }>(
     `/api/projects/${encodeURIComponent(projectId)}/export-ntpack`,
     { method: 'POST', body: JSON.stringify({}) }
   )
@@ -392,7 +406,7 @@ export function importNtpack(projectId: string, path: string, mode: 'merge' | 'o
 }
 
 export function exportMtool(projectId: string, body: { include_empty?: boolean; out_path?: string; template_path?: string } = {}) {
-  return apiRequest<{ result: Record<string, unknown> }>(
+  return apiRequest<{ result: TranslationExportResult }>(
     `/api/projects/${encodeURIComponent(projectId)}/export-mtool`,
     { method: 'POST', body: JSON.stringify(body) }
   )

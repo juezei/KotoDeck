@@ -9,6 +9,7 @@ defineProps<{
   loading: boolean
   viewMode: 'list' | 'timeline'
   restoreMode: 'merge' | 'replace'
+  rootSaveScope?: boolean
   timelineGroups: SaveTimelineGroup[]
   loadingTimeline: boolean
 }>()
@@ -73,10 +74,14 @@ function formatBackupTime(val?: number | string): string {
           @change="emit('update:restoreMode', ($event.target as HTMLSelectElement).value as 'merge' | 'replace')"
         >
           <option value="merge">合并还原（默认，保留未覆盖文件）</option>
-          <option value="replace">完整替换（先预览将删除文件）</option>
+          <option value="replace" :disabled="rootSaveScope">完整替换（先预览将删除文件）</option>
         </select>
       </div>
     </div>
+
+    <p v-if="rootSaveScope" class="kt-text-sec px-4 py-2 text-xs">
+      游戏根目录仅允许合并还原顶层存档。完整替换请先选择独立存档目录。
+    </p>
 
     <SaveTimelineList
       v-if="viewMode === 'timeline'"

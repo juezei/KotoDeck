@@ -2,6 +2,8 @@
 import http.server
 import json
 import os
+from pathlib import Path
+import shutil
 import tempfile
 import threading
 import unittest
@@ -13,6 +15,7 @@ from unittest import mock
 import core.common as common_mod
 import core.library.project as project_mod
 import server.app as app_mod
+from adapters import get_adapter
 from core.identity import scan_games_root
 from core.project import Project
 
@@ -55,6 +58,55 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
+    def test_batch_replace_real_butterfly_archive(self):
+        root = Path(os.environ.get("KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"))
+        sample = root / "renpy-butterfly-soup"
+        if not sample.is_dir():
+            self.skipTest("需要 Butterfly Soup 样本")
+        game = Path(self.tmp.name) / "Butterfly" / "game"
+        game.mkdir(parents=True)
+        shutil.copyfile(next(sample.glob("**/game/archive.rpa")), game / "archive.rpa")
+        proj = Project("butterfly")
+        proj.save_meta(engine="renpy", game_dir=str(game.parent))
+        get_adapter("renpy").extract(proj, str(game.parent))
+        self.assertEqual(proj.stats()["total_unique"], 64)
+        self.assertIn("Yes", proj.load_cache())
+        self.check_batch_replace(proj)
+
+    def test_batch_replace_protects_locked_and_invalid_entries(self):
+        proj = Project("蝴蝶汤")
+        proj.save_meta(engine="renpy")
+        self.check_batch_replace(proj)
+
+    def check_batch_replace(self, proj):
+        proj.update_cache({"Yes": "是Test", "[Test]": "是[Test]"})
+        proj.update_cache({"No": "否Test"}, source="manual", status="locked")
+        proj.update_cache({"Skip": "跳过Test"}, source="ocr")
+        original = proj.load_cache()
+        base = f"/api/projects/{urllib.parse.quote(proj.id)}"
+        url = base + "/batch-replace"
+        params = {"find": "test", "replace": "替换", "case_sensitive": False}
+        for invalid in ({"find": ""}, {"replace": None}, {"include_locked": "false"}):
+            self.assertEqual(self._request("POST", url, params | invalid)[0], 400)
+        status, body = self._request("POST", url, params | {"dry_run": True})
+        self.assertEqual(status, 200, body)
+        preview = json.loads(body)["result"]
+        self.assertEqual(preview["matched"], 3)
+        self.assertEqual(preview["skipped_invalid"], 1)
+        self.assertEqual(preview["skipped_locked"], 1)
+        self.assertEqual(preview["replaced"], 1)
+        self.assertEqual(proj.load_cache(), original)
+        status, body = self._request("POST", url, params | {"dry_run": False})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["project"]["locked_count"], 2)
+        self.assertEqual(proj.load_cache(), original | {"Yes": "是替换"})
+        _, history = self._request("GET", base + "/history-batches")
+        batch = json.loads(history)["batches"][0]
+        self.assertEqual(batch["action"], "batch_replace")
+        self.assertEqual(self._request("POST", base + "/history-undo-batch", {"batch_id": batch["batch_id"]})[0], 200)
+        self.assertEqual(proj.load_cache(), original)
+        self.assertNotIn("Yes", proj.get_locked_keys())
+
     def test_percent_encoded_cjk_project_id_get_and_post(self):
         pid = "神彩_乙女_売_彩視_商人_9f8b09"
         proj = Project(pid)
@@ -92,6 +144,51 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
 
             code, body = self._request("POST", f"/api/projects/{bad}/update-meta", {"note": "x"})
             self.assertEqual(code, 400, f"expected 400 for POST {bad}, got {code}: {body!r}")
+
+    def test_scan_permission_warning_keeps_readable_games(self):
+        root = Path(self.tmp.name) / "samples"
+        blocked = root / "locked"
+        blocked.mkdir(parents=True)
+        (root / "ButterflySoup-2.20-pc" / "game").mkdir(parents=True)
+        (root / "ButterflySoup-2.20-pc" / "game" / "archive.rpa").touch()
+        original = os.listdir
+
+        def restricted(path):
+            if Path(path) == blocked:
+                raise PermissionError(13, "Permission denied", str(path))
+            return original(path)
+
+        url = "/api/projects/scan"
+        with mock.patch("os.listdir", side_effect=restricted):
+            for directory, expected in ((blocked, 0), (root, 1)):
+                status, body = self._request("POST", url, {"root_dir": str(directory)})
+                self.assertEqual(status, 200, body)
+                scan = json.loads(body)
+                self.assertEqual(scan["count"], expected)
+                self.assertEqual(scan["skipped"], [{"path": str(blocked), "reason": "没有读取权限"}])
+                self.assertIn("检查读取权限", scan["warning"])
+        _, body = self._request("POST", url, {"root_dir": str(blocked)})
+        self.assertEqual(json.loads(body)["warning"], "")
+        self.assertEqual(self._request("POST", url, {"root_dir": str(root / "missing")})[0], 400)
+
+    def test_explicit_query_strips_sample_engine_prefix_and_keeps_anchor(self):
+        proj = Project("true")
+        proj.save_meta(engine="kirikiri", original_title="kirikiri true remembrance", steam_app_id="123")
+        with mock.patch("server.routes_project_media.search_metadata", return_value={"results": []}) as search:
+            for query, expected in (("kirikiri true remembrance", "true remembrance"),
+                                    ("unity-mono-karlson", "karlson"), ("Kirikiri", "Kirikiri")):
+                status, body = self._request("POST", "/api/projects/true/metadata-search", {"query": query})
+                self.assertEqual(status, 200, body)
+                self.assertEqual(search.call_args.kwargs["query"], expected)
+                self.assertEqual(bool(search.call_args.kwargs["target_meta"]), expected == "true remembrance")
+
+    def test_webdav_address_error_is_actionable_before_connecting(self):
+        with mock.patch("server.app._load_settings", return_value={}):
+            for url in ("example.invalid/dav", "https:///dav", "ftp://example.invalid", "https://host:bad/"):
+                status, body = self._request("POST", "/api/saves/cloud/test", {"webdav_url": url})
+                self.assertEqual(status, 400)
+                self.assertIn("https://", json.loads(body)["error"])
+                self.assertIn("请填写", json.loads(body)["error"])
 
     def test_scan_games_root_includes_matched_flag(self):
         root = os.path.join(self.tmp.name, "games")

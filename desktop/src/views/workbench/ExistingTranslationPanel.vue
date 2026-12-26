@@ -15,6 +15,7 @@ import {
 } from '@/api/dictImport'
 import {
   browsePath,
+  describeMountResponse,
   formatInstallLabel,
   getProjectDisplayTitle,
   launchProject,
@@ -219,12 +220,9 @@ async function handleMount() {
   try {
     const res = await mountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    const resultObj = res.result as Record<string, unknown> | null
-    if (Boolean(resultObj?.skipped)) {
-      toast.info(String(resultObj?.reason || '当前引擎暂不支持运行期挂载，未生成挂载文件'))
-      return
-    }
-    toast.success('已生成挂载文件，可启动游戏验证显示效果')
+    const outcome = describeMountResponse(res, false, props.project.engine)
+    if (outcome.kind === 'info') toast.info(outcome.message)
+    else toast.success(outcome.message + '，可启动游戏验证显示效果')
   } catch (err) {
     const msg = err instanceof Error ? err.message : '挂载失败'
     mountError.value = msg
@@ -240,9 +238,14 @@ async function handleUnmount() {
   try {
     const res = await unmountProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
+    const outcome = describeMountResponse(res, true, props.project.engine)
+    if (outcome.kind === 'info') {
+      toast.info(outcome.message)
+      return
+    }
     const metaRes = await updateProjectMeta(props.project.id, { display_verified: false })
     if (metaRes.project) app.upsertProject(metaRes.project)
-    toast.success('已切换回原版（译文仍保留在词库中，可随时再次挂载启用）')
+    toast.success(outcome.message + '（译文仍保留在词库中，可随时再次挂载启用）')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '卸载失败')
   } finally {

@@ -3,6 +3,8 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import LibraryGameCard from '@/components/LibraryGameCard.vue'
+import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
+import ProjectMetadataLookup from '@/components/ProjectMetadataLookup.vue'
 import ProjectSavesCard from '@/views/detail/ProjectSavesCard.vue'
 import DetailHeroBanner from '@/views/detail/DetailHeroBanner.vue'
 import { matchesProjectSearch } from '@/utils/projectSearch'
@@ -12,6 +14,26 @@ import * as systemApi from '@/api/system'
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.restoreAllMocks()
+})
+
+test('True Remembrance 旧库残留句数时，卡片、抽屉与详情统一仅 OCR，检索框移除引擎前缀', () => {
+  const project = {
+    id: 'true', name: 'True Remembrance', original_title: 'kirikiri true remembrance',
+    engine: 'kirikiri', game_dir: 'D:/kirikiri-true-remembrance/game', total_lines: 12, translated_lines: 0,
+  }
+  const card = mount(LibraryGameCard, { props: {
+    project, portraitMode: false, canLoadCovers: false, coverRev: 0, selected: false, batchMode: false, launching: false,
+  } })
+  const drawer = mount(LibraryQuickDrawer, { props: { project } })
+  const hero = mount(DetailHeroBanner, { props: { project, favorite: false } })
+  for (const component of [card, drawer, hero]) {
+    expect(component.text()).toContain('仅 OCR')
+    expect(component.text()).not.toMatch(/已提取|未提取|汉化覆盖/)
+    component.unmount()
+  }
+  const lookup = mount(ProjectMetadataLookup, { props: { project } })
+  expect(lookup.get('input').element.value).toBe('true remembrance')
+  lookup.unmount()
 })
 
 test('已提取但未翻译的游戏在卡片与详情头统一展示「已提取」语义', () => {

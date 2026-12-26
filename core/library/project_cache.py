@@ -23,6 +23,10 @@ class ProjectCache:
         with get_cache_lock(self.id):
             return self.cache_store.get(src)
 
+    def get_live_ocr_cache_entry(self, src):
+        with get_cache_lock(self.id):
+            return self.cache_store.get_live_ocr_entry(src)
+
     def get_cached_many(self, sources):
         with get_cache_lock(self.id):
             return self.cache_store.get_many(sources)

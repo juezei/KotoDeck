@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.12`（续修两份测试报告，覆盖词典导入撤销、OCR 错误反馈、空导出和流水线入口、伴随窗项目绑定、提取进度与 WebDAV 提示）
+- **当前基线版本**：`v0.20.13`（续修全面测试报告 #102–#111 与方向 A1–A3，批量替换 API、译文包停用保护、存档恢复范围和连续 OCR 竞态等）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
@@ -22,6 +22,9 @@
 
 ---
 
+### 2026-12-26 · v0.20.12 测试报告问题续修（#102–#111、方向 A1–A3）
+- 修复批量替换路由、译文包停用词库恢复与确认、Sidecar 进程树托管、根目录存档恢复范围、空规则集合、导出计数、扫盘权限警告、WebDAV 地址提示、封面搜索引擎前缀、引擎状态和体检评分；连续 OCR 增加项目切换代次保护。
+- A2 挂载同步结果在 API 与译文包页面呈现为部分修复。Python 全量 336/336、Vitest 26 文件 77/77、vue-tsc/Vite build、Rust cargo check --locked 通过；Playwright 两项均通过，但 WebServer 子进程在用例结束后未自行退出，收集到两个通过结果后中断了挂起的 runner。Vite/Vitest 使用 runner 配置加载器，以避开当前 Windows 运行器下 esbuild 读取上级目录 Access is denied。#105 仍部分修复，Job Object 测试未接入 Sidecar 运行时，目标安装版托盘退出仍待验收。
 ## 已交付里程碑速览
 
 | 阶段 / 专项 | 核心交付摘要 | 归档与参考文档 |

@@ -8,6 +8,7 @@ import {
   type MetadataCandidate,
 } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
+import { cleanQueryTitle } from '@/utils/metadataQuery'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
@@ -16,7 +17,7 @@ const emit = defineEmits<{ applied: [project: ProjectSummary] }>()
 const app = useAppStore()
 const toast = useToastStore()
 
-const query = ref(props.project.original_title || props.project.name || props.project.title_zh || '')
+const query = ref(cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || ''))
 const rjCode = ref(props.project.rj_code || '')
 const selectedSources = ref<string[]>([
   'local',

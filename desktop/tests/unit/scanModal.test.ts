@@ -40,6 +40,7 @@ test('ScanModal 默认跳过已入库项，并将同作品不同版本自动归�
   mocks.scanGamesRoot.mockResolvedValue({
     root_dir: 'D:\\Games',
     count: 3,
+    warning: '已跳过 1 个无法访问的路径，请检查读取权限。D:/Games/locked（没有读取权限）',
     games: [
       {
         game_dir: 'D:\\Games\\AlreadyIn',
@@ -93,6 +94,7 @@ test('ScanModal 默认跳过已入库项，并将同作品不同版本自动归�
   // 已入库项不勾选，仅勾选 2 个新发现目录
   expect(w.text()).toContain('已入库')
   expect(w.text()).toContain('已勾选 2 款待入库')
+  expect(w.get('[role="status"]').text()).toContain('D:/Games/locked（没有读取权限）')
 
   await w.findAll('button').find((b) => b.text().includes('入库选中'))!.trigger('click')
   await flushPromises()

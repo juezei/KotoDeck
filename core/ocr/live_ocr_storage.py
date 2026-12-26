@@ -133,6 +133,7 @@ def append_ocr_history(
     region_name: str,
     cache_hit: bool,
     source: str,
+    cache_source: str = "",
 ) -> dict[str, Any]:
     p = history_path(proj)
     raw = load_json(p, {"items": []}) if os.path.isfile(p) else {"items": []}
@@ -154,6 +155,7 @@ def append_ocr_history(
         "dst": dst,
         "cache_hit": bool(cache_hit),
         "source": source,
+        "cache_source": cache_source,
         "corrected": prev_corrected or (source == "manual"),
     }
     deduped.append(entry)
@@ -211,6 +213,7 @@ def correct_ocr_entry(proj, src: str, dst: str, *, region_id: str = "") -> dict[
                 it["dst"] = d
                 it["corrected"] = True
                 it["source"] = "manual"
+                it["cache_source"] = "manual"
                 updated_hist += 1
         if updated_hist:
             save_json(p, {"schema_version": 1, "items": items})

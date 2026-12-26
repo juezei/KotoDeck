@@ -25,6 +25,7 @@ const rootDir = ref('')
 const scanning = ref(false)
 const importing = ref(false)
 const scanError = ref('')
+const scanWarning = ref('')
 const foundGames = ref<ScannedGameItem[]>([])
 const selectedDirs = ref<Set<string>>(new Set())
 const autoGroupVersions = ref(true)
@@ -61,18 +62,20 @@ async function runScan() {
   }
   scanning.value = true
   scanError.value = ''
+  scanWarning.value = ''
   pendingQueue.value = []
   pendingChoices.value = {}
   accumulatedTouchedIds.value = []
   try {
     const res = await scanGamesRoot(rootDir.value.trim(), 5)
     foundGames.value = res.games || []
+    scanWarning.value = res.warning || ''
     const next = new Set<string>()
     for (const g of foundGames.value) {
       if (!isAlreadyInstalled(g)) next.add(g.game_dir)
     }
     selectedDirs.value = next
-    if (foundGames.value.length === 0) {
+    if (!scanWarning.value && foundGames.value.length === 0) {
       toast.info('未在该目录下扫描到受支持的游戏')
     }
   } catch (err) {
@@ -341,6 +344,9 @@ async function applyPendingConfirmations() {
           </div>
         </div>
 
+        <p v-if="scanWarning" role="status" class="break-all text-xs text-[var(--amber)]">
+          {{ scanWarning }}
+        </p>
         <div v-if="foundGames.length > 0" class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="kt-text-sec text-xs">

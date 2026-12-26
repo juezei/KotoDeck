@@ -30,6 +30,9 @@ const statusBadge = computed(() => {
   if (p.translation_mode === 'official_zh') {
     return { label: '官中', textClass: 'text-[var(--emerald)]', dotClass: 'bg-[var(--emerald)]' }
   }
+  if (!engineCaps.value.canStaticExtract) {
+    return { label: '仅 OCR', textClass: 'text-zinc-400', dotClass: 'bg-zinc-400', title: engineCaps.value.tierTitle }
+  }
   if (p.hook_installed) {
     return { label: '已挂载', textClass: 'text-[var(--accent)]', dotClass: 'bg-[var(--accent)]' }
   }
@@ -57,9 +60,6 @@ const statusBadge = computed(() => {
   }
   if (p.has_external_translation) {
     return { label: '含汉化包', textClass: 'text-violet-400', dotClass: 'bg-violet-400', title: p.external_translation_hint || undefined }
-  }
-  if (engineCaps.value.tier === 'ocr_only') {
-    return { label: '仅 OCR', textClass: 'text-zinc-400', dotClass: 'bg-zinc-400', title: engineCaps.value.tierTitle }
   }
   if (engineCaps.value.tier === 'extract_only') {
     return { label: '离线提取', textClass: 'text-sky-400/90', dotClass: 'bg-sky-400/80', title: engineCaps.value.tierTitle }

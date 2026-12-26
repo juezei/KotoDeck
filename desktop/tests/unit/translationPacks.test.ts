@@ -78,7 +78,7 @@ test('展示多套译文包元数据（作者/来源/适配版本/摘要/启用�
   }
 
   mocks.fetchTranslationPacks
-    .mockResolvedValueOnce({ active_pack_id: 'pack_a', packs: [packA, packB] })
+    .mockResolvedValueOnce({ active_pack_id: 'pack_a', has_baseline: true, packs: [packA, packB] })
     .mockResolvedValueOnce({
       active_pack_id: 'pack_b',
       packs: [{ ...packA, active: false }, { ...packB, active: true }],
@@ -111,6 +111,7 @@ test('展示多套译文包元数据（作者/来源/适配版本/摘要/启用�
       previous_pack_id: 'pack_b',
       preserved_manual: 5,
       cache_size: 5,
+      baseline_restored: true,
       mount_sync: { action: 'unmounted', synced: true, removed: ['00_nexttrans_loader.rpy'] },
     },
     project: { ...sampleProject, active_pack_id: '', active_pack_name: '', hook_installed: false },
@@ -140,8 +141,10 @@ test('展示多套译文包元数据（作者/来源/适配版本/摘要/启用�
 
   // 停用当前包 -> 提示已自动卸载游戏挂载补丁
   await wrapper.findAll('button').find((b) => b.text().includes('停用'))!.trigger('click')
+  expect(toast.confirmState?.title).toBe('停用当前译文包')
+  toast.resolveConfirm(true)
   await flushPromises()
-  expect(mocks.deactivateTranslationPack).toHaveBeenCalledWith('p_a3')
+  expect(mocks.deactivateTranslationPack).toHaveBeenCalledWith('p_a3', 'pack_b')
   expect(toast.items.some((it) => it.message.includes('已自动卸载游戏挂载补丁'))).toBe(true)
 
   // 删除包 A -> 挂载同步失败时额外弹出中文错误提示
@@ -152,5 +155,62 @@ test('展示多套译文包元数据（作者/来源/适配版本/摘要/启用�
   await flushPromises()
   expect(mocks.deleteTranslationPack).toHaveBeenCalledWith('p_a3', 'pack_a')
   expect(toast.items.some((it) => it.type === 'error' && it.message.includes('目录只读'))).toBe(true)
+  wrapper.unmount()
+})
+
+test('停用确认说明会恢复其他非人工词条并传递当前活动包，取消时不改变项目', async () => {
+  const app = useAppStore()
+  const toast = useToastStore()
+  app.upsertProject(sampleProject)
+  const active = {
+    id: 'pack_active',
+    name: 'Butterfly 精修包',
+    author: '样本作者',
+    source: '真实样本回归',
+    target_version: '2.20',
+    file_digest: 'sample123',
+    file_name: 'butterfly.ntpack',
+    kind: 'ntpack',
+    entries_count: 17,
+    active: true,
+    created_at: 1,
+    updated_at: 1,
+  }
+  mocks.fetchTranslationPacks.mockResolvedValue({
+    active_pack_id: active.id,
+    has_baseline: true,
+    packs: [active],
+  })
+  mocks.deactivateTranslationPack.mockResolvedValue({
+    result: {
+      ok: true,
+      previous_pack_id: active.id,
+      baseline_restored: true,
+      preserved_manual: 1,
+      cache_size: 18,
+      mount_sync: { action: 'skipped', synced: false, reason: 'game_dir_missing' },
+    },
+    project: { ...sampleProject, active_pack_id: '' },
+  })
+
+  const wrapper = mount(TranslationPacksManager, { props: { project: sampleProject } })
+  await flushPromises()
+  const deactivate = () => wrapper.findAll('button').find((button) => button.text().includes('停用'))!
+  await deactivate().trigger('click')
+  expect(toast.confirmState?.title).toBe('停用当前译文包')
+  expect(toast.confirmState?.message).toContain('恢复首次启用译文包前的完整词库')
+  expect(toast.confirmState?.message).toContain('锁定的人工译文和 OCR 词条会保留')
+  toast.resolveConfirm(false)
+  await flushPromises()
+  expect(mocks.deactivateTranslationPack).not.toHaveBeenCalled()
+  expect(app.projects.find((project) => project.id === sampleProject.id)?.active_pack_id).toBeUndefined()
+
+  await deactivate().trigger('click')
+  toast.resolveConfirm(true)
+  await flushPromises()
+  expect(mocks.deactivateTranslationPack).toHaveBeenCalledWith(sampleProject.id, active.id)
+  expect(toast.items.some((item) => item.message.includes('已恢复激活前词库'))).toBe(true)
+  expect(toast.items.some((item) => item.message.includes('挂载未刷新（游戏目录不可用）'))).toBe(true)
+  expect(app.projects.find((project) => project.id === sampleProject.id)?.active_pack_id).toBe('')
   wrapper.unmount()
 })

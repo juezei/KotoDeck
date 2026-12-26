@@ -126,7 +126,7 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
               </p>
               <p class="font-mono text-[11px] text-zinc-500">
                 时长 {{ formatHours(context.matchedProject.play_seconds) }} ·
-                已译 {{ getProjectTranslatedLines(context.matchedProject) || context.matchedProject.cache_size || 0 }} 句
+                已译 {{ getProjectTranslatedLines(context.matchedProject) }} 句
               </p>
               <p class="truncate font-mono text-[11px] text-zinc-400" :title="context.matchedProject.game_dir">
                 现有路径：{{ context.matchedProject.game_dir }}

@@ -10,53 +10,11 @@ from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.dict_preview import META_KEY_PREFIX, parse_dict_file
 from core.library.project_cache import get_cache_lock
 from core.library.recovery import importing
-from core.library.storage_migration import CrossMediaJournal
+from core.library.pack_state import (
+    _load_registry, _pack_data_path, _save_registry, baseline_path,
+    disable_pack, enable_pack, pack_transaction,
+)
 from core.runtime.mount_sync import sync_mounted_hook
-
-PACKS_DIR_NAME = "translation_packs"
-REGISTRY_FILENAME = "registry.json"
-REGISTRY_SCHEMA_VERSION = 1
-
-
-def _packs_dir(proj) -> str:
-    return os.path.join(proj.dir, PACKS_DIR_NAME)
-
-
-def _registry_path(proj) -> str:
-    return os.path.join(_packs_dir(proj), REGISTRY_FILENAME)
-
-
-def _pack_data_path(proj, pack_id: str) -> str:
-    safe_id = os.path.basename((pack_id or "").strip())
-    if not safe_id or safe_id in (".", ".."):
-        raise ValueError(f"无效的译文包 ID：{pack_id}")
-    return os.path.join(_packs_dir(proj), f"{safe_id}.json")
-
-
-def _load_registry(proj) -> dict:
-    p = _registry_path(proj)
-    if not os.path.isfile(p):
-        return {"schema_version": REGISTRY_SCHEMA_VERSION, "active_pack_id": "", "packs": []}
-    raw = load_json(p, {})
-    if not isinstance(raw, dict):
-        return {"schema_version": REGISTRY_SCHEMA_VERSION, "active_pack_id": "", "packs": []}
-    packs = [x for x in (raw.get("packs") or []) if isinstance(x, dict) and x.get("id")]
-    return {
-        "schema_version": int(raw.get("schema_version") or REGISTRY_SCHEMA_VERSION),
-        "active_pack_id": str(raw.get("active_pack_id") or "").strip(),
-        "packs": packs,
-    }
-
-
-def _save_registry(proj, reg: dict) -> None:
-    os.makedirs(_packs_dir(proj), exist_ok=True)
-    save_json(_registry_path(proj), {
-        "schema_version": REGISTRY_SCHEMA_VERSION,
-        "active_pack_id": reg.get("active_pack_id", ""),
-        "packs": reg.get("packs", []),
-        "updated_at": int(time.time()),
-    })
-
 
 def _extract_entries_from_file(proj, src_path: str) -> dict:
     """从 MTool JSON/zlib 或 .ntpack 文件提取干净词条映射与文件摘要。"""
@@ -168,7 +126,7 @@ def list_translation_packs(proj) -> dict:
                     pass
             packs.append(row)
         packs.sort(key=lambda x: (not x["active"], -int(x.get("updated_at") or x.get("created_at") or 0)))
-        return {"active_pack_id": active_id, "packs": packs}
+        return {"active_pack_id": active_id, "packs": packs, "has_baseline": "baseline" in reg}
 
 
 def register_pack_from_file(
@@ -211,24 +169,30 @@ def register_pack_from_file(
         "updated_at": now,
     }
 
-    with get_cache_lock(proj.id):
-        os.makedirs(_packs_dir(proj), exist_ok=True)
-        save_json(_pack_data_path(proj, pack_id), {
-            "id": pack_id,
-            "entries": extracted["entries"],
-            "context_entries": extracted["context_entries"],
-        })
-        reg = _load_registry(proj)
-        reg["packs"].append(record)
-        _save_registry(proj, reg)
+    with importing(proj):
+        return _register(proj, record, extracted["entries"], extracted["context_entries"], activate, settings)
 
-    activated_info = None
-    if activate:
-        activated_info = activate_translation_pack(proj, pack_id, settings=settings)
-        record["active"] = True
-    else:
-        record["active"] = False
-    return {"pack": record, "activated": activated_info}
+
+def _register(proj, record, entries, contexts, activate, settings):
+    reg = _load_registry(proj)
+    pid = record["id"]
+    path = _pack_data_path(proj, pid)
+    data = {"id": pid, "entries": entries, "context_entries": contexts}
+    activated = None
+    keep_baseline = activate and (not reg["active_pack_id"] or baseline_path(proj, reg) is None)
+    with pack_transaction(
+        proj, "register_pack", change_active=activate, pack_path=path,
+        preserve_cache_backup=keep_baseline,
+    ) as journal:
+        save_json(path, data)
+        reg["packs"].append(record)
+        if activate:
+            workspace = record["kind"] == "workspace_snapshot"
+            activated = enable_pack(proj, reg, journal, record, None if workspace else data)
+        _save_registry(proj, reg)
+    if activated:
+        activated["mount_sync"] = sync_mounted_hook(proj, settings=settings)
+    return {"pack": {**record, "active": activate}, "activated": activated}
 
 
 def save_current_as_pack(
@@ -240,14 +204,15 @@ def save_current_as_pack(
     target_version: str = "",
     note: str = "",
     activate: bool = True,
+    settings: dict | None = None,
 ) -> dict:
     """将当前项目词库（排除 OCR）保存为一套独立译文包，便于与外部精修包自由切换。"""
-    with get_cache_lock(proj.id):
+    with importing(proj):
         cache = proj.load_cache(exclude_sources=("ocr",))
         if not cache:
             raise ValueError("当前词库为空，暂无可保存的译文")
         ctx_entries = [
-            c for c in proj.list_context_entries(limit=5000)
+            c for c in proj.list_context_entries(limit=-1)
             if c.get("status") != "locked" and c.get("source") != "manual"
         ]
         canonical_blob = json.dumps(cache, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -273,20 +238,13 @@ def save_current_as_pack(
             "created_at": now,
             "updated_at": now,
         }
-        os.makedirs(_packs_dir(proj), exist_ok=True)
-        save_json(_pack_data_path(proj, pack_id), {
-            "id": pack_id,
-            "entries": cache,
-            "context_entries": ctx_entries,
-        })
-        reg = _load_registry(proj)
-        reg["packs"].append(record)
-        if activate:
-            reg["active_pack_id"] = pack_id
-            proj.save_meta(active_pack_id=pack_id, active_pack_name=pack_name)
-        _save_registry(proj, reg)
-        record["active"] = bool(activate)
-        return {"pack": record}
+        return _register(proj, record, cache, ctx_entries, activate, settings)
+
+
+def _sync(proj, settings, enabled, *, uninstall_if_empty=False):
+    if not enabled:
+        return {"action": "skipped", "synced": False, "reason": "sync_disabled"}
+    return sync_mounted_hook(proj, settings=settings, uninstall_if_empty=uninstall_if_empty)
 
 
 def activate_translation_pack(
@@ -308,46 +266,18 @@ def activate_translation_pack(
         data_path = _pack_data_path(proj, pid)
         if not os.path.isfile(data_path):
             raise ValueError(f"译文包数据文件缺失：{pid}")
-        pack_data = load_json(data_path, {})
-        entries = pack_data.get("entries") if isinstance(pack_data, dict) else {}
-        ctx_entries = pack_data.get("context_entries") if isinstance(pack_data, dict) else []
-
-        prev_active = reg["active_pack_id"]
-        journal = CrossMediaJournal(proj.dir, "activate_translation_pack").begin([proj.cache_db_path, proj.meta_path])
-        try:
-            apply_res = proj.cache_store.apply_pack_entries(
-                entries or {},
-                source=f"pack:{pid}",
-                context_entries=ctx_entries or [],
-            )
-            reg["active_pack_id"] = pid
-            target["updated_at"] = int(time.time())
+        pack_data = load_json(data_path)
+        if not isinstance(pack_data, dict):
+            raise ValueError("译文包数据损坏")
+        keep_baseline = not reg["active_pack_id"] or baseline_path(proj, reg) is None
+        with pack_transaction(
+            proj, "activate_translation_pack", change_active=True,
+            preserve_cache_backup=keep_baseline,
+        ) as journal:
+            result = enable_pack(proj, reg, journal, target, pack_data)
             _save_registry(proj, reg)
-            proj.save_meta(
-                active_pack_id=pid,
-                active_pack_name=target["name"],
-                display_verified=False,
-            )
-            journal.commit()
-        except Exception:
-            journal.rollback()
-            raise
-
-        mount_sync = (
-            sync_mounted_hook(proj, settings=settings, uninstall_if_empty=False)
-            if sync_mount
-            else {"action": "skipped", "synced": False}
-        )
-        return {
-            "ok": True,
-            "pack_id": pid,
-            "pack_name": target["name"],
-            "previous_pack_id": prev_active,
-            "applied_entries": apply_res["applied_entries"],
-            "preserved_manual": apply_res["preserved_manual"],
-            "cache_size": proj.count_cache(),
-            "mount_sync": mount_sync,
-        }
+        result["mount_sync"] = _sync(proj, settings, sync_mount)
+        return result
 
 
 def deactivate_translation_pack(
@@ -355,33 +285,18 @@ def deactivate_translation_pack(
     *,
     settings: dict | None = None,
     sync_mount: bool = True,
+    expected_pack_id: str = "",
 ) -> dict:
-    """停用当前译文包：清除包译文，保留用户个人修改与 OCR 词条；已挂载时按剩余词库自动重刷或卸载补丁。"""
+    """恢复首次激活前的词库，保留当前人工锁定和 OCR，再同步挂载。"""
     with importing(proj):
         reg = _load_registry(proj)
-        prev_active = reg["active_pack_id"]
-        journal = CrossMediaJournal(proj.dir, "deactivate_translation_pack").begin([proj.cache_db_path, proj.meta_path])
-        try:
-            apply_res = proj.cache_store.apply_pack_entries({}, source="imported")
-            reg["active_pack_id"] = ""
+        if expected_pack_id and expected_pack_id != reg["active_pack_id"]:
+            raise ValueError("已启用的译文包发生变化，请刷新后重试")
+        with pack_transaction(proj, "deactivate_translation_pack", change_active=True):
+            result = disable_pack(proj, reg)
             _save_registry(proj, reg)
-            proj.save_meta(active_pack_id="", active_pack_name="", display_verified=False)
-            journal.commit()
-        except Exception:
-            journal.rollback()
-            raise
-        mount_sync = (
-            sync_mounted_hook(proj, settings=settings, uninstall_if_empty=True)
-            if sync_mount
-            else {"action": "skipped", "synced": False}
-        )
-        return {
-            "ok": True,
-            "previous_pack_id": prev_active,
-            "preserved_manual": apply_res["preserved_manual"],
-            "cache_size": proj.count_cache(),
-            "mount_sync": mount_sync,
-        }
+        result["mount_sync"] = _sync(proj, settings, sync_mount, uninstall_if_empty=True)
+        return result
 
 
 def update_translation_pack(
@@ -425,29 +340,21 @@ def delete_translation_pack(
     settings: dict | None = None,
     sync_mount: bool = True,
 ) -> dict:
-    """删除指定译文包；若该包当前处于启用状态，则先清除其包译文并保留用户个人修改，并同步已挂载文件。"""
+    """删除活动包与停用共用同一恢复逻辑，文件删除失败时回滚整个操作。"""
     pid = (pack_id or "").strip()
     with importing(proj):
         reg = _load_registry(proj)
-        target = next((p for p in reg["packs"] if p["id"] == pid), None)
-        if not target:
+        if not any(p["id"] == pid for p in reg["packs"]):
             raise ValueError(f"未找到译文包：{pid}")
-        was_active = (reg["active_pack_id"] == pid)
-        if was_active:
-            proj.cache_store.apply_pack_entries({}, source="imported")
-            reg["active_pack_id"] = ""
-            proj.save_meta(active_pack_id="", active_pack_name="", display_verified=False)
-        reg["packs"] = [p for p in reg["packs"] if p["id"] != pid]
-        _save_registry(proj, reg)
-        dp = _pack_data_path(proj, pid)
-        if os.path.isfile(dp):
-            try:
-                os.remove(dp)
-            except OSError:
-                pass
-        mount_sync = (
-            sync_mounted_hook(proj, settings=settings, uninstall_if_empty=True)
-            if (was_active and sync_mount)
-            else {"action": "skipped", "synced": False}
-        )
-        return {"ok": True, "deleted": pid, "was_active": was_active, "mount_sync": mount_sync}
+        active = reg["active_pack_id"] == pid
+        path = _pack_data_path(proj, pid)
+        result = {"ok": True, "deleted": pid, "was_active": active}
+        with pack_transaction(proj, "delete_translation_pack", change_active=active, pack_path=path):
+            if active:
+                result.update(disable_pack(proj, reg))
+            reg["packs"] = [p for p in reg["packs"] if p["id"] != pid]
+            _save_registry(proj, reg)
+            if os.path.isfile(path):
+                os.remove(path)
+        result["mount_sync"] = _sync(proj, settings, active and sync_mount, uninstall_if_empty=True)
+        return result

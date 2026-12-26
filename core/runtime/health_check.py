@@ -177,23 +177,26 @@ def _check_backup(proj, vault_dir: str = "") -> dict[str, Any]:
     primary_save = str(det.get("primary") or "")
     snaps = list_backups(vdir, project_id=proj.id)
 
-    if not primary_save or not os.path.isdir(primary_save):
+    save_info = next((item for item in det["candidates"] if item["path"] == primary_save), None)
+    if not save_info or not save_info["file_count"]:
         if snaps:
             return {
                 "key": "backup",
                 "title": "存档与备份状态",
                 "status": "ok",
-                "summary": f"已有 {len(snaps)} 份本地存档快照（当前未检测到游戏存档目录）",
+                "summary": f"已有 {len(snaps)} 份本地存档快照（当前未检测到存档文件）",
                 "detail": "游戏首次运行保存后将自动生成存档目录。",
                 "repair_action": "",
                 "repair_label": "",
             }
+        meta = proj.meta
+        expected = bool(meta.get("save_dir") or meta.get("launch_count") or meta.get("play_seconds"))
         return {
             "key": "backup",
             "title": "存档与备份状态",
-            "status": "warn",
-            "summary": "未检测到存档目录，尚无本地备份",
-            "detail": "可在存档管理中手动指定该游戏的存档目录。",
+            "status": "warn" if expected else "na",
+            "summary": "未找到存档文件，请核对存档位置" if expected else "未检测到存档文件，暂不计入健康分",
+            "detail": "如已在游戏内保存，请在存档管理中手动指定存档目录。",
             "repair_action": "open_saves",
             "repair_label": "前往存档管理",
         }
@@ -247,7 +250,8 @@ def run_project_health_check(proj, *, settings: dict | None = None, vault_dir: s
     for c in checks:
         counts[c["status"]] = counts.get(c["status"], 0) + 1
     overall = "error" if counts["error"] > 0 else ("warn" if counts["warn"] > 0 else "ok")
-    score = max(0, 100 - counts["error"] * 25 - counts["warn"] * 10)
+    applicable = counts["ok"] + counts["warn"] + counts["error"]
+    score = round((100 * counts["ok"] + 50 * counts["warn"]) / applicable) if applicable else 0
     return {
         "project_id": proj.id,
         "project_name": proj.meta.get("title_zh") or proj.meta.get("name") or proj.id,
@@ -255,6 +259,7 @@ def run_project_health_check(proj, *, settings: dict | None = None, vault_dir: s
         "checked_at": int(time.time()),
         "overall": overall,
         "score": score,
+        "applicable": applicable,
         "counts": counts,
         "checks": checks,
     }

@@ -248,3 +248,90 @@ test('LiveOcrOverlayPanel 在连续识别未识出文字或缺少 API Key 时展
   w.unmount()
 })
 
+// 2026-12-26 全面测试报告 #99，Butterfly 的真机锁定词条。
+const butterfly = {
+  ok: true, status: 'translated', src: 'Skip', dst: '跳过-人工锁定99',
+  cache_hit: true, source: 'manual', cache_source: 'manual',
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+async function mountContinuous() {
+  const w = mount(LiveOcrOverlayPanel, { props: { projectId: 'Butterfly' } })
+  await flushPromises()
+  const click = (label: string) => w.findAll('button').find((b) => b.text() === label)!.trigger('click')
+  return { w, click }
+}
+
+test('跨项目切换时丢弃旧译文、警告及历史，下一项目立刻启动', async () => {
+  const tick = deferred<object>()
+  const history = deferred<object>()
+  mocks.runLiveOcrTick.mockReturnValueOnce(tick.promise)
+  mocks.searchOcrHistory.mockReturnValueOnce(history.promise).mockResolvedValue({ items: [] })
+  const { w, click } = await mountContinuous()
+  try {
+    await click('历史搜索')
+    await click('开始连续识别')
+    await w.setProps({ projectId: 'Witch House' })
+    await flushPromises()
+    await click('开始连续识别')
+    await flushPromises()
+    tick.resolve({ ...butterfly, warning: '旧警告' })
+    history.resolve({ items: [{ ...butterfly, id: 'old' }] })
+    await flushPromises()
+    expect(w.text()).not.toContain('人工锁定99')
+    expect(w.text()).not.toContain('旧警告')
+    expect(w.text()).toContain('早安，美咲。')
+    expect(mocks.runLiveOcrTick).toHaveBeenLastCalledWith('Witch House', expect.objectContaining({ reset: true }))
+    expect(mocks.searchOcrHistory).toHaveBeenCalledTimes(3)
+  } finally {
+    w.unmount()
+  }
+})
+
+test('同项目暂停再启动，旧异常和 finally 不干扰新请求的 650ms 互斥', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const old = deferred<object>()
+  const current = deferred<object>()
+  mocks.runLiveOcrTick.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
+  const { w, click } = await mountContinuous()
+  try {
+    await click('开始连续识别')
+    await click('暂停连续识别')
+    await click('开始连续识别')
+    expect(mocks.runLiveOcrTick).toHaveBeenCalledTimes(2)
+    old.reject(new Error('旧请求超时'))
+    await flushPromises()
+    expect(w.text()).not.toContain('旧请求超时')
+    await vi.advanceTimersByTimeAsync(650)
+    expect(mocks.runLiveOcrTick).toHaveBeenCalledTimes(2)
+    current.resolve({ status: 'unchanged', last: butterfly })
+    await flushPromises()
+    expect(w.text()).toContain('跳过-人工锁定99')
+    expect(w.text()).toContain('人工锁定')
+  } finally {
+    w.unmount()
+    vi.useRealTimers()
+  }
+})
+
+test('项目往返后旧区域列表无法替换当前项目的区域', async () => {
+  const pending = deferred<object>()
+  mocks.fetchOcrRegions.mockReturnValueOnce(pending.promise)
+  const { w } = await mountContinuous()
+  try {
+    await w.setProps({ projectId: 'Witch House' })
+    await w.setProps({ projectId: 'Butterfly' })
+    await flushPromises()
+    pending.resolve({ regions: [], active_region_id: '' })
+    await flushPromises()
+    expect(w.text()).toContain('对话框 (1000×200)')
+  } finally {
+    w.unmount()
+  }
+})

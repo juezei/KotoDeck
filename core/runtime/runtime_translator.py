@@ -77,6 +77,7 @@ def translate_runtime_texts(
     _circuit=None,
     _concurrency=None,
     _metrics=None,
+    _cache_write_guard=None,
 ):
     """运行期实时翻译（低延迟、小批量、singleflight 去重、熔断/并发保护、空白标准化与数字模板化）。"""
     llm_fn = _call_llm or call_llm
@@ -234,8 +235,13 @@ def translate_runtime_texts(
 
                 if new_map:
                     circuit.record_success(proj.id)
-                    proj.update_cache(new_map, source=source, status="auto", respect_locked=True, return_dict=False)
-                    if use_num_tpl:
+                    if callable(_cache_write_guard):
+                        with _cache_write_guard() as may_write:
+                            if may_write:
+                                proj.update_cache(new_map, source=source, status="auto", respect_locked=True, return_dict=False)
+                    else:
+                        proj.update_cache(new_map, source=source, status="auto", respect_locked=True, return_dict=False)
+                    if use_num_tpl and (not callable(_cache_write_guard) or may_write):
                         tpl_map = {}
                         for s_k, d_v in new_map.items():
                             pair = build_numeric_template_pair(s_k, d_v)

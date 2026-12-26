@@ -8,8 +8,8 @@ from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH as RENPY_BUILTIN_ZH
 from adapters.renpy.rpyc_reader import IMG_EXTS as IMG_EXTS, list_rpa_images as list_rpa_images, read_rpa_member as read_rpa_member
 from adapters.rpgmaker.adapter import RPGMakerAdapter, resolve_rm_dirs as resolve_rm_dirs
 from adapters.rpgmaker_rgss.adapter import RPGMakerRGSSAdapter
-from adapters.tyrano.adapter import TyranoAdapter
-from adapters.unity.adapter import UnityAdapter
+from adapters.tyrano.adapter import TyranoAdapter, resolve_tyrano_root as resolve_tyrano_root
+from adapters.unity.adapter import UnityAdapter, _resolve_xunity_layout as resolve_xunity_layout  # noqa: F401
 from adapters.wolf.adapter import WolfAdapter
 
 ADAPTERS = [

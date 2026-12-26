@@ -11,8 +11,10 @@ from .save_detection import (
     _dir_stats as _dir_stats,
     _renpy_save_directory_name as _renpy_save_directory_name,
     _unity_app_info as _unity_app_info,
+    checked_root_engine,
     detect_save_dirs as detect_save_dirs,
 )
+from .save_engine_probes import root_save_files
 from .save_restore import (
     SaveRestoreError as SaveRestoreError,
     execute_safe_restore,
@@ -51,23 +53,13 @@ def create_backup(proj, vault_dir, save_dir="", note="", game_version="", auto=F
     if not src or not os.path.isdir(src):
         raise ValueError(f"存档目录不存在：{src or '未检测到存档目录，请先手动指定'}")
 
-    gdir_abs = os.path.abspath(proj.meta.get("game_dir", "") or "__none__").lower()
-    is_game_root = os.path.abspath(src).lower() == gdir_abs
-    eng = proj.meta.get("engine", "")
-    is_tyrano_root = eng == "tyrano" and is_game_root
-    is_rgss_root = eng == "rpgmaker_rgss" and is_game_root
-    if is_tyrano_root or is_rgss_root:
-        sav_files = [
-            fn for fn in os.listdir(src)
-            if os.path.isfile(os.path.join(src, fn)) and (
-                (is_tyrano_root and fn.lower().endswith(".sav"))
-                or (is_rgss_root and fn.lower().startswith("save") and fn.lower().endswith((".rvdata2", ".rvdata", ".rxdata")))
-            )
-        ]
+    root_engine = checked_root_engine(proj, src)
+    if root_engine:
+        sav_files = root_save_files(src, root_engine)
         if not sav_files:
             raise ValueError(f"游戏根目录未找到存档文件：{src}")
         cnt = len(sav_files)
-        raw_size = sum(os.path.getsize(os.path.join(src, fn)) for fn in sav_files)
+        raw_size = sum(os.path.getsize(path) for path in sav_files.values())
     else:
         sav_files = None
         cnt, raw_size = _dir_stats(src)
@@ -99,8 +91,8 @@ def create_backup(proj, vault_dir, save_dir="", note="", game_version="", auto=F
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(META_ENTRY, json.dumps(meta, ensure_ascii=False, indent=2))
         if sav_files is not None:
-            for fn in sav_files:
-                zf.write(os.path.join(src, fn), f"files/{fn}")
+            for fn, path in sav_files.items():
+                zf.write(path, f"files/{fn}")
         else:
             for root, _, files in os.walk(src):
                 for fn in files:

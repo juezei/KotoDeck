@@ -1,6 +1,8 @@
 """B4 翻译记忆与版本历史 HTTP 路由模块。"""
 import urllib.parse
 
+from core.library.dict_batch_replace import batch_replace_translations
+from core.library.project_cache import get_cache_lock
 from core.library.translation_memory import (
     apply_tm_reuse,
     lookup_tiered_memory,
@@ -47,6 +49,28 @@ def handle_project_memory_get(handler, proj: Project, sub: str, qs: str) -> bool
 
 
 def handle_project_memory_post(handler, proj: Project, action: str, body: dict) -> bool:
+    if action == "batch-replace":
+        try:
+            if not all(isinstance(body.get(key), str) for key in ("find", "replace")):
+                raise ValueError("请提供查找和替换文本，删除匹配内容时替换文本可为空字符串")
+            for key in ("dry_run", "include_locked", "case_sensitive"):
+                if key in body and not isinstance(body[key], bool):
+                    raise ValueError(f"参数 {key} 必须为布尔值")
+            with get_cache_lock(proj.id):
+                result = batch_replace_translations(
+                    proj, body["find"], body["replace"],
+                    dry_run=body.get("dry_run", False),
+                    include_locked=body.get("include_locked", False),
+                    case_sensitive=body.get("case_sensitive", True),
+                )
+            response = {"result": result}
+            if not result["dry_run"]:
+                response["project"] = proj.stats()
+            handler._send_json(200, response)
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
+        return True
+
     if action == "tm-sync":
         series_key = str(body.get("series_key") or "").strip()
         handler._send_json(200, {"result": sync_project_to_tm(proj, series_key=series_key)})

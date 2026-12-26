@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import SavesView from '@/views/SavesView.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
-import { previewSaveRestore, restoreSaveBackup } from '@/api/system'
+import { fetchProjectSaveDirs, previewSaveRestore, restoreSaveBackup } from '@/api/system'
 
 vi.mock('@/api/system', async original => ({
   ...await original<typeof import('@/api/system')>(),
@@ -40,6 +40,8 @@ test('完整替换存档在旧后端缺少预览凭证时拦截，有凭证时�
         target_dir: 'D:/saves',
         total_files: 1,
         total_bytes: 128,
+        existing_files: 2,
+        unsafe_skipped: 0,
         will_add: [],
         will_overwrite: ['slot1.save'],
         will_delete: ['extra.save'],
@@ -53,6 +55,8 @@ test('完整替换存档在旧后端缺少预览凭证时拦截，有凭证时�
         target_dir: 'D:/saves',
         total_files: 1,
         total_bytes: 128,
+        existing_files: 2,
+        unsafe_skipped: 0,
         will_add: [],
         will_overwrite: ['slot1.save'],
         will_delete: ['extra.save'],
@@ -86,5 +90,58 @@ test('完整替换存档在旧后端缺少预览凭证时拦截，有凭证时�
     target_dir: 'D:/saves',
     safety_backup: true,
   })
+  wrapper.unmount()
+})
+
+test('根目录禁用完整替换，合并确认显示范围并拒绝旧后端预览', async () => {
+  setActivePinia(createPinia())
+  const app = useAppStore()
+  app.projects = [{ id: 'demo', name: 'Demo', engine: 'tyrano', game_dir: 'D:/game' } as never]
+  const toast = useToastStore()
+  vi.mocked(fetchProjectSaveDirs).mockResolvedValue({
+    primary: 'D:/game',
+    candidates: [{ path: 'D:/game', exists: true, file_count: 2, files_only: true, root_patterns: ['*.sav'] }],
+  })
+  vi.mocked(previewSaveRestore).mockResolvedValue({
+    preview: {
+      preview_token: '', mode: 'merge', target_dir: 'D:/game', total_files: 1,
+      total_bytes: 128, existing_files: 2, unsafe_skipped: 0, will_add: [], will_overwrite: ['slot1.sav'],
+      will_delete: [], requires_confirm: false, files_only: true, root_patterns: ['*.sav'],
+    },
+  })
+  const wrapper = mount(SavesView)
+  await flushPromises()
+  expect(wrapper.text()).toContain('游戏根目录仅允许合并还原')
+  const directory = wrapper.get('input[placeholder*="存档路径"]')
+  const mode = wrapper.get('select[aria-label="存档还原模式"]')
+  const replaceOption = wrapper.get('option[value="replace"]').element as HTMLOptionElement
+  expect(replaceOption.disabled).toBe(true)
+  await directory.setValue('D:/game/save')
+  expect(replaceOption.disabled).toBe(false)
+  await mode.setValue('replace')
+  await directory.setValue('d:/GAME/')
+  expect(replaceOption.disabled).toBe(true)
+  expect((mode.element as HTMLSelectElement).value).toBe('merge')
+  const restore = wrapper.findAll('button').find(el => el.text().includes('还原'))!
+  await restore.trigger('click')
+  await flushPromises()
+  expect(toast.confirmState?.message).toContain('仅处理游戏根目录顶层的 *.sav')
+  toast.resolveConfirm(true)
+  await flushPromises()
+  expect(restoreSaveBackup).toHaveBeenCalledWith('snap-1', 'demo', expect.objectContaining({
+    mode: 'merge', target_dir: 'D:/game',
+  }))
+
+  vi.mocked(previewSaveRestore).mockResolvedValueOnce({
+    preview: {
+      preview_token: 'old-root-token', mode: 'merge', target_dir: 'D:/game', total_files: 1,
+      total_bytes: 128, existing_files: 2, unsafe_skipped: 0, will_add: [], will_overwrite: [], will_delete: [],
+      requires_confirm: false,
+    },
+  })
+  await wrapper.findAll('button').find(el => el.text() === '还原')!.trigger('click')
+  await flushPromises()
+  expect(restoreSaveBackup).toHaveBeenCalledTimes(1)
+  expect(toast.items.some(item => item.type === 'error' && item.message.includes('未确认根目录存档范围'))).toBe(true)
   wrapper.unmount()
 })

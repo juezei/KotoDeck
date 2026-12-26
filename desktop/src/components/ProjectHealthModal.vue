@@ -138,7 +138,8 @@ onMounted(() => {
                   : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
             "
           >
-            健康分 {{ report.score }}
+            <template v-if="report.counts.na">通过 {{ report.counts.ok }} / {{ report.applicable ?? (report.checks.length - report.counts.na) }} 项</template>
+            <template v-else>健康分 {{ report.score }}</template>
           </span>
         </div>
         <button
@@ -167,6 +168,9 @@ onMounted(() => {
             <span class="text-[11px] text-zinc-400">引擎：{{ report.engine }}</span>
           </div>
 
+          <p v-if="report.applicable != null" class="kt-text-muted">
+            适用 {{ report.applicable }} 项 · 健康分 {{ report.score }}（正常计满分，需关注计半分，异常计零分）
+          </p>
           <div class="space-y-2.5">
             <div
               v-for="item in report.checks"

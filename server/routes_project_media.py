@@ -16,7 +16,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         from core.library.batch_scrape import rank_metadata_results_for_project
         from core.library.batch_scrape_helpers import strip_engine_query_prefix
         m = proj.meta
-        raw_q = str(body.get("query") or "").strip()
+        raw_q = strip_engine_query_prefix(body.get("query"))
         default_q = strip_engine_query_prefix((m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip())
         q = raw_q or default_q
         rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()

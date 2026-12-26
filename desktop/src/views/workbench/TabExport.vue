@@ -10,6 +10,7 @@ import {
   exportStandalonePatch,
   importNtpack,
   openProjectDir,
+  type TranslationExportResult,
 } from '@/api/workbench'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -61,32 +62,37 @@ async function runAction(key: string, fn: () => Promise<void>) {
   }
 }
 
+function showExportResult(label: string, result: TranslationExportResult) {
+  const matched = result.matched_extracted_count ?? result.translated
+  const total = result.entries_count ?? result.entries ?? result.total ?? result.count
+  const details = []
+  if (matched !== undefined) details.push(`本作命中 ${matched} 条`)
+  if (result.extra_entries_count) details.push(`额外 ${result.extra_entries_count} 条`)
+  if (result.untranslated_count) details.push(`待翻原文 ${result.untranslated_count} 条`)
+  if (total !== undefined && total !== matched) details.push(`共 ${total} 条`)
+  const counts = details.length ? `（${details.join('，')}）` : ''
+  const path = result.out || result.zip_path || result.path
+  toast.success(`${label}已导出${counts}${path ? `：${path}` : ''}`)
+}
+
 function handleExportPatch() {
   return runAction('patch', async () => {
     const res = await exportStandalonePatch(props.project.id)
-    const outPath = String(res.result.out || res.result.zip_path || res.result.path || '完成')
-    const cnt = res.result.entries ?? res.result.count
-    const cntHint = cnt !== undefined ? `（${Number(cnt)} 条）` : ''
-    toast.success(`独立补丁 ZIP 已导出${cntHint}：${outPath}`)
+    showExportResult('独立补丁 ZIP ', res.result)
   })
 }
 
 function handleExportRenpyTl() {
   return runAction('renpy', async () => {
     const res = await exportRenpyTl(props.project.id, 'schinese')
-    const outPath = String(res.result.out || res.result.path || '')
-    const cnt = Number(res.result.entries ?? res.result.count ?? 0)
-    toast.success(`Ren'Py tl/schinese 已导出（${cnt} 条）${outPath ? `：${outPath}` : ''}`)
+    showExportResult("Ren'Py tl/schinese ", res.result)
   })
 }
 
 function handleExportNtpack() {
   return runAction('ntpack_out', async () => {
     const res = await exportNtpack(props.project.id)
-    const outPath = String(res.result.out || res.result.path || '完成')
-    const cnt = res.result.entries ?? res.result.count
-    const cntHint = cnt !== undefined ? `（${Number(cnt)} 条）` : ''
-    toast.success(`译文包已导出${cntHint}：${outPath}`)
+    showExportResult('译文包', res.result)
   })
 }
 
@@ -115,7 +121,7 @@ function handleImportNtpack() {
 function handleExportMtool() {
   return runAction('mtool', async () => {
     const res = await exportMtool(props.project.id, { include_empty: mtoolIncludeEmpty.value })
-    toast.success(`MTool JSON 已导出（${Number(res.result.total ?? 0)} 条）：${String(res.result.out || res.result.path || '完成')}`)
+    showExportResult('MTool JSON ', res.result)
   })
 }
 

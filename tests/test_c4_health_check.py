@@ -2,6 +2,7 @@
 import http.client
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -49,6 +50,25 @@ class C4HealthCheckTests(unittest.TestCase):
         )
         self.proj.save_meta(save_dir=str(self.save_dir))
         self.proj.update_cache({"SecretDialogueText": "绝密游戏正文译文"}, source="manual", status="locked")
+
+    def test_true_remembrance_only_scores_applicable_checks(self):
+        root = Path(os.environ.get("KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"))
+        exe = root / "kirikiri-true-remembrance" / "game" / "true.exe"
+        if not exe.is_file():
+            self.skipTest("需要 True Remembrance 样本")
+        project = project_mod.open_or_create_project(str(exe.parent), "kirikiri", exe_path=str(exe))
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        with patch.dict(os.environ, {"APPDATA": str(empty), "LOCALAPPDATA": str(empty)}):
+            first = run_project_health_check(project, vault_dir=self.vault)
+        self.assertEqual(first["applicable"], 2)
+        self.assertEqual(first["counts"]["na"], 4)
+        self.assertEqual(first["score"], 100)
+        project.save_meta(save_dir=str(self.save_dir))
+        needs_backup = run_project_health_check(project, vault_dir=self.vault)
+        self.assertEqual(needs_backup["applicable"], 3)
+        self.assertEqual(needs_backup["score"], 83)
+        self.assertEqual(needs_backup["checks"][-1]["repair_action"], "backup_now")
 
     def test_six_checks_detect_issues_and_repairs_resolve_them(self):
         """检查主程序、版本、挂载依赖、残留、字体和备份，并验证自动修复动作逐项修复。"""

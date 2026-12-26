@@ -7,7 +7,13 @@ from core.library.dict_import import (
     preview_dict_import,
     rollback_dict_import,
 )
-from core.packaging import export_ntpack, export_renpy_tl, export_standalone_patch, import_ntpack
+from core.library.export_counts import export_mtool
+from core.packaging import (
+    export_ntpack,
+    export_renpy_tl,
+    export_standalone_patch,
+    import_ntpack,
+)
 from core.qa import export_review_csv, import_review_csv
 from server.project_helpers import import_any_dict as _import_any_dict
 
@@ -74,8 +80,8 @@ def handle_project_export_and_dict_post(handler, proj, ad, action: str, body: di
         return True
 
     if action == "export-mtool":
-        res = ad.export_mtool(
-            proj,
+        res = export_mtool(
+            ad, proj,
             out_path=(body.get("out_path") or "").strip() or None,
             template_path=body.get("template_path") or None,
             include_empty=bool(body.get("include_empty", False)),

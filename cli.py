@@ -15,6 +15,7 @@ import os
 
 from adapters import detect_adapter
 from core.common import load_dotenv
+from core.library.export_counts import export_mtool
 from core.profiler import build_profiles
 from core.project import open_or_create_project
 from core.qa import run_qa
@@ -82,7 +83,8 @@ def main():
         rep = run_qa(proj)
         print(json.dumps({"total_checked": rep["total_checked"], "counts": rep["counts"]}, ensure_ascii=False, indent=2))
     elif args.cmd == "export-mtool":
-        print(json.dumps(ad.export_mtool(proj, out_path=args.out, template_path=args.template), ensure_ascii=False, indent=2))
+        result = export_mtool(ad, proj, out_path=args.out, template_path=args.template)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.cmd == "profiles":
         res = build_profiles(proj, {"api_base": args.api_base, "api_key": args.api_key, "model": args.model})
         print(json.dumps(res, ensure_ascii=False, indent=2))

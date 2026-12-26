@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { Loader2, Replace, X } from 'lucide-vue-next'
 import { batchReplaceTranslations, type BatchReplaceResult } from '@/api/workbench'
 import { useAppStore } from '@/stores/app'
@@ -20,21 +20,26 @@ const includeLocked = ref(false)
 const caseSensitive = ref(true)
 const busy = ref(false)
 const preview = ref<BatchReplaceResult | null>(null)
+watch(() => props.projectId, () => { preview.value = null })
 
 async function handlePreview() {
+  if (busy.value) return
   if (!findText.value) {
     toast.info('请输入要查找的译文关键词')
     return
   }
   busy.value = true
+  preview.value = null
+  const projectId = props.projectId
   try {
-    const res = await batchReplaceTranslations(props.projectId, {
+    const res = await batchReplaceTranslations(projectId, {
       find: findText.value,
       replace: replaceText.value,
       dry_run: true,
       include_locked: includeLocked.value,
       case_sensitive: caseSensitive.value,
     })
+    if (props.projectId !== projectId) return
     preview.value = res.result
     if (res.result.matched === 0) {
       toast.info('未在当前词库译文中找到匹配项')
@@ -53,6 +58,7 @@ async function handleExecute() {
     return
   }
   if (preview.value.replaced === 0) return
+  const confirmedPreview = preview.value
   const ok = await toast.confirm({
     title: '确认批量替换译文',
     message:
@@ -63,7 +69,7 @@ async function handleExecute() {
       '\n（本次修改将记入「记忆与历史」，支持整批撤销）',
     confirmText: '确认替换',
   })
-  if (!ok) return
+  if (!ok || confirmedPreview !== preview.value) return
   busy.value = true
   try {
     const res = await batchReplaceTranslations(props.projectId, {
@@ -101,7 +107,7 @@ async function handleExecute() {
       </button>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2">
+    <fieldset :disabled="busy" class="flex flex-wrap items-center gap-2">
       <input
         v-model="findText"
         type="text"
@@ -143,7 +149,7 @@ async function handleExecute() {
       >
         <span>执行替换</span>
       </button>
-    </div>
+    </fieldset>
 
     <div v-if="preview" class="kt-elevated kt-border space-y-1.5 rounded-lg border p-2.5 font-mono text-[11px]">
       <div>

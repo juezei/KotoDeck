@@ -266,13 +266,15 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             if act == "delete":
                 res = delete_custom_collection(str(body.get("id") or ""))
                 handler._send_json(200, {"result": res, "collections": list_smart_collections(list_projects())})
-            else:
+            elif act == "save":
                 saved = save_custom_collection(
                     str(body.get("name") or ""),
-                    body.get("rules") if isinstance(body.get("rules"), dict) else {},
+                    body.get("rules"),
                     collection_id=str(body.get("id") or ""),
                 )
                 handler._send_json(200, {"collection": saved, "collections": list_smart_collections(list_projects())})
+            else:
+                raise ValueError("集合操作仅支持保存（save）或删除（delete）")
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
         return True

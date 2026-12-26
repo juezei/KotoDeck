@@ -9,7 +9,7 @@ export default defineConfig({
   outputDir: join(process.env.PI_SCRATCH_DIR || tmpdir(), 'kotodeck-ui-' + process.pid),
   use: { baseURL, channel: process.env.KOTODECK_BROWSER || 'msedge' },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 15420 --strictPort',
+    command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15420 --strictPort --configLoader runner',
     url: baseURL,
   },
 })

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import math
 import os
 import shutil
 import time
@@ -150,12 +151,38 @@ def list_smart_collections(project_stats_list: list[dict], *, projects_dir: str 
     return out
 
 
+def _has_filter(rules: dict) -> bool:
+    """仅计入 match_project_rules 实际执行的条件，保留显式的 False 筛选。"""
+    for key, value in rules.items():
+        if key in ("favorite", "hook_installed") and isinstance(value, bool):
+            return True
+        if key == "missing_meta" and value is True:
+            return True
+        if key in ("engine", "play_status", "keyword") and isinstance(value, str) and value.strip():
+            return True
+        if key in ("tags", "project_ids") and isinstance(value, list):
+            if any(isinstance(item, str) and item.strip() for item in value):
+                return True
+    return False
+
+
 def save_custom_collection(name: str, rules: dict, *, collection_id: str = "", projects_dir: str | None = None) -> dict:
     clean_name = str(name or "").strip()
     if not clean_name:
         raise ValueError("集合名称不能为空")
     if not isinstance(rules, dict):
         raise ValueError("集合规则格式无效")
+    has_limit = False
+    for key, parse in (("recent_days", int), ("min_versions", int), ("min_play_hours", float)):
+        try:
+            limit = parse(rules.get(key) or 0)
+            if not math.isfinite(limit) or limit < 0 or isinstance(rules.get(key), bool):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"集合条件 {key} 需要有效的非负数") from exc
+        has_limit = has_limit or limit > 0
+    if not has_limit and not _has_filter(rules):
+        raise ValueError("请至少选择一个有效的筛选条件或手动加入游戏，空条件会匹配全部游戏")
 
     items = _load_custom_collections(projects_dir)
     cid = str(collection_id or "").strip()

@@ -3,6 +3,7 @@ import os
 import re
 import struct
 import zlib
+from fnmatch import fnmatchcase
 
 
 def _renpy_save_directory_name(game_dir):
@@ -165,24 +166,39 @@ def _godot_project_name(game_dir):
     return ""
 
 
-def _tyrano_root_sav_stats(game_dir):
-    """Detect top-level *.sav files in packed TyranoScript game root."""
-    if not game_dir or not os.path.isdir(game_dir):
+ROOT_SAVE_PATTERNS = {
+    "tyrano": ("*.sav",),
+    "rpgmaker_rgss": ("Save*.rvdata2", "Save*.rvdata", "Save*.rxdata"),
+}
+
+
+def is_root_save(name, engine):
+    if "/" in name or "\\" in name or ":" in name:
+        return False
+    return any(fnmatchcase(name.lower(), pattern.lower()) for pattern in ROOT_SAVE_PATTERNS.get(engine, ()))
+
+
+def root_save_files(path, engine):
+    """Only regular top-level slots belong to a game-root snapshot."""
+    with os.scandir(path) as entries:
+        return {
+            entry.name: entry.path for entry in entries
+            if is_root_save(entry.name, engine) and entry.is_file(follow_symlinks=False)
+        }
+
+
+def root_save_stats(path, engine):
+    if not path or not os.path.isdir(path):
         return 0, 0, 0.0
-    cnt, total, latest = 0, 0, 0.0
     try:
-        for fn in os.listdir(game_dir):
-            if fn.lower().endswith(".sav"):
-                fp = os.path.join(game_dir, fn)
-                if os.path.isfile(fp):
-                    st = os.stat(fp)
-                    total += st.st_size
-                    if st.st_mtime > latest:
-                        latest = st.st_mtime
-                    cnt += 1
+        stats = [os.stat(p) for p in root_save_files(path, engine).values()]
     except OSError:
-        pass
-    return cnt, total, latest
+        return 0, 0, 0.0
+    return len(stats), sum(st.st_size for st in stats), max((st.st_mtime for st in stats), default=0.0)
+
+
+def _tyrano_root_sav_stats(game_dir):
+    return root_save_stats(game_dir, "tyrano")
 
 
 def _looks_like_unreal(game_dir):

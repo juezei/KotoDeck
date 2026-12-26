@@ -1,5 +1,4 @@
 """专项 E 单元测试：每日游玩时长记录、游玩数据看板（排行/热力图/分布）与批量元数据刮削。"""
-from datetime import datetime
 import http.client
 import http.server
 import json
@@ -9,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import core.common as common_mod
@@ -64,6 +64,26 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
         self.assertEqual(rep["engine_counts"]["rpgmaker"], 1)
         self.assertEqual(rep["engine_counts"]["renpy"], 1)
         self.assertEqual(len(rep["heatmap"]), 365)
+
+    def test_translated_games_require_a_hit_unless_official_or_mounted(self):
+        official = project_mod.Project("official")
+        official.save_meta(translation_mode="official_zh", hook_installed=True)
+        mounted = project_mod.Project("mounted")
+        mounted.save_meta(hook_installed=True)
+        imported = project_mod.Project("imported")
+        imported.update_cache({"Save": "保存", "Skip": "   "})
+        games = [official, mounted, imported]
+        self.assertEqual(analytics_mod.compute_library_analytics(games)["overview"]["translated_games"], 2)
+        common_mod.save_json(imported.ui_path, {"items": [{"text": "Skip"}]})
+        overview = analytics_mod.compute_library_analytics(games)["overview"]
+        self.assertEqual(overview["translated_games"], 2)
+        self.assertEqual(overview["official_zh_games"], 1)
+        self.assertEqual(overview["mounted_games"], 1)
+        self.assertEqual(overview["dict_translated_games"], 0)
+        common_mod.save_json(imported.contexts_path, {"scenes": [{"entries": [{"text": "Save"}]}]})
+        overview = analytics_mod.compute_library_analytics(games)["overview"]
+        self.assertEqual(overview["translated_games"], 3)
+        self.assertEqual(overview["dict_translated_games"], 1)
 
     def test_batch_scrape_only_missing_and_cancel(self):
         p1 = project_mod.Project("need_meta")

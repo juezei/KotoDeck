@@ -19,8 +19,17 @@ class CloudStorageBackend:
 
 class WebDAVBackend(CloudStorageBackend):
     def __init__(self, url, username, password, remote_dir="NextTrans_Saves", timeout=25):
+        url = str(url or "").strip()
         if not url:
             raise ValueError("请先填写 WebDAV 服务器地址")
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.port == 0:
+                raise ValueError
+            if any(ch.isspace() for ch in parsed.netloc):
+                raise ValueError
+        except ValueError as exc:
+            raise ValueError("请填写含 https:// 或 http:// 的完整 WebDAV 地址，例如 https://example.com/dav/，并检查主机名和端口") from exc
         self.base_url = url.rstrip("/") + "/"
         self.remote_dir = (remote_dir or "NextTrans_Saves").strip("/")
         self.timeout = timeout

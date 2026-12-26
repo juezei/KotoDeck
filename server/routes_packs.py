@@ -44,6 +44,7 @@ def handle_project_packs_post(handler, proj: Project, action: str, body: dict, *
                     target_version=str(body.get("target_version") or ""),
                     note=str(body.get("note") or ""),
                     activate=bool(body.get("activate", True)),
+                    settings=_st(),
                 )
             else:
                 res = register_pack_from_file(
@@ -72,7 +73,7 @@ def handle_project_packs_post(handler, proj: Project, action: str, body: dict, *
 
     if action == "packs-deactivate":
         try:
-            res = deactivate_translation_pack(proj, settings=_st())
+            res = deactivate_translation_pack(proj, settings=_st(), expected_pack_id=str(body.get("pack_id") or ""))
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})

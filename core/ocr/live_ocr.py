@@ -1,6 +1,7 @@
 """D2 局内连续 OCR：按游戏记忆识别区域、稳定帧去重、缓存优先、失焦暂停、双语历史搜索与校对回写。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import io
 import logging
 import re
@@ -32,6 +33,7 @@ _WHITESPACE_RE = re.compile(r"\s+")
 
 _STATE_LOCK = threading.Lock()
 _SESSION_STATES: dict[tuple[str, str], dict[str, Any]] = {}
+_SESSION_EPOCHS: dict[str, int] = {}
 
 
 def delete_ocr_region(proj, region_id: str) -> dict[str, Any]:
@@ -60,6 +62,7 @@ def _norm_ocr_text(text: str) -> str:
 
 def reset_session_state(project_id: str, region_id: str = "") -> None:
     with _STATE_LOCK:
+        _SESSION_EPOCHS[project_id] = _SESSION_EPOCHS.get(project_id, 0) + 1
         if region_id:
             _SESSION_STATES.pop((project_id, region_id), None)
         else:
@@ -67,13 +70,29 @@ def reset_session_state(project_id: str, region_id: str = "") -> None:
                 _SESSION_STATES.pop(k, None)
 
 
-def _lookup_project_cache(proj, text: str) -> tuple[str, str]:
-    """优先查项目词库（含人工锁定、常规词库、OCR 缓存），返回 (dst, source_tag)。"""
+@contextmanager
+def _cache_write_guard(project_id: str, request_epoch: int):
+    with _STATE_LOCK:
+        yield _SESSION_EPOCHS.get(project_id, 0) == request_epoch
+
+
+def _lookup_project_cache(proj, text: str) -> tuple[str, str, str]:
+    """按人工锁定、项目词库、OCR 缓存优先级查询，返回译文、来源和展示层级。"""
+    lookup = getattr(proj, "get_live_ocr_cache_entry", None)
+    if callable(lookup):
+        entry = lookup(text)
+        if entry and entry.get("dst"):
+            source = str(entry.get("source") or "cache")
+            tier = "manual" if entry.get("status") == "locked" or source == "manual" else "ocr" if source == "ocr" else "project"
+            return str(entry["dst"]), source, tier
+        return "", "", ""
     dst = proj.get_cached(text)
     if dst:
         meta = (proj.get_cache_meta() or {}).get(text) or {}
-        return dst, str(meta.get("source") or "cache")
-    return "", ""
+        source = str(meta.get("source") or "cache")
+        tier = "manual" if meta.get("status") == "locked" or source == "manual" else "ocr" if source == "ocr" else "project"
+        return dst, source, tier
+    return "", "", ""
 
 
 def run_live_ocr_tick(
@@ -104,6 +123,9 @@ def run_live_ocr_tick(
                 "cache_hit": False,
             }
 
+    with _STATE_LOCK:
+        request_epoch = _SESSION_EPOCHS.get(proj.id, 0)
+
     # 2. 解析记忆区域或显式坐标
     reg_info = list_ocr_regions(proj)
     target_region = None
@@ -128,6 +150,8 @@ def run_live_ocr_tick(
     skey = (proj.id, eff_region_id)
 
     with _STATE_LOCK:
+        if _SESSION_EPOCHS.get(proj.id, 0) != request_epoch:
+            return {"ok": True, "status": "stale"}
         st = _SESSION_STATES.setdefault(skey, {
             "last_hash": None,
             "stable_count": 0,
@@ -228,6 +252,10 @@ def run_live_ocr_tick(
             _LOG.warning("live OCR failed: project=%s reason=%s", proj.id, res_empty["warning"])
         return res_empty
 
+    with _STATE_LOCK:
+        if _SESSION_EPOCHS.get(proj.id, 0) != request_epoch:
+            return {"ok": True, "status": "stale"}
+
     # 文本级去重：画面有微小闪烁（如光标动画）但识别出的文本完全一致，直接返回 unchanged
     with _STATE_LOCK:
         st = _SESSION_STATES[skey]
@@ -241,7 +269,7 @@ def run_live_ocr_tick(
             }
 
     # 5. 缓存优先：命中项目词库/人工锁定/OCR缓存直接返回，零模型请求
-    cached_dst, cached_source = _lookup_project_cache(proj, ocr_src)
+    cached_dst, cached_source, cache_source = _lookup_project_cache(proj, ocr_src)
     warning = ""
     reason_code = "ok"
     if cached_dst:
@@ -258,7 +286,10 @@ def run_live_ocr_tick(
         elif callable(translate_fn):
             dst = str(translate_fn(ocr_src, cfg) or "").strip() or ocr_src
         else:
-            tr_res = translate_runtime_texts(proj, [ocr_src], cfg, source="ocr") or {}
+            tr_res = translate_runtime_texts(
+                proj, [ocr_src], cfg, source="ocr",
+                _cache_write_guard=lambda: _cache_write_guard(proj.id, request_epoch),
+            ) or {}
             dst = str((tr_res.get("translations") or {}).get(ocr_src) or "").strip()
             tr_err = str(tr_res.get("error") or "").strip()
             if "no_api_key" in tr_res:
@@ -286,7 +317,14 @@ def run_live_ocr_tick(
                     warning = "已识别原文，但翻译未返回结果，请检查大模型配置或网络后重试"
                 _LOG.warning("live OCR translation empty: project=%s reason_code=%s warning=%s", proj.id, reason_code, warning)
         if dst and dst != ocr_src:
-            proj.update_cache({ocr_src: dst}, source="ocr", status="auto", respect_locked=True, return_dict=False)
+            with _STATE_LOCK:
+                if _SESSION_EPOCHS.get(proj.id, 0) != request_epoch:
+                    return {"ok": True, "status": "stale"}
+                proj.update_cache({ocr_src: dst}, source="ocr", status="auto", respect_locked=True, return_dict=False)
+
+    with _STATE_LOCK:
+        if _SESSION_EPOCHS.get(proj.id, 0) != request_epoch:
+            return {"ok": True, "status": "stale"}
 
     hist_entry = _append_ocr_history(
         proj,
@@ -296,6 +334,7 @@ def run_live_ocr_tick(
         region_name=eff_region_name,
         cache_hit=cache_hit,
         source=src_tag,
+        cache_source=cache_source if cache_hit else "ocr",
     )
     payload = {
         "ok": True,
@@ -308,13 +347,16 @@ def run_live_ocr_tick(
         "dst": dst,
         "cache_hit": cache_hit,
         "source": src_tag,
+        "cache_source": cache_source if cache_hit else "ocr",
         "history_id": hist_entry["id"],
         "ts": hist_entry["ts"],
     }
     if warning:
         payload["warning"] = warning
     with _STATE_LOCK:
-        st = _SESSION_STATES[skey]
+        if _SESSION_EPOCHS.get(proj.id, 0) != request_epoch:
+            return {"ok": True, "status": "stale"}
+        st = _SESSION_STATES.setdefault(skey, {"last_norm_text": "", "last_result": None})
         st["last_norm_text"] = norm_src
         st["last_result"] = payload
     return payload

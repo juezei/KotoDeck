@@ -1,5 +1,5 @@
 """基于 SQLite (WAL) 的双层项目词库存储：全局 entries + 上下文覆盖层 context_entries。"""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import os
 import re
@@ -74,6 +74,22 @@ class CacheStore(CacheQueryMixin):
         with self._connect() as conn:
             row = conn.execute("SELECT dst FROM entries WHERE src = ?", (src,)).fetchone()
         return row[0] if row else None
+
+    def get_live_ocr_entry(self, src: str) -> dict | None:
+        """连续 OCR 缓存来源优先级为人工锁定、项目词库、OCR 缓存。"""
+        if not isinstance(src, str) or not src:
+            return None
+        self._ensure_init()
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT dst, source, status FROM entries WHERE src = ?
+                   ORDER BY CASE
+                     WHEN status = 'locked' OR source = 'manual' THEN 0
+                     WHEN source != 'ocr' THEN 1 ELSE 2 END
+                   LIMIT 1""",
+                (src,),
+            ).fetchone()
+        return {"dst": row[0], "source": row[1], "status": row[2]} if row else None
 
     def get_many(self, sources) -> dict:
         """按主键批量查询译文（自动分块规避 SQLite 变量上限）。"""
@@ -210,23 +226,43 @@ class CacheStore(CacheQueryMixin):
                 [(row['src'], row['dst'], row['source'], row['status'], now) for row in entries],
             )
 
+    def restore_pack_baseline(self, snapshot):
+        """在同一事务恢复双层词库，当前锁定、人工修改和 OCR 同键优先。"""
+        self._ensure_init()
+        uri = snapshot.as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as original, self._connect() as conn:
+            preserved = conn.execute(
+                "SELECT COUNT(*) FROM entries WHERE status = 'locked' OR source = 'manual'"
+            ).fetchone()[0]
+            for table, columns in (
+                ("entries", "src, dst, source, status, updated_at"),
+                ("context_entries", "context_hash, engine, source_lang, target_lang, src, speaker, "
+                                    "scene_id, prev_src, next_src, dst, source, status, updated_at"),
+            ):
+                conn.execute(f"DELETE FROM {table} WHERE source NOT IN ('ocr', 'manual') AND status != 'locked'")
+                rows = original.execute(f"SELECT {columns} FROM {table}")
+                placeholders = ",".join("?" for _ in rows.description)
+                conn.executemany(f"INSERT INTO {table} ({columns}) VALUES ({placeholders}) ON CONFLICT DO NOTHING", rows)
+        return preserved
+
     def apply_pack_entries(self, mapping, *, source="imported", context_entries=None):
         """原子切换译文包：清除非人工/非OCR译文，写入目标包译文并严格保留用户个人修改。"""
         self._ensure_init()
         now = int(time.time())
         with self._connect() as conn:
             conn.execute("DELETE FROM entries WHERE source != 'ocr' AND status != 'locked' AND source != 'manual'")
-            conn.execute("DELETE FROM context_entries WHERE status != 'locked' AND source != 'manual'")
+            conn.execute("DELETE FROM context_entries WHERE status != 'locked' AND source NOT IN ('manual', 'ocr')")
             locked = {
                 r[0]
                 for r in conn.execute(
                     "SELECT src FROM entries WHERE status = 'locked' OR source = 'manual'"
                 ).fetchall()
             }
+            protected = locked | {r[0] for r in conn.execute("SELECT src FROM entries WHERE source = 'ocr'")}
             rows = [
                 (k, v, source, "auto", now)
                 for k, v in (mapping or {}).items()
-                if isinstance(k, str) and isinstance(v, str) and k and v and k not in locked
+                if isinstance(k, str) and isinstance(v, str) and k and v and k not in protected
             ]
             if rows:
                 conn.executemany(
@@ -237,7 +273,7 @@ class CacheStore(CacheQueryMixin):
                 locked_ctx = {
                     r[0]
                     for r in conn.execute(
-                        "SELECT context_hash FROM context_entries WHERE status = 'locked' OR source = 'manual'"
+                        "SELECT context_hash FROM context_entries"
                     ).fetchall()
                 }
                 ctx_rows = []
@@ -458,4 +494,3 @@ class CacheStore(CacheQueryMixin):
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM context_entries WHERE context_hash = ?", (context_hash,))
             return cur.rowcount > 0
-

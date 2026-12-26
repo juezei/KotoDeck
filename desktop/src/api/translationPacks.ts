@@ -7,6 +7,9 @@ export interface MountSyncResult {
   removed?: string[]
   error?: string
   reason?: string
+  operation?: 'remount' | 'unmount' | string
+  game_dir?: string
+  installation_id?: string
 }
 
 export interface TranslationPackItem {
@@ -29,7 +32,7 @@ export interface TranslationPackItem {
 }
 
 export function fetchTranslationPacks(projectId: string) {
-  return apiRequest<{ active_pack_id: string; packs: TranslationPackItem[] }>(
+  return apiRequest<{ active_pack_id: string; packs: TranslationPackItem[]; has_baseline?: boolean }>(
     `/api/projects/${encodeURIComponent(projectId)}/packs`
   )
 }
@@ -75,11 +78,12 @@ export function activateTranslationPack(projectId: string, packId: string) {
   })
 }
 
-export function deactivateTranslationPack(projectId: string) {
+export function deactivateTranslationPack(projectId: string, packId: string) {
   return apiRequest<{
     result: {
       ok: boolean
       previous_pack_id: string
+      baseline_restored?: boolean
       preserved_manual: number
       cache_size: number
       mount_sync?: MountSyncResult
@@ -87,7 +91,7 @@ export function deactivateTranslationPack(projectId: string) {
     project: ProjectSummary
   }>(`/api/projects/${encodeURIComponent(projectId)}/packs-deactivate`, {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify({ pack_id: packId }),
   })
 }
 
@@ -110,7 +114,7 @@ export function updateTranslationPack(
 
 export function deleteTranslationPack(projectId: string, packId: string) {
   return apiRequest<{
-    result: { ok: boolean; deleted: string; was_active: boolean; mount_sync?: MountSyncResult }
+    result: { ok: boolean; deleted: string; was_active: boolean; baseline_restored?: boolean; cache_size?: number; mount_sync?: MountSyncResult }
     project: ProjectSummary
   }>(
     `/api/projects/${encodeURIComponent(projectId)}/packs-delete`,

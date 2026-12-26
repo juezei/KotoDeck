@@ -4,6 +4,8 @@ import os
 import re
 
 from core.library.save_engine_probes import (
+    ROOT_SAVE_PATTERNS,
+    root_save_stats,
     _exe_basenames as _exe_basenames,
     _godot_name_from_pck as _godot_name_from_pck,
     _godot_project_name as _godot_project_name,
@@ -87,6 +89,28 @@ _EFFECTIVE_TIER_SOURCES = {
 }
 
 
+def game_root_engine(proj, path):
+    """按实际目标识别当前及历史安装根目录，兼容手选路径和无范围标记的旧快照。"""
+    target = os.path.normcase(os.path.realpath(path))
+    meta = proj.meta
+    for item in [meta, *(meta.get("installations") or [])]:
+        if not isinstance(item, dict) or not item.get("game_dir"):
+            continue
+        root = os.path.normcase(os.path.realpath(item["game_dir"]))
+        if target == root:
+            return item.get("engine") or meta.get("engine") or "unknown"
+        if root.startswith(target.rstrip(os.sep) + os.sep):
+            return "unknown"  # 递归操作父目录也会覆盖整个游戏。
+    return None
+
+
+def checked_root_engine(proj, path):
+    engine = game_root_engine(proj, path)
+    if engine is not None and engine not in ROOT_SAVE_PATTERNS:
+        raise ValueError("无法确定游戏根目录的存档范围，请指定独立的存档目录")
+    return engine
+
+
 def detect_save_dirs(proj):
     """自动识别游戏存档目录候选列表，优先返回用户自定义目录；默认按最新修改时间选出主目录。"""
     m = proj.meta
@@ -96,17 +120,18 @@ def detect_save_dirs(proj):
 
     seen, cands = set(), []
 
-    def add(path, label, source, override_stats=None, files_only=False):
+    def add(path, label, source, override_stats=None):
         if not path:
             return
         norm = os.path.abspath(path)
-        key = (norm.lower(), source if files_only else "")
+        key = os.path.normcase(os.path.realpath(norm))
         if key in seen:
             return
         seen.add(key)
         exists = os.path.isdir(norm)
-        if override_stats is not None:
-            cnt, sz, mtime = override_stats
+        engine = game_root_engine(proj, norm)
+        if engine is not None:
+            cnt, sz, mtime = override_stats or root_save_stats(norm, engine)
         else:
             cnt, sz, mtime = _dir_stats_with_mtime(norm) if exists else (0, 0, 0.0)
         item = {
@@ -118,8 +143,9 @@ def detect_save_dirs(proj):
             "size": sz,
             "latest_mtime": mtime,
         }
-        if files_only:
+        if engine is not None:
             item["files_only"] = True
+            item["root_patterns"] = list(ROOT_SAVE_PATTERNS.get(engine, ()))
         cands.append(item)
 
     if custom:
@@ -204,7 +230,6 @@ def detect_save_dirs(proj):
                 f"Tyrano 根目录存档文件 ({sav_cnt} 个 .sav)",
                 "tyrano_root_sav",
                 override_stats=(sav_cnt, sav_sz, sav_mtime),
-                files_only=True,
             )
         appdata = os.getenv("APPDATA", "")
         pj = os.path.join(gdir, "package.json")
@@ -249,27 +274,13 @@ def detect_save_dirs(proj):
             if os.path.isdir(sp):
                 add(sp, f"Godot 本地存档 ({sub})", "generic_local")
     elif eng == "rpgmaker_rgss" and gdir:
-        rgss_cnt, rgss_sz, rgss_mtime = 0, 0, 0.0
-        try:
-            for fn in os.listdir(gdir):
-                low = fn.lower()
-                if low.startswith("save") and low.endswith((".rvdata2", ".rvdata", ".rxdata")):
-                    fp = os.path.join(gdir, fn)
-                    if os.path.isfile(fp):
-                        st = os.stat(fp)
-                        rgss_cnt += 1
-                        rgss_sz += st.st_size
-                        if st.st_mtime > rgss_mtime:
-                            rgss_mtime = st.st_mtime
-        except OSError:
-            pass
+        rgss_cnt, rgss_sz, rgss_mtime = root_save_stats(gdir, eng)
         if rgss_cnt > 0:
             add(
                 gdir,
-                f"RGSS 根目录存档文件 ({rgss_cnt} 个 Save*.rvdata2/rxdata)",
+                f"RGSS 根目录存档文件 ({rgss_cnt} 个 Save*.rvdata2/rvdata/rxdata)",
                 "rgss_root_save",
                 override_stats=(rgss_cnt, rgss_sz, rgss_mtime),
-                files_only=True,
             )
         for sub in ("save", "saves", "Save", "Saves"):
             sp = os.path.join(gdir, sub)

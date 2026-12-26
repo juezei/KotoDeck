@@ -15,6 +15,8 @@ export interface OcrRegionItem {
   updated_at?: number
 }
 
+type CacheSource = 'manual' | 'project' | 'ocr'
+
 export interface LiveOcrTickResponse {
   ok: boolean
   status: 'translated' | 'unchanged' | 'stabilizing' | 'paused_unfocused' | 'empty' | 'error' | string
@@ -28,6 +30,7 @@ export interface LiveOcrTickResponse {
   src?: string
   dst?: string
   cache_hit?: boolean
+  cache_source?: CacheSource
   source?: string
   history_id?: string
   ts?: number
@@ -44,6 +47,7 @@ export interface OcrHistoryItem {
   src: string
   dst: string
   cache_hit: boolean
+  cache_source?: CacheSource
   source: string
   corrected?: boolean
 }

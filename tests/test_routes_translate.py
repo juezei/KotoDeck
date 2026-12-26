@@ -2,17 +2,23 @@
 import http.server
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
+import zlib
+from pathlib import Path
 from unittest import mock
 
 import core.common as common_mod
 import core.library.project as project_mod
 import server.app as app_mod
+from adapters import RENPY_BUILTIN_ZH, get_adapter
+from core.library.analytics import compute_library_analytics
 from core.project import Project
 from server.tasks import get_task
 
@@ -89,6 +95,93 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
             exported = json.load(fh)
         self.assertEqual(exported.get("Good morning, traveler."), "Good morning, traveler.")
         self.assertEqual(exported.get("Welcome to Scarlet Demo."), "Welcome to Scarlet Demo.")
+
+    def test_real_butterfly_and_witch_house_counts(self):
+        """2026-12-26 全面测试报告 #108。仅复制两份游戏归档，在临时目录提取。"""
+        root = Path(os.environ.get("KOTODECK_REAL_SAMPLES") or "D:/download/KotoDeck测试")
+        butterfly = root / "renpy-butterfly-soup/ButterflySoup-2.20-pc/game/archive.rpa"
+        witch = root / "rpgvx-witchhouse/Game.rgss2a"
+        if not butterfly.is_file() or not witch.is_file():
+            self.skipTest("Butterfly Soup 2.20 / Witch House sample archives unavailable")
+
+        def extract(pid, engine, archive, relative_dir):
+            game = Path(self.tmp.name) / pid
+            target = game / relative_dir
+            target.mkdir(parents=True)
+            shutil.copyfile(archive, target / archive.name)
+            proj = Project(pid)
+            proj.save_meta(engine=engine, game_dir=str(game))
+            get_adapter(engine).extract(proj, str(game))
+            return proj
+
+        soup = extract("butterfly", "renpy", butterfly, "game")
+        house = extract("witch_house", "rpgmaker_rgss", witch, ".")
+        official = Project("official")
+        official.save_meta(translation_mode="official_zh")
+        games = [official, soup, house]
+        self.assertEqual(compute_library_analytics(games)["overview"]["translated_games"], 2)
+        house.update_cache(soup.load_cache(), source="imported")
+        for game, expected in ((soup, (64, 2, 17)), (house, (967, 0, 17))):
+            stats = game.stats()
+            self.assertEqual((stats["total_unique"], stats["translated"], stats["cache_size"]), expected)
+        overview = compute_library_analytics(games)["overview"]
+        self.assertEqual(overview["translated_games"], 2)
+        self.assertEqual(overview["dict_translated_games"], 1)
+        for action, total in (("patch", 17), ("ntpack", 17), ("renpy-tl", 17), ("mtool", 2)):
+            with self.subTest(action=action):
+                _, body = self._post(f"/api/projects/butterfly/export-{action}", {})
+                result = body["result"]
+                self.assertEqual(result["matched_extracted_count"], 2)
+                self.assertEqual(result["extra_entries_count"], total - 2)
+                self.assertEqual(result["entries_count"], total)
+                self.assertEqual(result["total" if action == "mtool" else "entries"], total)
+
+    def test_export_counts_use_written_entries_and_keep_snapshot_totals(self):
+        proj = Project("export_counts")
+        proj.save_meta(engine="renpy", game_dir=self.tmp.name)
+        common_mod.save_json(proj.contexts_path, {"scenes": [{"entries": [{"text": "Yes"}]}]})
+        common_mod.save_json(proj.ui_path, {"items": [{"text": s} for s in ("Yes", "Save", "Hi [mc]", "Skip")]})
+        proj.update_cache({"Save": "保存", "Hi [mc]": "你好 [mc]", "Previous version": "旧版"})
+        proj.update_cache({"Skip": "跳过"}, source="ocr")
+        for action in ("patch", "ntpack", "renpy-tl"):
+            with self.subTest(action=action):
+                _, body = self._post(f"/api/projects/{proj.id}/export-{action}", {})
+                result = body["result"]
+                if action == "patch":
+                    with zipfile.ZipFile(result["out"]) as archive:
+                        written = json.loads(zlib.decompress(archive.read("game/nexttrans_dict.zlib")))
+                    written_sources = set(written)
+                    self.assertEqual(result["entries"], 3)  # 历史字段只计通过校验的用户词条
+                elif action == "ntpack":
+                    with zipfile.ZipFile(result["out"]) as archive:
+                        entries = json.loads(archive.read("entries.json"))
+                        written_sources = {entry["src"] for entry in entries}
+                        self.assertEqual(json.loads(archive.read("manifest.json"))["summary"]["entries"], 3)
+                    written = entries
+                    self.assertEqual(result["entries"], 3)
+                else:
+                    text = Path(result["out"]).read_text(encoding="utf-8")
+                    old_lines = [line for line in text.splitlines() if line.startswith("    old ")]
+                    written_sources = {line[9:-1] for line in old_lines}
+                    written = old_lines
+                    self.assertEqual(result["entries"], len(RENPY_BUILTIN_ZH) + 3)
+                extracted = {"Yes", "Save", "Hi [mc]", "Skip"}
+                matched = len(extracted & written_sources)
+                self.assertEqual(result["entries_count"], len(written))
+                self.assertEqual(result["matched_extracted_count"], matched)
+                self.assertEqual(result["extra_entries_count"], len(written) - matched)
+
+    def test_mtool_template_separates_missing_sources_and_glossary(self):
+        proj = Project("template_counts")
+        proj.save_meta(engine="renpy", game_dir=self.tmp.name)
+        common_mod.save_json(proj.ui_path, {"items": [{"text": "Save"}, {"text": "Skip"}]})
+        common_mod.save_json(proj.glossary_path, [{"name": "Alice", "zh": "爱丽丝"}])
+        _, body = self._post(f"/api/projects/{proj.id}/export-mtool", {"include_empty": True})
+        result = body["result"]
+        self.assertEqual((result["total"], result["translated"], result["missing"]), (3, 0, 2))
+        self.assertEqual(result["matched_extracted_count"], 0)
+        self.assertEqual(result["untranslated_count"], 2)
+        self.assertEqual(result["extra_entries_count"], 1)
 
     def test_extracted_srcs_cache_invalidates_on_file_update(self):
         proj = Project("cache_inval_001")

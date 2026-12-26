@@ -40,14 +40,18 @@ def restore_all(project_dir, backups, existed, hashes=None):
     plan = []
     for target, backup in backups.items():
         dest = Path(target)
-        if dest.resolve().parent != root or type(existed[target]) is not bool:
+        parent = dest.resolve().parent
+        # 译文包事务只允许访问项目直属包目录内的登记表和包文件。
+        pack_file = (parent == root / 'translation_packs' and hashes is not None
+                     and dest.suffix == '.json' and (dest.name == 'registry.json' or dest.name.startswith('pack_')))
+        if (parent != root and not pack_file) or type(existed[target]) is not bool:
             raise MigrationVerificationError('恢复目标与项目不匹配')
         if not existed[target]:
             if backup:
                 raise MigrationVerificationError('恢复记录冲突')
         else:
             src = Path(backup)
-            if not src.is_file() or src.resolve().parent != root or src.resolve() == dest.resolve():
+            if not src.is_file() or src.resolve().parent != parent or src.resolve() == dest.resolve():
                 raise MigrationVerificationError(f'备份缺失或路径不符：{dest.name}，保留现场')
             if hashes is not None and hashes.get(target) != digest(src):
                 raise MigrationVerificationError(f'备份校验失败：{dest.name}')

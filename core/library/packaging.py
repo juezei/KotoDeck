@@ -2,20 +2,22 @@
 import json
 import os
 import time
+import uuid
 import zipfile
 import zlib
-import uuid
-from .project_cache import get_cache_lock
-from .recovery import importing
 
 from adapters import RENPY_BUILTIN_ZH
 from core.common import APP_VERSION, RESOURCE_DIR, load_json, save_json, validate
+from core.library.export_counts import export_counts
 from core.library.storage_migration import (
     NTPACK_FORMAT_VERSION,
     CrossMediaJournal,
     check_json_schema_version,
 )
 from core.rules import load_rules, save_rules
+
+from .project_cache import get_cache_lock
+from .recovery import importing
 
 
 def _renpy_escape(s):
@@ -45,18 +47,18 @@ def export_renpy_tl(proj, lang="schinese", out_dir=None):
         f"translate {lang_clean} strings:",
         "",
     ]
-    count = 0
+    written = {}
     for src, dst in merged.items():
         if not src or not dst or src == dst:
             continue
         lines.append(f'    old "{_renpy_escape(src)}"')
         lines.append(f'    new "{_renpy_escape(dst)}"')
         lines.append("")
-        count += 1
+        written[src] = dst
 
     with open(out_file, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines))
-    return {"out": out_file, "lang": lang_clean, "entries": count}
+    return {"out": out_file, "lang": lang_clean, "entries": len(written), **export_counts(proj, written)}
 
 
 _MOUNTABLE_PATCH_ENGINES = frozenset({"renpy", "rpgmaker", "tyrano", "unity"})
@@ -87,13 +89,13 @@ def export_standalone_patch(proj, out_zip=None):
         raise ValueError("当前词库中没有可导出的译文（0 条），请先完成翻译后再导出独立补丁")
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    entries_count = len(valid_user)
+    # 旧 entries 仅统计校验通过的用户词条，Ren'Py 文件还包含自动补入的内置译文。
+    written = valid_user
 
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         if eng == "renpy":
-            merged = dict(RENPY_BUILTIN_ZH)
-            merged.update(valid_user)
-            packed = zlib.compress(json.dumps(merged, ensure_ascii=False).encode("utf-8"))
+            written = {**RENPY_BUILTIN_ZH, **valid_user}
+            packed = zlib.compress(json.dumps(written, ensure_ascii=False).encode("utf-8"))
             zf.writestr("game/nexttrans_dict.zlib", packed)
             tpl_p = os.path.join(RESOURCE_DIR, "adapters", "renpy", "loader_template.rpy")
             with open(tpl_p, "r", encoding="utf-8") as f:
@@ -153,7 +155,7 @@ def export_standalone_patch(proj, out_zip=None):
             )
             zf.writestr("安装与卸载说明.txt", readme.encode("utf-8"))
 
-    return {"out": out_path, "engine": eng, "entries": entries_count}
+    return {"out": out_path, "engine": eng, "entries": len(valid_user), **export_counts(proj, written)}
 
 
 def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="ntpack", *, allow_empty=True):
@@ -217,6 +219,7 @@ def _export_ntpack(proj, out_path, pack_label, pack_id, source_tag, *, allow_emp
     return {
         "out": dst_path,
         "entries": len(entries),
+        **export_counts(proj, cache),
         "fingerprint": manifest["fingerprint"],
         "manifest": manifest,
     }

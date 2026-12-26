@@ -22,6 +22,7 @@ const toast = useToastStore()
 
 const packs = ref<TranslationPackItem[]>([])
 const activePackId = ref('')
+const hasBaseline = ref<boolean | undefined>(undefined)
 const busy = ref<string | null>(null)
 const showAddForm = ref(false)
 const workspacePackName = ref('')
@@ -39,8 +40,11 @@ async function refreshPacks() {
     const res = await fetchTranslationPacks(props.project.id)
     packs.value = res.packs || []
     activePackId.value = res.active_pack_id || ''
+    hasBaseline.value = Boolean(res.has_baseline)
   } catch {
     packs.value = []
+    activePackId.value = ''
+    hasBaseline.value = undefined
   }
 }
 
@@ -148,12 +152,22 @@ function formatMountSyncSuffix(sync?: MountSyncResult): string {
   if (!sync) return ''
   if (sync.action === 'remounted') return '，已自动同步刷新游戏挂载词典'
   if (sync.action === 'unmounted') return '，已自动卸载游戏挂载补丁'
-  return ''
+  if (sync.action === 'skipped' || sync.action === 'not_mounted') {
+    const reason = sync.reason === 'game_dir_missing' ? '游戏目录不可用'
+      : sync.reason === 'unsupported_engine' ? '当前引擎不支持自动挂载'
+        : sync.reason === 'official_zh' ? '官中模式无需挂载'
+          : '当前未挂载游戏目录'
+    return '，挂载未刷新（' + reason + '）'
+  }
+  if (sync.action === 'up_to_date') return '，游戏挂载词典已是最新'
+  return '，挂载状态未确认' + (sync.error ? '（' + sync.error + '）' : '')
 }
 
 function notifyMountSyncFailure(sync?: MountSyncResult) {
-  if (sync?.action === 'failed') {
-    toast.error(`词库已更新，但自动同步游戏挂载失败：${sync.error || '请手动重新挂载'}`)
+  if (sync?.action === 'failed' || sync?.action === 'skipped') {
+    const task = sync.operation === 'unmount' ? '卸载' : '刷新'
+    const detail = sync.error || sync.reason || '未能确认游戏目录状态'
+    toast.error('词库已更新，但' + task + '挂载状态异常：' + detail)
   }
 }
 
@@ -176,13 +190,22 @@ async function handleActivate(pack: TranslationPackItem) {
 }
 
 async function handleDeactivate() {
+  const ok = await toast.confirm({
+    title: '停用当前译文包',
+    message: hasBaseline.value
+      ? '停用后会恢复首次启用译文包前的完整词库，当前锁定的人工译文和 OCR 词条会保留，并同步更新或卸载游戏挂载。确定继续吗？'
+      : '这是旧版项目，缺少可信的激活前词库快照。停用会保留当前词库数据，仅取消译文包的启用状态。确定继续吗？',
+    confirmText: '确认停用',
+    danger: true,
+  })
+  if (!ok) return
   busy.value = 'deact'
   try {
-    const res = await deactivateTranslationPack(props.project.id)
+    const res = await deactivateTranslationPack(props.project.id, activePackId.value)
     if (res.project) app.upsertProject(res.project)
     await refreshPacks()
     const suffix = formatMountSyncSuffix(res.result.mount_sync)
-    toast.info(`已停用当前译文包（保留个人修改 ${res.result.preserved_manual} 条）${suffix}`)
+    toast.info('已停用当前译文包（' + (res.result.baseline_restored ? '已恢复激活前词库，' : '旧项目词库已保留，') + '保留个人修改 ' + res.result.preserved_manual + ' 条）' + suffix)
     notifyMountSyncFailure(res.result.mount_sync)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '停用失败')
@@ -389,6 +412,10 @@ onMounted(() => {
               <CheckCircle2 class="h-3 w-3" />
               <span>已启用</span>
             </span>
+            <span
+              v-if="pack.active && hasBaseline === false"
+              class="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
+            >旧项目未记录激活前词库</span>
             <span v-if="pack.target_version" class="kt-elevated rounded px-1.5 py-0.5 font-mono text-[10px] kt-text-sec">
               适配 {{ pack.target_version }}
             </span>

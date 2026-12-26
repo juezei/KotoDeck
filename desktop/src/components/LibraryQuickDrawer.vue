@@ -48,6 +48,7 @@ const togglingMount = ref(false)
 const togglingFav = ref(false)
 
 const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
+const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
 
 const activeVersionLabel = computed(() => {
   const insts = props.project.installations || []
@@ -67,12 +68,14 @@ const progressPct = computed(() => {
 
 const coverageDisplay = computed(() => {
   if (isOfficialZh.value) return '官中'
+  if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierLabel
   if (!hasExtractedLines.value) return '未提取'
   return `${progressPct.value}%`
 })
 
 const coverageTitle = computed(() => {
   if (isOfficialZh.value) return '自带官方中文'
+  if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierTitle
   const total = getProjectTotalLines(props.project)
   const done = getProjectTranslatedLines(props.project)
   const cacheSize = Number(props.project.cache_size || 0)
@@ -109,7 +112,6 @@ async function handleLaunch(vanilla = false) {
   }
 }
 
-const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
 const canMount = computed(
   () => !isOfficialZh.value && engineCaps.value.canMount
 )
@@ -366,7 +368,7 @@ function jumpTab(tab: WorkbenchTabKey) {
           <div class="font-mono text-sm font-semibold tabular-nums text-[var(--accent)]">
             {{ coverageDisplay }}
           </div>
-          <div class="kt-text-muted text-[10.5px]">汉化覆盖</div>
+          <div class="kt-text-muted text-[10.5px]">{{ engineCaps.canStaticExtract ? '汉化覆盖' : '翻译方式' }}</div>
         </div>
         <div class="kt-surface kt-border rounded-lg border p-2">
           <div class="font-mono text-sm font-semibold tabular-nums">

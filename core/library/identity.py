@@ -7,6 +7,7 @@
 """
 import logging
 import os
+import stat
 
 from adapters import detect_adapter
 from core.library.import_hygiene import (
@@ -297,11 +298,25 @@ def scan_games_root(
     max_depth: int = 5,
     *,
     include_generic: bool = True,
+    skipped: list[dict] | None = None,
 ) -> list[dict]:
     """递归扫描本地游戏根目录，自动发现四引擎与常见通用引擎游戏并标注新游戏/已在库/疑似版本升级。"""
     root = os.path.abspath(root_dir)
-    if not os.path.isdir(root):
-        raise ValueError(f"扫描目录不存在：{root}")
+    def record_skip(path: str, error: OSError):
+        reason = "没有读取权限" if isinstance(error, PermissionError) else "目录无法读取"
+        if skipped is not None:
+            skipped.append({"path": path, "reason": reason})
+        else:
+            logging.warning("扫盘跳过 %s：%s", path, error)
+
+    try:
+        if not stat.S_ISDIR(os.stat(root).st_mode):
+            raise ValueError(f"扫描目录不存在：{root}")
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise ValueError(f"扫描目录不存在：{root}") from exc
+    except OSError as exc:
+        record_skip(root, exc)
+        return []
     max_depth = max(0, min(6, int(max_depth)))
     results = []
     seen_dirs = set()
@@ -344,7 +359,12 @@ def scan_games_root(
         norm = os.path.normcase(os.path.abspath(cur_dir))
         if norm in seen_dirs:
             return
-        ad = detect_adapter(cur_dir)
+        try:
+            entries = os.listdir(cur_dir)
+            ad = detect_adapter(cur_dir)
+        except OSError as exc:
+            record_skip(cur_dir, exc)
+            return
         if ad is not None:
             _emit_game(cur_dir, ad.name, ad.display_name)
             return  # 已命中游戏根目录，不再下钻其内部子目录
@@ -355,15 +375,16 @@ def scan_games_root(
                 return
         if depth >= max_depth:
             return
-        try:
-            entries = sorted(os.listdir(cur_dir))
-        except OSError:
-            return
-        for fn in entries:
+        for fn in sorted(entries):
             if fn.startswith(".") or fn.lower() in _skip_dirs:
                 continue
             sub = os.path.join(cur_dir, fn)
-            if os.path.isdir(sub):
+            try:
+                is_dir = stat.S_ISDIR(os.stat(sub).st_mode)
+            except OSError as exc:
+                record_skip(sub, exc)
+                continue
+            if is_dir:
                 _walk(sub, depth + 1)
 
     _walk(root, 0)

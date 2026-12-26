@@ -17,6 +17,7 @@ export interface ProjectHealthReport {
   checked_at: number
   overall: 'ok' | 'warn' | 'error'
   score: number
+  applicable?: number
   counts: { ok: number; warn: number; error: number; na?: number }
   checks: HealthCheckItem[]
 }

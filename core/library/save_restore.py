@@ -4,8 +4,15 @@ import shutil
 import tempfile
 import zipfile
 
-from .save_detection import _dir_stats, detect_save_dirs
-from .save_restore_plan import check_replace_token, replace_token, restore_changes
+from .save_engine_probes import ROOT_SAVE_PATTERNS
+from .save_restore_plan import (
+    check_replace_token,
+    check_root_slot,
+    list_existing_files,
+    replace_token,
+    restore_changes,
+    restore_target,
+)
 
 VALID_RESTORE_MODES = ("merge", "replace")
 MIN_FREE_BUFFER_BYTES = 4 * 1024 * 1024  # 4 MiB 安全余量
@@ -81,20 +88,6 @@ def inspect_save_archive(zip_path: str) -> dict:
         "total_bytes": total_bytes,
         "unsafe_skipped": unsafe_skipped,
     }
-
-
-def _list_existing_rel_files(target_dir: str) -> dict[str, str]:
-    """扫描目标目录现有文件，返回 {相对正斜杠路径: 绝对路径}。"""
-    out: dict[str, str] = {}
-    if not os.path.isdir(target_dir):
-        return out
-    root = os.path.realpath(target_dir)
-    for cur, _, files in os.walk(root):
-        for fn in files:
-            full = os.path.join(cur, fn)
-            rel = os.path.relpath(full, root).replace("\\", "/")
-            out[rel] = full
-    return out
 
 
 def _nearest_existing_dir(path: str) -> str:
@@ -173,14 +166,7 @@ def preview_restore_plan(
     """只读预览存档恢复影响：校验压缩包完整性，并列明新增、覆盖及完整替换时将删除的文件。"""
     norm_mode = _normalize_mode(mode)
     arc = inspect_save_archive(zip_path)
-    dst = (target_dir or "").strip()
-    if not dst:
-        det = detect_save_dirs(target_proj)
-        dst = det["primary"]
-    if not dst:
-        raise ValueError("未找到目标游戏存档目录，请先手动指定")
-
-    existing = _list_existing_rel_files(dst)
+    dst, root_engine, existing = restore_target(target_proj, target_dir, arc, norm_mode)
     will_add, will_overwrite, will_delete = restore_changes(existing, arc["entries"], norm_mode)
 
     return {
@@ -190,11 +176,13 @@ def preview_restore_plan(
         "total_bytes": arc["total_bytes"],
         "unsafe_skipped": arc["unsafe_skipped"],
         "existing_files": len(existing),
+        "files_only": bool(root_engine),
+        "root_patterns": list(ROOT_SAVE_PATTERNS.get(root_engine, ())),
         "will_add": will_add,
         "will_overwrite": will_overwrite,
         "will_delete": will_delete,
         "requires_confirm": norm_mode == "replace",
-        "preview_token": replace_token(zip_path, dst, existing) if norm_mode == "replace" else "",
+        "preview_token": replace_token(zip_path, dst, existing, root_engine) if norm_mode == "replace" else "",
     }
 
 
@@ -240,21 +228,14 @@ def execute_safe_restore(
     """
     norm_mode = _normalize_mode(mode)
     arc = inspect_save_archive(zip_path)
-    dst = (target_dir or "").strip()
-    if not dst:
-        det = detect_save_dirs(target_proj)
-        dst = det["primary"]
-    if not dst:
-        raise ValueError("未找到目标游戏存档目录，请先手动指定")
-
-    existing = _list_existing_rel_files(dst)
+    dst, root_engine, existing = restore_target(target_proj, target_dir, arc, norm_mode)
     _, will_overwrite, will_delete = restore_changes(existing, arc["entries"], norm_mode)
     if norm_mode == "replace":
         if not confirm_replace:
             raise ValueError("请先预览并确认完整替换存档")
-        check_replace_token(preview_token, zip_path, dst, existing)
+        check_replace_token(preview_token, zip_path, dst, existing, root_engine)
 
-    existing_cnt, existing_bytes = _dir_stats(dst) if os.path.isdir(dst) else (0, 0)
+    existing_bytes = sum(os.path.getsize(path) for path in existing.values())
     stage_root = tempfile.mkdtemp(prefix="kotodeck_save_restore_")
     stage_extract = os.path.join(stage_root, "extracted")
     stage_rollback = os.path.join(stage_root, "rollback")
@@ -278,7 +259,7 @@ def execute_safe_restore(
         to_touch = [existing[r] for r in will_overwrite + will_delete]
         _check_target_writable(to_touch)
 
-        if safety_backup and existing_cnt > 0 and create_backup_fn is not None:
+        if safety_backup and existing and create_backup_fn is not None:
             snap = create_backup_fn(
                 target_proj, vault_dir, save_dir=dst,
                 note="恢复前自动安全备份", auto=True,
@@ -288,11 +269,14 @@ def execute_safe_restore(
                 step_hook("safety_backup", {"safety_backup": safety_snap_id})
 
         if norm_mode == "replace":
-            check_replace_token(preview_token, zip_path, dst, _list_existing_rel_files(dst))
+            current = list_existing_files(dst, root_engine)
+            check_replace_token(preview_token, zip_path, dst, current, root_engine)
         restored = 0
         for rel, staged_path in staged_files:
             parts = rel.split("/")
             out_path = os.path.join(dst_real, *parts)
+            if root_engine:
+                check_root_slot(out_path)
             out_real = os.path.realpath(out_path)
             if os.path.commonpath([dst_real, out_real]) != dst_real:
                 continue
@@ -304,17 +288,15 @@ def execute_safe_restore(
                 os.makedirs(os.path.dirname(bak_path), exist_ok=True)
                 shutil.copy2(out_real, bak_path)
 
-            tmp_out = out_real + ".kotodeck_tmp"
-            shutil.copy2(staged_path, tmp_out)
+            # 独占创建临时文件，避免覆盖游戏目录中已有的同名文件。
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(out_real), delete=False) as tmp:
+                tmp_out = tmp.name
             try:
+                shutil.copy2(staged_path, tmp_out)
                 os.replace(tmp_out, out_real)
-            except Exception:
+            finally:
                 if os.path.exists(tmp_out):
-                    try:
-                        os.remove(tmp_out)
-                    except OSError:
-                        pass
-                raise
+                    os.remove(tmp_out)
             applied_ops.append({
                 "kind": "overwritten" if existed_before else "created",
                 "dst": out_real,
@@ -327,6 +309,8 @@ def execute_safe_restore(
         deleted = 0
         for rel in will_delete:
             del_path = existing[rel]
+            if root_engine:
+                check_root_slot(del_path)
             bak_path = os.path.join(stage_rollback, *rel.split("/"))
             os.makedirs(os.path.dirname(bak_path), exist_ok=True)
             shutil.copy2(del_path, bak_path)

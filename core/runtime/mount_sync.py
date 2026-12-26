@@ -5,7 +5,10 @@ import hashlib
 import logging
 import os
 
-from adapters import get_adapter
+from pathlib import Path
+
+from adapters import get_adapter, resolve_renpy_game_dir, resolve_rm_dirs, resolve_tyrano_root, resolve_xunity_layout
+from core.library.project_cache import get_cache_lock
 
 _LOG = logging.getLogger("kotodeck.runtime.mount_sync")
 
@@ -66,25 +69,79 @@ def build_mount_kwargs(ad, proj, settings: dict | None = None, *, capture_missed
     return kw
 
 
+def _verify_hook_files(engine, game_dir, installed):
+    """核验实际词典、加载器和入口注册，兼容旧版未记录文件路径的挂载。"""
+    entry = marker = None
+    if engine == "renpy":
+        root = Path(resolve_renpy_game_dir(game_dir)[1])
+        files = [root / "nexttrans_dict.zlib", root / "00_nexttrans_loader.rpy"]
+        if not installed:
+            files.append(root / "00_nexttrans_loader.rpyc")
+    elif engine == "rpgmaker":
+        _, data, js = resolve_rm_dirs(game_dir)
+        files = [Path(data, "nexttrans_dict.json"), Path(js, "plugins", "NextTransLoader.js")]
+        entry, marker = Path(js, "plugins.js"), b'"NextTransLoader"'
+    elif engine == "tyrano":
+        root = Path(resolve_tyrano_root(game_dir))
+        files = [root / "data/nexttrans_dict.json", root / "tyrano/nexttrans_loader.js"]
+        entry, marker = root / "index.html", b"nexttrans_loader.js"
+    elif engine == "unity":
+        out, ini, _ = resolve_xunity_layout(game_dir)
+        files = [Path(game_dir, out)]
+        if not installed:
+            files.append(Path(game_dir, ini + ".ntpatch.json"))
+    else:
+        raise ValueError("无法核验该引擎的挂载文件")
+    for path in files:
+        if installed and (not path.is_file() or not path.stat().st_size):
+            raise ValueError(f"挂载文件缺失或为空：{path.name}")
+        if not installed and path.exists():
+            raise ValueError(f"卸载后仍有挂载文件：{path.name}")
+    if entry and (not entry.is_file() or (marker in entry.read_bytes()) != installed):
+        raise ValueError(f"游戏入口挂载状态与预期不符：{entry.name}")
+
+
+def _run_hook(ad, proj, game_dir, *, install, **kwargs):
+    if _supports_runtime_mount(ad) and not os.path.isdir(game_dir):
+        raise ValueError("游戏目录不存在，请检查安装路径")
+    before = bool(proj.meta.get("hook_installed"))
+    action = "挂载" if install else "卸载"
+    try:
+        result = ad.install_hook(proj, game_dir, **kwargs) if install else ad.uninstall_hook(proj, game_dir)
+        if not isinstance(result, dict):
+            raise ValueError(f"适配器未返回有效的{action}结果")
+        if result.get("error") or result.get("failed") or result.get("ok") is False or result.get("success") is False:
+            raise ValueError(result.get("error") or result.get("reason") or f"适配器{action}失败")
+        if result.get("skipped"):
+            if bool(proj.meta.get("hook_installed")) != before:
+                proj.save_meta(hook_installed=before)
+            return result
+        if bool(proj.meta.get("hook_installed")) != install:
+            raise ValueError(f"适配器未确认{action}状态")
+        if not install and not isinstance(result.get("removed"), list):
+            raise ValueError("适配器未返回卸载文件清单")
+        _verify_hook_files(ad.name, game_dir, install)
+    except Exception:
+        if bool(proj.meta.get("hook_installed")) != before:
+            proj.save_meta(hook_installed=before)
+        raise
+    return result
+
+
 def install_hook_with_digest(ad, proj, game_dir: str, **mount_kw) -> dict:
-    """执行适配器挂载，并在成功时记录 mounted_cache_digest 供启动前增量校验。"""
-    res = ad.install_hook(proj, game_dir, **mount_kw)
-    if isinstance(res, dict) and not res.get("skipped") and proj.meta.get("hook_installed"):
-        try:
+    with get_cache_lock(proj.id):
+        res = _run_hook(ad, proj, game_dir, install=True, **mount_kw)
+        if not res.get("skipped"):
             proj.save_meta(mounted_cache_digest=compute_project_mount_digest(proj))
-        except Exception:
-            pass
-    return res
+        return res
 
 
 def uninstall_hook_and_clear_digest(ad, proj, game_dir: str) -> dict:
-    """执行适配器卸载并清空已记录的挂载词库指纹。"""
-    res = ad.uninstall_hook(proj, game_dir)
-    try:
-        proj.save_meta(mounted_cache_digest="")
-    except Exception:
-        pass
-    return res
+    with get_cache_lock(proj.id):
+        res = _run_hook(ad, proj, game_dir, install=False)
+        if not res.get("skipped"):
+            proj.save_meta(mounted_cache_digest="")
+        return res
 
 
 def sync_mounted_hook(
@@ -98,52 +155,42 @@ def sync_mounted_hook(
     adapter=None,
     game_dir: str = "",
 ) -> dict:
-    """当项目处于已挂载状态时，将最新词库同步到游戏目录（切包重刷 / 空词库自动卸载 / 启动前过期刷新）。"""
-    meta = proj.meta or {}
-    if not meta.get("hook_installed"):
-        return {"action": "not_mounted", "synced": False}
-    if meta.get("translation_mode") == "official_zh":
-        return {"action": "skipped", "synced": False}
+    """词库操作已提交，独立报告目标安装版本与实际挂载结果。"""
+    with get_cache_lock(proj.id):
+        result = {"action": "skipped", "synced": False}
+        try:
+            meta = proj.meta
+            gdir = (game_dir or meta.get("game_dir") or "").strip()
+            result.update(game_dir=gdir, installation_id=meta.get("active_installation_id", ""))
+            if not meta.get("hook_installed"):
+                return {**result, "action": "not_mounted"}
+            if meta.get("translation_mode") == "official_zh":
+                return {**result, "reason": "official_zh"}
+            ad = adapter or get_adapter(meta.get("engine", "renpy"))
+            if not _supports_runtime_mount(ad):
+                return {**result, "reason": "unsupported_engine"}
+            if not gdir or not os.path.isdir(gdir):
+                return {**result, "reason": "game_dir_missing"}
 
-    gdir = (game_dir or meta.get("game_dir") or "").strip()
-    if not gdir or not os.path.isdir(gdir):
-        return {"action": "skipped", "synced": False, "reason": "game_dir_missing"}
+            has_entries = bool(proj.load_cache(exclude_sources=("ocr",)))
+            if uninstall_if_empty and not has_entries:
+                result["operation"] = "unmount"
+                res = uninstall_hook_and_clear_digest(ad, proj, gdir)
+                if res.get("skipped"):
+                    return {**result, "reason": res.get("reason") or "adapter_skipped"}
+                return {**result, "action": "unmounted", "synced": True, "removed": res["removed"]}
 
-    ad = adapter or get_adapter(meta.get("engine", "renpy"))
-    if not _supports_runtime_mount(ad):
-        return {"action": "skipped", "synced": False}
-
-    try:
-        has_non_ocr = bool(proj.load_cache(exclude_sources=("ocr",)))
-        if uninstall_if_empty and not has_non_ocr:
-            res = uninstall_hook_and_clear_digest(ad, proj, gdir)
-            return {
-                "action": "unmounted",
-                "synced": True,
-                "removed": res.get("removed", []) if isinstance(res, dict) else [],
-            }
-
-        cur_digest = compute_project_mount_digest(proj)
-        if only_if_stale:
-            prev_digest = str(meta.get("mounted_cache_digest") or "").strip()
-            if prev_digest and prev_digest == cur_digest:
-                return {"action": "up_to_date", "synced": False}
-            if not has_non_ocr:
-                return {"action": "skipped", "synced": False}
-
-        mount_kw = build_mount_kwargs(
-            ad, proj, settings=settings, capture_missed=capture_missed, auto_font=auto_font
-        )
-        res = ad.install_hook(proj, gdir, **mount_kw)
-        if isinstance(res, dict) and res.get("skipped"):
-            return {"action": "skipped", "synced": False, "reason": str(res.get("reason") or "")}
-        if proj.meta.get("hook_installed"):
-            proj.save_meta(mounted_cache_digest=cur_digest)
-        return {
-            "action": "remounted",
-            "synced": True,
-            "entries": int(res.get("entries") or 0) if isinstance(res, dict) else 0,
-        }
-    except Exception as exc:
-        _LOG.warning("sync_mounted_hook failed for project=%s: %s", getattr(proj, "id", "?"), exc)
-        return {"action": "failed", "synced": False, "error": str(exc)}
+            result["operation"] = "remount"
+            if only_if_stale:
+                if meta.get("mounted_cache_digest") == compute_project_mount_digest(proj):
+                    return {**result, "action": "up_to_date"}
+                if not has_entries:
+                    return {**result, "reason": "empty_cache"}
+            kw = build_mount_kwargs(ad, proj, settings=settings, capture_missed=capture_missed, auto_font=auto_font)
+            res = install_hook_with_digest(ad, proj, gdir, **kw)
+            if res.get("skipped"):
+                return {**result, "reason": res.get("reason") or "adapter_skipped"}
+            return {**result, "action": "remounted", "synced": True, "entries": int(res.get("entries") or 0)}
+        except Exception as exc:
+            _LOG.warning("sync_mounted_hook failed for project=%s: %s", proj.id, exc)
+            return {**result, "action": "failed", "error": str(exc)}

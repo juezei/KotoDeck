@@ -426,7 +426,7 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     return result_payload
 
 
-def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto"):
+def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto", *, _cache_write_guard=None):
     """向后兼容门面：委托至 core.runtime_translator.translate_runtime_texts。"""
     return _rt_translate_runtime_texts(
         proj,
@@ -439,6 +439,7 @@ def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="aut
         _circuit=RUNTIME_CIRCUIT,
         _concurrency=RUNTIME_CONCURRENCY,
         _metrics=RUNTIME_METRICS,
+        _cache_write_guard=_cache_write_guard,
     )
 
 

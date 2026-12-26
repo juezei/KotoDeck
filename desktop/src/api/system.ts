@@ -14,7 +14,12 @@ export interface SaveBackupItem {
   [key: string]: unknown
 }
 
-export interface SaveDirCandidateItem {
+interface SaveScope {
+  files_only?: boolean
+  root_patterns?: string[]
+}
+
+export interface SaveDirCandidateItem extends SaveScope {
   path: string
   label?: string
   source?: string
@@ -128,7 +133,7 @@ export function createSaveBackup(projectId: string, note = '', saveDir = '') {
   })
 }
 
-export interface SaveRestorePreview {
+export interface SaveRestorePreview extends SaveScope {
   preview_token?: string
   mode: 'merge' | 'replace'
   target_dir: string

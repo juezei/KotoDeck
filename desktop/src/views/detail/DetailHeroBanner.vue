@@ -23,6 +23,7 @@ import {
   ENGINE_OPTIONS,
   describeMountResponse,
   formatInstallLabel,
+  getEngineCapabilities,
   getEngineDisplayName,
   getProjectDisplayTitle,
   getProjectSubtitle,
@@ -76,6 +77,8 @@ const canMount = computed(() => {
 
 const progressLabel = computed(() => {
   if (props.project.translation_mode === 'official_zh') return '官方中文'
+  const caps = getEngineCapabilities(props.project.engine)
+  if (!caps.canStaticExtract) return caps.tierLabel
   const total = getProjectTotalLines(props.project)
   const translated = getProjectTranslatedLines(props.project)
   if (total > 0) {

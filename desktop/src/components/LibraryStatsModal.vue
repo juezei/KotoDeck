@@ -135,7 +135,7 @@ onBeforeUnmount(() => {
 
           <div
             class="rounded-xl border border-zinc-200 p-3.5 dark:border-white/10"
-            :title="`已汉化口径：自带官中 ${data.overview.official_zh_games ?? 0} 款 + 已挂载 ${data.overview.mounted_games ?? 0} 款 + 有词库 ${data.overview.dict_translated_games ?? 0} 款`"
+            title="已汉化按官中、已挂载、词库命中本作至少一句的顺序统计，每款只计一次"
           >
             <div class="flex items-center gap-1.5 text-xs text-zinc-500">
               <Gamepad2 class="h-3.5 w-3.5 text-emerald-500" />
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
             </p>
             <p class="mt-0.5 text-[11px] text-zinc-400">
               <template v-if="data.overview.official_zh_games !== undefined">
-                官中 {{ data.overview.official_zh_games }} · 挂载 {{ data.overview.mounted_games || 0 }} · 词库 {{ data.overview.dict_translated_games || 0 }}
+                官中 {{ data.overview.official_zh_games }} · 挂载 {{ data.overview.mounted_games || 0 }} · 词库命中 {{ data.overview.dict_translated_games || 0 }}
               </template>
               <template v-else>
                 已有封面 {{ data.overview.covered_games }} 款
