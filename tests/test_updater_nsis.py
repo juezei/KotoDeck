@@ -12,6 +12,26 @@ import core.runtime.updater as updater_mod
 
 
 class TestUpdaterNsis(unittest.TestCase):
+    def test_upgrade_scripts_break_away_only_from_managed_windows_job(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(updater_mod.sys, "platform", "win32"),
+            mock.patch.object(updater_mod.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True),
+            mock.patch.object(updater_mod.subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000, create=True),
+            mock.patch.object(updater_mod.subprocess, "Popen") as popen,
+            mock.patch.object(threading, "Thread"),
+            mock.patch.dict(os.environ, {"KOTODECK_SIDECAR_JOB": "1"}),
+        ):
+            updater_mod.schedule_nsis_upgrade("setup.exe", tmp, target_dir=tmp)
+            updater_mod.schedule_frozen_replace(tmp, tmp)
+            self.assertEqual(popen.call_count, 2)
+            for call in popen.call_args_list:
+                self.assertEqual(call.kwargs["creationflags"], 0x09000000)
+                self.assertNotIn("KOTODECK_SIDECAR_JOB", call.kwargs["env"])
+            del os.environ["KOTODECK_SIDECAR_JOB"]
+            updater_mod.schedule_nsis_upgrade("setup.exe", tmp, target_dir=tmp)
+            self.assertEqual(popen.call_args.kwargs["creationflags"], 0x08000000)
+
     def test_semver_prerelease_comparison(self):
         self.assertTrue(updater_mod.is_newer("0.10.0-beta.1", "0.10.0-alpha.2"))
         self.assertTrue(updater_mod.is_newer("0.10.0-beta.2", "0.10.0-beta.1"))

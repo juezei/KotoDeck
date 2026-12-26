@@ -125,3 +125,11 @@ class CacheQueryMixin:
         self._ensure_init()
         with self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM context_entries").fetchone()[0])
+
+    def has_mount_translation(self, sources):
+        """仅计算命中当前提取原文的非 OCR 译文。"""
+        self._ensure_init()
+        with self._connect() as conn:
+            return any(src in sources for (src,) in conn.execute(
+                "SELECT src FROM entries WHERE dst != '' AND source != 'ocr'"
+            ))

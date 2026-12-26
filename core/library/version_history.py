@@ -1,7 +1,7 @@
 """B4 译文版本历史、来源追溯、版本对比与单句/整批撤销（项目独立 history.db，不改动 cache.db schema）。"""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from difflib import SequenceMatcher
 import os
 import sqlite3
@@ -59,6 +59,16 @@ def _connect_history(proj):
         conn.close()
 
 
+@contextmanager
+def history_with_cache(proj):
+    """将词库与历史写入置于同一 SQLite 事务，任一步失败一起回滚。"""
+    with get_cache_lock(proj.id), _connect_history(proj) as conn:
+        proj.cache_store._ensure_init()
+        conn.execute("ATTACH DATABASE ? AS dict_db", (proj.cache_db_path,))
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+
+
 def record_batch_revisions(
     proj,
     changes: list[dict],
@@ -66,6 +76,7 @@ def record_batch_revisions(
     action: str = "edit",
     label: str = "",
     source: str = "manual",
+    conn=None,
 ) -> str:
     """记录单句或整批修改的前后版本快照，返回 batch_id。无有效变更时返回空字符串。"""
     clean_rows = []
@@ -98,7 +109,7 @@ def record_batch_revisions(
     lbl = (label or action or "词库修改").strip()
 
     with get_cache_lock(proj.id):
-        with _connect_history(proj) as conn:
+        with (nullcontext(conn) if conn is not None else _connect_history(proj)) as conn:
             conn.execute(
                 "INSERT INTO batches (batch_id, action, label, source, created_at, entry_count) VALUES (?, ?, ?, ?, ?, ?)",
                 (batch_id, str(action or "edit"), lbl, str(source or "manual"), now, len(clean_rows)),
@@ -338,7 +349,7 @@ def undo_history_batch(proj, batch_id: str) -> dict:
     with get_cache_lock(proj.id):
         with _connect_history(proj) as conn:
             brow = conn.execute(
-                "SELECT batch_id, label, undone FROM batches WHERE batch_id = ?",
+                "SELECT batch_id, label, undone, action FROM batches WHERE batch_id = ?",
                 (bid,),
             ).fetchone()
             if not brow:
@@ -353,6 +364,8 @@ def undo_history_batch(proj, batch_id: str) -> dict:
                 (bid,),
             ).fetchall()
 
+        if brow[3] == "tm_reuse":
+            return _undo_memory(proj, bid, brow[1], rev_rows)
         cur_cache = proj.load_cache()
         cur_meta = proj.get_cache_meta()
         restored_cnt = 0
@@ -396,3 +409,29 @@ def undo_history_batch(proj, batch_id: str) -> dict:
             "total": len(rev_rows),
             "undo_batch_id": undo_batch_id,
         }
+
+
+def _undo_memory(proj, bid, label, rows):
+    changes = []
+    now = int(time.time())
+    removed = 0
+    with history_with_cache(proj) as conn:
+        for src, old_dst, new_dst, old_source, old_status in rows:
+            current = conn.execute(
+                "SELECT dst, source, status FROM dict_db.entries WHERE src=?", (src,)
+            ).fetchone()
+            if not current or current[0] != new_dst or current[2] == "locked" or current[1].split(":")[0] != "tm":
+                continue
+            if old_dst is None:
+                conn.execute("DELETE FROM dict_db.entries WHERE src=?", (src,))
+                removed += 1
+            else:
+                conn.execute("UPDATE dict_db.entries SET dst=?, source=?, status=?, updated_at=? WHERE src=?",
+                             (old_dst, old_source, old_status, now, src))
+            changes.append({"src": src, "old_dst": new_dst, "old_source": current[1], "old_status": current[2],
+                            "new_dst": old_dst or "", "new_source": old_source, "new_status": old_status})
+        undo_id = record_batch_revisions(proj, changes, action="undo_batch", label=f"整批撤销：{label}",
+                                         source="undo", conn=conn)
+        conn.execute("UPDATE batches SET undone=1, undone_at=? WHERE batch_id=?", (now, bid))
+    return {"ok": True, "batch_id": bid, "restored": len(changes) - removed, "removed": removed,
+            "skipped": len(rows) - len(changes), "total": len(rows), "undo_batch_id": undo_id}

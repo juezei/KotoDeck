@@ -1,6 +1,6 @@
 [package]
 name = "kotodeck-desktop"
-version = "0.20.13"
+version = "0.20.14"
 description = "KotoDeck Desktop Shell (Tauri v2)"
 authors = ["juezei"]
 edition = "2021"
@@ -34,7 +34,10 @@ windows = { version = "0.62", features = [
   "Storage_Streams",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
+  "Win32_Security",
   "Win32_System_Com",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
   "Win32_System_LibraryLoader",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",

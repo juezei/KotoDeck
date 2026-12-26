@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { FileJson, Sparkles } from 'lucide-vue-next'
 import { getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
@@ -13,6 +13,7 @@ import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityE
 import {
   cancelTask,
   describeMountResponse,
+  getEngineCapabilities,
   getEngineDisplayName,
   mountProject,
   redetectProjectEngine,
@@ -34,9 +35,12 @@ const props = defineProps<{ project: ProjectSummary }>()
 const app = useAppStore()
 const toast = useToastStore()
 
-const workMode = ref<'existing' | 'autonomous'>(
-  props.project.translation_mode === 'pack_only' ? 'existing' : 'autonomous'
-)
+const selectedMode = defineModel<'existing' | 'autonomous'>('workMode')
+const workMode = computed({
+  get: () => selectedMode.value ?? (props.project.translation_mode === 'pack_only' ? 'existing' : 'autonomous'),
+  set: (mode) => { selectedMode.value = mode },
+})
+const caps = computed(() => getEngineCapabilities(props.project.engine))
 const busyStep = ref<string | null>(null)
 const mountOnPartialFailure = ref(false)
 const budgetLimitCny = ref(0)
@@ -246,7 +250,8 @@ async function handleCancelActive() {
         </button>
       </div>
       <span class="kt-text-muted px-2 text-[11px]">
-        {{ workMode === 'existing' ? '导入现成精修词典，无需配置 API Key' : '提取、调用模型翻译并挂载' }}
+        <template v-if="workMode === 'existing'">导入现成精修词典，无需配置 API Key</template>
+        <template v-else>{{ caps.canMount ? '提取、调用模型翻译并挂载' : caps.pipelineStep4Text }}</template>
       </span>
     </div>
 

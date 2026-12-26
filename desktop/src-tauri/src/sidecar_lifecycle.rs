@@ -1,78 +1,127 @@
+use std::io;
 use std::mem::size_of;
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::{ChildExt, CommandExt};
-use std::process::{Child, Command};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
-    QueryInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows::Win32::System::Threading::{ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
-fn start_sleeping_command(suspended: bool) -> Child {
-    let mut command = Command::new("cmd.exe");
-    command.args(["/D", "/C", "ping -n 30 127.0.0.1 > NUL"]);
-    command.creation_flags(CREATE_NO_WINDOW.0 | if suspended { CREATE_SUSPENDED.0 } else { 0 });
-    command.spawn().expect("start isolated process fixture")
+pub(super) struct Sidecar {
+    job: OwnedHandle,
 }
 
-fn active_processes(job: HANDLE) -> u32 {
-    let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-    unsafe {
-        QueryInformationJobObject(
-            Some(job),
-            JobObjectBasicAccountingInformation,
-            (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
-            size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
-            None,
-        )
-        .expect("query Job Object process count");
+impl Sidecar {
+    fn handle(&self) -> HANDLE {
+        HANDLE(self.job.as_raw_handle())
     }
-    info.ActiveProcesses
+
+    pub(super) fn spawn(mut command: Command) -> io::Result<Self> {
+        // A private, non-inheritable job stays valid even after a bootloader exits.
+        let job = unsafe { CreateJobObjectW(None, PCWSTR::null())? };
+        let sidecar = Self {
+            job: unsafe { OwnedHandle::from_raw_handle(job.0) },
+        };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // Games and upgrade scripts explicitly request breakaway. Workers stay in the job.
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )?;
+        }
+
+        // The shell plugin defaults to pipes. No receiver drains them on this path.
+        let mut child = command
+            .env("KOTODECK_SIDECAR_JOB", "1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0)
+            .spawn()?;
+        let process = HANDLE(child.as_raw_handle());
+        if let Err(err) = unsafe { AssignProcessToJobObject(job, process) } {
+            // Still suspended and outside the job. Only its own handle is safe to kill.
+            child.kill()?;
+            child.wait()?;
+            return Err(err.into());
+        }
+        let main_thread = HANDLE(child.main_thread_handle().as_raw_handle());
+        if unsafe { ResumeThread(main_thread) } == u32::MAX {
+            // Closing the job also handles failed startup and abnormal desktop exit.
+            return Err(io::Error::last_os_error());
+        }
+        Ok(sidecar)
+    }
+
+    fn active_processes(&self) -> io::Result<u32> {
+        let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        unsafe {
+            QueryInformationJobObject(
+                Some(self.handle()),
+                JobObjectBasicAccountingInformation,
+                std::ptr::from_mut(&mut info).cast(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                None,
+            )?;
+        }
+        Ok(info.ActiveProcesses)
+    }
+
+    pub(super) fn kill(self) -> io::Result<()> {
+        unsafe { TerminateJobObject(self.handle(), 1)? };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while self.active_processes()? != 0 {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Sidecar job still active",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
 }
 
-#[test]
-fn sidecar_job_terminates_descendants_and_preserves_unrelated_processes() {
-    let job =
-        unsafe { CreateJobObjectW(None, PCWSTR::null()).expect("create isolated Job Object") };
-    let mut sidecar = start_sleeping_command(true);
-    let assignment = unsafe { AssignProcessToJobObject(job, HANDLE(sidecar.as_raw_handle() as _)) };
-    assert!(
-        assignment.is_ok(),
-        "assign suspended Sidecar to its Job Object"
-    );
-    let main_thread = HANDLE(sidecar.main_thread_handle().as_raw_handle() as _);
-    unsafe { ResumeThread(main_thread) };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let mut unrelated = start_sleeping_command(false);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while active_processes(job) < 2 && Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(50));
+    fn start_sleeping_command() -> Sidecar {
+        let mut command = Command::new("cmd.exe");
+        command.args(["/D", "/C", "ping -n 30 127.0.0.1 > NUL"]);
+        Sidecar::spawn(command).expect("start isolated process tree")
     }
-    let members_before_exit = active_processes(job);
 
-    unsafe { TerminateJobObject(job, 1).expect("terminate Sidecar process tree") };
-    let _ = sidecar.wait();
-    let unrelated_is_alive = unrelated
-        .try_wait()
-        .expect("poll unrelated process")
-        .is_none();
-    let members_after_exit = active_processes(job);
-    unsafe { CloseHandle(job).expect("close isolated Job Object") };
-    assert!(
-        unrelated_is_alive,
-        "cleanup must preserve another process instance"
-    );
-    assert!(
-        members_before_exit >= 2,
-        "the fixture must include a descendant"
-    );
-    assert_eq!(members_after_exit, 0, "all Sidecar descendants must exit");
-    if unrelated_is_alive {
-        let _ = unrelated.kill();
-        let _ = unrelated.wait();
+    #[test]
+    fn sidecar_job_terminates_descendants_and_preserves_unrelated_processes() {
+        let sidecar = start_sleeping_command();
+        let unrelated = start_sleeping_command();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while sidecar.active_processes().unwrap() < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(sidecar.active_processes().unwrap() >= 2);
+        let observer = Sidecar {
+            job: sidecar.job.try_clone().unwrap(),
+        };
+        sidecar.kill().unwrap();
+        assert_eq!(observer.active_processes().unwrap(), 0);
+        assert!(unrelated.active_processes().unwrap() > 0);
+        unrelated.kill().unwrap();
     }
 }

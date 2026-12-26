@@ -604,3 +604,23 @@ CLAUDE.md、README.md、docs/COMPATIBILITY_MATRIX.md、PROGRESS.md 的 D3 待办
 ## 8. 评估边界
 
 本文没有运行破坏性存档恢复、真实 WebDAV、Windows OCR 或游戏窗口验收，也没有修改代码、测试或配置。v0.20.12 的自动化和真机结果来自仓库内测试报告与发布记录。源码静态发现已明确标注为静态结论，批量替换路由、连续 OCR 竞态和挂载 skipped 误报应在修复前先用最小复现确认。工作区在写入本文档前已有未跟踪文件 测试/KotoDeck-v0.20.12-全面测试报告-2026-12-26.md，本次未修改该文件。
+
+
+## 第二轮任务卡 · 2026-12-26
+
+从 `69f07d3`（v0.20.13）分出独立临时工作树，主线按下表顺序整合。各条实施记录列出实际改动、验证、未覆盖范围。回滚时按对应提交逆序撤回，保留项目、游戏原件、词库及存档快照。
+
+| 任务 | 负责人 / 工作树 | 依赖与验收边界 |
+|---|---|---|
+| E1 | Einstein / kd-r2-dav | 本机隔离 WebDAV、真实快照、双向与删除同步、冲突与失败恢复。第三方账号另验。 |
+| D1 | Anscombe / kd-r2-guide | 空库首启到挂载或导出，验证跳过、重开和能力分支。 |
+| B3 / B4 | Raman / kd-r2-queue | 复用项目 QA 与记忆，验证逐项处理、分页和锁定保护。 |
+| 上轮残留 | Cicero / kd-r2-runner、Socrates / kd-r2-tray、Mencius / kd-r2-mount、kd-r2-ocr | 进程退出、挂载失败和原生识别分开验证。托盘及全局热键串行。 |
+
+### 第二轮实施记录 · 2026-12-26
+
+- **E1 WebDAV [已完成 · 2026-12-26]**：`core/library/cloud_storage.py`、`core/library/cloud_snapshots.py`、`core/library/saves.py` 与 `server/routes_saves.py` 增加临时对象校验发布、同名冲突保护、云端删除确认、原子下载和同步锁；`scripts/verify_webdav.py` 用 WsgiDAV/cheroot 启动隔离回环服务，以 Butterfly Soup 真样本验上传、下载、双向、重复同步、冲突、删除、中途断连恢复、坏快照恢复、中文错误和源文件哈希未变。命令 `python scripts/verify_webdav.py` 全部 PASS。明确这是本地隔离服务，不代表坚果云等第三方服务验收，真实服务账号到位后仍需补验。
+- **D1 首次成功向导 [已完成 · 2026-12-26]**：`desktop/src/components/LibraryGuide.vue`、`WorkbenchGuide.vue`、`stores/firstGuide.ts` 及库/工作台接线以真实入库、提取、查看/翻译、挂载/导出状态驱动步骤，支持跳过和从库页再次打开；`desktop/tests/firstGuide.real.mjs` 在 Butterfly Soup、Witch House、Godot Pong、True Remembrance 授权真实样本上完整通过空库、跳过/重开、64 句提取/查看/挂载/零残留卸载/17 条译文包导出、967 句离线提取、0 句引擎与仅 OCR 分支、800px 窄窗口无横溢出。未验真实模型翻译或真实游戏窗口显示。
+- **B3/B4 行动队列 [已完成 · 2026-12-26]**：`core/library/quality_queue.py`、`core/library/tm_preview.py`、`server/routes_memory.py`、`desktop/src/api/qualityQueue.ts`、`desktop/src/views/workbench/QualityQueue.vue` 和 `TabDict.vue` 复用现有 QA、翻译记忆及词库，实现分页筛选、定位校对、记忆复用、完成/忽略/重新打开，并以输入版本防止旧状态覆盖新问题。真实 Witch House 967 句样本的向导验收脚本实际处理一条完成和一条忽略，状态计数回读正确；Python 338/338、Vitest 77/77、build 通过。
+- **Playwright runner [已完成 · 2026-12-26]**：`desktop/playwright.config.ts` 与 `desktop/tests/browser/global-setup.ts` 由 runner 进程持有 Vite build/preview 并显式 close。`npm run test:e2e` 2/2、自行退出 0；失败注入 `--timeout=100 --max-failures=1` 退出码 1，端口可重绑且无临时目录残留。原挂起根因为 Windows runner 的 `taskkill /T /F` 被拒绝，Vite webServer 子进程继续占端口。
+- **#105/A2/A3 [部分完成]**：`sidecar_lifecycle.rs`、`lib.rs` 把 Release Windows Sidecar 接入 Job Object，`cargo test --locked --lib` 4/4，包含子进程树终止与无关进程保留；`core/runtime/mount_sync.py` 和前端状态接线让同步失败/跳过可见，全量 Python 338/338 与 Vitest 77/77 通过；原生 OCR 仍有 Rust WinRT 初始化/空图单测 4/4。当前未运行 Release 安装版托盘退出、实际挂载失败桌面流程或真实 Windows OCR 图像切换验收，因此三项的安装包/真机闭环仍待补。

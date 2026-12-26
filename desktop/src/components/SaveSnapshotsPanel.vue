@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Archive, Loader2, RotateCcw, Trash2 } from 'lucide-vue-next'
+import { Archive, CloudOff, Loader2, RotateCcw, Trash2 } from 'lucide-vue-next'
 import type { SaveTimelineGroup } from '@/api/libraryOrg'
 import type { SaveBackupItem } from '@/api/system'
 import SaveTimelineList from '@/components/SaveTimelineList.vue'
@@ -18,7 +18,7 @@ const emit = defineEmits<{
   'update:viewMode': [mode: 'list' | 'timeline']
   'update:restoreMode': [mode: 'merge' | 'replace']
   restore: [snap: SaveBackupItem]
-  delete: [snap: SaveBackupItem]
+  delete: [snap: SaveBackupItem, syncDelete?: boolean]
 }>()
 
 function formatSize(bytes?: number): string {
@@ -135,8 +135,17 @@ function formatBackupTime(val?: number | string): string {
             </button>
             <button
               type="button"
+              class="kt-text-sec rounded-md p-1 hover:text-[var(--accent)]"
+              title="同步删除本地与 WebDAV 快照"
+              aria-label="同步删除本地与 WebDAV 快照"
+              @click="emit('delete', snap, true)"
+            >
+              <CloudOff class="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
               class="rounded-md p-1 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
-              title="删除快照"
+              title="仅删除本地快照"
               @click="emit('delete', snap)"
             >
               <Trash2 class="h-3.5 w-3.5" />

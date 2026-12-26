@@ -29,7 +29,18 @@ export interface TmPreviewRow {
   confirm_reason: string
 }
 
+export interface TmFilters {
+  page?: number
+  limit?: number
+  query?: string
+  exact_src?: string
+}
+
 export interface TmPreviewResult {
+  preview_token?: string
+  page?: number
+  limit?: number
+  remaining?: { auto_reusable: number; needs_confirm: number }
   series_key: string
   missing_total: number
   counts: {
@@ -91,21 +102,22 @@ export function syncProjectToTm(projectId: string, seriesKey = '') {
   )
 }
 
-export function previewTmReuse(projectId: string, scopes: TmScope[] = ['project', 'series', 'global']) {
+export function previewTmReuse(projectId: string, scopes: TmScope[] = ['project', 'series', 'global'], filters: TmFilters = {}) {
   return apiRequest<{ preview: TmPreviewResult }>(
     `/api/projects/${encodeURIComponent(projectId)}/tm-preview`,
-    { method: 'POST', body: JSON.stringify({ scopes }) }
+    { method: 'POST', body: JSON.stringify({ scopes, ...filters }) }
   )
 }
 
 export function applyTmReuse(
   projectId: string,
   items: Array<{ src: string; dst: string; scope?: string }>,
-  label = '翻译记忆分层复用'
+  label = '翻译记忆分层复用',
+  preview?: TmFilters & { scopes: TmScope[]; preview_token: string }
 ) {
   return apiRequest<{ result: { ok: boolean; applied: number; skipped: number; batch_id: string }; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/tm-apply`,
-    { method: 'POST', body: JSON.stringify({ items, label }) }
+    { method: 'POST', body: JSON.stringify({ items, label, ...preview }) }
   )
 }
 

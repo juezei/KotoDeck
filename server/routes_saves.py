@@ -2,6 +2,7 @@
 import os
 import urllib.parse
 
+from core.library.cloud_snapshots import delete_remote, list_snapshots
 from core.library.collections import build_save_timeline
 from core.project import Project
 from core.saves import (
@@ -105,7 +106,12 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
     if path == "/api/saves/delete":
         snap_id = (body.get("snap_id") or "").strip()
         st = load_settings_fn()
-        handler._send_json(200, {"result": delete_backup(st.get("save_backup_dir"), snap_id)})
+        try:
+            cloud = st if body.get("sync_delete") is True else None
+            result = delete_backup(st.get("save_backup_dir"), snap_id, cloud_settings=cloud)
+            handler._send_json(200, {"result": result})
+        except (ValueError, RuntimeError, OSError) as exc:
+            handler._send_json(400, {"error": str(exc)})
         return True
 
     if path == "/api/saves/open-vault":
@@ -163,7 +169,8 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None and not (k == "webdav_pass" and is_masked(v))}}
         try:
-            handler._send_json(200, {"files": make_cloud_backend(cfg).list_files()})
+            files = list_snapshots(make_cloud_backend(cfg), (body.get("project_id") or "").strip())
+            handler._send_json(200, {"files": files})
         except (ValueError, RuntimeError) as e:
             handler._send_json(400, {"ok": False, "error": str(e)})
         return True
@@ -175,8 +182,8 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
             handler._send_json(400, {"error": "缺少云端文件名"})
             return True
         try:
-            make_cloud_backend(st).delete(fn)
-            handler._send_json(200, {"result": {"deleted": fn}})
+            result = delete_remote(make_cloud_backend(st), fn, (body.get("project_id") or "").strip())
+            handler._send_json(200, {"result": result})
         except (ValueError, RuntimeError) as e:
             handler._send_json(400, {"ok": False, "error": str(e)})
         return True

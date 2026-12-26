@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：`v0.20.13`（续修全面测试报告 #102–#111 与方向 A1–A3，批量替换 API、译文包停用保护、存档恢复范围和连续 OCR 竞态等）
+- **当前基线版本**：`v0.20.14`（第二轮交付：本地隔离 WebDAV 验收、首次成功向导、质量与翻译记忆行动队列、Playwright runner 清理修复）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
@@ -45,7 +45,14 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-25；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-26；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-26 · `v0.20.14` 第二轮 WebDAV、上手与校对闭环
+- 新增隔离本地 WebDAV 复跑验收脚本；Butterfly Soup 真样本覆盖双向、冲突、删除、中断恢复与友好错误。第三方账号验收待补。
+- 首次成功向导贯通入库、提取、查看、挂载/导出，支持跳过和重开；真实样本脚本覆盖四种引擎能力。
+- QA/翻译记忆行动队列接入既有工作台；真实 Witch House 样本完成/忽略状态回读通过。
+- 修复 Playwright runner 清理挂起并接入 Windows Sidecar Job Object；#105/A2/A3 桌面安装版闭环仍有报告列明的残留。
+- 验证 Python 338/338、Vitest 77/77、Playwright 2/2、Vue build、Rust check 和 4 项 Rust 单测通过。
 
 ### 2026-12-25 · `v0.20.12` 两份测试报告续修（#99 / #52 / #65 / #70 / #85 / #88 / #90 / #91 / #72 / #76 / #77 / #101）
 - 词典撤销在归档失败时保留现有词库与快照，成功恢复时在同一事务内保留导入后人工锁定，并同步当前挂载。HTTP 导出入口拒绝空词库，已尝试提取 0 句时禁止全自动流水线。

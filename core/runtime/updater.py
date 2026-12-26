@@ -13,6 +13,7 @@ import urllib.request
 import zipfile
 
 from core.common import APP_VERSION, ROOT_DIR
+from core.runtime.process_manager import spawn_independent_process
 from core.runtime.updater_github import (
     clear_etag_cache as clear_etag_cache,
     fetch_github_release_info,
@@ -281,7 +282,7 @@ rmdir /s /q "{tmp_root}" >nul 2>&1
         f.write(bat)
 
     if exit_process:
-        subprocess.Popen(["cmd.exe", "/c", bat_path], creationflags=0x08000000)
+        spawn_independent_process(["cmd.exe", "/c", bat_path], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
         def _delayed_exit():
             time.sleep(0.8)
@@ -319,7 +320,7 @@ rmdir /s /q "{tmp_root}" >nul 2>&1
     with open(bat_path, "w", encoding="utf-8") as f:
         f.write(bat)
 
-    subprocess.Popen(["cmd.exe", "/c", bat_path], creationflags=0x08000000)
+    spawn_independent_process(["cmd.exe", "/c", bat_path], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def _delayed_exit():
         time.sleep(0.8)

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, History, Loader2, Lock, RotateCw } from 'lucide-vue-next'
 import type { DictEntry } from '@/api/workbench'
+import { onDictionaryShown } from '@/stores/firstGuide'
 
 const props = withDefaults(
   defineProps<{
@@ -26,6 +27,11 @@ const EST_ROW_HEIGHT = 52
 const OVERSCAN = 8
 
 const scrollerRef = ref<HTMLElement | null>(null)
+const notifyShown = inject(onDictionaryShown, null)
+// 只有非空词典渲染后才会挂载滚动区，加载中或失败的空表不计入查看。
+watch(scrollerRef, el => {
+  if (el) notifyShown?.()
+}, { flush: 'post' })
 const scrollTop = ref(0)
 const viewportHeight = ref(540)
 const heightRev = ref(0)

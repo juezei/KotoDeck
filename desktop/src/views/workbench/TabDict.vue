@@ -16,6 +16,7 @@ import {
 } from '@/api/workbench'
 import DictBatchReplaceBar from '@/views/workbench/DictBatchReplaceBar.vue'
 import MemoryHistoryPanel from '@/views/workbench/MemoryHistoryPanel.vue'
+import QualityQueue from './QualityQueue.vue'
 import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
 import SceneProofreader from '@/views/workbench/SceneProofreader.vue'
 import VirtualDictTable from '@/views/workbench/VirtualDictTable.vue'
@@ -30,7 +31,19 @@ const app = useAppStore()
 const toast = useToastStore()
 
 const initState = savedFilterByProject.get(props.project.id)
-const viewMode = ref<'dict' | 'scene' | 'history'>('dict')
+type ViewMode = 'dict' | 'scene' | 'history' | 'queue'
+const viewMode = ref<ViewMode>('dict')
+const queueRevision = ref(0)
+const memorySrc = ref('')
+const target = ref<DictEntry>()
+let requestId = 0
+
+function switchMode(mode: ViewMode) {
+  target.value = undefined
+  memorySrc.value = historyInspectSrc.value = ''
+  viewMode.value = mode
+  if (mode === 'dict') void loadEntries()
+}
 const historyInspectSrc = ref('')
 const showBatchReplace = ref(false)
 const searchQuery = ref(initState?.searchQuery || '')
@@ -79,6 +92,7 @@ function handleJumpPage() {
 }
 
 async function loadEntries(targetStartPage = 1) {
+  const request = ++requestId
   loading.value = true
   startPage.value = Math.max(1, targetStartPage)
   loadedEndPage.value = startPage.value
@@ -90,6 +104,7 @@ async function loadEntries(targetStartPage = 1) {
       page: startPage.value,
       size: pageSize.value,
     })
+    if (request !== requestId) return
     items.value = res.items || []
     total.value = Number(res.total || 0)
     const maxP = Math.max(1, Math.ceil(total.value / pageSize.value))
@@ -102,12 +117,13 @@ async function loadEntries(targetStartPage = 1) {
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '加载词典失败')
   } finally {
-    loading.value = false
+    if (request === requestId) loading.value = false
   }
 }
 
 async function handleLoadMore() {
   if (loading.value || loadingMore.value || !hasMoreAfter.value) return
+  const request = requestId
   const nextPage = loadedEndPage.value + 1
   loadingMore.value = true
   try {
@@ -118,6 +134,7 @@ async function handleLoadMore() {
       page: nextPage,
       size: pageSize.value,
     })
+    if (request !== requestId) return
     const incoming = res.items || []
     if (incoming.length > 0) {
       const seen = new Set(items.value.map((x) => x.src))
@@ -140,6 +157,7 @@ async function commitEdit(entry: DictEntry, nextDst: string) {
     entry.dst = res.dst
     entry.locked = res.locked
     if (res.project) app.upsertProject(res.project)
+    void loadQaSummary()
     toast.success('已保存并锁定译文')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '保存失败')
@@ -151,9 +169,11 @@ async function commitEdit(entry: DictEntry, nextDst: string) {
 async function handleRetranslate(entry: DictEntry) {
   retranslatingSrc.value = entry.src
   try {
+    if (entry.locked) return
     const res = await retranslateSingleLine(props.project.id, entry.src, entry.dst || '')
     entry.dst = res.dst
     if (res.project) app.upsertProject(res.project)
+    void loadQaSummary()
     toast.success('定向重翻完成')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '重翻失败')
@@ -179,7 +199,8 @@ async function handleRunQa() {
     const issueSum = Object.values(res.counts || {}).reduce((a, b) => a + b, 0)
     const scoreHint = res.summary ? `，质量分 ${res.summary.score} (${res.summary.grade})` : ''
     toast.success(`质检完成：检查 ${res.total_checked} 条，发现 ${issueSum} 处问题${scoreHint}`)
-    if (issueSum > 0) {
+    queueRevision.value++
+    if (issueSum > 0 && viewMode.value === 'dict' && !target.value) {
       filterKey.value = 'qa'
       await loadEntries(1)
     }
@@ -228,6 +249,7 @@ watch(searchQuery, () => {
 watch(
   () => props.project.id,
   (pid) => {
+    switchMode('dict')
     const saved = savedFilterByProject.get(pid)
     filterKey.value = saved?.filterKey || 'all'
     fileFilter.value = saved?.fileFilter || ''
@@ -261,7 +283,7 @@ onMounted(() => {
       :report="qaReport"
       :live-locked-count="project.locked_count"
       :translated-lines="getProjectTranslatedLines(project)"
-      @filter-qa="filterKey = 'qa'"
+      @filter-qa="switchMode('dict'); filterKey = 'qa'"
     />
 
     <!-- 顶部单行工具条 -->
@@ -270,6 +292,7 @@ onMounted(() => {
         <button
           v-for="m in [
             { key: 'dict', label: '全量词典' },
+            { key: 'queue', label: '行动队列' },
             { key: 'scene', label: '场景上下文' },
             { key: 'history', label: '记忆与历史' },
           ]"
@@ -281,13 +304,13 @@ onMounted(() => {
               ? 'kt-accent-btn font-medium'
               : 'kt-text-sec hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           "
-          @click="viewMode = m.key as 'dict' | 'scene' | 'history'"
+          @click="switchMode(m.key as ViewMode)"
         >
           {{ m.label }}
         </button>
       </div>
 
-      <div v-if="viewMode === 'dict'" class="kt-border flex flex-wrap items-center gap-1 rounded-lg border p-0.5">
+      <div v-if="viewMode === 'dict' && !target" class="kt-border flex flex-wrap items-center gap-1 rounded-lg border p-0.5">
         <button
           v-for="f in filters"
           :key="f.key"
@@ -305,7 +328,7 @@ onMounted(() => {
       </div>
 
       <select
-        v-if="viewMode === 'dict' && availableFiles.length > 0"
+        v-if="viewMode === 'dict' && !target && availableFiles.length > 0"
         v-model="fileFilter"
         aria-label="按文件筛选"
         class="kt-elevated kt-border max-w-[180px] rounded-lg border px-2 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
@@ -314,7 +337,7 @@ onMounted(() => {
         <option v-for="fn in availableFiles" :key="fn" :value="fn">{{ fn }}</option>
       </select>
 
-      <form v-if="viewMode === 'dict'" class="relative min-w-[200px] max-w-xs flex-1" @submit.prevent="loadEntries(1)">
+      <form v-if="viewMode === 'dict' && !target" class="relative min-w-[200px] max-w-xs flex-1" @submit.prevent="loadEntries(1)">
         <Search class="kt-text-muted pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2" />
         <input
           v-model="searchQuery"
@@ -326,7 +349,7 @@ onMounted(() => {
 
       <div class="ml-auto flex items-center gap-2">
         <button
-          v-if="viewMode === 'dict'"
+          v-if="viewMode === 'dict' && !target"
           type="button"
           class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
           :class="showBatchReplace ? 'border-[var(--accent)] text-[var(--accent)]' : ''"
@@ -365,11 +388,18 @@ onMounted(() => {
     </div>
 
     <DictBatchReplaceBar
-      v-if="viewMode === 'dict' && showBatchReplace"
+      v-if="viewMode === 'dict' && !target && showBatchReplace"
       :project-id="project.id"
       @close="showBatchReplace = false"
       @replaced="loadEntries(startPage); loadQaSummary()"
     />
+    <QualityQueue
+      v-show="viewMode === 'queue'" :key="project.id + project.active_installation_id"
+      :project-id="project.id" :active="viewMode === 'queue'" :revision="queueRevision"
+      @locate="row => { switchMode('dict'); target = row }"
+      @reuse="src => { switchMode('history'); memorySrc = src }"
+    />
+    <button v-if="target || memorySrc" class="text-xs text-[var(--accent)]" @click="switchMode('queue')">返回行动队列</button>
     <!-- 场景上下文校对器 -->
     <SceneProofreader v-if="viewMode === 'scene'" :project="project" />
 
@@ -377,16 +407,19 @@ onMounted(() => {
     <MemoryHistoryPanel
       v-else-if="viewMode === 'history'"
       :project="project"
+      :key="project.id + project.active_installation_id"
+      :memory-src="memorySrc"
       :initial-src="historyInspectSrc"
     />
 
     <!-- 动态行高虚拟滚动三列校对大表 -->
     <VirtualDictTable
-      v-else
+      v-else-if="viewMode === 'dict'"
+      :key="target?.src || project.id"
       ref="tableRef"
-      :items="items"
-      :total="total"
-      :loading="loading"
+      :items="target ? [target] : items"
+      :total="target ? 1 : total"
+      :loading="!target && loading"
       :loading-more="loadingMore"
       :saving-src="savingSrc"
       :retranslating-src="retranslatingSrc"
@@ -397,7 +430,7 @@ onMounted(() => {
     />
 
     <!-- 虚拟流式进度与批次快跳栏 -->
-    <div v-if="viewMode === 'dict'" class="kt-text-sec flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div v-if="viewMode === 'dict' && !target" class="kt-text-sec flex flex-wrap items-center justify-between gap-2 text-xs">
       <span class="font-mono tabular-nums">
         虚拟列表已缓冲 {{ items.length.toLocaleString() }} 条 · 共 {{ total.toLocaleString() }} 条
       </span>

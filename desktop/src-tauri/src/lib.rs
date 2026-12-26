@@ -4,16 +4,20 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use tauri_plugin_shell::process::CommandChild;
-#[cfg(not(debug_assertions))]
+#[cfg(windows)]
+use sidecar_lifecycle::Sidecar;
+#[cfg(not(windows))]
+use tauri_plugin_shell::process::CommandChild as Sidecar;
 use tauri_plugin_shell::ShellExt;
 
 mod native_bridge;
 mod screen_capture;
 mod screen_picker;
+#[cfg(windows)]
+mod sidecar_lifecycle;
 mod win_ocr;
 
-struct ServerChild(Mutex<Option<CommandChild>>);
+struct ServerChild(Mutex<Option<Sidecar>>);
 struct NativeBridgeState(Option<native_bridge::NativeBridgeInfo>);
 struct WindowPrefs {
     minimize_to_tray: AtomicBool,
@@ -271,21 +275,20 @@ pub fn run() {
         .setup(move |app| {
             // 1. Release 模式自动拉起打包好的 Python Sidecar，并注入原生回环桥接端口与随机令牌；
             //    Debug 开发期直连手动运行的 `python run_server.py`，由前端经鉴权接口同步桥接参数。
-            #[cfg(not(debug_assertions))]
-            {
+            if !cfg!(debug_assertions) {
                 let mut sidecar = app
                     .shell()
-                    .sidecar("kotodeck-server")
-                    .expect("failed to create kotodeck-server sidecar")
+                    .sidecar("kotodeck-server")?
                     .args(["--host", "127.0.0.1", "--port", "8765"]);
                 if let Some(ref info) = bridge_info {
                     sidecar = sidecar
                         .env("KOTODECK_NATIVE_PORT", info.port.to_string())
                         .env("KOTODECK_NATIVE_TOKEN", info.token.clone());
                 }
-                let (_rx, child) = sidecar
-                    .spawn()
-                    .expect("failed to spawn kotodeck-server sidecar");
+                #[cfg(windows)]
+                let child = Sidecar::spawn(sidecar.into())?;
+                #[cfg(not(windows))]
+                let (_rx, child) = sidecar.spawn()?;
                 *app.state::<ServerChild>().0.lock().unwrap() = Some(child);
             }
 
@@ -400,18 +403,11 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
-            // 退出桌面端时立即终止 Python Sidecar，避免同步阻塞 taskkill 造成卡顿
-            if let Some(child) = app_handle.state::<ServerChild>().0.lock().unwrap().take() {
-                let pid = child.pid();
-                let _ = child.kill();
-                #[cfg(target_os = "windows")]
-                {
-                    use std::os::windows::process::CommandExt;
-                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                    let _ = std::process::Command::new("taskkill")
-                        .args(["/F", "/T", "/PID", &pid.to_string()])
-                        .creation_flags(CREATE_NO_WINDOW)
-                        .spawn();
+            let server = app_handle.state::<ServerChild>();
+            let child = server.0.lock().unwrap().take();
+            if let Some(child) = child {
+                if let Err(err) = child.kill() {
+                    eprintln!("[KotoDeck] Sidecar shutdown failed: {err}");
                 }
             }
         }

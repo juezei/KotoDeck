@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AlertTriangle, CheckCircle2, Info, Sparkles } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { getProjectDisplayTitle } from '@/api/projects'
+import { getEngineCapabilities, getProjectDisplayTitle } from '@/api/projects'
 
 defineProps<{
   project: ProjectSummary
@@ -10,7 +10,7 @@ defineProps<{
   isStored: boolean
   isMounted: boolean
   isDisplayVerified: boolean
-  isGeneric: boolean
+  canMount: boolean
   isUnity: boolean
   busy: boolean
 }>()
@@ -34,7 +34,7 @@ const emit = defineEmits<{
             {{ project.engine }}
           </span>
         </div>
-        <p class="text-xs text-zinc-500 dark:text-zinc-400">
+        <p v-if="canMount" class="kt-text-sec text-xs">
           无需配置 API Key 即可导入、挂载、启动与撤销。精修包模式下运行期漏句不会自动请求模型；如需补译请主动切换至「自主翻译」。
         </p>
       </div>
@@ -61,7 +61,7 @@ const emit = defineEmits<{
         </span>
       </div>
 
-      <div class="kt-elevated kt-border flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
+      <div v-if="canMount" class="kt-elevated kt-border flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
         <div class="flex items-center gap-2">
           <CheckCircle2 class="h-4 w-4" :class="isMounted ? 'text-emerald-500' : 'text-zinc-300 dark:text-zinc-600'" />
           <span class="font-medium">已生成挂载文件</span>
@@ -69,7 +69,7 @@ const emit = defineEmits<{
         <span class="text-zinc-500">{{ isMounted ? '已生成' : '未挂载' }}</span>
       </div>
 
-      <div class="kt-elevated kt-border flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
+      <div v-if="canMount" class="kt-elevated kt-border flex items-center justify-between rounded-lg border px-3 py-2 text-xs">
         <div class="flex items-center gap-2">
           <CheckCircle2 class="h-4 w-4" :class="isDisplayVerified ? 'text-emerald-500' : 'text-zinc-300 dark:text-zinc-600'" />
           <span class="font-medium">已验证游戏内显示</span>
@@ -87,11 +87,12 @@ const emit = defineEmits<{
 
     <!-- 引擎专项提示 -->
     <div
-      v-if="isGeneric"
+      v-if="!canMount"
       class="mt-3 flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300"
     >
       <Info class="h-4 w-4 shrink-0" />
-      <span>当前为 Generic 通用模式：支持游戏库管理、游玩计时、存档备份与局内 OCR，不支持自动挂载译文文件。</span>
+      <span v-if="project.engine === 'generic'">当前为 Generic 通用模式：支持游戏库管理、游玩计时、存档备份与局内 OCR，不支持自动挂载译文文件。</span>
+      <span v-else>{{ getEngineCapabilities(project.engine).drawerNotice }}</span>
     </div>
     <div
       v-else-if="isUnity"

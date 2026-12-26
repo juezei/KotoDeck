@@ -22,6 +22,7 @@ import { getProjectDisplayTitle, getTaskDisplayTitle, getTaskPercent } from '@/a
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import { useAppStore, type NavKey, type ThemePresetKey } from '@/stores/app'
+import { useFirstGuide } from '@/stores/firstGuide'
 import { useToastStore } from '@/stores/toast'
 import LibraryView from '@/views/LibraryView.vue'
 
@@ -34,6 +35,11 @@ const SettingsView = namedAsync('SettingsView', () => import('@/views/SettingsVi
 const LibraryStatsModal = namedAsync('LibraryStatsModal', () => import('@/components/LibraryStatsModal.vue'))
 const app = useAppStore()
 const toast = useToastStore()
+const guide = useFirstGuide()
+watch(
+  () => app.backendReady && !app.connecting && !app.loadingProjects && !app.backendError,
+  (ready) => { if (ready) guide.initialize(app.projects.length === 0) },
+)
 watch(() => app.selectedProjectId || app.drawerProjectId, (id) => {
   void broadcastActiveProject(id || '')
 })
@@ -317,7 +323,7 @@ onBeforeUnmount(() => {
     <!-- 主内容舞台（无左侧栏，100% 水平画布） -->
     <main class="min-h-0 flex-1 overflow-hidden select-text">
       <template v-if="app.activeNav === 'library'">
-        <WorkbenchView v-if="app.selectedProject" :project="app.selectedProject" />
+        <WorkbenchView v-if="app.selectedProject" :project="app.selectedProject" @toggle-overlay="handleToggleOverlay" />
         <LibraryView v-else />
       </template>
       <div v-else-if="app.activeNav === 'tasks'" class="h-full overflow-y-auto p-5 sm:p-6">

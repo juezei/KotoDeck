@@ -222,20 +222,28 @@ async function handleRestore(snap: SaveBackupItem) {
   }
 }
 
-async function handleDelete(snap: SaveBackupItem) {
+async function handleDelete(snap: SaveBackupItem, syncDelete = false) {
+  if (syncing.value) return
+  const label = snap.note || snap.id
   const ok = await toast.confirm({
-    title: '删除存档快照',
-    message: `确定永久删除快照「${snap.note || snap.id}」吗？`,
-    confirmText: '确认删除',
+    title: syncDelete ? '同步删除存档快照' : '仅删除本地快照',
+    message: syncDelete
+      ? `永久删除「${label}」的本地快照及 WebDAV 上的同一份快照？两端内容冲突时会停止删除。`
+      : `删除本地快照「${label}」？如果 WebDAV 有副本，下次双向同步会重新下载。`,
+    confirmText: syncDelete ? '同步删除' : '仅删除本地',
     danger: true,
   })
-  if (!ok) return
+  if (!ok || syncing.value) return
+  syncing.value = true
   try {
-    await deleteSaveBackup(snap.id)
-    toast.success('已删除快照')
+    await deleteSaveBackup(snap.id, syncDelete)
+    toast.success(syncDelete ? '已同步删除快照' : '已删除本地快照')
     await loadAllBackups()
+    if (viewMode.value === 'timeline') await loadTimeline()
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '删除失败')
+  } finally {
+    syncing.value = false
   }
 }
 
@@ -387,9 +395,9 @@ onMounted(loadAllBackups)
           v-model:view-mode="viewMode"
           v-model:restore-mode="restoreMode"
           :backups="currentBackups"
-          :loading="loading || restoring"
+          :loading="loading || restoring || syncing"
           :timeline-groups="timelineGroups"
-          :loading-timeline="loadingTimeline || restoring"
+          :loading-timeline="loadingTimeline || restoring || syncing"
           :root-save-scope="rootSaveScope"
           @restore="handleRestore"
           @delete="handleDelete"

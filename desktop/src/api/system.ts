@@ -189,10 +189,10 @@ export function restoreSaveBackup(
   })
 }
 
-export function deleteSaveBackup(snapId: string) {
+export function deleteSaveBackup(snapId: string, syncDelete = false) {
   return apiRequest<{ result: unknown }>('/api/saves/delete', {
     method: 'POST',
-    body: JSON.stringify({ snap_id: snapId }),
+    body: JSON.stringify({ snap_id: snapId, sync_delete: syncDelete }),
   })
 }
 

@@ -57,6 +57,19 @@ class C3LibraryAndLaunchTests(unittest.TestCase):
         self.p2 = project_mod.open_or_create_project(str(self.game2_dir), "unity", exe_path=str(self.game2_dir / "GameTwo.exe"))
         self.p2.save_meta(favorite=False, tags=["悬疑"], play_status="unplayed")
 
+    def test_game_launch_breaks_away_from_sidecar_job(self):
+        with (
+            patch.dict("os.environ", {"KOTODECK_SIDECAR_JOB": "1"}),
+            patch("sys.platform", "win32"),
+            patch("subprocess.CREATE_BREAKAWAY_FROM_JOB", 0x01000000, create=True),
+            patch("subprocess.Popen", return_value=_FakeProc()) as popen,
+            patch("core.runtime.process_manager.get_logs_dir", return_value=self.root),
+            patch("threading.Thread"),
+        ):
+            GameProcessManager().launch(self.p1, self.p1.meta["exe_path"], startup_probe_sec=0)
+            self.assertEqual(popen.call_args.kwargs["creationflags"], 0x01000000)
+            self.assertNotIn("KOTODECK_SIDECAR_JOB", popen.call_args.kwargs["env"])
+
     def test_smart_collections_and_batch_organize(self):
         """内置与自定义智能集合动态命中，批量整理可增删标签、设收藏与游玩状态。"""
         cols = list_smart_collections([self.p1.stats(), self.p2.stats()])

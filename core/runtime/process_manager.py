@@ -16,6 +16,9 @@ from core.storage_paths import get_logs_dir
 _LOG = logging.getLogger("kotodeck.runtime.process")
 
 _HAZARD_ENV_KEYS = (
+    "KOTODECK_SIDECAR_JOB",
+    "KOTODECK_NATIVE_PORT",
+    "KOTODECK_NATIVE_TOKEN",
     "ELECTRON_RUN_AS_NODE",
     "NODE_OPTIONS",
     "PYTHONHOME",
@@ -53,6 +56,13 @@ def _build_clean_launch_env() -> dict[str, str]:
     for k in _HAZARD_ENV_KEYS:
         env.pop(k, None)
     return env
+
+
+def spawn_independent_process(cmd, *, creationflags: int = 0, **kwargs):
+    """只有游戏和升级脚本需要在托管 Sidecar 退出后继续运行。"""
+    if sys.platform == "win32" and os.environ.get("KOTODECK_SIDECAR_JOB") == "1":
+        creationflags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
+    return subprocess.Popen(cmd, creationflags=creationflags, env=_build_clean_launch_env(), **kwargs)
 
 
 def _safe_log_filename(project_id: str) -> str:
@@ -239,13 +249,12 @@ class GameProcessManager:
                         pass
                     log_fh = None
             try:
-                proc = subprocess.Popen(
+                proc = spawn_independent_process(
                     cmd,
                     cwd=work_dir,
                     stdin=subprocess.DEVNULL,
                     stdout=log_fh if log_fh is not None else subprocess.DEVNULL,
                     stderr=subprocess.STDOUT if log_fh is not None else subprocess.DEVNULL,
-                    env=_build_clean_launch_env(),
                 )
             except OSError as e:
                 msg = f"无法启动游戏程序（{os.path.basename(exe_path)}）：{e}"

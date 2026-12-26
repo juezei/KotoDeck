@@ -17,6 +17,8 @@ from core.library.version_history import (
     undo_history_batch,
 )
 from core.project import Project
+from core.library.quality_queue import quality_queue
+from core.library.tm_preview import DEFAULT_SCOPES, StalePreview
 
 
 def handle_project_memory_get(handler, proj: Project, sub: str, qs: str) -> bool:
@@ -49,6 +51,23 @@ def handle_project_memory_get(handler, proj: Project, sub: str, qs: str) -> bool
 
 
 def handle_project_memory_post(handler, proj: Project, action: str, body: dict) -> bool:
+    if action == "quality-queue":
+        try:
+            change = body.get("change")
+            if change is not None and not isinstance(change, dict):
+                raise ValueError("队列操作无效")
+            result = quality_queue(
+                proj, kind=body.get("kind", "all"), state=body.get("state", "pending"),
+                query=str(body.get("query") or ""), page=int(body.get("page", 1)),
+                size=int(body.get("size", 30)), change=change,
+            )
+            handler._send_json(200, result)
+        except StalePreview as exc:
+            handler._send_json(409, {"error": str(exc)})
+        except (TypeError, ValueError) as exc:
+            handler._send_json(400, {"error": str(exc)})
+        return True
+
     if action == "batch-replace":
         try:
             if not all(isinstance(body.get(key), str) for key in ("find", "replace")):
@@ -76,22 +95,34 @@ def handle_project_memory_post(handler, proj: Project, action: str, body: dict) 
         handler._send_json(200, {"result": sync_project_to_tm(proj, series_key=series_key)})
         return True
 
-    if action == "tm-preview":
-        raw_scopes = body.get("scopes")
-        scopes = tuple(str(x).strip().lower() for x in raw_scopes) if isinstance(raw_scopes, list) and raw_scopes else ("project", "series", "global")
-        series_key = str(body.get("series_key") or "").strip()
-        limit = int(body.get("limit") or 200)
-        handler._send_json(200, {
-            "preview": preview_project_tm_reuse(proj, scopes=scopes, series_key=series_key, limit=limit)
-        })
-        return True
-
-    if action == "tm-apply":
-        items = body.get("items") if isinstance(body.get("items"), list) else []
-        respect_locked = bool(body.get("respect_locked", True))
-        label = str(body.get("label") or "翻译记忆分层复用").strip()
-        res = apply_tm_reuse(proj, items, respect_locked=respect_locked, label=label)
-        handler._send_json(200, {"result": res, "project": proj.stats()})
+    if action in ("tm-preview", "tm-apply"):
+        try:
+            raw = body.get("scopes") or list(DEFAULT_SCOPES)
+            if not isinstance(raw, list):
+                raise ValueError("记忆来源必须是列表")
+            scopes = tuple(str(scope).strip().lower() for scope in raw)
+            if not set(scopes).issubset(DEFAULT_SCOPES):
+                raise ValueError("记忆来源无效")
+            options = dict(scopes=scopes, series_key=str(body.get("series_key") or "").strip(),
+                           limit=min(500, max(1, int(body.get("limit") or 200))),
+                           page=max(1, int(body.get("page") or 1)), query=str(body.get("query") or ""),
+                           exact_src=str(body.get("exact_src") or ""))
+            if action == "tm-preview":
+                handler._send_json(200, {"preview": preview_project_tm_reuse(proj, **options)})
+            else:
+                items = body.get("items")
+                if not isinstance(items, list):
+                    raise ValueError("请选择要复用的译文")
+                token = body.get("preview_token")
+                if not token and any(k in body for k in ("preview_token", "page", "query", "exact_src")):
+                    raise StalePreview("请重新扫描可复用记忆")
+                result = apply_tm_reuse(proj, items, preview_token=token, **options,
+                                        label=str(body.get("label") or "翻译记忆分层复用").strip())
+                handler._send_json(200, {"result": result, "project": proj.stats()})
+        except StalePreview as exc:
+            handler._send_json(409, {"error": str(exc)})
+        except (TypeError, ValueError) as exc:
+            handler._send_json(400, {"error": str(exc)})
         return True
 
     if action == "history-diff":

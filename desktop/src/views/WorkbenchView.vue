@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, provide, ref, watch } from 'vue'
 import {
   ArrowLeft,
   Loader2,
@@ -31,6 +31,8 @@ import {
 } from '@/constants/playStatus'
 import { reportLaunchFailure } from '@/api/launchHelper'
 import { useAppStore, type WorkbenchTabKey } from '@/stores/app'
+import { guideExtractionKey, guideProjectKey, onDictionaryShown, useFirstGuide } from '@/stores/firstGuide'
+import WorkbenchGuide from '@/components/WorkbenchGuide.vue'
 import { useToastStore } from '@/stores/toast'
 import DetailHealthTab from '@/views/detail/DetailHealthTab.vue'
 import DetailOverviewTab from '@/views/detail/DetailOverviewTab.vue'
@@ -47,6 +49,15 @@ const TabPipeline = namedAsync('TabPipeline', () => import('@/views/workbench/Ta
 
 const props = defineProps<{ project: ProjectSummary }>()
 
+defineEmits<{ toggleOverlay: [] }>()
+const guide = useFirstGuide()
+provide(onDictionaryShown, () => {
+  if (guide.active && getProjectTotalLines(props.project) > 0) {
+    guide.viewed.add(guideExtractionKey(props.project))
+  }
+})
+const pipelineMode = ref<'existing' | 'autonomous'>()
+watch(() => guideProjectKey(props.project), () => { pipelineMode.value = undefined })
 const app = useAppStore()
 const toast = useToastStore()
 
@@ -151,7 +162,12 @@ async function handleToggleMount() {
     const res = wasInstalled
       ? await unmountProject(props.project.id)
       : await mountProject(props.project.id)
-    if (res.project) app.upsertProject(res.project)
+    if (res.project) {
+      app.upsertProject(res.project)
+      if (guide.active && res.project.hook_installed && getProjectTotalLines(props.project) > 0) {
+        guide.mountedByExtraction.add(guideExtractionKey(res.project))
+      }
+    }
     const fb = describeMountResponse(res, wasInstalled, props.project.engine)
     if (fb.kind === 'info') toast.info(fb.message)
     else toast.success(fb.message)
@@ -339,6 +355,17 @@ async function handleToggleMount() {
       </button>
     </div>
 
+    <WorkbenchGuide
+      v-if="guide.active && app.backendReady"
+      v-model:pipeline-mode="pipelineMode"
+      :project="project"
+      :launching="launching"
+      :mounting="togglingMount"
+      @toggle-overlay="$emit('toggleOverlay')"
+      @launch="handleLaunch"
+      @toggle-mount="handleToggleMount"
+    />
+
     <!-- 标签主内容区 -->
     <div class="min-h-0 flex-1 overflow-hidden">
       <!-- Tab 1: 概览、多版本与启动（合并原 3 个详情子页的核心能力） -->
@@ -357,14 +384,14 @@ async function handleToggleMount() {
       <!-- Tab 2: 翻译流水线 -->
       <div v-else-if="app.workbenchTab === 'pipeline'" class="h-full overflow-y-auto p-5 sm:p-6">
         <div class="mx-auto max-w-5xl">
-          <TabPipeline :project="project" />
+          <TabPipeline :key="guideProjectKey(project)" v-model:work-mode="pipelineMode" :project="project" />
         </div>
       </div>
 
       <!-- Tab 3: 校对工作台（左词典/场景 + 右侧可折叠人设·术语·规则同屏抽屉） -->
       <div v-else-if="app.workbenchTab === 'proofread'" class="flex h-full min-h-0">
         <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-5">
-          <TabDict :project="project" />
+          <TabDict :key="guideExtractionKey(project)" :project="project" />
         </div>
         <aside
           v-if="showMetaDrawer"
@@ -389,7 +416,7 @@ async function handleToggleMount() {
       <!-- Tab 5: 导出与存档 -->
       <div v-else class="h-full overflow-y-auto p-5 sm:p-6">
         <div class="mx-auto max-w-5xl space-y-6">
-          <TabExport v-if="!isOfficialZh" :project="project" />
+          <TabExport v-if="!isOfficialZh" :key="guideExtractionKey(project)" :project="project" />
           <DetailHealthTab
             v-if="isOfficialZh"
             :project="project"

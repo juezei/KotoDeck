@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { FileUp, FolderOpen, Loader2 } from 'lucide-vue-next'
 import ExistingActionFooter from '@/views/workbench/ExistingActionFooter.vue'
-import { ApiError, type ProjectSummary } from '@/api/client'
+import { ApiError, getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import {
   applyDictImport,
   fetchDictSnapshots,
@@ -17,6 +17,7 @@ import {
   browsePath,
   describeMountResponse,
   formatInstallLabel,
+  getEngineCapabilities,
   getProjectDisplayTitle,
   launchProject,
   mountProject,
@@ -47,7 +48,7 @@ const mountError = ref('')
 const isDragging = ref(false)
 const busyAction = ref<string | null>(null)
 
-const isGeneric = computed(() => props.project.engine === 'generic')
+const caps = computed(() => getEngineCapabilities(props.project.engine))
 const isUnity = computed(() => props.project.engine === 'unity')
 
 const activeVersionLabel = computed(() => {
@@ -146,6 +147,10 @@ async function handleExtractFirst() {
   try {
     const res = await extractProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
+    if (res.result.skipped || !getProjectTotalLines(res.project)) {
+      toast.info(String(res.result.reason || '提取到 0 句，请核对引擎或使用局内 OCR'))
+      return
+    }
     toast.success('已提取游戏原文，正在重新比对词典')
     await runPreview('')
   } catch (err) {
@@ -191,7 +196,7 @@ async function handleApply(autoMount: boolean) {
     await refreshSnapshots()
     toast.success(`已入库 ${res.result.imported} 条译文（已保存导入前快照）`)
 
-    if (autoMount && !isGeneric.value) {
+    if (autoMount && caps.value.canMount) {
       await handleMount()
     }
   } catch (err) {
@@ -207,8 +212,8 @@ async function handleApply(autoMount: boolean) {
 }
 
 async function handleMount() {
-  if (isGeneric.value) {
-    toast.info('Generic 通用模式仅支持游戏管理与局内 OCR，不支持自动挂载')
+  if (!caps.value.canMount) {
+    toast.info(caps.value.drawerNotice)
     return
   }
   if (!isStored.value) {
@@ -360,7 +365,7 @@ onMounted(() => {
       :is-stored="isStored"
       :is-mounted="isMounted"
       :is-display-verified="isDisplayVerified"
-      :is-generic="isGeneric"
+      :can-mount="caps.canMount"
       :is-unity="isUnity"
       :busy="busyAction !== null"
       @switch-to-autonomous="emit('switchToAutonomous')"
@@ -438,7 +443,7 @@ onMounted(() => {
       :busy-action="busyAction"
       :has-snapshots="snapshots.length > 0 || Boolean(lastSnapshotId)"
       :can-apply="canApply"
-      :is-generic="isGeneric"
+      :can-mount="caps.canMount"
       :is-stored="isStored"
       :is-mounted="isMounted"
       :zero-match-import="zeroMatchImport"

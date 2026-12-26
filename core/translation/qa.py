@@ -2,6 +2,8 @@
 import collections
 import csv
 import hashlib
+import os
+import time
 import re
 
 from core.common import KANA_RE, LATIN_PHRASE_RE, get_token_regex, load_json, save_json, unique_source_texts, validate
@@ -15,7 +17,22 @@ def key_hash(src):
     return hashlib.sha1(src.encode("utf-8")).hexdigest()[:12]
 
 
+def qa_input_version(proj):
+    stamps = []
+    for path in (proj.contexts_path, proj.ui_path, proj.glossary_path, proj.terms_path):
+        try:
+            stat = os.stat(path)
+            stamps.append((stat.st_mtime_ns, stat.st_size))
+        except FileNotFoundError:
+            stamps.append(None)
+    meta = proj.meta
+    snapshot = (meta.get("engine"), meta.get("active_installation_id"), stamps,
+                proj.cache_store.content_digest(), sorted(proj.get_locked_keys()))
+    return hashlib.sha256(repr(snapshot).encode()).hexdigest()
+
+
 def run_qa(proj, check_names=True):
+    input_version = qa_input_version(proj)
     engine = (proj.meta.get("engine") or "").strip().lower() or None
     tok_rx = get_token_regex(engine)
     cache = proj.load_cache()
@@ -110,6 +127,8 @@ def run_qa(proj, check_names=True):
         locked_count=sum(1 for s in srcs if s in locked_keys),
     )
     report = {
+        "checked_at": int(time.time()),
+        "input_version": input_version,
         "total_checked": len(srcs) - missing,
         "missing": missing,
         "counts": dict(counts),

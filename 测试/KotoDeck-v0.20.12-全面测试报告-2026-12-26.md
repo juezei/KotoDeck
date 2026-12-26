@@ -15,6 +15,7 @@
 
 - Python unittest **316 项 OK（skipped=5）**；指定样本目录后真实样本引擎识别 **15/15**（默认路径在 VM 跳过，属环境跳过）。
 - Vitest **64/64**（25 文件）；`vue-tsc + vite build` 通过；Playwright E2E **2/2**（chromium channel；默认 msedge 在 VM 不存在）。
+  - 修复记录 [已完成 · 2026-12-26] 第二轮复现两项通过后停在 `Terminating the WebServer`，Windows 沙盒拒绝 `taskkill /T /F`，Vite 子进程仍占用 15420。`desktop/playwright.config.ts`、`desktop/tests/browser/global-setup.ts` 改用 runner 进程内 Vite 构建和预览、临时目录、随机回环端口及显式关闭。`npm --prefix desktop run test:e2e` 连跑两轮均 2/2 且自行退出 0，55051 可重新绑定。追加 `-- --timeout=100 --max-failures=1` 触发失败后自行退出 1，51213 可重新绑定，临时构建残留 0。
 - 前轮 1 败 `test_c4_health_check` 本轮通过。
 
 ## 虚拟机 UI/API（干净数据目录，15 款真实样本）
@@ -135,3 +136,12 @@
 - VM 干净数据目录 `/tmp/kd-data-v2012`（15 款样本库，含一个 API 建的空条件测试集合）；样本游戏文件未改。
 - 真机清理：Butterfly 已卸载（零残留）、收藏已取消、设置恢复默认（Alt+Q、AI 兜底关）、测试词典文件已移回收站；残留：Butterfly 词库内 1 条人工锁定测试译文「跳过-人工锁定99」（未挂载无实际影响，撤销会 toggle 回导入值故保留并记录）、导出补丁 ZIP 与存档快照各一份（01:37 手动备份）。Monmusu 重新提取 107,006 句一致。旧数据五目录在回收站可恢复。
 - 未改代码、未提交、未推送。
+
+## 第二轮实施记录 · 2026-12-26
+
+- **WebDAV [已完成 · 2026-12-26]**：新增 `scripts/verify_webdav.py`，固定依赖 WsgiDAV 4.4.1 / cheroot 11.1.2，在临时目录启动真实 HTTP WebDAV 服务与隔离 KotoDeck API。`python scripts/verify_webdav.py` 通过，使用 Butterfly Soup 真样本验证上传、下载、双向、重复同步、同名冲突保留两端原件、显式双向删除、单端删除后按方向恢复、中途 PUT 断连和重试、损坏下载拒绝与恢复、错误凭据/断网/无 scheme 中文报错、快照元数据与 SHA-256、样本不变和临时服务清理。此为本机隔离服务验收，坚果云等真实第三方服务仍待获得账号后补验。
+- **首次成功向导 [已完成 · 2026-12-26]**：改动 `desktop/src/components/LibraryGuide.vue`、`WorkbenchGuide.vue`、`desktop/src/stores/firstGuide.ts`、`App.vue`、`LibraryView.vue`、`WorkbenchView.vue` 与相关工作台导出/提取组件。`desktop/tests/firstGuide.real.mjs` 用 Butterfly Soup、Witch House、Godot Pong、True Remembrance 真样本通过空库自动出现、跳过后重开、64 句提取/查看/挂载/卸载零残留/17 条 `.ntpack` 导出、RGSS 967 句离线提取、Godot 0 句和 Kirikiri 仅 OCR 能力分支、800px 窄窗无横向溢出；真实模型翻译和真实游戏窗口显示未覆盖。
+- **质量与翻译记忆行动队列 [已完成 · 2026-12-26]**：新增 `core/library/quality_queue.py`、`core/library/tm_preview.py`、`desktop/src/api/qualityQueue.ts`、`desktop/src/views/workbench/QualityQueue.vue`，接入 `server/routes_memory.py` 和 `desktop/src/views/workbench/TabDict.vue`，复用 QA/记忆/词库，提供筛选、分页、定位、记忆复用、完成、忽略和重新打开。向导同一真实样本验收中在 Witch House 967 句队列实际处理完成与忽略各一条，状态计数刷新正确；数据标记随问题版本失效，避免旧判断套用到变化条目。
+- **Playwright runner [已完成 · 2026-12-26]**：根因为 Playwright 在 Windows 下调用 `taskkill /T /F` 清理 webServer 被沙盒拒绝，导致 Vite 子进程和端口遗留。`desktop/playwright.config.ts`、`desktop/tests/browser/global-setup.ts` 改为 runner 进程持有预览服务并显式关闭。`npm run test:e2e` 2/2、自行退出 0；失败注入退出码 1 且端口可重绑、临时目录已清理。
+- **#105/A2/A3 [部分完成]**：Windows Sidecar 通过 Job Object 接管进程树并在退出终止，`desktop/src-tauri/src/lib.rs`、`sidecar_lifecycle.rs`，`cargo test --locked --lib` 4/4，其中进程树测试确认子进程终止且无关进程存活。`core/runtime/mount_sync.py` 与 `WorkbenchView.vue` 保持失败/跳过状态显式反馈，Python 全量 338/338、Vitest 77/77；尚未用 Release 安装包反复真机验证托盘退出和真实挂载失败 UI。原生 OCR Rust 单测 4/4，含 WinRT 空图路径；未进行有真实日文/中文语言包的截图识别与桌面切换验收，语言包及安装版环境是残留条件。
+- **本轮自动化汇总 [已完成 · 2026-12-26]**：Python unittest 338/338；Vitest 26 文件、77/77；Playwright 2/2；`vue-tsc + vite build` 通过；`cargo check --locked` 与 `cargo test --locked --lib` 通过（4/4 Rust 单测）。架构边界检查通过，文件规模检查通过（38 条既存/当前 >400 行提示，0 个超 500 行阻断）。

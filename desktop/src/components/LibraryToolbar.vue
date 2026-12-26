@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   BarChart3,
   CheckSquare,
+  Compass,
   ChevronDown,
   Filter,
   FolderKanban,
@@ -50,6 +51,7 @@ const emit = defineEmits<{
   reloadCollections: []
   addSingle: []
   openScan: []
+  openGuide: []
   openBatchScrape: []
   openStats: []
   refreshTitles: []
@@ -318,6 +320,15 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
               <option value="created">入库时间</option>
             </select>
           </div>
+          <button
+            type="button"
+            :disabled="!app.backendReady || app.connecting"
+            class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45"
+            @click="openPop = null; emit('openGuide')"
+          >
+            <Compass class="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>首次成功向导</span>
+          </button>
           <button
             type="button"
             class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"

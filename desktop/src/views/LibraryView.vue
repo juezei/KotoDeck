@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import {
@@ -17,6 +17,8 @@ import {
 import { reportLaunchFailure } from '@/api/launchHelper'
 import { namedAsync } from '@/components/asyncView'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
+import LibraryGuide from '@/components/LibraryGuide.vue'
+import { useFirstGuide } from '@/stores/firstGuide'
 import LibraryGameCard from '@/components/LibraryGameCard.vue'
 import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
 import LibraryToolbar, {
@@ -35,6 +37,20 @@ import { useToastStore } from '@/stores/toast'
 import { matchesProjectSearch } from '@/utils/projectSearch'
 
 const app = useAppStore()
+const guide = useFirstGuide()
+const libraryContent = ref<HTMLElement | null>(null)
+
+async function openGuide() {
+  batchMode.value = false
+  selectedBatchIds.value = []
+  if (!filteredProjects.value.length) resetAllFilters()
+  guide.setActive(true)
+  await nextTick()
+  if (libraryContent.value) {
+    libraryContent.value.scrollTop = 0
+    libraryContent.value.querySelector<HTMLElement>('section[aria-label="首次成功向导"]')?.focus()
+  }
+}
 const toast = useToastStore()
 
 const searchQuery = ref('')
@@ -293,6 +309,7 @@ onMounted(() => {
         @reload-collections="loadCollections"
         @add-single="handleAddSingleGame"
         @open-scan="showScanModal = true"
+        @open-guide="openGuide"
         @open-batch-scrape="showBatchScrapeModal = true"
         @open-stats="showStatsModal = true"
         @refresh-titles="handleRefreshZhTitles"
@@ -311,7 +328,7 @@ onMounted(() => {
         />
       </div>
 
-      <div class="min-h-0 flex-1 overflow-y-auto p-5">
+      <div ref="libraryContent" class="min-h-0 flex-1 overflow-y-auto p-5">
         <div
           v-if="app.connecting && !app.backendReady && !app.backendError"
           class="mb-4 flex items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-3.5 py-2 text-xs text-[var(--accent)]"
@@ -335,8 +352,15 @@ onMounted(() => {
           </button>
         </div>
 
+        <LibraryGuide
+          v-if="guide.active && app.backendReady && !batchMode && (drawerProject || !app.projects.length)"
+          :project="drawerProject"
+          :adding="addingGame"
+          @scan="showScanModal = true"
+          @add="handleAddSingleGame"
+        />
         <div
-          v-if="!app.backendError && !app.loadingProjects && filteredProjects.length === 0"
+          v-else-if="!app.backendError && !app.loadingProjects && filteredProjects.length === 0"
           class="kt-border flex flex-col items-center justify-center rounded-xl border border-dashed py-18 text-center"
         >
           <Gamepad2 class="kt-text-muted h-10 w-10" :stroke-width="1.5" />
@@ -363,7 +387,7 @@ onMounted(() => {
         </div>
 
         <div
-          v-else-if="filteredProjects.length > 0"
+          v-if="filteredProjects.length > 0"
           class="grid gap-4.5"
           :class="
             portraitMode

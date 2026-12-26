@@ -8,10 +8,11 @@ import sqlite3
 import threading
 import time
 
-from core.common import get_token_regex, load_json, unique_source_texts, validate
+from core.common import get_token_regex, validate
 import core.library.project as project_mod
 from core.library.scrape_matcher import normalize_developer, parse_work_title
-from core.library.version_history import record_batch_revisions
+from core.library.project_cache import get_cache_lock
+from core.library.version_history import record_batch_revisions, history_with_cache
 
 TM_DB_FILENAME = "_translation_memory.db"
 SHORT_CJK_MAX_CHARS = 6
@@ -200,58 +201,42 @@ def lookup_tiered_memory(
     db_path: str | None = None,
 ) -> dict:
     """按 project → series → global 分层检索翻译记忆，标注短句/多义词场景确认需求。"""
-    key = str(src or "")
-    m = proj.meta or {}
-    engine = (m.get("engine") or "").strip().lower() or None
-    skey = infer_series_key(proj, series_key)
-    short_flag = is_short_utterance(key, engine=engine)
+    key = str(src or '')
+    hits = lookup_memory_batch(proj.id, [key], scopes, infer_series_key(proj, series_key), db_path)
+    rows = next(hits, (None, []))[1]
+    hits.close()
+    return rank_memory(key, rows, proj.meta.get('engine'), scene_id, speaker)
 
-    scope_rank = {"project": 0, "series": 1, "global": 2}
-    allowed = [s for s in scopes if s in scope_rank]
-    if not key or not allowed:
-        return {
-            "src": key, "matched": False, "best": None, "candidates": [],
-            "is_short": short_flag, "is_polysemous": False,
-            "needs_confirm": False, "confirm_reason": "",
-        }
 
+def lookup_memory_batch(project_id, keys, scopes, series_key, db_path=None):
+    """按提取顺序分块查询，只为当前块保留候选译文。"""
     path = db_path or get_tm_db_path()
-    if not os.path.isfile(path):
-        return {
-            "src": key, "matched": False, "best": None, "candidates": [],
-            "is_short": short_flag, "is_polysemous": False,
-            "needs_confirm": False, "confirm_reason": "",
-        }
-
-    clauses = []
-    params: list = [key]
-    for sc in allowed:
-        if sc == "project":
-            clauses.append("(scope = 'project' AND scope_key = ?)")
-            params.append(proj.id)
-        elif sc == "series" and skey:
-            clauses.append("(scope = 'series' AND scope_key = ?)")
-            params.append(skey)
-        elif sc == "global":
-            clauses.append("(scope = 'global' AND scope_key = '*')")
-    if not clauses:
-        return {
-            "src": key, "matched": False, "best": None, "candidates": [],
-            "is_short": short_flag, "is_polysemous": False,
-            "needs_confirm": False, "confirm_reason": "",
-        }
-
+    scope_keys = {'project': project_id, 'series': series_key, 'global': '*'}
+    allowed = [(scope, value) for scope, value in scope_keys.items() if scope in scopes and value]
+    if not keys or not allowed or not os.path.isfile(path):
+        return
+    clauses = ' OR '.join('(scope = ? AND scope_key = ?)' for _ in allowed)
+    params = [value for pair in allowed for value in pair]
     with _connect_tm(path) as conn:
-        rows = conn.execute(
-            f"""
-            SELECT scope, scope_key, dst, source, source_project_id, source_project_name,
-                   scene_id, speaker, hit_count, updated_at
-            FROM tm_entries
-            WHERE src = ? AND ({' OR '.join(clauses)})
-            """,
-            params,
-        ).fetchall()
+        for start in range(0, len(keys), 400):
+            chunk = keys[start:start + 400]
+            placeholders = ','.join('?' for _ in chunk)
+            rows = conn.execute(f"""
+                SELECT src, scope, scope_key, dst, source, source_project_id, source_project_name,
+                       scene_id, speaker, hit_count, updated_at
+                FROM tm_entries WHERE src IN ({placeholders}) AND ({clauses}) ORDER BY id
+            """, [*chunk, *params])
+            grouped = {}
+            for key, *row in rows:
+                grouped.setdefault(key, []).append(row)
+            for key in chunk:
+                if key in grouped:
+                    yield key, grouped[key]
 
+
+def rank_memory(key, rows, engine, scene_id, speaker):
+    short_flag = is_short_utterance(key, engine=engine)
+    scope_rank = {"project": 0, "series": 1, "global": 2}
     if not rows:
         return {
             "src": key, "matched": False, "best": None, "candidates": [],
@@ -315,132 +300,49 @@ def lookup_tiered_memory(
     }
 
 
-def preview_project_tm_reuse(
-    proj,
-    *,
-    scopes: tuple[str, ...] = ("project", "series", "global"),
-    series_key: str = "",
-    limit: int = 200,
-    db_path: str | None = None,
-) -> dict:
-    """扫描项目未翻原文，按三层记忆匹配并拆分为「可直接复用」与「短句/多义词待场景确认」。"""
-    dc = load_json(proj.contexts_path, {"scenes": []})
-    ui = load_json(proj.ui_path, {"items": []})
-    srcs = unique_source_texts(dc, ui)
-    cache = proj.load_cache()
-
-    # 收集每个原文首次出现的场景与说话人，供展示语境
-    first_ctx: dict[str, dict] = {}
-    for sc in dc.get("scenes") or []:
-        sid = str(sc.get("scene_id") or sc.get("id") or "")
-        for e in sc.get("entries") or []:
-            if isinstance(e, dict) and e.get("text") and e["text"] not in first_ctx:
-                first_ctx[e["text"]] = {"scene_id": sid, "speaker": str(e.get("speaker") or "")}
-
-    auto_reusable = []
-    needs_confirm = []
-    by_scope = {"project": 0, "series": 0, "global": 0}
-    missing_total = 0
-
-    for s in srcs:
-        if s in cache and cache[s]:
-            continue
-        missing_total += 1
-        ctx = first_ctx.get(s) or {}
-        hit = lookup_tiered_memory(
-            proj, s, scopes=scopes, series_key=series_key,
-            scene_id=ctx.get("scene_id", ""), speaker=ctx.get("speaker", ""), db_path=db_path,
-        )
-        if not hit["matched"]:
-            continue
-        best = hit["best"]
-        by_scope[best["scope"]] = by_scope.get(best["scope"], 0) + 1
-        row = {
-            "src": s,
-            "scene_id": ctx.get("scene_id", ""),
-            "speaker": ctx.get("speaker", ""),
-            "best": best,
-            "candidates": hit["candidates"][:6],
-            "is_short": hit["is_short"],
-            "is_polysemous": hit["is_polysemous"],
-            "needs_confirm": hit["needs_confirm"],
-            "confirm_reason": hit["confirm_reason"],
-        }
-        if hit["needs_confirm"]:
-            needs_confirm.append(row)
-        else:
-            auto_reusable.append(row)
-
-    lim = max(1, int(limit or 200))
-    return {
-        "series_key": infer_series_key(proj, series_key),
-        "missing_total": missing_total,
-        "counts": {
-            "matched": len(auto_reusable) + len(needs_confirm),
-            "auto_reusable": len(auto_reusable),
-            "needs_confirm": len(needs_confirm),
-            "by_scope": by_scope,
-        },
-        "auto_reusable": auto_reusable[:lim],
-        "needs_confirm": needs_confirm[:lim],
-    }
+def preview_project_tm_reuse(proj, **options):
+    from core.library.tm_preview import preview_page
+    with get_cache_lock(proj.id):
+        return preview_page(proj, **options)
 
 
-def apply_tm_reuse(
-    proj,
-    items: list[dict],
-    *,
-    respect_locked: bool = True,
-    label: str = "翻译记忆分层复用",
-) -> dict:
-    """应用已确认的记忆复用条目，写入词库并自动记录整批版本历史（支持一键整批撤销）。"""
-    engine = (proj.meta.get("engine") or "").strip().lower() or None
-    src_lang = (proj.meta.get("source_lang") or "auto").strip() or "auto"
-    cur_cache = proj.load_cache()
-    cur_meta = proj.get_cache_meta()
-    locked = proj.get_locked_keys() if respect_locked else set()
-
-    to_write: dict[str, str] = {}
-    changes: list[dict] = []
-    skipped = 0
-
-    for it in items or []:
-        if not isinstance(it, dict):
-            continue
-        src = it.get("src")
-        dst = it.get("dst")
-        if not isinstance(src, str) or not isinstance(dst, str) or not src or not dst.strip():
-            skipped += 1
-            continue
-        if respect_locked and src in locked:
-            skipped += 1
-            continue
-        if validate(src, dst, engine=engine, source_lang=src_lang):
-            skipped += 1
-            continue
-        scope = str(it.get("scope") or "tm").strip()
-        src_tag = f"tm:{scope}"
-        prev_dst = cur_cache.get(src)
-        prev_m = cur_meta.get(src) or {}
-        to_write[src] = dst
-        changes.append({
-            "src": src,
-            "old_dst": prev_dst,
-            "new_dst": dst,
-            "old_source": prev_m.get("source", ""),
-            "new_source": src_tag,
-            "old_status": prev_m.get("status", ""),
-            "new_status": "auto",
-        })
-
-    batch_id = ""
-    if to_write:
-        proj.update_cache(to_write, source="tm", status="auto", respect_locked=respect_locked, return_dict=False)
-        batch_id = record_batch_revisions(proj, changes, action="tm_reuse", label=label, source="tm")
-
-    return {
-        "ok": True,
-        "applied": len(to_write),
-        "skipped": skipped,
-        "batch_id": batch_id,
-    }
+def apply_tm_reuse(proj, items: list[dict], *, respect_locked=True, label="翻译记忆分层复用",
+                   preview_token=None, **options):
+    """保留旧版调用参数，记忆复用只填补未译且未锁定的条目。"""
+    from core.library.tm_preview import check_selection, preview_page
+    with get_cache_lock(proj.id), _TM_LOCK:
+        if preview_token is not None:
+            check_selection(preview_page(proj, **options), preview_token, items)
+        meta = proj.meta
+        engine = meta.get("engine")
+        lang = meta.get("source_lang") or "auto"
+        selected = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            src, dst = item.get("src"), item.get("dst")
+            if not isinstance(src, str) or not src or src in selected:
+                continue
+            if not validate(src, dst, engine=engine, source_lang=lang):
+                selected[src] = (dst, item.get("scope") or "tm")
+        changes = []
+        batch_id = ""
+        with history_with_cache(proj) as conn:
+            for src, (dst, scope) in selected.items():
+                prev = conn.execute("SELECT dst, source, status FROM dict_db.entries WHERE src=?", (src,)).fetchone()
+                if prev and (prev[0] or prev[1] == "manual" or prev[2] == "locked"):
+                    continue
+                changes.append({
+                    "src": src, "old_dst": prev[0] if prev else None, "new_dst": dst,
+                    "old_source": prev[1] if prev else "", "new_source": f"tm:{scope}",
+                    "old_status": prev[2] if prev else "", "new_status": "auto",
+                })
+            if changes:
+                now = int(time.time())
+                conn.executemany(
+                    "INSERT OR REPLACE INTO dict_db.entries (src, dst, source, status, updated_at) "
+                    "VALUES (?, ?, 'tm', 'auto', ?)",
+                    [(row["src"], row["new_dst"], now) for row in changes],
+                )
+                batch_id = record_batch_revisions(proj, changes, action="tm_reuse", label=label, source="tm", conn=conn)
+        return {"ok": True, "applied": len(changes), "skipped": len(items) - len(changes), "batch_id": batch_id}

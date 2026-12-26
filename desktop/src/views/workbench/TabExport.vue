@@ -13,10 +13,12 @@ import {
   type TranslationExportResult,
 } from '@/api/workbench'
 import { useAppStore } from '@/stores/app'
+import { guideExtractionKey, useFirstGuide } from '@/stores/firstGuide'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
 
+const guide = useFirstGuide()
 const app = useAppStore()
 const toast = useToastStore()
 const busyKey = ref<string | null>(null)
@@ -72,6 +74,17 @@ function showExportResult(label: string, result: TranslationExportResult) {
   if (total !== undefined && total !== matched) details.push(`共 ${total} 条`)
   const counts = details.length ? `（${details.join('，')}）` : ''
   const path = result.out || result.zip_path || result.path
+  if (result.skipped || result.error || result.ok === false || !path?.trim() || total === 0) {
+    toast.info(String(result.reason || result.error || '未确认导出结果，请检查项目数据目录'))
+    return
+  }
+  const template = Number(result.untranslated_count) > 0 && !matched
+  if (guide.active && totalLines.value > 0 && Number(total) > 0 && (Number(matched) > 0 || template)) {
+    guide.exportsByExtraction.set(guideExtractionKey(props.project), {
+      label: template ? '待翻模板' : label.trim(),
+      path,
+    })
+  }
   toast.success(`${label}已导出${counts}${path ? `：${path}` : ''}`)
 }
 

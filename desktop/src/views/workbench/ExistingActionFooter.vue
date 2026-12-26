@@ -6,7 +6,7 @@ defineProps<{
   busyAction: string | null
   hasSnapshots: boolean
   canApply: boolean
-  isGeneric: boolean
+  canMount: boolean
   isStored: boolean
   isMounted: boolean
   zeroMatchImport: boolean
@@ -24,7 +24,7 @@ const emit = defineEmits<{
 <template>
   <!-- 挂载失败错误区（可重试或回滚） -->
   <div
-    v-if="mountError"
+    v-if="mountError && canMount"
     class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300"
   >
     <span>挂载失败：{{ mountError }}</span>
@@ -56,14 +56,14 @@ const emit = defineEmits<{
         type="button"
         :disabled="!canApply"
         class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium disabled:opacity-40"
-        @click="emit('apply', !isGeneric)"
+        @click="emit('apply', canMount)"
       >
         <Loader2 v-if="busyAction === 'apply'" class="h-3.5 w-3.5 animate-spin" />
-        <span>{{ isGeneric ? '确认导入词库' : '应用词典并挂载' }}</span>
+        <span>{{ canMount ? '应用词典并挂载' : '确认导入词库' }}</span>
       </button>
 
       <button
-        v-if="!isGeneric"
+        v-if="canMount"
         type="button"
         :disabled="!canApply"
         class="kt-border rounded-lg border px-3 py-2 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-40"
@@ -73,7 +73,7 @@ const emit = defineEmits<{
       </button>
 
       <button
-        v-if="!isGeneric && isStored && !isMounted"
+        v-if="canMount && isStored && !isMounted"
         type="button"
         :disabled="busyAction !== null || zeroMatchImport"
         class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-medium text-emerald-600 hover:bg-emerald-500/10 disabled:opacity-40 dark:text-emerald-400"
@@ -84,7 +84,7 @@ const emit = defineEmits<{
       </button>
 
       <button
-        v-if="!isGeneric && isMounted"
+        v-if="canMount && isMounted"
         type="button"
         :disabled="busyAction !== null"
         class="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 dark:text-rose-400"

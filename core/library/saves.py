@@ -2,6 +2,8 @@
 import json
 import os
 import re
+from pathlib import Path
+from threading import RLock
 import time
 import uuid
 import zipfile
@@ -21,6 +23,7 @@ from .save_restore import (
     inspect_save_archive as inspect_save_archive,
     preview_restore_plan,
 )
+from .cloud_snapshots import delete_matching_snapshot, synchronize
 from .cloud_storage import (
     CloudStorageBackend as CloudStorageBackend,
     WebDAVBackend as WebDAVBackend,
@@ -33,6 +36,7 @@ from .translation_bundle import (
     _pack_translation_bundle,
 )
 
+_cloud_lock = RLock()
 DEFAULT_VAULT_DIR = get_saves_dir()
 META_ENTRY = "nexttrans_save_meta.json"
 
@@ -81,7 +85,7 @@ def create_backup(proj, vault_dir, save_dir="", note="", game_version="", auto=F
         "engine": proj.meta.get("engine", "unknown"),
         "game_version": (game_version or "").strip(),
         "note": (note or "").strip(),
-        "source_dir": os.path.abspath(src),
+        "source_dir": "",
         "created_at": now,
         "file_count": cnt,
         "raw_size": raw_size,
@@ -187,70 +191,22 @@ def restore_backup(
     )
 
 
-def delete_backup(vault_dir, snap_id):
-    zp = _find_snap_zip(vault_dir, snap_id)
-    if not zp:
-        raise ValueError(f"未找到存档快照：{snap_id}")
-    os.remove(zp)
-    return {"deleted": snap_id}
-
-
-def _game_folder_for_zip(zip_path):
-    meta = _read_snap_meta(zip_path)
-    if meta and meta.get("project_id"):
-        return _safe_game_folder(meta["project_id"], meta.get("game_name", ""))
-    return "default_game"
+def delete_backup(vault_dir, snap_id, *, cloud_settings=None):
+    with _cloud_lock:
+        zp = _find_snap_zip(vault_dir, snap_id)
+        if not zp:
+            raise ValueError(f"未找到存档快照：{snap_id}")
+        if cloud_settings is not None:
+            delete_matching_snapshot(make_cloud_backend(cloud_settings), Path(zp))
+        os.remove(zp)
+        return {"deleted": snap_id}
 
 
 def sync_cloud(vault_dir, settings, direction="both", project_id=""):
-    """同步本地存档库与云端（按 <游戏目录>/saves/<快照>.zip 分类存放，兼容旧版根目录快照）。"""
-    vault = get_vault_dir(vault_dir)
-    backend = make_cloud_backend(settings)
-    backend.ensure_dir()
-
-    local_map = {}  # filename -> game_folder
-    for fn in os.listdir(vault):
-        if not fn.lower().endswith(".zip"):
-            continue
-        fp = os.path.join(vault, fn)
-        gdir = _game_folder_for_zip(fp)
-        if project_id and gdir != _safe_game_folder(project_id):
-            continue
-        local_map[fn] = gdir
-
-    # 扫描云端：<remote_dir>/<game>/saves/*.zip 以及兼容旧版 <remote_dir>/*.zip
-    remote_map = {}  # filename -> subpath
-    top_entries = backend.list_entries()
-    target_folder = _safe_game_folder(project_id) if project_id else ""
-    for ent in top_entries:
-        if ent["is_dir"]:
-            gdir = ent["name"]
-            if target_folder and gdir != target_folder:
-                continue
-            sub = f"{gdir}/saves"
-            for f in backend.list_files(sub):
-                remote_map[f["filename"]] = sub
-        elif not target_folder and ent["name"].lower().endswith(".zip"):
-            remote_map.setdefault(ent["name"], "")
-
-    uploaded, downloaded = [], []
-    if direction in ("both", "upload"):
-        for fn in sorted(set(local_map.keys()) - set(remote_map.keys())):
-            sub = f"{local_map[fn]}/saves"
-            backend.upload(os.path.join(vault, fn), fn, subpath=sub)
-            uploaded.append(f"{sub}/{fn}")
-    if direction in ("both", "download"):
-        for fn in sorted(set(remote_map.keys()) - set(local_map.keys())):
-            sub = remote_map[fn]
-            backend.download(fn, os.path.join(vault, fn), subpath=sub)
-            downloaded.append(fn)
-
-    return {
-        "uploaded": uploaded,
-        "downloaded": downloaded,
-        "local_total": len(set(local_map.keys()) | set(downloaded)),
-        "remote_total": len(set(remote_map.keys()) | set(uploaded)),
-    }
+    """串行同步存档库，避免并发上传已请求同步删除的快照。"""
+    with _cloud_lock:
+        vault = Path(get_vault_dir(vault_dir))
+        return synchronize(vault, make_cloud_backend(settings), direction, project_id)
 
 
 def sync_project_translation(proj, settings, direction="both"):
