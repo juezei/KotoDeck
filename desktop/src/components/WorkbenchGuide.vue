@@ -29,7 +29,8 @@ const existing = computed(() => app.workbenchTab === 'pipeline' &&
 const onSteps = computed(() => app.workbenchTab === 'pipeline' && !existing.value)
 const mountedTranslation = computed(() => translated.value > 0 && (mounted.value || guide.mountedByExtraction.has(extractionKey.value)))
 const delivered = computed(() => reviewed.value && Boolean(exported.value || mountedTranslation.value))
-const finished = computed(() => official.value ? running.value : !ocrOnly.value && delivered.value)
+const succeeded = computed(() => official.value ? running.value : !ocrOnly.value && delivered.value)
+const canFinish = computed(() => official.value || ocrOnly.value || emptyResult.value || delivered.value)
 const steps = computed(() => [
   { done: true, text: '已入库' },
   { done: total.value > 0, text: total.value ? `已提取 ${total.value} 句` : emptyResult.value ? '0 句' : '待提取' },
@@ -89,11 +90,11 @@ function openPipeline(mode: 'existing' | 'autonomous') {
   >
     <div class="min-w-0 flex-1 basis-72 space-y-1" aria-live="polite">
       <h2 class="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
-        <component :is="finished ? CheckCircle2 : Compass" class="h-4 w-4 text-[var(--accent)]" />
+        <component :is="succeeded ? CheckCircle2 : Compass" class="h-4 w-4 text-[var(--accent)]" />
         首次成功向导 · {{ heading }}
         <span class="kt-text-sec truncate font-normal">
           {{ getEngineDisplayName(project.engine) }}
-          <template v-if="!official && !ocrOnly"> · {{ caps.engine === 'generic' ? '明文扫描' : caps.tierLabel }}</template>
+          <template v-if="!official && !ocrOnly"> · {{ caps.tierLabel }}</template>
         </span>
       </h2>
       <template v-if="!official && !ocrOnly">
@@ -137,7 +138,7 @@ function openPipeline(mode: 'existing' | 'autonomous') {
       <button v-if="mounted && !official && !running" type="button" :disabled="mounting || launching" @click="$emit('toggleMount')">
         <Loader2 v-if="mounting" class="h-3.5 w-3.5 animate-spin" />卸载还原
       </button>
-      <button type="button" class="kt-text-sec" title="可在游戏库的更多操作中重新打开" @click="guide.setActive(false)">{{ finished ? '完成向导' : '跳过向导' }}</button>
+      <button type="button" class="kt-text-sec" title="可在游戏库的更多操作中重新打开" @click="guide.setActive(false)">{{ canFinish ? '完成向导' : '跳过向导' }}</button>
     </div>
   </section>
 </template>

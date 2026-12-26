@@ -91,13 +91,18 @@ watch(() => [props.active, props.revision], () => {
     </form>
     <p v-if="error" role="alert">{{ error }} <button @click="load(filters.page)">重试</button></p>
     <template v-else-if="result">
-      <p class="kt-text-sec">按原文处理，同句可有多个标签。完成和忽略只更新队列状态。</p>
+      <p v-if="result.warnings?.length" data-testid="quality-queue-warning" role="status" class="break-all text-[var(--amber)]">
+        {{ result.warnings.join(' ') }}
+      </p>
+      <p class="kt-text-sec">类型统计全部原文，同句可有多个标签。状态仅统计当前类型和搜索范围内的条目。</p>
+      <p class="kt-text-sec">完成和忽略只更新队列状态。译文、QA 问题或记忆候选发生变化后，该句会回到待处理。</p>
       <p v-if="!result.total && !busy">当前没有匹配项</p>
       <div v-for="row in result.items" :key="row.src" class="kt-border flex flex-wrap items-center gap-3 border-t py-2">
         <div class="min-w-0 flex-1 basis-72 space-y-1">
           <div class="kt-text-sec">{{ row.tags.map(tag => labels[tag]).join(' · ') }} · {{ states[row.state] }}</div>
           <p class="line-clamp-2 break-all whitespace-pre-wrap" :title="row.src">{{ row.src }}</p>
           <p v-if="row.dst" class="kt-text-sec line-clamp-2 break-all" :title="row.dst">{{ row.dst }}</p>
+          <p v-if="row.memory_dst" class="kt-text-sec line-clamp-2 break-all" :title="row.memory_dst">记忆候选：{{ row.memory_dst }}</p>
           <p v-if="row.note" class="line-clamp-2 break-all text-[var(--amber)]" :title="row.note">{{ row.note }}</p>
         </div>
         <div class="flex flex-wrap gap-2">

@@ -8,6 +8,7 @@ export interface QueueRow extends DictEntry {
   state: Decision
   tags: QualityKind[]
   note: string
+  memory_dst?: string
 }
 export interface QueueFilter {
   kind: QualityKind | 'all'
@@ -21,6 +22,7 @@ export interface QualityPage {
   page: number
   total: number
   states: Record<Decision, number>
+  warnings?: string[]
   summary: {
     total: number
     translated: number

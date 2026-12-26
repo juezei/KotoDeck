@@ -1,8 +1,8 @@
-// 独立运行 node desktop/tests/firstGuide.real.mjs [已授权样本根目录]
+// npm run test:guide -- <已授权样本根目录>。CI 从 KOTODECK_REAL_SAMPLES 读取仓库外路径。
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +11,12 @@ import { chromium, expect } from '@playwright/test'
 import { build, preview } from 'vite'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const samples = resolve(process.argv[2] || 'D:/download/KotoDeck测试')
+const windows = process.platform === 'win32'
+const sampleDir = process.argv[2] || process.env.KOTODECK_REAL_SAMPLES || (windows && 'D:/download/KotoDeck测试')
+assert.ok(sampleDir, '请指定授权样本目录或设置 KOTODECK_REAL_SAMPLES')
+const samples = resolve(sampleDir)
+const python = process.env.KOTODECK_PYTHON || (windows ? 'python' : 'python3')
+const channel = process.env.KOTODECK_BROWSER || (windows ? 'msedge' : 'chromium')
 const renpy = 'renpy-butterfly-soup/ButterflySoup-2.20-pc'
 const files = [
   renpy + '/ButterflySoup.exe', renpy + '/game/archive.rpa',
@@ -28,13 +33,55 @@ const url = 'http://127.0.0.1:15175'
 process.env.VITE_API_BASE = 'http://127.0.0.1:18775'
 let api, vite, browser, page
 
+// 只改本轮 Witch House 队列实际写出的标记，保留第二条有效决策以检测误清空。
+async function verifyQueueRecovery() {
+  const marksFile = 'quality_queue.json'
+  const dirs = readdirSync(projects).filter(id => existsSync(join(projects, id, marksFile)))
+  assert.equal(dirs.length, 1)
+  const dir = join(projects, dirs[0])
+  const saved = JSON.parse(readFileSync(join(dir, marksFile), 'utf8'))
+  const [marks] = Object.values(saved.marks)
+  const src = Object.keys(marks).find(key => marks[key].state === 'done')
+  assert.ok(src)
+  const valid = marks[src]
+  const status = page.getByRole('combobox', { name: '处理状态' })
+
+  async function refresh(filename) {
+    const response = page.waitForResponse(res => res.url().endsWith('/quality-queue') && res.request().method() === 'POST')
+    await page.getByRole('button', { name: '重置筛选' }).click()
+    assert.equal((await response).status(), 200, filename)
+    await expect(status).toBeEnabled()
+    await expect(status).toContainText('已忽略 1')
+    await expect(page.getByTestId('quality-queue-warning')).toContainText(filename)
+  }
+
+  for (const broken of [{ state: 'done' }, 'done', { ...valid, state: 'bogus' }]) {
+    marks[src] = broken
+    writeFileSync(join(dir, marksFile), JSON.stringify(saved))
+    await refresh(marksFile)
+    await expect(status).toContainText('已完成 0')
+  }
+  marks[src] = valid
+  writeFileSync(join(dir, marksFile), JSON.stringify(saved))
+  for (const filename of ['failed_items.json', 'qa_report.json', 'google_fallback.json']) {
+    const path = join(dir, filename)
+    const previous = existsSync(path) ? readFileSync(path) : null
+    writeFileSync(path, '[]')
+    await refresh(filename)
+    await expect(status).toContainText('已完成 1')
+    if (previous) writeFileSync(path, previous)
+    else rmSync(path)
+  }
+  console.log('PASS: real queue recovered from 3 malformed decisions and 3 array-shaped files')
+}
+
 try {
   for (const file of files) {
     const dest = join(games, file)
     mkdirSync(dirname(dest), { recursive: true })
     copyFileSync(join(samples, file), dest)
   }
-  api = spawn('python', ['run_server.py', '--port', '18775', '--data-dir', projects], {
+  api = spawn(python, ['run_server.py', '--port', '18775', '--data-dir', projects], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
   })
   await new Promise((resolve, reject) => {
@@ -48,7 +95,7 @@ try {
   }
   await build(config)
   vite = await preview({ ...config, preview: { host: '127.0.0.1', port: 15175, strictPort: true } })
-  browser = await chromium.launch({ channel: 'msedge', headless: true })
+  browser = await chromium.launch({ channel: channel === 'chromium' ? undefined : channel, headless: true })
   const errors = []
   async function open() {
     const p = await browser.newPage({ viewport: { width: 1366, height: 850 } })
@@ -107,16 +154,23 @@ try {
   await expect(button('卸载还原', guide)).toHaveCount(0)
   await button('启动原版', guide).waitFor()
   assert.ok(!existsSync(loader) && !existsSync(dict))
+  await page.reload()
+  await selectGame('ButterflySoup', '可挂载')
+  await check('已查看')
   await check('曾成功挂载')
   await page.getByRole('tab', { name: '5. 导出与存档' }).click()
   await button('导出 .ntpack').click()
   await check('译文包已导出')
   const path = await guide.locator('p[title$=".ntpack"]').getAttribute('title')
   assert.ok(path.startsWith(projects))
-  execFileSync('python', ['-c', `import json,sys,zipfile
+  execFileSync(python, ['-c', `import json,sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
  assert len(json.loads(z.read("entries.json"))) == json.loads(z.read("manifest.json"))["entries_count"] == 17`, path])
   console.log('ntpack 17 entries verified')
+  await page.reload()
+  await selectGame('ButterflySoup', '可挂载')
+  await expect(guide.locator('p[title$=".ntpack"]')).toHaveAttribute('title', path)
+  await expect(button('完成向导', guide)).toBeEnabled()
   await back()
   await selectGame('witchhouse', '离线提取')
   await button('提取文本').click()
@@ -134,6 +188,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   const pendingRow = page.locator('.kt-border.flex.flex-wrap.items-center.gap-3.border-t').filter({ hasText: '待处理' }).first()
   await pendingRow.getByRole('button', { name: '忽略', exact: true }).click()
   await expect(page.getByRole('combobox', { name: '处理状态' })).toContainText('已忽略 1')
+  await verifyQueueRecovery()
   await click('导入现成词典')
   await button('确认导入词库').waitFor()
   await expect(button('应用词典并挂载')).toHaveCount(0)
@@ -141,7 +196,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   await selectGame('godotpong', '离线提取')
   await button('提取文本').click()
   await check('提取到 0 句')
-  await expect(button('完成向导', guide)).toHaveCount(0)
+  await expect(button('完成向导', guide)).toBeEnabled()
   await back()
   await selectGame('true-remembrance', '仅 OCR')
   await check('无法静态提取或挂载')
@@ -150,7 +205,11 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   await page.setViewportSize({ width: 800, height: 600 })
   assert.ok(await guide.evaluate(el => el.scrollWidth <= el.clientWidth))
   await click('局内 OCR 伴随窗')
-  await expect(button('完成向导', guide)).toHaveCount(0)
+  await click('完成向导')
+  await expect(guide).toHaveCount(0)
+  await page.reload()
+  await page.locator('article').first().waitFor()
+  await expect(guide).toHaveCount(0)
   await page.close()
   page = await open()
   await page.locator('article').first().waitFor()

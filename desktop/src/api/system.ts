@@ -203,8 +203,37 @@ export function openSavesVault() {
   })
 }
 
+export interface SaveSyncResult {
+  uploaded: string[]
+  downloaded: string[]
+  warnings?: string[]
+  local_total?: number
+  remote_total?: number
+}
+
+export interface CloudSaveFile {
+  path: string
+  filename: string
+  size: number
+  etag?: string | null
+}
+
+export function fetchCloudSaves(projectId: string) {
+  return apiRequest<{ files: CloudSaveFile[] }>('/api/saves/cloud/list', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId }),
+  })
+}
+
+export function deleteCloudSave(projectId: string, file: CloudSaveFile) {
+  return apiRequest<{ result: { deleted: string } }>('/api/saves/cloud/delete', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId, filename: file.path, etag: file.etag || undefined }),
+  })
+}
+
 export function syncSavesCloud(projectId = '', direction: 'both' | 'upload' | 'download' = 'both') {
-  return apiRequest<{ result: Record<string, unknown> }>('/api/saves/cloud/sync', {
+  return apiRequest<{ result: SaveSyncResult }>('/api/saves/cloud/sync', {
     method: 'POST',
     body: JSON.stringify({ project_id: projectId, direction }),
   })

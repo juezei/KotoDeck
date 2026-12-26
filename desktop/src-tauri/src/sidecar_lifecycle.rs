@@ -5,16 +5,19 @@ use std::os::windows::process::{ChildExt, CommandExt};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::core::PCWSTR;
+use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
-    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
-    TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob,
+    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+    QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
-use windows::Win32::System::Threading::{ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED};
+use windows::Win32::System::Threading::{
+    OpenProcess, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 pub(super) struct Sidecar {
     job: OwnedHandle,
@@ -67,7 +70,22 @@ impl Sidecar {
         Ok(sidecar)
     }
 
-    fn active_processes(&self) -> io::Result<u32> {
+    pub(super) fn owns_process(&self, pid: u32) -> io::Result<bool> {
+        // PyInstaller may delegate the listener to a worker in the same private job.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)? };
+        let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
+        let mut member = BOOL::default();
+        unsafe {
+            IsProcessInJob(
+                HANDLE(process.as_raw_handle()),
+                Some(self.handle()),
+                &mut member,
+            )?;
+        }
+        Ok(member.as_bool())
+    }
+
+    pub(super) fn active_processes(&self) -> io::Result<u32> {
         let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
         unsafe {
             QueryInformationJobObject(
@@ -98,14 +116,15 @@ impl Sidecar {
 }
 
 #[cfg(test)]
+pub(super) fn start_sleeping_command() -> Sidecar {
+    let mut command = Command::new("cmd.exe");
+    command.args(["/D", "/C", "ping -n 30 127.0.0.1 > NUL"]);
+    Sidecar::spawn(command).expect("start isolated process tree")
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    fn start_sleeping_command() -> Sidecar {
-        let mut command = Command::new("cmd.exe");
-        command.args(["/D", "/C", "ping -n 30 127.0.0.1 > NUL"]);
-        Sidecar::spawn(command).expect("start isolated process tree")
-    }
 
     #[test]
     fn sidecar_job_terminates_descendants_and_preserves_unrelated_processes() {

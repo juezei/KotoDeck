@@ -8,10 +8,13 @@ import {
   createSaveBackup,
   fetchProjectSaveDirs,
   fetchSaves,
-  syncSavesCloud,
   updateProjectSaveDir,
+  type SaveBackupItem,
   type SaveDirCandidateItem,
 } from '@/api/system'
+import SaveDeleteActions from '@/components/SaveDeleteActions.vue'
+import SaveSyncFeedback from '@/components/SaveSyncFeedback.vue'
+import { formatBackupTime, useSaveCloud } from '@/components/saveSnapshots'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -21,11 +24,14 @@ const app = useAppStore()
 const toast = useToastStore()
 
 const loading = ref(false)
-const busy = ref<'backup' | 'cloud' | 'save_dir' | 'open_save' | 'open_game' | ''>('')
+const busy = ref<'backup' | 'save_dir' | 'open_save' | 'open_game' | ''>('')
 const saveDirInput = ref('')
 const candidates = ref<SaveDirCandidateItem[]>([])
-const hasSnapshots = ref(false)
-const cloudError = ref('')
+const snapshots = ref<SaveBackupItem[]>([])
+const hasSnapshots = computed(() => snapshots.value.length > 0)
+const { configured, settingsHint, syncing, deleting, syncResult, cloudError, sync, removeBackup } =
+  useSaveCloud(() => props.project.id, loadSnapshots)
+const pending = computed(() => Boolean(busy.value) || syncing.value || deleting.value || loading.value)
 
 function formatSize(bytes?: number): string {
   const n = Number(bytes || 0)
@@ -64,12 +70,8 @@ async function loadSaveDirs() {
   const projectId = props.project.id
   loading.value = true
   try {
-    const [res, vault] = await Promise.all([
-      fetchProjectSaveDirs(projectId),
-      fetchSaves(projectId).catch(() => null),
-    ])
+    const [res] = await Promise.all([fetchProjectSaveDirs(projectId), loadSnapshots()])
     if (props.project.id !== projectId) return
-    hasSnapshots.value = Boolean(vault?.backups?.length)
     const normalized: SaveDirCandidateItem[] = (res.candidates || []).map((c) =>
       typeof c === 'string' ? { path: c, label: c, exists: true } : c
     )
@@ -136,7 +138,7 @@ async function handleBackupNow() {
   busy.value = 'backup'
   try {
     const res = await createSaveBackup(projectId, '详情页手动备份', saveDirInput.value.trim())
-    if (props.project.id === projectId) hasSnapshots.value = true
+    if (props.project.id === projectId) snapshots.value.unshift(res.backup)
     toast.success(`存档已备份（共 ${res.backup.file_count ?? 0} 个文件）`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '备份存档失败（请确认已产生游戏存档）')
@@ -145,28 +147,22 @@ async function handleBackupNow() {
   }
 }
 
-async function handleCloudSync() {
-  if (!hasSnapshots.value || loading.value || busy.value) return
+async function loadSnapshots() {
   const projectId = props.project.id
-  busy.value = 'cloud'
-  cloudError.value = ''
   try {
-    await syncSavesCloud(projectId, 'both')
-    toast.success('本游戏存档已与 WebDAV 云端双向同步')
+    const { backups } = await fetchSaves(projectId)
+    if (projectId === props.project.id) snapshots.value = backups || []
   } catch (err) {
-    if (props.project.id === projectId) {
-      cloudError.value = err instanceof Error ? err.message : '请检查云存档设置后重试'
-    }
-  } finally {
-    busy.value = ''
+    if (projectId !== props.project.id) return
+    snapshots.value = []
+    toast.error(err instanceof Error ? err.message : '加载存档快照失败')
   }
 }
 
 watch(() => props.project.id, () => {
   candidates.value = []
   saveDirInput.value = ''
-  hasSnapshots.value = false
-  cloudError.value = ''
+  snapshots.value = []
   void loadSaveDirs()
 })
 onMounted(() => void loadSaveDirs())
@@ -187,7 +183,7 @@ onMounted(() => void loadSaveDirs())
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          :disabled="Boolean(busy)"
+          :disabled="pending"
           class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleOpenGameFolder"
         >
@@ -263,7 +259,7 @@ onMounted(() => void loadSaveDirs())
         </button>
         <button
           type="button"
-          :disabled="Boolean(busy) || !saveDirInput.trim()"
+          :disabled="pending || !saveDirInput.trim()"
           class="inline-flex items-center gap-1 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1.5 font-medium text-[var(--accent)] hover:bg-[var(--accent)]/18 disabled:opacity-40"
           @click="handleOpenSaveFolder"
         >
@@ -275,7 +271,7 @@ onMounted(() => void loadSaveDirs())
       <div class="flex flex-wrap items-center gap-2 pt-1">
         <button
           type="button"
-          :disabled="Boolean(busy) || loading || !hasBackupableSaves"
+          :disabled="pending || !hasBackupableSaves"
           :title="backupDisabledTip || undefined"
           class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:cursor-not-allowed disabled:opacity-50"
           @click="handleBackupNow"
@@ -287,12 +283,12 @@ onMounted(() => void loadSaveDirs())
 
         <button
           type="button"
-          :disabled="Boolean(busy) || loading || !hasSnapshots"
+          :disabled="pending || !hasSnapshots"
           :title="hasSnapshots ? undefined : '请先备份本游戏存档，或到存档中心下载云端快照'"
           class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium disabled:opacity-50"
-          @click="handleCloudSync"
+          @click="sync"
         >
-          <Loader2 v-if="busy === 'cloud'" class="h-3.5 w-3.5 animate-spin" />
+          <Loader2 v-if="syncing" class="h-3.5 w-3.5 animate-spin" />
           <Cloud v-else class="h-3.5 w-3.5" />
           <span>WebDAV 云同步</span>
         </button>
@@ -306,9 +302,22 @@ onMounted(() => void loadSaveDirs())
           <span>WebDAV 云存档设置</span>
         </button>
       </div>
-      <p v-if="cloudError" role="alert" class="rounded-lg border border-[var(--rose)]/40 px-3 py-2 text-[var(--rose)]">
-        WebDAV 同步失败。{{ cloudError }}
-      </p>
+      <p v-if="settingsHint" class="kt-text-sec">{{ settingsHint }}</p>
+      <SaveSyncFeedback :result="syncResult" :error="cloudError" />
+      <details v-if="hasSnapshots" class="kt-border border-t pt-2">
+        <summary class="cursor-pointer">管理本地快照（{{ snapshots.length }}）</summary>
+        <div class="max-h-60 divide-y divide-[var(--border-subtle)] overflow-auto">
+          <div v-for="snap in snapshots" :key="snap.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div class="min-w-0 flex-1">
+              <p class="truncate">{{ formatBackupTime(snap.created_at) }} · {{ snap.note || (snap.auto ? '自动备份' : '手动备份') }}</p>
+              <p class="kt-text-sec truncate font-mono" :title="snap.id">{{ snap.id }}</p>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              <SaveDeleteActions :configured="configured" :disabled="pending" @delete="both => removeBackup(snap, both)" />
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
   </section>
 </template>

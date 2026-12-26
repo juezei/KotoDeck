@@ -25,7 +25,13 @@
    - 收窄枚举允许值集合（如从 `status` 中移除 `cancelled` 或从 `http_errors` 中移除 `409`）。
    - 将既有可选字段改为必填而未提供向后兼容默认值。
 
-## 3. 基线与跨版本升级
+## 3. 行动队列与 WebDAV 补充字段（v0.20.15）
+
+- `POST /api/projects/{id}/quality-queue` 可返回 `warnings: string[]` 和行级候选译文 `memory_dst`。类型数量统计全部原文，状态数量限定当前类型与搜索范围。更改标记时校验当前页、原状态和条目版本，过期请求返回 409。
+- `POST /api/saves/cloud/sync` 的 `result.uploaded` 与 `result.downloaded` 列出实际传输项。跳过损坏快照时另带 `result.warnings: string[]`，客户端按部分同步展示。旧响应缺少警告时按空列表处理。
+- `POST /api/saves/cloud/delete` 接受列表返回的完整路径作为 `filename`，可同时提交 `project_id` 和列表项的 `etag`。提供 ETag 时先比对列表，再用 `If-Match` 执行条件删除。项目级 `cloud-sync` 遇到 WebDAV 连接错误返回 400。
+
+## 4. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。
 

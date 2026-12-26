@@ -24,6 +24,8 @@
 | `<PROJECTS_DIR>/<project_id>/rules.json` | JSON 对象 | `schema_version: 2` | 三层规则与条件词典：`pre_replace`、`post_replace`、`dnt`、`conditional` |
 | `<PROJECTS_DIR>/<project_id>/dialogue_contexts.json` & `ui_texts.json` | JSON 对象 | 引擎提取结构 | 当前激活版本提取的剧情对话场景上下文（`scenes[]`）与界面/系统文本（`items[]`） |
 | `<PROJECTS_DIR>/<project_id>/failed_items.json` & `google_fallback.json` & `qa_report.json` | JSON | 运行产物 | 翻译失败条目、Google 兜底条目、质检明细与 0~100 质量评分摘要 |
+| `<PROJECTS_DIR>/<project_id>/quality_queue.json` | 原子写入的 JSON 对象 | `version: 1` | 按作品、安装和引擎隔离处置标记。译文或问题版本变化后回到待处理。队列跳过坏标记并提示，下一次保存前先复制原件到 `.bak.damaged_*`。遇到更高版本停止写入。 |
+| 桌面 WebView 的 `localStorage` | JSON 对象 | `kotodeck_first_guide_progress_v1` | 按作品、安装、引擎、提取时间与指纹记录已查看、曾挂载和导出路径。向导开关独立保存在 `kotodeck_first_guide_v1`。 |
 | `<PROJECTS_DIR>/<project_id>/cover.*` | 图片文件 | — | 作品本地封面图（`png`/`jpg`/`webp`） |
 | `<DATA_ROOT>/cache/catalog/game_catalog.db` | SQLite WAL | `PRAGMA user_version = 1` + `schema_migrations` | 跨作品本地名称库：`catalog_games`、`catalog_aliases`、`catalog_external_ids` |
 | `<DATA_ROOT>/config/settings.json` | JSON（原子写入） | 兼容增量字段 | 大模型方案列表（`llm_profiles`）、主力/备用模型、界面偏好、快捷键与 WebDAV/更新通道配置 |

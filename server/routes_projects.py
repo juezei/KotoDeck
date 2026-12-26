@@ -3,6 +3,7 @@ import os
 
 from adapters import BY_NAME, detect_adapter, get_adapter
 from core.identity import match_existing_project, scan_games_root
+from core.library.cloud_storage import WebDAVError
 from core.process_manager import GAME_PROCESSES
 from core.project import (
     Project,
@@ -238,7 +239,11 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
     if action == "cloud-sync":
         st = load_settings_fn()
         cfg = {**st, **{k: v for k, v in body.items() if v is not None}}
-        res = sync_project_translation(proj, cfg, direction=body.get("direction") or "both")
+        try:
+            res = sync_project_translation(proj, cfg, direction=body.get("direction") or "both")
+        except WebDAVError as exc:
+            handler._send_json(400, {"error": str(exc)})
+            return True
         handler._send_json(200, {"result": res, "project": proj.stats()})
         return True
 

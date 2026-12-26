@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { Clock, RotateCcw, Trash2 } from 'lucide-vue-next'
+import { Clock, RotateCcw } from 'lucide-vue-next'
+import SaveDeleteActions from './SaveDeleteActions.vue'
 import type { SaveTimelineGroup, SaveTimelineItem } from '@/api/libraryOrg'
 
 defineProps<{
   groups: SaveTimelineGroup[]
   loading: boolean
+  configured?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'restore', item: SaveTimelineItem): void
-  (e: 'delete', item: SaveTimelineItem): void
+  (e: 'delete', item: SaveTimelineItem, both: boolean): void
 }>()
 
 const kindLabels: Record<string, string> = {
@@ -77,7 +79,7 @@ function fmtDelta(delta: number): string {
               </div>
             </div>
 
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 class="kt-border inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
@@ -86,14 +88,7 @@ function fmtDelta(delta: number): string {
                 <RotateCcw class="h-3 w-3" />
                 <span>还原</span>
               </button>
-              <button
-                type="button"
-                title="删除快照"
-                class="rounded p-1 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
-                @click="emit('delete', item)"
-              >
-                <Trash2 class="h-3.5 w-3.5" />
-              </button>
+              <SaveDeleteActions :configured="configured" @delete="both => emit('delete', item, both)" />
             </div>
           </div>
         </div>

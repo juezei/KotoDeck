@@ -4,15 +4,15 @@ import { Cloud, FolderOpen, Gamepad2, Loader2, Plus, Save, Settings } from 'luci
 import { fetchSaveTimeline, type SaveTimelineGroup } from '@/api/libraryOrg'
 import { browsePath, getProjectDisplayTitle } from '@/api/projects'
 import SaveSnapshotsPanel from '@/components/SaveSnapshotsPanel.vue'
+import SaveSyncFeedback from '@/components/SaveSyncFeedback.vue'
+import { useSaveCloud } from '@/components/saveSnapshots'
 import {
   createSaveBackup,
-  deleteSaveBackup,
   fetchProjectSaveDirs,
   fetchSaves,
   openSavesVault,
   previewSaveRestore,
   restoreSaveBackup,
-  syncSavesCloud,
   updateProjectSaveDir,
   type SaveBackupItem,
   type SaveDirCandidateItem,
@@ -29,14 +29,16 @@ const saveDirInput = ref('')
 const saveCandidates = ref<SaveDirCandidateItem[]>([])
 const noteInput = ref('')
 const restoreMode = ref<'merge' | 'replace'>('merge')
-const viewMode = ref<'list' | 'timeline'>('list')
+const viewMode = ref<'list' | 'timeline' | 'cloud'>('list')
 const timelineGroups = ref<SaveTimelineGroup[]>([])
 const loadingTimeline = ref(false)
 const loading = ref(false)
 const backingUp = ref(false)
-const syncing = ref(false)
 const savingDir = ref(false)
 const restoring = ref(false)
+const { configured, settingsHint, syncing, deleting, syncResult, cloudError, sync, removeBackup, removeRemote } =
+  useSaveCloud(() => selectedPid.value, loadAllBackups)
+const busy = computed(() => syncing.value || deleting.value || restoring.value || backingUp.value || loading.value)
 
 const backupCountByProject = computed(() => {
   const map: Record<string, number> = {}
@@ -92,15 +94,18 @@ async function loadAllBackups() {
   }
 }
 
+let timelineRequest = 0
 async function loadTimeline() {
+  const request = ++timelineRequest
   loadingTimeline.value = true
+  timelineGroups.value = []
   try {
     const res = await fetchSaveTimeline(selectedPid.value)
-    timelineGroups.value = res.groups || []
-  } catch {
-    timelineGroups.value = []
+    if (request === timelineRequest) timelineGroups.value = res.groups || []
+  } catch (err) {
+    if (request === timelineRequest) toast.error(err instanceof Error ? err.message : '加载时间线失败')
   } finally {
-    loadingTimeline.value = false
+    if (request === timelineRequest) loadingTimeline.value = false
   }
 }
 
@@ -222,44 +227,6 @@ async function handleRestore(snap: SaveBackupItem) {
   }
 }
 
-async function handleDelete(snap: SaveBackupItem, syncDelete = false) {
-  if (syncing.value) return
-  const label = snap.note || snap.id
-  const ok = await toast.confirm({
-    title: syncDelete ? '同步删除存档快照' : '仅删除本地快照',
-    message: syncDelete
-      ? `永久删除「${label}」的本地快照及 WebDAV 上的同一份快照？两端内容冲突时会停止删除。`
-      : `删除本地快照「${label}」？如果 WebDAV 有副本，下次双向同步会重新下载。`,
-    confirmText: syncDelete ? '同步删除' : '仅删除本地',
-    danger: true,
-  })
-  if (!ok || syncing.value) return
-  syncing.value = true
-  try {
-    await deleteSaveBackup(snap.id, syncDelete)
-    toast.success(syncDelete ? '已同步删除快照' : '已删除本地快照')
-    await loadAllBackups()
-    if (viewMode.value === 'timeline') await loadTimeline()
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '删除失败')
-  } finally {
-    syncing.value = false
-  }
-}
-
-async function handleCloudSync() {
-  syncing.value = true
-  try {
-    await syncSavesCloud(selectedPid.value, 'both')
-    toast.success('WebDAV 云端双向同步完成')
-    await loadAllBackups()
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '云端同步失败，请先在「设置 → 通用与更新」配置 WebDAV')
-  } finally {
-    syncing.value = false
-  }
-}
-
 async function handleOpenVault() {
   try {
     await openSavesVault()
@@ -268,12 +235,9 @@ async function handleOpenVault() {
   }
 }
 
-watch(selectedPid, () => {
-  void loadSaveDir()
+watch(selectedPid, loadSaveDir)
+watch([selectedPid, viewMode, allBackups], () => {
   if (viewMode.value === 'timeline') void loadTimeline()
-})
-watch(viewMode, (v) => {
-  if (v === 'timeline') void loadTimeline()
 })
 onMounted(loadAllBackups)
 </script>
@@ -282,7 +246,7 @@ onMounted(loadAllBackups)
   <div class="mx-auto max-w-6xl space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-lg font-semibold">存档中心</h1>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
           class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs"
@@ -293,9 +257,10 @@ onMounted(loadAllBackups)
         </button>
         <button
           type="button"
-          :disabled="syncing"
+          :disabled="busy || !configured"
+          :title="settingsHint || undefined"
           class="kt-elevated kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs disabled:opacity-50"
-          @click="handleCloudSync"
+          @click="sync"
         >
           <Loader2 v-if="syncing" class="h-3.5 w-3.5 animate-spin" />
           <Cloud v-else class="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -329,6 +294,7 @@ onMounted(loadAllBackups)
               ? 'bg-[var(--accent)]/14 font-medium text-[var(--accent)]'
               : 'hover:bg-[var(--bg-hover)]'
           "
+          :disabled="syncing || deleting || restoring"
           @click="selectedPid = p.id"
         >
           <div class="flex min-w-0 items-center gap-2">
@@ -342,7 +308,7 @@ onMounted(loadAllBackups)
       </aside>
 
       <!-- 右栏：存档目录探测 + 备份操作 + 快照面板 -->
-      <div class="space-y-4">
+      <div class="min-w-0 space-y-4">
         <div class="kt-surface kt-border space-y-3 rounded-xl border p-4">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs text-zinc-500">存档目录：</span>
@@ -379,7 +345,7 @@ onMounted(loadAllBackups)
             />
             <button
               type="button"
-              :disabled="backingUp || !canBackupCurrent"
+              :disabled="busy || !canBackupCurrent"
               :title="canBackupCurrent ? undefined : '尚未检测到可备份的存档文件，请先进入游戏保存一次或手动指定目录'"
               class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
               @click="handleBackup"
@@ -391,16 +357,21 @@ onMounted(loadAllBackups)
           </div>
         </div>
 
+        <p v-if="settingsHint" class="kt-text-sec text-xs">{{ settingsHint }}</p>
+        <SaveSyncFeedback :result="syncResult" :error="cloudError" />
         <SaveSnapshotsPanel
+          :project-id="selectedPid"
+          :configured="configured"
           v-model:view-mode="viewMode"
           v-model:restore-mode="restoreMode"
           :backups="currentBackups"
-          :loading="loading || restoring || syncing"
+          :loading="busy"
           :timeline-groups="timelineGroups"
-          :loading-timeline="loadingTimeline || restoring || syncing"
+          :loading-timeline="loadingTimeline || busy"
           :root-save-scope="rootSaveScope"
           @restore="handleRestore"
-          @delete="handleDelete"
+          @delete="removeBackup"
+          @delete-cloud="removeRemote"
         />
       </div>
     </div>

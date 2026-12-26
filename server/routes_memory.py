@@ -21,6 +21,16 @@ from core.library.quality_queue import quality_queue
 from core.library.tm_preview import DEFAULT_SCOPES, StalePreview
 
 
+def _queue_integer(value, label):
+    message = f"{label}必须为整数"
+    if type(value) not in (int, str):
+        raise ValueError(message)
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValueError(message) from exc
+
+
 def handle_project_memory_get(handler, proj: Project, sub: str, qs: str) -> bool:
     if sub == "tm-lookup":
         params = urllib.parse.parse_qs(qs)
@@ -58,8 +68,8 @@ def handle_project_memory_post(handler, proj: Project, action: str, body: dict) 
                 raise ValueError("队列操作无效")
             result = quality_queue(
                 proj, kind=body.get("kind", "all"), state=body.get("state", "pending"),
-                query=str(body.get("query") or ""), page=int(body.get("page", 1)),
-                size=int(body.get("size", 30)), change=change,
+                query=str(body.get("query") or ""), page=_queue_integer(body.get("page", 1), "页码"),
+                size=_queue_integer(body.get("size", 30), "每页条数"), change=change,
             )
             handler._send_json(200, result)
         except StalePreview as exc:

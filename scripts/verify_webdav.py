@@ -1,6 +1,6 @@
-"""Local acceptance only. Use a disposable environment with WsgiDAV and cheroot.
+"""Local acceptance only. Use a disposable environment with WsgiDAV, cheroot and Pillow.
 
-python -m pip install WsgiDAV==4.4.1 cheroot==11.1.2
+python -m pip install WsgiDAV==4.4.1 cheroot==11.1.2 Pillow
 python scripts/verify_webdav.py [ButterflySoup-2.20-pc/game/saves]
 """
 from contextlib import contextmanager
@@ -134,6 +134,8 @@ def verify(root, source, password, api_port, dav_port):
         dead = f'http://127.0.0.1:{offline.getsockname()[1]}/dav/'
         error = api(cloud + 'test', {'webdav_url': dead}, 400)['error']
         assert '网络' in error and '重试' in error, error
+        assert api(f'projects/{pid}/cloud-sync', {'webdav_url': dead}, 400)['error'] == error
+        assert api(cloud + 'sync', {'webdav_url': dead}, 400)['error'] == error
         print('PASS offline, wrong credentials, missing scheme:', error)
 
     def backup():
@@ -193,28 +195,100 @@ def verify(root, source, password, api_port, dav_port):
     print('PASS interrupted PUT, retry and simultaneous upload/download')
 
     # Use a second valid backup for the collision, then put back the original.
-    remote.write_bytes(remote2.read_bytes())
-    assert '冲突' in sync(expected=400)
     remove_both = {'snap_id': snap['id'], 'sync_delete': True}
-    assert '冲突' in api('saves/delete', remove_both, 400)['error']
-    assert local.read_bytes() == original and remote.read_bytes() == remote2.read_bytes()
+    for collision in (remote2.read_bytes(), b'broken namesake'):
+        remote.write_bytes(collision)
+        for error in (sync(expected=400), api('saves/delete', remove_both, 400)['error']):
+            assert '冲突' in error and name in error
+        assert local.read_bytes() == original and remote.read_bytes() == collision
     remote.write_bytes(original)
     api('saves/delete', remove_both)
     assert not local.exists() and not remote.exists()
     assert sync()['local_total'] == 1 and not local.exists() and not remote.exists()
     print('PASS conflict and explicit two-sided deletion')
 
-    api(cloud + 'delete', {'project_id': pid, 'filename': name2})
+    deleted = api(cloud + 'delete', {'project_id': pid, 'filename': name2})
+    assert deleted['result'] == {'deleted': name2}
     assert local2.exists() and not remote2.exists()
     assert sync('upload')['uploaded'] == [f'{pid}/saves/{name2}']
     api('saves/delete', {'snap_id': second['id']})
     complete = remote2.read_bytes()
     remote2.write_bytes(complete[:len(complete) // 2])
-    assert '快照' in sync('download', 400) and not local2.exists()
+    skipped = sync('download')
+    assert not skipped['downloaded'] and not local2.exists()
+    assert len(skipped['warnings']) == 1 and name2 in skipped['warnings'][0]
     remote2.write_bytes(complete)
-    assert sync('download')['downloaded'] == [name2] and local2.read_bytes() == complete
-    assert not list(vault.glob('.dav-*'))
-    print('PASS remote deletion, corrupt download rejection and recovery')
+    bad_remote = remote2.with_name('zz-云端坏档.zip')  # Listed before the good snapshot.
+    bad_local = vault / '本地坏档.zip'
+    bad_remote.write_bytes(b'broken remote')
+    bad_local.write_bytes(b'broken local')
+    third = backup()
+    name3 = third['filename']
+    mixed = sync()
+    assert mixed['uploaded'] == [f'{pid}/saves/{name3}'] and mixed['downloaded'] == [name2]
+    assert local2.read_bytes() == complete and remote.with_name(name3).read_bytes() == (vault / name3).read_bytes()
+    warnings = mixed['warnings']
+    assert len(warnings) == 2 and all(isinstance(w, str) and '请' in w for w in warnings)
+    for bad in (bad_remote, bad_local):
+        assert any(bad.name in w for w in warnings)
+    assert bad_remote.read_bytes() == b'broken remote' and bad_local.read_bytes() == b'broken local'
+    assert not (vault / bad_remote.name).exists() and not remote.with_name(bad_local.name).exists()
+    repeat = sync()
+    assert not repeat['uploaded'] and not repeat['downloaded'] and repeat['warnings'] == warnings
+    assert mixed['local_total'] == 2 and mixed['remote_total'] == 3
+    print('PASS mixed snapshots: 1 upload, 1 download, 2 warnings, repeat 0/0')
+    bad_local.unlink()
+
+    def listed_bad():
+        files = api(cloud + 'list', {'project_id': pid})['files']
+        return next(item for item in files if item['name'] == bad_remote.name)
+
+    selected = listed_bad()
+    assert selected['etag']
+    request = {'project_id': pid, 'filename': selected['path'], 'etag': selected['etag']}
+    bad_remote.write_bytes(b'changed after confirmation')
+    assert '变更' in api(cloud + 'delete', request, 400)['error']
+    assert bad_remote.read_bytes() == b'changed after confirmation'
+    request['etag'] = listed_bad()['etag']
+    assert api(cloud + 'delete', request)['result'] == {'deleted': selected['path']}
+    assert not bad_remote.exists()
+    print('PASS stale selection preserved, refreshed etag and legacy deletion')
+    assert not sync().get('warnings')
+
+    verify_delete_errors(cfg, pid, name2, local2, remote2)
+    renamed = remote2.with_name(name2.upper())
+    remote2.rename(renamed)
+    api('saves/delete', {'snap_id': second['id'], 'sync_delete': True})
+    assert not local2.exists() and not renamed.exists()
+    local3 = vault / name3
+    remote3 = remote.with_name(name3)
+    with zipfile.ZipFile(local3) as clean, zipfile.ZipFile(remote3, 'w') as legacy:
+        for entry in clean.infolist():
+            data = clean.read(entry)
+            if entry.filename == 'nexttrans_save_meta.json':
+                data = json.dumps({**json.loads(data), 'source_dir': 'legacy/saves'}, indent=2).encode()
+            legacy.writestr(entry, data)
+    repeat = sync()
+    assert not repeat['uploaded'] and not repeat['downloaded']
+    api('saves/delete', {'snap_id': third['id'], 'sync_delete': True})
+    assert not local3.exists() and not remote3.exists()
+    assert not list(vault.glob('.dav-*')) and not list(remote.parent.glob('*.part'))
+    print('PASS case-only rename and legacy source_dir deletion')
+
+
+def verify_delete_errors(cfg, pid, name, local, remote):
+    from core.library.cloud_storage import DAVError, make_cloud_backend
+
+    backend = make_cloud_backend(cfg)
+    for filename, code, reason in [(name, 412, '变更'), ('missing.zip', 404, '不存在')]:
+        try:
+            backend.delete(filename, f'{pid}/saves', etag='"stale"')
+        except DAVError as exc:
+            assert exc.code == code and reason in str(exc) and '重试' in str(exc), exc
+        else:
+            raise AssertionError(f'Expected DELETE {code}')
+        assert local.read_bytes() == remote.read_bytes()
+    print('PASS DELETE 412/404, both copies preserved')
 
 
 def hashes(directory):

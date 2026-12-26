@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { Compass } from 'lucide-vue-next'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import type { ProjectSummary } from '@/api/client'
+import { getEngineCapabilities, isEngineMountSupported } from '@/api/projects'
+import * as workbench from '@/api/workbench'
+import LibraryGuide from '@/components/LibraryGuide.vue'
+import WorkbenchGuide from '@/components/WorkbenchGuide.vue'
+import { useAppStore } from '@/stores/app'
+import { guideExtractionKey, useFirstGuide } from '@/stores/firstGuide'
+import TabExport from '@/views/workbench/TabExport.vue'
+
+const project: ProjectSummary = {
+  id: 'witch', name: 'Witch House', engine: 'rpgmaker_rgss', game_dir: 'D:/WitchHouse',
+  total_unique: 967, translated: 0, last_extract_at: 100,
+}
+
+function reload() {
+  setActivePinia(createPinia())
+  useFirstGuide().initialize(false)
+}
+
+function showGuide(changes: Partial<ProjectSummary> = {}) {
+  return mount(WorkbenchGuide, {
+    props: { project: { ...project, ...changes }, launching: false, mounting: false },
+  })
+}
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  localStorage.clear()
+  reload()
+  useFirstGuide().setActive(true)
+})
+afterEach(() => vi.restoreAllMocks())
+
+test('离线项目查看未译原文后重开保持已查看，仍需翻译才能导出', () => {
+  useFirstGuide().viewed.add(guideExtractionKey(project))
+  reload()
+  const guide = showGuide()
+  expect(guide.text()).toContain('已查看')
+  expect(guide.text()).toContain('翻译后导出')
+  expect(guide.text()).not.toMatch(/去导出|挂载译文|完成向导/)
+})
+
+test('离线项目从导出页成功导出后重开仍可完成，重新提取后需再次导出', async () => {
+  const translated = { ...project, translated: 1 }
+  const out = 'D:/译文/Witch House.ntpack'
+  vi.spyOn(workbench, 'exportNtpack').mockResolvedValue({ result: {
+    out, entries_count: 1, matched_extracted_count: 1,
+  } })
+  const tab = mount(TabExport, { props: { project: translated } })
+  await tab.findAll('button').find(b => b.text() === '导出 .ntpack')!.trigger('click')
+  await flushPromises()
+  reload()
+  const guide = showGuide(translated)
+  expect(guide.text()).toContain('译文包已导出')
+  expect(guide.get('p[title$=".ntpack"]').attributes('title')).toBe(out)
+  expect(guide.text()).toContain('完成向导')
+  await guide.setProps({ project: { ...translated, last_extract_at: 101 } })
+  expect(guide.text()).toContain('第 4 步 · 导出译文包')
+  expect(guide.text()).not.toContain(out)
+})
+
+test('Ren’Py 卸载后重开保留曾成功挂载，安装切换后失效', async () => {
+  const game = { ...project, engine: 'renpy', total_unique: 64, translated: 2, hook_installed: false }
+  useFirstGuide().mountedByExtraction.add(guideExtractionKey(game))
+  reload()
+  const guide = showGuide(game)
+  expect(guide.text()).toContain('曾成功挂载')
+  expect(guide.text()).toContain('完成向导')
+  expect(guide.text()).not.toContain('卸载还原')
+  await guide.setProps({ project: { ...game, active_installation_id: 'inst_2' } })
+  expect(guide.text()).toContain('挂载译文')
+  expect(guide.text()).not.toContain('完成向导')
+})
+
+test.each([
+  ['kirikiri', 'auto', '仅 OCR · 原版启动'],
+  ['renpy', 'official_zh', '自带官中 · 直接启动'],
+  ['godot', 'auto', '提取到 0 句'],
+])('%s 可直接完成向导，关闭后重开应用保持关闭', async (engine, translation_mode, heading) => {
+  const guide = showGuide({ engine, translation_mode, total_unique: 0, last_extract_reason: '资源无明文' })
+  expect(guide.text()).toContain(heading)
+  expect(guide.findComponent(Compass).exists()).toBe(true)
+  expect(guide.text()).not.toMatch(/已导出|已挂载|跳过向导|游戏运行中/)
+  if (engine === 'godot') expect(guide.text()).toContain('资源无明文')
+  if (translation_mode !== 'official_zh') expect(guide.text()).toContain('局内 OCR 伴随窗')
+  await guide.findAll('button').find(b => b.text() === '完成向导')!.trigger('click')
+  expect(useFirstGuide().active).toBe(false)
+  reload()
+  expect(useFirstGuide().active).toBe(false)
+})
+
+test.each(['unknown_xyz', '', '   ', 'nscripter'])('引擎「%s」进入概览，忽略旧句数与挂载状态', async engine => {
+  const game = { ...project, engine, translated: 2, hook_installed: true }
+  const caps = getEngineCapabilities(engine)
+  expect(caps).toMatchObject({
+    canStaticExtract: false, canMount: false, canExportPatch: false, canExportMtool: false, tier: 'ocr_only',
+  })
+  expect(isEngineMountSupported(engine)).toBe(false)
+  const library = mount(LibraryGuide, { props: { project: game, adding: false } })
+  expect(library.text()).toContain('仅 OCR')
+  useAppStore().workbenchTab = 'pipeline'
+  await library.get('button').trigger('click')
+  expect(useAppStore().workbenchTab).toBe('overview')
+  const guide = showGuide(game)
+  expect(guide.text()).toContain('仅 OCR')
+  expect(guide.findAll('button').map(b => b.text()).join(' ')).not.toMatch(/挂载|提取|导出|卸载/)
+})
+
+test('显式 generic 可明文扫描和导出模板，未提取时引导进入流水线', async () => {
+  const game = { ...project, engine: 'generic', total_unique: 0, last_extract_at: 0 }
+  expect(getEngineCapabilities(game.engine)).toMatchObject({
+    canStaticExtract: true, canMount: false, canExportPatch: false, canExportMtool: true, tier: 'extract_only',
+  })
+  const library = mount(LibraryGuide, { props: { project: game, adding: false } })
+  expect(library.text()).toContain('明文扫描 / OCR')
+  await library.get('button').trigger('click')
+  expect(useAppStore().workbenchTab).toBe('pipeline')
+  const guide = showGuide(game)
+  expect(guide.text()).toContain('明文扫描 / OCR')
+  expect(guide.text()).toContain('跳过向导')
+  expect(guide.text()).not.toMatch(/完成向导|仅 OCR/)
+})

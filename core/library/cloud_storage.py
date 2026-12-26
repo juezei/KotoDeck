@@ -21,7 +21,11 @@ class CloudStorageBackend:
     def delete(self, remote_name): raise NotImplementedError
 
 
-class DAVError(RuntimeError):
+class WebDAVError(RuntimeError):
+    """可向用户展示的 WebDAV 请求或传输错误。"""
+
+
+class DAVError(WebDAVError):
     def __init__(self, method, code):
         self.code = code
         reason = {
@@ -31,6 +35,10 @@ class DAVError(RuntimeError):
             412: "云端存在同名文件，已停止覆盖，请重新同步",
             507: "云端空间不足，请清理空间后重试",
         }.get(code, "请求失败，请检查服务器地址和权限")
+        if method == "DELETE" and code == 412:
+            reason = "云端快照已变更，已停止删除，本地未删除。请刷新列表，核对内容后重试"
+        elif method == "DELETE" and code == 404:
+            reason = "云端快照已不存在，本地未删除。请刷新列表，如需同步删除请重试"
         super().__init__(f"WebDAV {method} ({code}) {reason}")
 
 
@@ -73,7 +81,7 @@ class WebDAVBackend(CloudStorageBackend):
             e.close()
             raise DAVError(method, e.code) from e
         except (OSError, http.client.HTTPException) as e:
-            raise RuntimeError("WebDAV 网络连接失败或传输中断，请检查地址和网络后重试") from e
+            raise WebDAVError("WebDAV 网络连接失败或传输中断，请检查地址和网络后重试") from e
 
     def ensure_dir(self, subpath=""):
         # 逐级尝试 MKCOL，已存在(405/301)忽略

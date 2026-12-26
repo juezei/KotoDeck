@@ -33,7 +33,7 @@ function continueGuide() {
       </h2>
       <template v-if="project">
         <p class="truncate font-medium" :title="getProjectDisplayTitle(project)">{{ getProjectDisplayTitle(project) }}</p>
-        <p class="kt-text-sec">{{ getEngineDisplayName(project.engine) }} · {{ official ? '自带官中' : caps.engine === 'generic' ? '明文扫描 / OCR' : caps.tierLabel }}，可单击下方封面换一款。</p>
+        <p class="kt-text-sec break-all">{{ getEngineDisplayName(project.engine) }} · {{ official ? '自带官中' : caps.tierLabel }}，可单击下方封面换一款。</p>
       </template>
       <p v-else class="kt-text-sec leading-relaxed">
         游戏库还是空的。扫描存放游戏的目录，勾选一款入库。向导会根据引擎带你提取原文、查看或翻译，再挂载或导出。仅支持 OCR 的游戏可用伴随窗读屏。跳过后可从「更多操作」重开。

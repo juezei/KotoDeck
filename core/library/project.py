@@ -9,6 +9,7 @@ from core.cache_store import CacheStore
 from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
 from core.library import storage_migration as _sm
 from core.library.name_parser import parse_release_name
+from core.library.quality_files import read_quality_map
 from .installations import ProjectInstallations, _make_install_id, compute_game_fingerprint
 from .project_cache import ProjectCache, get_cache_lock
 
@@ -194,8 +195,8 @@ class Project(ProjectInstallations, ProjectCache):
             "context_cache_size": self.cache_store.context_count(),
             "scenes": scenes_cnt,
             "ui_items": ui_cnt,
-            "failed": len(load_json(self.failed_path, {})),
-            "google_fallback": len(load_json(self.google_path, {})),
+            "failed": len(read_quality_map(self.failed_path)),
+            "google_fallback": len(read_quality_map(self.google_path)),
             "tags": m.get("tags") if isinstance(m.get("tags"), list) else [],
             "note": m.get("note", ""),
             "favorite": bool(m.get("favorite", False)),

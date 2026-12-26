@@ -5,6 +5,12 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      real_guide:
+        description: 在备有授权样本的自托管运行器执行首次向导及行动队列验收
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -37,3 +43,32 @@ jobs:
       - name: Run unified verification suite
         shell: pwsh
         run: ./scripts/check.ps1 -Full
+
+  real-guide:
+    if: github.event_name == 'workflow_dispatch' && inputs.real_guide && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, kotodeck-samples]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      KOTODECK_REAL_SAMPLES: ${{ vars.KOTODECK_REAL_SAMPLES }}
+      KOTODECK_PYTHON: python
+      KOTODECK_BROWSER: chromium
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install pillow
+      - run: python -m unittest discover -s tests -p test_quality_queue.py -v
+      - run: npm ci
+        working-directory: desktop
+      - run: npx playwright install chromium
+        working-directory: desktop
+      - run: npm run test:guide
+        working-directory: desktop

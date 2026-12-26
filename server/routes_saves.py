@@ -182,7 +182,9 @@ def handle_saves_post(handler, path, body, *, load_settings_fn) -> bool:
             handler._send_json(400, {"error": "缺少云端文件名"})
             return True
         try:
-            result = delete_remote(make_cloud_backend(st), fn, (body.get("project_id") or "").strip())
+            result = delete_remote(
+                make_cloud_backend(st), fn, (body.get("project_id") or "").strip(), etag=body.get("etag")
+            )
             handler._send_json(200, {"result": result})
         except (ValueError, RuntimeError) as e:
             handler._send_json(400, {"ok": False, "error": str(e)})

@@ -4,20 +4,16 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-#[cfg(windows)]
-use sidecar_lifecycle::Sidecar;
-#[cfg(not(windows))]
-use tauri_plugin_shell::process::CommandChild as Sidecar;
-use tauri_plugin_shell::ShellExt;
+use sidecar_startup::ServerChild;
 
 mod native_bridge;
 mod screen_capture;
 mod screen_picker;
 #[cfg(windows)]
 mod sidecar_lifecycle;
+mod sidecar_startup;
 mod win_ocr;
 
-struct ServerChild(Mutex<Option<Sidecar>>);
 struct NativeBridgeState(Option<native_bridge::NativeBridgeInfo>);
 struct WindowPrefs {
     minimize_to_tray: AtomicBool,
@@ -249,8 +245,8 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .manage(ServerChild(Mutex::new(None)))
-        .manage(NativeBridgeState(bridge_info.clone()))
+        .manage(ServerChild::default())
+        .manage(NativeBridgeState(bridge_info))
         .manage(WindowPrefs {
             minimize_to_tray: AtomicBool::new(true),
             overlay_ready: AtomicBool::new(false),
@@ -272,30 +268,19 @@ pub fn run() {
             window_toggle_maximize,
             window_close,
         ])
-        .setup(move |app| {
-            // 1. Release 模式自动拉起打包好的 Python Sidecar，并注入原生回环桥接端口与随机令牌；
-            //    Debug 开发期直连手动运行的 `python run_server.py`，由前端经鉴权接口同步桥接参数。
-            if !cfg!(debug_assertions) {
-                let mut sidecar = app
-                    .shell()
-                    .sidecar("kotodeck-server")?
-                    .args(["--host", "127.0.0.1", "--port", "8765"]);
-                if let Some(ref info) = bridge_info {
-                    sidecar = sidecar
-                        .env("KOTODECK_NATIVE_PORT", info.port.to_string())
-                        .env("KOTODECK_NATIVE_TOKEN", info.token.clone());
-                }
-                #[cfg(windows)]
-                let child = Sidecar::spawn(sidecar.into())?;
-                #[cfg(not(windows))]
-                let (_rx, child) = sidecar.spawn()?;
-                *app.state::<ServerChild>().0.lock().unwrap() = Some(child);
+        .setup(|app| {
+            // 单实例插件已完成双开转发。隐藏的 WebView 也会握手，须等后端检查通过再创建。
+            if !cfg!(debug_assertions) && !sidecar_startup::start(app.handle()) {
+                return Ok(());
             }
+            let main = app.config().app.windows.iter().find(|w| w.label == "main")
+                .ok_or("缺少主窗口配置")?;
+            WebviewWindowBuilder::from_config(app.handle(), main)?.build()?;
 
-            // 2. 启动时默认绑定 Alt+Q 全局截屏 OCR 热键（失败静默降级，不阻断启动）
+            // 启动时默认绑定 Alt+Q 全局截屏 OCR 热键（失败静默降级，不阻断启动）
             let _ = bind_ocr_shortcut(app.handle(), "Alt+Q");
 
-            // 3. 系统托盘（左键唤起，右键菜单控制显示/隐藏/局内悬浮窗/退出）
+            // 系统托盘（左键唤起，右键菜单控制显示/隐藏/局内悬浮窗/退出）
             let show_i = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
             let overlay_i =
                 MenuItem::with_id(app, "overlay", "局内悬浮窗 / 截屏 OCR", true, None::<&str>)?;
@@ -403,9 +388,7 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
-            let server = app_handle.state::<ServerChild>();
-            let child = server.0.lock().unwrap().take();
-            if let Some(child) = child {
+            if let Some(child) = app_handle.state::<ServerChild>().take() {
                 if let Err(err) = child.kill() {
                     eprintln!("[KotoDeck] Sidecar shutdown failed: {err}");
                 }

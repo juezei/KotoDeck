@@ -4,6 +4,7 @@ import threading
 
 from core.cache_store import compute_context_hash
 from core.common import load_json, unique_source_texts
+from core.library.quality_files import read_qa_report, read_quality_map
 
 _CACHE_LOCK = threading.Lock()
 _EXTRACTED_CACHE: dict[str, tuple[tuple[tuple[int, int], tuple[int, int]], list, tuple[str, ...], dict[str, frozenset[str]], tuple[str, ...]]] = {}
@@ -71,8 +72,7 @@ def _load_cached_json_dict(path: str) -> dict:
         hit = _AUX_MAP_CACHE.get(key)
         if hit is not None and hit[0] == sig:
             return hit[1]
-    raw = load_json(path, {})
-    data = raw if isinstance(raw, dict) else {}
+    data = read_quality_map(path)
     with _CACHE_LOCK:
         if key not in _AUX_MAP_CACHE and len(_AUX_MAP_CACHE) >= _AUX_CACHE_MAX:
             _AUX_MAP_CACHE.pop(next(iter(_AUX_MAP_CACHE)), None)
@@ -89,12 +89,9 @@ def _load_cached_qa_map(qa_path: str) -> dict[str, str]:
         hit = _AUX_MAP_CACHE.get(key)
         if hit is not None and hit[0] == sig:
             return hit[1]
-    raw = load_json(qa_path, {})
-    issues = raw.get("issues") if isinstance(raw, dict) else []
+    issues = read_qa_report(qa_path).get("issues", [])
     qa_map = {
-        str(x["src"]): str(x.get("detail") or "")
-        for x in (issues or [])
-        if isinstance(x, dict) and x.get("src")
+        x["src"]: str(x.get("detail") or "") for x in issues
     }
     with _CACHE_LOCK:
         if key not in _AUX_MAP_CACHE and len(_AUX_MAP_CACHE) >= _AUX_CACHE_MAX:

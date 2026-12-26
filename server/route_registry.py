@@ -197,6 +197,9 @@ def dispatch_post(
             handler._send_json(404, {"error": f"项目不存在：{pid}"})
             return True
         proj, action = rt["Project"](pid), urllib.parse.unquote(parts[3])
+        # 队列可在缺少引擎插件时校对已有原文，先于强制适配器解析分发。
+        if action == "quality-queue":
+            return rt["handle_project_memory_post"](handler, proj, action, body)
         ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
         gdir = proj.meta.get("game_dir", "")
         if rt["handle_project_meta_post"](

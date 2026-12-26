@@ -5,6 +5,7 @@ import urllib.parse
 
 from core.common import load_json, save_json, validate
 from core.library.dict_import import list_dict_snapshots
+from core.library.quality_files import read_qa_report
 from core.pipeline import upgrade_project_version
 from core.profiler import build_profiles
 from core.project import Project
@@ -97,7 +98,7 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         params = urllib.parse.parse_qs(qs)
         cat = (params.get("category") or [""])[0]
         lim = int((params.get("limit") or ["100"])[0])
-        rep = load_json(proj.qa_path, {"counts": {}, "issues": [], "summary": None, "total_checked": 0})
+        rep = read_qa_report(proj.qa_path)
         issues = [x for x in rep.get("issues", []) if not cat or x.get("category") == cat][:lim]
         handler._send_json(200, {
             "counts": rep.get("counts", {}),
