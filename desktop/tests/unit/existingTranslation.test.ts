@@ -272,6 +272,30 @@ test('零匹配错包不提示挂载成功，挂载失败提供重试与回滚�
   w3.unmount()
 })
 
+test('吉里吉里词典比对使用所选编码，确认导入不触发挂载', async () => {
+  const project = { id: 'k', name: 'KAG', engine: 'kirikiri', game_dir: 'D:/K', translation_mode: 'pack_only' }
+  const preview = makePreview()
+  mocks.previewDictImport.mockResolvedValueOnce({ preview: makePreview({
+    rates: { ...preview.rates, coverage_unknown: true, can_extract_first: true },
+  }) }).mockResolvedValueOnce({ preview })
+  mocks.extractProject.mockResolvedValueOnce({ result: {}, project: { ...project, total_unique: 2 } })
+  mocks.applyDictImport.mockResolvedValueOnce({ result: { imported: 2 }, project })
+  const wrapper = mount(TabPipeline, { props: { project }, global: { stubs: { TranslationPacksManager: true } } })
+  const click = async (name: string) => {
+    await wrapper.findAll('button').find(b => b.text() === name)!.trigger('click')
+    await flushPromises()
+  }
+  await wrapper.get('select[aria-label="脚本编码"]').setValue('cp932')
+  await click('选择词典文件')
+  await click('先提取再比对')
+  expect(mocks.extractProject).toHaveBeenCalledWith('k', 'cp932')
+  expect(mocks.previewDictImport).toHaveBeenCalledTimes(2)
+  await click('确认导入词库')
+  expect(mocks.applyDictImport).toHaveBeenCalledTimes(1)
+  expect(mocks.mountProject).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
 test('后端未确认离线模式时停止自动挂载', async () => {
   const project = { id: 'offline', name: 'VN', engine: 'renpy', game_dir: 'D:/VN', cache_size: 0, hook_installed: false }
   mocks.previewDictImport.mockResolvedValueOnce({ preview: makePreview() })

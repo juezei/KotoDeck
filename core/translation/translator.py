@@ -14,10 +14,9 @@ from core.common import (
     load_json,
     save_json,
     unique_source_texts,
-    validate,
 )
 from core.llm import NonRetryableHTTP, call_llm, call_llm_with_usage
-from core.rules import apply_post_rules, apply_pre_rules, load_rules
+from core.rules import load_rules
 from core.runtime_guard import (
     RUNTIME_CIRCUIT,
     RUNTIME_CONCURRENCY,
@@ -53,6 +52,7 @@ from .name_enforcement import check_locked_names_in_line, format_name_conflict_f
 from .name_locks import load_name_locks, name_conflicts_path
 from .quality_presets import resolve_role_cfg
 from .scene_summary import load_scene_summary_texts
+from .token_protection import finish_line, prepare_line, protect_references
 from .translation_jobs import (
     _TranslationSession,
     _is_short as _is_short,
@@ -153,8 +153,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
         dnt_map = {}
         has_locks = any(r.get("locked", True) for r in self.name_locks)
         for it in items:
-            pre_txt, saved_dnt = apply_pre_rules(it["src"], self.rules, context=it.get("_ctx"))
-            it["_pre_src"] = pre_txt
+            saved_dnt = prepare_line(it, self.engine, self.rules)
             if saved_dnt:
                 dnt_map[it["key"]] = saved_dnt
         rounds = 0 if self.cfg.get("engine") == "google" else self.cfg.get("rounds", 3)
@@ -173,7 +172,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 req_err = None
                 req_exc = None
                 raw_out = ""
-                user_content = json.dumps(build_payload({it["key"] for it in chunk}, fb), ensure_ascii=False, indent=1)
+                payload = build_payload({it["key"] for it in chunk}, fb)
+                user_content = json.dumps(protect_references(payload, self.engine), ensure_ascii=False, indent=1)
                 sys_prompt = build_system_prompt(active_cfg, self.source_lang, has_locked_names=has_locks)
                 if use_xml_protocol:
                     sys_prompt += XML_FALLBACK_INSTRUCTION
@@ -203,15 +203,12 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                         reasons[key] = req_err or "模型漏返"
                         nxt.append(it)
                         continue
-                    dst = apply_post_rules(dst, self.rules, dnt_map.get(key), context=it.get("_ctx"))
-                    if src == src.strip():
-                        dst = dst.strip()
+                    dst, err = finish_line(it, dst, self.rules, dnt_map.get(key), self.engine, self.source_lang)
                     if is_refusal_text(dst):
                         chunk_had_refusal = True
                         fb[key] = reasons[key] = "模型触发风控拒答"
                         nxt.append(it)
                         continue
-                    err = validate(src, dst, engine=self.engine, source_lang=self.source_lang)
                     if err:
                         chunk_had_token_err = True
                         fb[key] = reasons[key] = err

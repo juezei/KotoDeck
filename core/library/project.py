@@ -97,8 +97,7 @@ class Project(ProjectInstallations, ProjectCache):
         with get_cache_lock(self.id):
             _sm.recover_interrupted_journal(self.dir)
             _sm.migrate_project_meta_file(self.meta_path)
-        self.contexts_path = os.path.join(self.dir, "dialogue_contexts.json")
-        self.ui_path = os.path.join(self.dir, "ui_texts.json")
+        self._bind_extraction_files(self.meta)
         self.glossary_path = os.path.join(self.dir, "glossary.json")
         self.terms_path = os.path.join(self.dir, "terms.json")
         self.rules_path = os.path.join(self.dir, "rules.json")
@@ -108,7 +107,6 @@ class Project(ProjectInstallations, ProjectCache):
         self.failed_path = os.path.join(self.dir, "failed_items.json")
         self.google_path = os.path.join(self.dir, "google_fallback.json")
         self.qa_path = os.path.join(self.dir, "qa_report.json")
-        self.audit_path = os.path.join(self.dir, "extract_audit.json")
         self.mtool_path = os.path.join(self.dir, "mtool_export.json")
 
     @property
@@ -120,12 +118,16 @@ class Project(ProjectInstallations, ProjectCache):
             _sm.migrate_project_meta_file(self.meta_path)
             m = self.meta
             _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
+            # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
+            if m.get("engine") == "kirikiri" and m.get("game_dir") and "game_dir" in updates:
+                m.setdefault("kag_primary_installation", _make_install_id(m["game_dir"]))
             m.update(updates)
             m.setdefault("id", self.id)
             if not os.path.isfile(self.meta_path):
                 m = _sm.normalize_project_meta(m)
             m["updated_at"] = int(time.time())
             save_json(self.meta_path, m)
+            self._bind_extraction_files(m)
             return m
 
     def ensure_runtime_token(self) -> str:
@@ -150,6 +152,7 @@ class Project(ProjectInstallations, ProjectCache):
 
     def stats(self):
         m = self.meta
+        self._bind_extraction_files(m)
         cache_size = self.count_cache()
         locked_count = len(self.get_locked_keys())
         srcs, scenes_cnt, ui_cnt = _load_extracted_summary(self.contexts_path, self.ui_path)
@@ -182,7 +185,7 @@ class Project(ProjectInstallations, ProjectCache):
             "exe_path": m.get("exe_path", ""),
             "engine": m.get("engine", "unknown"),
             "fingerprint": m.get("fingerprint", ""),
-            "hook_installed": m.get("hook_installed", False),
+            "hook_installed": m.get("hook_installed", False) and m.get("engine") not in ("kirikiri", "wolf"),
             "total_unique": len(srcs),
             "total_lines": len(srcs),
             "translated": covered,
@@ -192,6 +195,7 @@ class Project(ProjectInstallations, ProjectCache):
             "locked_count": locked_count,
             "last_extract_at": int(m.get("last_extract_at") or 0),
             "last_extract_reason": str(m.get("last_extract_reason") or ""),
+            **self.extraction_info(m),
             "context_cache_size": self.cache_store.context_count(),
             "scenes": scenes_cnt,
             "ui_items": ui_cnt,

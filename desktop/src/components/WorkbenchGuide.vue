@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { CheckCircle2, Circle, Compass, Loader2 } from 'lucide-vue-next'
 import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
-import { getEngineCapabilities, getEngineDisplayName } from '@/api/projects'
+import { getProjectCapabilities, getEngineDisplayName } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { guideExtractionKey, useFirstGuide } from '@/stores/firstGuide'
 
@@ -11,11 +11,14 @@ const pipelineMode = defineModel<'existing' | 'autonomous'>('pipelineMode')
 defineEmits<{ toggleOverlay: []; launch: [vanilla: boolean]; toggleMount: [] }>()
 const app = useAppStore()
 const guide = useFirstGuide()
-const caps = computed(() => getEngineCapabilities(props.project.engine))
+const caps = computed(() => getProjectCapabilities(props.project))
+const kirikiri = computed(() => caps.value.engine === 'kirikiri')
 const official = computed(() => props.project.translation_mode === 'official_zh')
 const total = computed(() => getProjectTotalLines(props.project))
 const translated = computed(() => getProjectTranslatedLines(props.project))
-const emptyResult = computed(() => !total.value && Boolean(props.project.last_extract_at))
+const emptyResult = computed(() => !total.value && Boolean(
+  kirikiri.value ? props.project.extraction_summary : props.project.last_extract_at
+))
 const ocrOnly = computed(() => !caps.value.canStaticExtract)
 const running = computed(() => app.runningGames.some(game => game.project_id === props.project.id))
 const mounted = computed(() => caps.value.canMount && props.project.hook_installed)
@@ -27,7 +30,7 @@ const canExport = computed(() => translated.value > 0 || caps.value.canExportMto
 const existing = computed(() => app.workbenchTab === 'pipeline' &&
   (pipelineMode.value ?? (props.project.translation_mode === 'pack_only' ? 'existing' : 'autonomous')) === 'existing')
 const onSteps = computed(() => app.workbenchTab === 'pipeline' && !existing.value)
-const mountedTranslation = computed(() => translated.value > 0 && (mounted.value || guide.mountedByExtraction.has(extractionKey.value)))
+const mountedTranslation = computed(() => caps.value.canMount && translated.value > 0 && (mounted.value || guide.mountedByExtraction.has(extractionKey.value)))
 const delivered = computed(() => reviewed.value && Boolean(exported.value || mountedTranslation.value))
 const succeeded = computed(() => official.value ? running.value : !ocrOnly.value && delivered.value)
 const canFinish = computed(() => official.value || ocrOnly.value || emptyResult.value || delivered.value)
@@ -48,6 +51,7 @@ const heading = computed(() => {
   if (official.value) return running.value ? '自带官中 · 游戏运行中' : '自带官中 · 直接启动'
   if (ocrOnly.value) return running.value ? '游戏运行中 · 局内 OCR' : '仅 OCR · 原版启动'
   if (delivered.value) return mountedTranslation.value ? '启动验证' : '查看导出文件'
+  if (kirikiri.value && !total.value) return emptyResult.value ? '重新提取或使用 OCR' : '第 2 步 · 尝试提取文本'
   if (emptyResult.value) return '提取到 0 句 · 检查引擎或使用 OCR'
   if (!total.value) return '第 2 步 · 提取文本'
   if (!reviewed.value) return '第 3 步 · 翻译或查看'
@@ -59,7 +63,8 @@ const heading = computed(() => {
 const hint = computed(() => {
   if (official.value) return '可在游戏内选择中文，存档备份位于「存档、体检与维护」。'
   if (ocrOnly.value) return '支持启动和存档管理，无法静态提取或挂载。进入游戏后在桌面端伴随窗框选对白，翻译需配置模型。'
-  if (emptyResult.value) return props.project.last_extract_reason || '请核对游戏目录和引擎，或启动原版后在伴随窗框选对白。'
+  if (kirikiri.value && !total.value) return '可在「自主翻译」中选择脚本编码后提取，或用伴随窗框选对白。'
+  if (emptyResult.value) return caps.value.extractionReason || '请核对游戏目录和引擎，或启动原版后在伴随窗框选对白。'
   if (delivered.value && mounted.value) return '请启动游戏检查译文。原版启动会临时卸载，退出后恢复挂载。'
   if (exported.value && !reviewed.value) return '已保存待翻模板，查看原文后可完成向导。'
   if (exported.value) return '可在「导出与存档」打开项目数据目录查看文件。'
@@ -105,8 +110,10 @@ function openPipeline(mode: 'existing' | 'autonomous') {
             <span class="sr-only">{{ step.done ? '已完成' : '未完成' }}</span>{{ step.text }}
           </li>
         </ol>
-        <p v-if="!caps.canMount">仅离线处理和 OCR，无法挂载</p>
+        <p v-if="!caps.canMount"><template v-if="caps.extractionLabel">{{ caps.extractionLabel }} · </template>仅离线处理和 OCR，无法挂载</p>
         <p v-else-if="caps.engine === 'unity'">挂载需 BepInEx 和 XUnity.AutoTranslator</p>
+        <p v-if="caps.extractionReason && (kirikiri || (caps.engine === 'wolf' && total))"
+          class="kt-text-sec line-clamp-2 break-all" :title="caps.extractionReason">{{ caps.extractionReason }}</p>
       </template>
       <p class="kt-text-sec line-clamp-2 break-all leading-relaxed" :title="hint">{{ hint }}</p>
       <p v-if="exported && !official && !ocrOnly" class="truncate font-mono select-text" :title="exported.path">{{ exported.path }}</p>
@@ -117,7 +124,7 @@ function openPipeline(mode: 'existing' | 'autonomous') {
           {{ total ? '去翻译' : '去提取文本' }}
         </button>
         <button v-if="total && !viewed && app.workbenchTab !== 'proofread'" type="button" class="kt-accent-btn" @click="app.workbenchTab = 'proofread'">查看原文与译文</button>
-        <button v-if="!existing && !emptyResult" type="button" @click="openPipeline('existing')">导入现成词典</button>
+        <button v-if="!existing && (!emptyResult || kirikiri)" type="button" @click="openPipeline('existing')">导入现成词典</button>
         <button v-if="total && !existing" type="button" @click="app.openSettingsTab('llm')">配置模型</button>
         <button v-if="caps.canMount && translated && total && !mounted" type="button" :disabled="mounting || launching" @click="$emit('toggleMount')">
           <Loader2 v-if="mounting" class="h-3.5 w-3.5 animate-spin" />挂载译文

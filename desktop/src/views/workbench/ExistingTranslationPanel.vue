@@ -25,13 +25,13 @@ import {
   updateProjectMeta,
 } from '@/api/projects'
 import { reportLaunchFailure } from '@/api/launchHelper'
-import { extractProject } from '@/api/workbench'
+import { extractProject, type ExtractionEncoding } from '@/api/workbench'
 import DictPreviewDetails from '@/views/workbench/DictPreviewDetails.vue'
 import ExistingStatusBanner from '@/views/workbench/ExistingStatusBanner.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ project: ProjectSummary }>()
+const props = defineProps<{ project: ProjectSummary; encoding?: ExtractionEncoding }>()
 const emit = defineEmits<{ (e: 'switchToAutonomous'): void }>()
 
 const app = useAppStore()
@@ -59,7 +59,7 @@ const activeVersionLabel = computed(() => {
 
 const cacheSize = computed(() => Number(props.project.cache_size ?? props.project.translated ?? props.project.translated_lines ?? 0))
 const isStored = computed(() => cacheSize.value > 0 || (lastImportedCount.value ?? 0) > 0)
-const isMounted = computed(() => Boolean(props.project.hook_installed))
+const isMounted = computed(() => caps.value.canMount && Boolean(props.project.hook_installed))
 const isDisplayVerified = computed(() => Boolean(props.project.display_verified))
 
 const canApply = computed(() => {
@@ -145,7 +145,7 @@ async function runPreview(cat: DictPreviewCategory | '' = selectedCategory.value
 async function handleExtractFirst() {
   busyAction.value = 'extract'
   try {
-    const res = await extractProject(props.project.id)
+    const res = await extractProject(props.project.id, props.encoding)
     if (res.project) app.upsertProject(res.project)
     if (res.result.skipped || !getProjectTotalLines(res.project)) {
       toast.info(String(res.result.reason || '提取到 0 句，请核对引擎或使用局内 OCR'))

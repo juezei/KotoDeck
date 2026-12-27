@@ -133,7 +133,13 @@ def probe_kirikiri_dir(game_dir: str) -> dict:
             if has_embedded_xp3(os.path.join(root, fn)):
                 embedded_exes.append(fn)
 
-    detected = bool(xp3_files or embedded_exes or (dll_markers and exe_files))
+    # KAG3 散件工程必须同时有启动脚本和场景目录，单独的 .ks 也可能属于 Tyrano。
+    loose = any(
+        os.path.isfile(os.path.join(base, "startup.tjs"))
+        and os.path.isdir(os.path.join(base, "scenario"))
+        for base in (os.path.join(root, "data"), root)
+    )
+    detected = bool(xp3_files or embedded_exes or (dll_markers and exe_files) or loose)
     return {
         "detected": detected,
         "xp3_files": xp3_files,

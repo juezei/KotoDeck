@@ -116,7 +116,7 @@ const emit = defineEmits<{
     <!-- 统一完成报告（与任务中心一致） -->
     <TaskReportSummary
       v-if="activeReport.hasReport"
-      :report="activeReport"
+      :report="caps.canMount ? activeReport : { ...activeReport, canContinueMount: false }"
       :retrying="busyStep === 'retry'"
       :mounting="busyStep === 'mount'"
       @retry-failed="emit('retry-failed')"
@@ -127,7 +127,7 @@ const emit = defineEmits<{
     <div class="kt-elevated kt-border kt-text-sec mt-4 h-44 overflow-y-auto rounded-lg border p-3 font-mono text-xs leading-relaxed">
       <div v-if="logs.length === 0" class="kt-text-muted flex h-full items-center justify-center">
         <Play class="mr-1.5 h-3.5 w-3.5" />
-        <span>点击上方步骤或一键全自动流水线，实时日志将显示在这里</span>
+        <span>点击上方步骤开始任务，实时日志将显示在这里</span>
       </div>
       <div v-for="(line, i) in logs" :key="i" class="break-all">
         {{ line }}

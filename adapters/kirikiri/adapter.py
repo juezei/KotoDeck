@@ -1,13 +1,15 @@
-"""吉里吉里（Kirikiri / KAG）引擎适配器：识别外置 .xp3 与内嵌 XP3 的 exe，支持 MTool 词库桥接与中文提示。"""
+"""吉里吉里标准 XP3 / KAG 的离线只读提取与 MTool 词典桥接。"""
 from __future__ import annotations
 
-import os
+from pathlib import Path
+from collections import Counter
 
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.archive_probes import probe_kirikiri_dir
 
-_MAX_ITEMS = 50000
+from .extraction import collect_scenes, publish, read_dictionaries, summarize
+from .resources import read_scripts
 
 
 class KirikiriAdapter(EngineAdapter):
@@ -25,92 +27,46 @@ class KirikiriAdapter(EngineAdapter):
     def detect(self, game_dir: str) -> bool:
         return bool(probe_kirikiri_dir(game_dir).get("detected"))
 
-    def extract(self, proj, game_dir: str) -> dict:
-        root = os.path.abspath(game_dir)
-        info = probe_kirikiri_dir(root)
-        ui_items: list[dict] = []
-        seen: set[str] = set()
-        cache = proj.load_cache()
-        imported_existing = 0
+    def extract(self, proj, game_dir: str, *, encoding="auto") -> dict:
+        return self.extract_with_progress(proj, game_dir, None, None, encoding=encoding)
 
-        # 若目录中已有外部解包生成的 ManualTransFile*.json，自动桥接导入词库
-        if os.path.isdir(root):
-            for fn in sorted(os.listdir(root)):
-                if not (fn.lower().startswith("manualtransfile") and fn.lower().endswith(".json")):
-                    continue
-                data = load_json(os.path.join(root, fn), {})
-                if not isinstance(data, dict):
-                    continue
-                for idx, (src, dst) in enumerate(data.items(), 1):
-                    if not isinstance(src, str) or src.startswith("MTool_Meta_DO_NOT_REMOVE"):
-                        continue
-                    if src not in seen and len(ui_items) < _MAX_ITEMS:
-                        seen.add(src)
-                        ui_items.append({
-                            "id": f"{fn}:{idx}",
-                            "file": fn,
-                            "type": "kirikiri_mtool",
-                            "text": src,
-                            "dst": "",
-                        })
-                    if isinstance(dst, str) and dst and dst != src and src not in cache and not validate(src, dst):
-                        cache[src] = dst
-                        imported_existing += 1
-
-        if imported_existing:
-            proj.save_cache(cache)
-
-        save_json(proj.glossary_path, load_json(proj.glossary_path, []))
-        save_json(proj.contexts_path, {
-            "engine": "Kirikiri/KAG",
-            "total_scenes": 0,
-            "stats": {
-                "scenes": 0,
-                "ui_text": len(ui_items),
-                "xp3_files": len(info["xp3_files"]),
-                "embedded_xp3_exes": len(info["embedded_xp3_exes"]),
-            },
-            "scenes": [],
-        })
-        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        audit_samples = [
-            {"file": f, "reason": "kirikiri_xp3_not_yet_supported"}
-            for f in (info["xp3_files"] + info["embedded_xp3_exes"])[:20]
-        ]
-        save_json(proj.audit_path, {"missed_count": len(audit_samples), "samples": audit_samples})
-
-        reason = ""
-        if not ui_items:
-            if info["embedded_xp3_exes"]:
-                names = "、".join(info["embedded_xp3_exes"][:2])
-                reason = (
-                    f"检测到吉里吉里（Kirikiri/KAG）内嵌 XP3 封包（{names}），"
-                    "当前版本暂不支持吉里吉里静态文本提取与运行期挂载，建议直接使用局内截屏/连续 OCR 伴随窗游玩"
-                )
-            elif info["xp3_files"]:
-                names = "、".join(info["xp3_files"][:3])
-                reason = (
-                    f"检测到吉里吉里（Kirikiri/KAG）XP3 封包（{names}），"
-                    "当前版本暂不支持吉里吉里静态文本提取与运行期挂载，建议直接使用局内截屏/连续 OCR 伴随窗游玩"
-                )
-            else:
-                reason = (
-                    "已识别为吉里吉里（Kirikiri/KAG）引擎，当前版本暂不支持静态文本提取与运行期挂载，"
-                    "建议直接使用局内截屏/连续 OCR 伴随窗游玩"
-                )
+    def extract_with_progress(self, proj, game_dir, progress_cb, stop_event, *, encoding="auto"):
+        if stop_event and stop_event.is_set():
+            return {}
+        root = Path(game_dir).absolute()
+        if progress_cb:
+            progress_cb({"message": "检查 XP3 索引与 KAG 散件"})
+        scripts, issues, resources = read_scripts(str(root))
+        scenes, details, unknown = collect_scenes(scripts, issues, encoding, progress_cb, stop_event)
+        if stop_event and stop_event.is_set():
+            return {}
+        native = {entry["text"] for scene in scenes for entry in scene["entries"]}
+        items, translations, keys = read_dictionaries(root, native, issues)
+        summary = summarize(resources, details, issues, keys)
+        stats = {
+            "scenes": len(scenes), "ui_text": len(items), "script_unique": len(native),
+            "xp3_files": len(resources["xp3_files"]), "embedded_xp3_exes": len(resources["embedded_xp3_exes"]),
+            "script_kinds": dict(Counter(d["kind"] for d in details)),
+        }
+        contexts = {"engine": "Kirikiri/KAG", "total_scenes": len(scenes), "stats": stats, "scenes": scenes}
+        audit = {
+            "summary": summary, "resources": resources, "scripts": details, "unknown_tags": unknown,
+            "missed_count": len(issues), "samples": issues[:100], "stats": stats,
+        }
+        imported = publish(proj, root, contexts, items, audit, translations, stop_event)
+        if imported is None:
+            return {}
         return {
-            "scenes": 0,
-            "ui_items": len(ui_items),
-            "imported_existing": imported_existing,
-            "xp3_files": info["xp3_files"],
-            "embedded_xp3_exes": info["embedded_xp3_exes"],
-            "reason": reason,
+            "scenes": len(scenes), "ui_items": len(items), "imported_existing": imported,
+            "skipped": summary["retained"],
+            "xp3_files": resources["xp3_files"], "embedded_xp3_exes": resources["embedded_xp3_exes"],
+            "extraction_summary": summary, "reason": summary["reason"],
         }
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {
             "skipped": True,
-            "reason": "吉里吉里 (Kirikiri/KAG) 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）",
+            "reason": "吉里吉里支持离线提取和导出，暂不支持运行期挂载。请按 Alt+Q 使用局内 OCR。",
         }
 
     def uninstall_hook(self, proj, game_dir: str) -> dict:
@@ -127,7 +83,7 @@ class KirikiriAdapter(EngineAdapter):
         mtool, translated, missing = {}, 0, 0
         for src in srcs:
             dst = cache.get(src)
-            if dst is None or validate(src, dst):
+            if dst is None or validate(src, dst, engine=self.name):
                 missing += 1
                 if include_empty:
                     mtool[src] = src

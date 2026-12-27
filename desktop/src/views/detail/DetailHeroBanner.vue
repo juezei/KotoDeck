@@ -23,7 +23,7 @@ import {
   ENGINE_OPTIONS,
   describeMountResponse,
   formatInstallLabel,
-  getEngineCapabilities,
+  getProjectCapabilities,
   getEngineDisplayName,
   getProjectDisplayTitle,
   getProjectSubtitle,
@@ -77,8 +77,9 @@ const canMount = computed(() => {
 
 const progressLabel = computed(() => {
   if (props.project.translation_mode === 'official_zh') return '官方中文'
-  const caps = getEngineCapabilities(props.project.engine)
+  const caps = getProjectCapabilities(props.project)
   if (!caps.canStaticExtract) return caps.tierLabel
+  if (caps.extractionLabel) return [caps.tierLabel, caps.extractionLabel].join(' · ')
   const total = getProjectTotalLines(props.project)
   const translated = getProjectTranslatedLines(props.project)
   if (total > 0) {
@@ -303,7 +304,7 @@ async function handleRedetectEngine() {
               :class="
                 project.translation_mode === 'official_zh'
                   ? 'bg-[var(--emerald)]/15 text-[var(--emerald)]'
-                  : project.hook_installed
+                  : canMount && project.hook_installed
                     ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
                     : 'kt-elevated kt-text-sec'
               "

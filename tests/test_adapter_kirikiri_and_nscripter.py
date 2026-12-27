@@ -70,7 +70,7 @@ class KirikiriAndNScripterAdapterTests(unittest.TestCase):
         self.assertEqual(res1["ui_items"], 0)
         self.assertIn("TrueRemembrance.exe", res1["embedded_xp3_exes"])
         self.assertIn("内嵌 XP3", res1["reason"])
-        self.assertIn("暂不支持", res1["reason"])
+        self.assertIn("索引偏移越界", res1["reason"])
         self.assertIn("OCR", res1["reason"])
         hook1 = ad1.install_hook(proj1, str(tr_dir))
         self.assertTrue(hook1["skipped"])

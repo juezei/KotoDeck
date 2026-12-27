@@ -31,7 +31,13 @@
 - `POST /api/saves/cloud/sync` 的 `result.uploaded` 与 `result.downloaded` 列出实际传输项。跳过损坏快照时另带 `result.warnings: string[]`，客户端按部分同步展示。旧响应缺少警告时按空列表处理。
 - `POST /api/saves/cloud/delete` 接受列表返回的完整路径作为 `filename`，可同时提交 `project_id` 和列表项的 `etag`。提供 ETag 时先比对列表，再用 `If-Match` 执行条件删除。项目级 `cloud-sync` 遇到 WebDAV 连接错误返回 400。
 
-## 4. 基线与跨版本升级
+## 4. 离线提取补充字段（v0.20.16）
+
+- `POST /api/projects/{id}/extract` 对吉里吉里接受可选 `encoding`，值为 `auto`、`utf-8`、`cp932`、`utf-16-le` 或 `utf-16-be`。缺省为 `auto`，无效值返回 400。
+- 吉里吉里提取任务结果及活跃安装的项目摘要可含 `extraction_summary`，包含 `state`（`script`、`partial`、`dictionary`、`ocr`）、`scripts`、`dialogues`、`choices`、`dictionary`、`reason`。若 `retained` 为真，本次审计已更新，界面仍显示上次成功的原文快照。历史响应缺少摘要时可尝试重新提取。
+- Wolf 提取任务增加 `source_counts`、`unique_sources`、`duplicate_positions`、`dialogue_count`、`choice_count`、`coverage`（按来源分组）、`languages`（按语言目录分组）、`mixed_languages`、`mixed_language_items`、`truncated`、`reason`。旧响应缺字段时沿用原有提取数量。
+
+## 5. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。
 

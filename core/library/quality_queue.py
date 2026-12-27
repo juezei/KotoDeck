@@ -108,7 +108,10 @@ def _summary(proj, meta, sources, covered, counts, report):
         "coverage_pct": round(len(covered) * 100 / len(sources), 2) if sources else 0,
         "qa_checked_at": checked_at, "qa_stale": bool(report and report.get("input_version") != qa_input_version(proj)),
         "can_mount": runtime, "mount_ready": ready, "mounted": bool(runtime and meta.get("hook_installed")),
-        "ocr_only": adapter is None or engine in ("kirikiri", "nscripter"), "ocr_fallback": not ready,
+        "ocr_only": adapter is None or engine == "nscripter" or (
+            engine == "kirikiri" and proj.extraction_info(meta).get("extraction_summary", {}).get("state") == "ocr"
+        ),
+        "ocr_fallback": not ready,
     }
 
 

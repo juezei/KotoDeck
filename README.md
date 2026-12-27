@@ -1,6 +1,6 @@
 # <img src="assets/icon-256.png" alt="KotoDeck" width="36" align="top" /> KotoDeck
 
-> **v0.20.12**（原 NextTrans） · 面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 译文包管理 + 双轨智能翻译工作台**。
+> **v0.20.16**（原 NextTrans） · 面向 Galgame、视觉小说及 DLsite 本地游戏的**桌面游戏启动器 + 译文包管理 + 双轨智能翻译工作台**。
 
 采用 **Tauri v2（Rust 原生薄壳 + WinRT OCR / Win32 截屏热路径） + Vue 3 / TypeScript / Tailwind CSS + Python 3.11+ 本地纯 API 后端** 三端协同架构。所有游戏挂载均采用非侵入式 Loader / 词典方案，**不覆写游戏原始资源，卸载零残留还原**；历史 `projects/` 目录、SQLite 词库与 `.ntpack` 完全兼容。
 
@@ -15,7 +15,8 @@
 | **TyranoScript** | 文本提取、翻译、JS Loader 挂载与卸载 | 需可访问散文件脚本与入口 `index.html` |
 | **Unity** | 文本提取、翻译、生成 XUnity 译文/端点配置 | 兼容 BepInEx 与独立 `AutoTranslator`（ReiPatcher）布局 |
 | **RPG Maker XP/VX/Ace (RGSS) · Godot · Wolf RPG** | 离线文本提取、词库桥接 / MTool 导出、局内 OCR | 专注只读解析（`.rgss*` / PCK v1–v4 / 未加密 `.dat/.mps`），暂不执行运行期挂载 |
-| **吉里吉里 (Kirikiri/KAG) · NScripter** | 自动扫盘识别、启动器、存档备份、局内 OCR | 已接入扫盘探针，暂不支持静态提取与运行期挂载 |
+| **吉里吉里 (Kirikiri/KAG)** | 实验性离线文本提取、词库桥接 / MTool 导出、局内 OCR | 支持散件 KAG 和标准内嵌或外置 XP3 中的 KAG，真实正例为《True Remembrance》。支持诊断并跳过不可读资源 |
+| **NScripter** | 自动扫盘识别、启动器、存档备份、局内 OCR | 已接入扫盘探针 |
 | **Generic（通用模式）** | 游戏入库、通用只读文本扫描、手动切换/重识引擎、存档备份、局内 OCR | 适用于无专用适配器的任意本地游戏，不执行脚本挂载 |
 
 > 注：MTool 词典兼容范围为常见扁平字符串映射 `ManualTransFile.json`（含 UTF-8 BOM 及单/双层 zlib 压缩字典），通过“导入词库 → 引擎适配器生成挂载文件”工作，不代表覆盖 MTool 的全部扩展规则或游戏范围。

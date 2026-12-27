@@ -134,15 +134,16 @@ export function getEngineCapabilities(engine?: string): EngineCapabilities {
   }
   const notice = getMountUnsupportedReason(key)
   const generic = key === 'generic'
-  if (generic || key === 'wolf' || key === 'godot' || key === 'rpgmaker_rgss') {
+  const kirikiri = key === 'kirikiri'
+  if (kirikiri || generic || key === 'wolf' || key === 'godot' || key === 'rpgmaker_rgss') {
     return {
       engine: key,
       canStaticExtract: true,
       canMount: false,
       canExportPatch: false,
-      canExportMtool: generic,
+      canExportMtool: generic || kirikiri,
       tier: 'extract_only',
-      tierLabel: generic ? '明文扫描 / OCR' : '离线提取',
+      tierLabel: kirikiri ? '离线提取（实验性）' : generic ? '明文扫描 / OCR' : '离线提取',
       tierTitle: notice,
       pipelineStep4Text: generic
         ? '暂不支持运行期挂载（可尝试通用明文扫描或使用局内 OCR）'
@@ -162,6 +163,25 @@ export function getEngineCapabilities(engine?: string): EngineCapabilities {
     tierTitle: notice,
     pipelineStep4Text: '暂不支持静态提取与运行期挂载（建议使用局内 OCR）',
     drawerNotice: notice,
+  }
+}
+
+const extractionLabels = {
+  partial: '已提取部分内容',
+  script: '已提取脚本',
+  dictionary: '仅提取到词典',
+  ocr: '本次仅 OCR',
+}
+
+export function getProjectCapabilities(project?: ProjectSummary | null) {
+  const caps = getEngineCapabilities(project?.engine)
+  // 旧版的时间、句数和原因可能来自另一安装，只有当前安装的摘要能说明脚本覆盖范围。
+  const kirikiri = caps.engine === 'kirikiri'
+  const summary = kirikiri ? project?.extraction_summary : undefined
+  return {
+    ...caps,
+    extractionLabel: summary ? extractionLabels[summary.state] : kirikiri ? '可尝试提取' : '',
+    extractionReason: kirikiri ? summary?.reason || '' : project?.last_extract_reason || '',
   }
 }
 
@@ -242,7 +262,7 @@ export function getMountUnsupportedReason(engine?: string): string {
   if (key === 'wolf') return 'Wolf RPG 当前仅支持未加密散文件离线提取与词库管理，暂不支持运行期挂载（可使用局内 OCR）'
   if (key === 'godot') return 'Godot 当前仅支持明文资源离线提取，暂不支持运行期挂载（可使用局内 OCR）'
   if (key === 'rpgmaker_rgss') return 'RPG Maker XP/VX/VX Ace 当前仅支持离线提取，暂不支持运行期挂载（可使用局内 OCR）'
-  if (key === 'kirikiri') return '吉里吉里 (Kirikiri/KAG) 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
+  if (key === 'kirikiri') return '吉里吉里可尝试离线提取标准 XP3 或散文件中的 KAG 脚本（实验性），支持词典导入、校对、导出与局内 OCR，暂不支持运行期挂载。'
   if (key === 'nscripter') return 'NScripter 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）'
   if (key === 'generic') return '通用本地游戏暂不支持运行期挂载（可尝试明文扫描、切换真实引擎或直接使用局内 OCR）'
   if (!MOUNTABLE_ENGINES.has(key)) return '未识别游戏引擎，无法静态提取或挂载。请重新识别引擎或使用局内 OCR。'

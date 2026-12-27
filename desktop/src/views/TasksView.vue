@@ -28,6 +28,7 @@ import {
   getTaskProgressDetail,
   getTaskStatusLabel,
   isTaskPartialFailure,
+  isEngineMountSupported,
   mountProject,
   type TaskItem,
 } from '@/api/projects'
@@ -56,9 +57,14 @@ const runningTasks = computed(() =>
   app.tasks.filter((t) => t.status === 'running')
 )
 
-const historyTasks = computed(() =>
-  app.tasks.filter((t) => t.status !== 'running')
-)
+const historyTasks = computed(() => {
+  const mountable = new Set(app.projects.filter(p => isEngineMountSupported(p.engine)).map(p => p.id))
+  return app.tasks.filter(t => t.status !== 'running').map(t => {
+    const report = buildTaskCompletionReport(t)
+    if (!t.project_id || !mountable.has(t.project_id)) report.canContinueMount = false
+    return { ...t, report }
+  })
+})
 
 function toggleError(id: string) {
   const next = new Set(expandedErrors.value)
@@ -358,8 +364,8 @@ onMounted(() => {
           </div>
 
           <TaskReportSummary
-            v-if="buildTaskCompletionReport(t).hasReport"
-            :report="buildTaskCompletionReport(t)"
+            v-if="t.report.hasReport"
+            :report="t.report"
             :retrying="retryingId === t.id"
             :mounting="mountingId === t.id"
             compact

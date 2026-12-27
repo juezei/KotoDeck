@@ -16,10 +16,10 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-test('True Remembrance 旧库残留句数时，卡片、抽屉与详情统一仅 OCR，检索框移除引擎前缀', () => {
+test('True Remembrance 旧库残留句数和挂载标记时，卡片、抽屉与详情统一提示实验性离线提取', async () => {
   const project = {
     id: 'true', name: 'True Remembrance', original_title: 'kirikiri true remembrance',
-    engine: 'kirikiri', game_dir: 'D:/kirikiri-true-remembrance/game', total_lines: 12, translated_lines: 0,
+    engine: 'kirikiri', game_dir: 'D:/kirikiri-true-remembrance/game', total_lines: 12, translated_lines: 0, hook_installed: true,
   }
   const card = mount(LibraryGameCard, { props: {
     project, portraitMode: false, canLoadCovers: false, coverRev: 0, selected: false, batchMode: false, launching: false,
@@ -27,8 +27,12 @@ test('True Remembrance 旧库残留句数时，卡片、抽屉与详情统一仅
   const drawer = mount(LibraryQuickDrawer, { props: { project } })
   const hero = mount(DetailHeroBanner, { props: { project, favorite: false } })
   for (const component of [card, drawer, hero]) {
-    expect(component.text()).toContain('仅 OCR')
-    expect(component.text()).not.toMatch(/已提取|未提取|汉化覆盖/)
+    expect(component.text()).toContain('离线提取（实验性）')
+    expect(component.text()).not.toMatch(/仅 OCR|已挂载|卸载补丁|Loader 生效/)
+    await component.setProps({ project: { ...project, extraction_summary: {
+      state: 'dictionary', scripts: 0, dialogues: 0, choices: 0, dictionary: 12, reason: '未读到剧情',
+    } } })
+    expect(component.text()).toContain('仅提取到词典')
     component.unmount()
   }
   const lookup = mount(ProjectMetadataLookup, { props: { project } })

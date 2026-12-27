@@ -11,6 +11,7 @@ from typing import Any
 
 from core.common import load_json, save_json, unique_source_texts
 from core.translation.qa import run_qa
+from core.translation.token_protection import call_with_protection
 from core.translation.translation_protocol import (
     SAKURA_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
@@ -147,10 +148,10 @@ def tracked_call(proj, cfg, messages, fn, kind, source_lang='auto'):
                                         system_prompt_text=messages[0]['content'], source_lang=source_lang)
     except (TypeError, ValueError, OSError):
         logging.getLogger('kotodeck.prompts').warning('Unable to build prompt metadata')
-        return fn(cfg, messages)
+        return call_with_protection(proj, cfg, messages, fn, kind)
     metrics = {'call_status': 'error'}
     try:
-        answer = fn(cfg, messages)
+        answer = call_with_protection(proj, cfg, messages, fn, kind)
         metrics['call_status'] = 'returned'
         if isinstance(answer, tuple) and isinstance(answer[1], dict):
             metrics['usage'] = answer[1]

@@ -1,0 +1,201 @@
+"""D3 适配器集成；自制工程与外部真实样本分别验收。"""
+from collections import Counter
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+from adapters import detect_adapter, get_adapter
+from adapters.kirikiri.xp3 import embedded_offset
+from core.common import load_json, save_json
+from core.ocr.live_ocr import reset_session_state, run_live_ocr_tick
+from core.project import Project
+from core.runtime.launch_service import launch_game_project
+from core.translation.translation_jobs import build_jobs
+from tests.kirikiri_fixtures import xp3
+from tests.test_d2_live_ocr import _make_frame
+
+
+def file_hash(path):
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class KirikiriExtractionTests(unittest.TestCase):
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.game = directory / "game"
+        self.game.mkdir()
+        self.proj = Project("kag", projects_dir=directory / "projects")
+        self.proj.save_meta(engine="kirikiri", game_dir=str(self.game))
+        self.adapter = get_adapter("kirikiri")
+        self.content = (
+            '*scene|First\r\nHello[l][link target="*yes"]Go[endlink][p]\r\n'
+            '*yes\r\nHello[p]'
+        ).encode("utf-16")
+        self.pack = self.game / "data.xp3"
+
+    def extract(self):
+        return self.adapter.extract(self.proj, str(self.game))
+
+    def test_loose_detection_and_source_parity(self):
+        data = self.game / "data"
+        scripts = data / "scenario"
+        scripts.mkdir(parents=True)
+        script = scripts / "first.ks"
+        script.write_bytes(self.content)
+        self.assertFalse(self.adapter.detect(str(self.game)))
+        (data / "startup.tjs").touch()
+        self.assertIs(detect_adapter(str(self.game)), self.adapter)
+        self.assertEqual(self.extract()["scenes"], 2)
+        self.assertEqual(self.proj.extracted_sources(), ("Hello", "Go"))
+        loose = load_json(self.proj.contexts_path)["scenes"]
+        script.unlink()
+        self.pack.write_bytes(xp3({"scenario/first.ks": self.content}))
+        result = self.extract()
+        self.assertEqual(result["extraction_summary"]["choices"], 1)
+        self.assertEqual(result["extraction_summary"]["dialogues"], 2)
+        packed = load_json(self.proj.contexts_path)["scenes"]
+        self.assertEqual(packed, [dict(scene, source="data.xp3") for scene in loose])
+        self.assertEqual(packed[0]["encoding"], "utf-16-le")
+        self.assertEqual(load_json(self.proj.audit_path)["scripts"][0]["newlines"]["crlf"], 3)
+        self.assertEqual(len({s["entries"][0]["id"] for s in packed}), 2)
+        self.assertEqual(sum(j["size"] for j in build_jobs({"scenes": packed}, {}, {}, {})), 2)
+
+    def test_dictionary_only_then_native_dedup_and_lock_roundtrip(self):
+        save_json(str(self.game / "ManualTransFile.json"), {"Hello": "你好", "Go": "出发", "Exit": "退出"})
+        self.proj.update_cache({"Go": "走吧"}, source="manual", status="locked")
+        report = self.extract()
+        self.assertEqual(report["extraction_summary"]["state"], "dictionary")
+        self.assertEqual(report["imported_existing"], 2)
+        self.assertIn("OCR", report["reason"])
+        self.pack.write_bytes(xp3({"first.ks": self.content}))
+        self.assertEqual(self.extract()["ui_items"], 1)
+        self.assertEqual(self.proj.extracted_sources(), ("Hello", "Go", "Exit"))
+        self.assertIn("Go", self.proj.get_locked_keys())
+        out = self.adapter.export_mtool(self.proj)
+        self.assertEqual(load_json(out["out"]), {"Hello": "你好", "Go": "走吧", "Exit": "退出"})
+        self.assertEqual(self.proj.stats()["translated"], 3)
+
+    def test_interrupted_retries_and_stale_installation(self):
+        self.pack.write_bytes(xp3({"first.ks": self.content}))
+        self.extract()
+        old = file_hash(self.proj.contexts_path)
+        self.pack.write_bytes(b"bad")
+        for _ in range(2):
+            self.assertIn("未替换", self.extract()["reason"])
+            self.assertEqual(file_hash(self.proj.contexts_path), old)
+            self.assertEqual(self.proj.stats()["extraction_summary"]["state"], "ocr")
+        self.pack.write_bytes(xp3({"a.ks": b"Other[p]"}))
+        event = threading.Event()
+        result = self.adapter.extract_with_progress(self.proj, str(self.game), lambda data: event.set(), event)
+        self.assertEqual(result, {})
+        save_json(str(self.game / "ManualTransFile.json"), {"Other": "其他"})
+        with patch.object(self.proj, "save_meta", side_effect=OSError("disk")), self.assertRaises(OSError):
+            self.extract()
+        self.assertEqual(file_hash(self.proj.contexts_path), old)
+        self.assertIsNone(self.proj.get_cached("Other"))
+        self.proj.save_meta(game_dir=str(self.game.parent))
+        with self.assertRaisesRegex(ValueError, "切换安装"):
+            self.extract()
+
+    def test_switch_installation_and_skip_launch_mount(self):
+        self.pack.write_bytes(xp3({"first.ks": self.content}))
+        first = self.proj.add_or_update_installation(str(self.game), engine="kirikiri")
+        self.extract()
+        second = self.game.parent / "other"
+        second.mkdir()
+        (second / "data.xp3").write_bytes(xp3({"first.ks": b"Welcome[p]"}))
+        (second / "start.exe").touch()
+        self.proj.add_or_update_installation(str(second), exe_path=str(second / "start.exe"), engine="kirikiri")
+        self.assertNotIn("extraction_summary", self.proj.stats())
+        self.assertFalse(self.proj.extracted_sources())
+        self.adapter.extract(self.proj, str(second))
+        self.assertEqual(self.proj.extracted_sources(), ("Welcome",))
+        self.proj.update_cache({"Welcome": "欢迎"})
+        pm = Mock()
+        pm.launch.return_value = {"pid": 123}
+        response = launch_game_project(self.proj, settings={}, process_manager=pm)
+        self.assertFalse(response["auto_mounted"])
+        self.assertFalse(self.proj.stats()["hook_installed"])
+        self.proj.activate_installation(first["id"])
+        self.assertEqual(self.proj.extracted_sources(), ("Hello", "Go"))
+        self.assertEqual(self.proj.stats()["extraction_summary"]["choices"], 1)
+
+    def test_legacy_installation_is_bound_before_first_retry(self):
+        save_json(self.proj.ui_path, {"items": [{"text": "Legacy"}]})
+        old_dir = str(self.game)
+        self.game = self.game.parent / "empty"
+        self.game.mkdir()
+        self.proj.save_meta(game_dir=str(self.game))
+        self.assertFalse(self.proj.extracted_sources())
+        self.assertFalse(self.extract()["skipped"])
+        self.assertFalse(self.proj.extracted_sources())
+        self.proj.save_meta(game_dir=old_dir)
+        self.assertEqual(self.proj.extracted_sources(), ("Legacy",))
+
+    def test_partial_loss_and_cancellation_during_publish_retain_snapshot(self):
+        self.pack.write_bytes(xp3({"a.ks": b"A[p]", "b.ks": b"B[p]"}))
+        self.extract()
+        self.pack.write_bytes(xp3({"a.ks": b"A[p]", "b.ks": b"\xff\xfeA"}))
+        result = self.extract()
+        self.assertTrue(result["skipped"])
+        self.assertEqual(result["extraction_summary"]["state"], "partial")
+        self.assertEqual(self.proj.extracted_sources(), ("A", "B"))
+        before = self.proj.meta
+        self.pack.write_bytes(xp3({"a.ks": b"C[p]"}))
+        event = threading.Event()
+        save = self.proj.save_meta
+
+        def interrupt(**kwargs):
+            save(**kwargs)
+            event.set()
+
+        with patch.object(self.proj, "save_meta", side_effect=interrupt):
+            result = self.adapter.extract_with_progress(self.proj, str(self.game), None, event)
+        self.assertEqual(result, {})
+        self.assertEqual(self.proj.meta, before)
+        self.assertEqual(self.proj.extracted_sources(), ("A", "B"))
+
+    def test_true_remembrance_embedded_real_sample(self):
+        root = Path(os.environ.get("KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"))
+        exe = root / "kirikiri-true-remembrance" / "game" / "true.exe"
+        if not exe.is_file():
+            self.skipTest("需要库外 True Remembrance 实机样本")
+        before = file_hash(exe)
+        with exe.open("rb") as stream:
+            self.assertEqual(embedded_offset(stream), 3244032)
+        self.game = exe.parent
+        self.proj.save_meta(game_dir=str(self.game), last_extract_at=1, last_extract_reason="旧版 0 句")
+        save_json(self.proj.contexts_path, {"scenes": []})
+        self.assertEqual(self.extract()["scenes"], 3075)
+        audit = load_json(self.proj.audit_path)
+        self.assertEqual(audit["resources"]["entries"], 695)
+        self.assertEqual(audit["resources"]["tjs"], 22)
+        self.assertEqual(audit["missed_count"], 0)
+        self.assertEqual([d["encoding"] for d in audit["scripts"]], ["utf-16-le"] * 25)
+        self.assertEqual(audit["stats"]["script_kinds"], {"story": 11, "system": 9, "macro": 5})
+        scenes = load_json(self.proj.contexts_path)["scenes"]
+        rows = [e for scene in scenes for e in scene["entries"]]
+        self.assertEqual(Counter(e["type"] for e in rows), {"dialogue": 2435, "narration": 2827})
+        self.assertEqual(len({s["scene_id"] for s in scenes}), len(scenes))
+        self.assertEqual(len({e["id"] for e in rows}), len(rows))
+        self.assertTrue(any(e.get("branch") == "if@1779" for e in rows))
+        self.assertFalse(any("[wrap" in e["text"] or "target=" in e["text"] for e in rows))
+        self.assertEqual(self.proj.stats()["total_unique"], 5138)
+        digest = file_hash(self.proj.contexts_path)
+        src = rows[0]["text"]
+        self.proj.update_cache({src: "人工校对测试"}, source="manual", status="locked")
+        self.extract()
+        self.assertEqual(file_hash(self.proj.contexts_path), digest)
+        self.assertEqual(file_hash(exe), before)
+        self.assertEqual(load_json(self.adapter.export_mtool(self.proj)["out"]), {src: "人工校对测试"})
+        reset_session_state(self.proj.id)
+        result = run_live_ocr_tick(self.proj, {}, img_bytes=_make_frame(1), stable_frames=1,
+                                   ocr_fn=lambda _: src, translate_fn=Mock(side_effect=AssertionError))
+        self.assertTrue(result["cache_hit"])
+        self.assertEqual(result["dst"], "人工校对测试")
+        reset_session_state(self.proj.id)

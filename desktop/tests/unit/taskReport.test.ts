@@ -170,6 +170,10 @@ test('TabPipeline 与 TasksView 一致展示复用/新增/失败/跳过/挂载�
   await wTasks.findAll('button').find((b) => b.text().includes('仅重试失败项'))!.trigger('click')
   await flushPromises()
   expect(mocks.startRetranslate).toHaveBeenCalledTimes(2)
+  expect(wTasks.text()).toContain('继续挂载')
+  app.upsertProject({ ...project, engine: 'kirikiri' })
+  await flushPromises()
+  expect(wTasks.text()).not.toContain('继续挂载')
   wTasks.unmount()
 })
 

@@ -23,6 +23,7 @@
 | `<PROJECTS_DIR>/<project_id>/terms.json` | JSON 字典 | 兼容无版本字段 | 固定术语表（原文 → 译文，强制注入提示词与 QA 术语一致性校验） |
 | `<PROJECTS_DIR>/<project_id>/rules.json` | JSON 对象 | `schema_version: 2` | 三层规则与条件词典：`pre_replace`、`post_replace`、`dnt`、`conditional` |
 | `<PROJECTS_DIR>/<project_id>/dialogue_contexts.json` & `ui_texts.json` | JSON 对象 | 引擎提取结构 | 当前激活版本提取的剧情对话场景上下文（`scenes[]`）与界面/系统文本（`items[]`） |
+| `<PROJECTS_DIR>/<project_id>/dialogue_contexts[.<installation_id>].json`、`ui_texts[.<installation_id>].json`、`extract_audit[.<installation_id>].json` | JSON 对象 | KAG 安装级产物 | 首个 KAG 安装沿用无后缀路径，其余使用安装 ID 后缀。项目元数据保存 `kag_primary_installation` 与 `kag_extractions`。原文、上下文与审计按安装隔离，`cache.db` 仍由作品共享 |
 | `<PROJECTS_DIR>/<project_id>/failed_items.json` & `google_fallback.json` & `qa_report.json` | JSON | 运行产物 | 翻译失败条目、Google 兜底条目、质检明细与 0~100 质量评分摘要 |
 | `<PROJECTS_DIR>/<project_id>/quality_queue.json` | 原子写入的 JSON 对象 | `version: 1` | 按作品、安装和引擎隔离处置标记。译文或问题版本变化后回到待处理。队列跳过坏标记并提示，下一次保存前先复制原件到 `.bak.damaged_*`。遇到更高版本停止写入。 |
 | 桌面 WebView 的 `localStorage` | JSON 对象 | `kotodeck_first_guide_progress_v1` | 按作品、安装、引擎、提取时间与指纹记录已查看、曾挂载和导出路径。向导开关独立保存在 `kotodeck_first_guide_v1`。 |

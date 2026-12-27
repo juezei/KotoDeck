@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { CheckCircle2, Loader2, RefreshCw } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { ENGINE_OPTIONS, getEngineCapabilities, getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
+import { ENGINE_OPTIONS, getProjectCapabilities, getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
 
 const props = defineProps<{
   project: ProjectSummary
@@ -14,7 +14,9 @@ const props = defineProps<{
   extractionTask?: TaskItem | null
 }>()
 
-const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
+const engineCaps = computed(() => getProjectCapabilities(props.project))
+const attempted = computed(() => engineCaps.value.engine === 'kirikiri' &&
+  Boolean(props.project.extraction_summary || props.project.last_extract_at))
 const canExtract = computed(() => engineCaps.value.canStaticExtract)
 const canMount = computed(() => engineCaps.value.canMount)
 const canTranslate = computed(() => canExtract.value && props.totalLines > 0)
@@ -26,6 +28,8 @@ const extractStatusText = computed(() => {
   }
   if (!canExtract.value) return '当前引擎暂不支持静态提取（建议使用局内 OCR）'
   if (props.totalLines > 0) return `已提取 ${props.totalLines.toLocaleString()} 句`
+  if (engineCaps.value.engine === 'kirikiri' && !props.project.extraction_summary) return '可尝试提取当前安装的文本'
+  if (attempted.value) return '未提取到原文，可切换编码重试'
   if (Number(props.project.last_extract_at || 0) > 0) return '已尝试提取（0 句可读文本）'
   return '尚未提取文本'
 })
@@ -88,7 +92,7 @@ const emit = defineEmits<{
           <CheckCircle2 v-if="totalLines > 0" class="h-4 w-4 text-[var(--emerald)]" />
         </div>
         <h3 class="mt-1.5 text-sm font-semibold">提取文本</h3>
-        <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums" :title="String(project.last_extract_reason || '')">
+        <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums" :title="engineCaps.extractionReason">
           {{ extractStatusText }}
         </p>
         <progress
@@ -107,7 +111,7 @@ const emit = defineEmits<{
         @click="emit('extract')"
       >
         <Loader2 v-if="busyStep === 'extract'" class="h-3.5 w-3.5 animate-spin" />
-        <span>{{ !canExtract ? '暂不支持静态提取' : totalLines > 0 ? '重新提取' : '提取文本' }}</span>
+        <span>{{ !canExtract ? '暂不支持静态提取' : totalLines > 0 || attempted ? '重新提取' : '提取文本' }}</span>
       </button>
     </div>
 
@@ -140,12 +144,12 @@ const emit = defineEmits<{
       <div>
         <div class="kt-text-sec flex items-center justify-between text-xs">
           <span class="font-mono">STEP 4</span>
-          <CheckCircle2 v-if="project.hook_installed" class="h-4 w-4 text-[var(--emerald)]" />
+          <CheckCircle2 v-if="canMount && project.hook_installed" class="h-4 w-4 text-[var(--emerald)]" />
         </div>
         <h3 class="mt-1.5 text-sm font-semibold">挂载生效</h3>
         <p
           class="mt-1 text-xs"
-          :class="project.hook_installed ? 'text-[var(--emerald)]' : 'kt-text-sec'"
+          :class="canMount && project.hook_installed ? 'text-[var(--emerald)]' : 'kt-text-sec'"
         >
           {{ !canMount ? engineCaps.pipelineStep4Text : project.hook_installed ? '已挂载非侵入式补丁' : '尚未挂载' }}
         </p>

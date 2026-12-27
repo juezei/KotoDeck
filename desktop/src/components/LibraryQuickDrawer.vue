@@ -17,7 +17,7 @@ import {
 import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import {
   describeMountResponse,
-  getEngineCapabilities,
+  getProjectCapabilities,
   getMountUnsupportedReason,
   getProjectDisplayTitle,
   getProjectSubtitle,
@@ -48,7 +48,7 @@ const togglingMount = ref(false)
 const togglingFav = ref(false)
 
 const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
-const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
+const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const activeVersionLabel = computed(() => {
   const insts = props.project.installations || []
@@ -69,7 +69,7 @@ const progressPct = computed(() => {
 const coverageDisplay = computed(() => {
   if (isOfficialZh.value) return '官中'
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierLabel
-  if (!hasExtractedLines.value) return '未提取'
+  if (!hasExtractedLines.value) return props.project.extraction_summary ? '0 句' : '未提取'
   return `${progressPct.value}%`
 })
 
@@ -354,6 +354,10 @@ function jumpTab(tab: WorkbenchTabKey) {
         <div class="kt-text-muted mt-0.5 text-[11px]">
           {{ engineCaps.drawerNotice || getMountUnsupportedReason(project.engine) }}
         </div>
+        <p v-if="engineCaps.extractionLabel || (engineCaps.engine === 'wolf' && engineCaps.extractionReason)"
+          class="kt-text-sec mt-1 line-clamp-3 break-all" :title="engineCaps.extractionReason">
+          {{ engineCaps.extractionLabel }} {{ engineCaps.extractionReason }}
+        </p>
       </div>
 
       <!-- 三格等宽指标 -->

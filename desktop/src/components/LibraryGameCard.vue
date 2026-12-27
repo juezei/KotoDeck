@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Check, Gamepad2, Play, Star } from 'lucide-vue-next'
 import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
-import { getEngineCapabilities, getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
+import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
 
@@ -23,7 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const versionCount = computed(() => props.project.installations?.length || props.project.version_count || 0)
-const engineCaps = computed(() => getEngineCapabilities(props.project.engine))
+const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const statusBadge = computed(() => {
   const p = props.project
@@ -33,11 +33,21 @@ const statusBadge = computed(() => {
   if (!engineCaps.value.canStaticExtract) {
     return { label: '仅 OCR', textClass: 'text-zinc-400', dotClass: 'bg-zinc-400', title: engineCaps.value.tierTitle }
   }
-  if (p.hook_installed) {
+  if (engineCaps.value.canMount && p.hook_installed) {
     return { label: '已挂载', textClass: 'text-[var(--accent)]', dotClass: 'bg-[var(--accent)]' }
   }
   const total = getProjectTotalLines(p)
   const translated = getProjectTranslatedLines(p)
+  const caps = engineCaps.value
+  if (caps.extractionLabel) {
+    const progress = total > 0 ? `已译 ${translated} / ${total} 句` : ''
+    return {
+      label: p.extraction_summary ? caps.extractionLabel : caps.tierLabel,
+      title: [caps.tierLabel, caps.extractionLabel, caps.extractionReason, progress].filter(Boolean).join(' · '),
+      textClass: 'text-[var(--accent)]',
+      dotClass: 'bg-[var(--accent)]',
+    }
+  }
   if (total > 0 && translated > 0) {
     const pct = Math.min(100, Math.round((translated / total) * 100))
     if (pct >= 100) {
@@ -150,7 +160,7 @@ function formatHours(sec?: number): string {
       </p>
       <div class="kt-text-muted flex items-center justify-between gap-2 pt-0.5 font-mono text-[10.5px] tabular-nums">
         <span class="truncate">
-          {{ project.engine || 'unknown' }}<template v-if="versionCount > 1"> · {{ versionCount }}版</template><template v-if="project.rj_code"> · {{ project.rj_code }}</template><template v-else-if="project.play_seconds"> · {{ formatHours(project.play_seconds) }}</template>
+          {{ engineCaps.engine === 'kirikiri' ? '吉里吉里' : project.engine || 'unknown' }}<template v-if="versionCount > 1"> · {{ versionCount }}版</template><template v-if="project.rj_code"> · {{ project.rj_code }}</template><template v-else-if="project.play_seconds"> · {{ formatHours(project.play_seconds) }}</template>
         </span>
         <span
           class="inline-flex shrink-0 items-center gap-1"

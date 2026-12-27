@@ -33,6 +33,20 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+test('扫盘将吉里吉里标为实验性离线提取，NScripter 保留仅 OCR', async () => {
+  mocks.scanGamesRoot.mockResolvedValueOnce({ games: [
+    { game_dir: 'D:/Games/K', name: 'KAG', engine: 'kirikiri' },
+    { game_dir: 'D:/Games/N', name: 'NS', engine: 'nscripter' },
+  ] })
+  const wrapper = mount(ScanModal)
+  await wrapper.get('input[type="text"]').setValue('D:/Games')
+  await wrapper.findAll('button').find(b => b.text().includes('开始扫描'))!.trigger('click')
+  await flushPromises()
+  expect(wrapper.get('span[title*="吉里吉里"]').text()).toBe('离线提取（实验性）')
+  expect(wrapper.get('span[title*="NScripter"]').text()).toBe('仅 OCR')
+  wrapper.unmount()
+})
+
 test('ScanModal 默认跳过已入库项，并将同作品不同版本自动归入同一作品', async () => {
   const app = useAppStore()
   vi.spyOn(app, 'refreshProjects').mockResolvedValue()

@@ -215,6 +215,23 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
             self.assertEqual(error.exception.code, 400)
             self.assertFalse(os.path.exists(target))
 
+    def test_kag_encoding_retry_from_legacy_project(self):
+        proj = Project("legacy_kag")
+        game = Path(self.tmp.name) / "KAG"
+        data = game / "data"
+        data.mkdir(parents=True)
+        (data / "first.ks").write_bytes(b"\xc2\xa1test[p]")
+        proj.save_meta(engine="kirikiri", game_dir=str(game), last_extract_at=1)
+        path = f"/api/projects/{proj.id}/extract"
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self._post(path, {"encoding": "unsafe"})
+        self.assertEqual(error.exception.code, 400)
+        _, first = self._post(path, {})
+        self.assertIn("歧义", first["project"]["last_extract_reason"])
+        _, retry = self._post(path, {"encoding": "utf-8"})
+        self.assertEqual(retry["project"]["extraction_summary"]["state"], "script")
+        self.assertEqual(proj.extracted_sources(), ("¡test",))
+
     def test_background_extract_persists_zero_result_and_blocks_auto(self):
         proj = Project("empty_extract")
         proj.save_meta(engine="rpgmaker", game_dir=self.tmp.name)

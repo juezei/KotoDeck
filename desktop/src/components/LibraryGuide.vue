@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { ArrowRight, Compass, FolderSearch, Loader2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { getEngineCapabilities, getEngineDisplayName, getProjectDisplayTitle } from '@/api/projects'
+import { getProjectCapabilities, getEngineDisplayName, getProjectDisplayTitle } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { useFirstGuide } from '@/stores/firstGuide'
 
@@ -10,7 +10,7 @@ const props = defineProps<{ project: ProjectSummary | null; adding: boolean }>()
 defineEmits<{ scan: []; add: [] }>()
 const guide = useFirstGuide()
 const app = useAppStore()
-const caps = computed(() => getEngineCapabilities(props.project?.engine))
+const caps = computed(() => getProjectCapabilities(props.project))
 const official = computed(() => props.project?.translation_mode === 'official_zh')
 
 function continueGuide() {
@@ -33,7 +33,10 @@ function continueGuide() {
       </h2>
       <template v-if="project">
         <p class="truncate font-medium" :title="getProjectDisplayTitle(project)">{{ getProjectDisplayTitle(project) }}</p>
-        <p class="kt-text-sec break-all">{{ getEngineDisplayName(project.engine) }} · {{ official ? '自带官中' : caps.tierLabel }}，可单击下方封面换一款。</p>
+        <p class="kt-text-sec break-all">
+          {{ getEngineDisplayName(project.engine) }} · {{ official ? '自带官中' : caps.tierLabel }}
+          <template v-if="!official && caps.extractionLabel"> · {{ caps.extractionLabel }}</template>
+        </p>
       </template>
       <p v-else class="kt-text-sec leading-relaxed">
         游戏库还是空的。扫描存放游戏的目录，勾选一款入库。向导会根据引擎带你提取原文、查看或翻译，再挂载或导出。仅支持 OCR 的游戏可用伴随窗读屏。跳过后可从「更多操作」重开。

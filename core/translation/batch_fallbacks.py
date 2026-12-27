@@ -5,11 +5,10 @@ import json
 import sys
 import time
 
-from core.common import validate
-from core.rules import apply_post_rules
 from core.translation_protocol import build_system_prompt, is_refusal_text, parse_json_array
 
 from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
+from .token_protection import finish_line, protect_references
 
 
 def run_fallback_llm_batch(
@@ -36,9 +35,10 @@ def run_fallback_llm_batch(
 
     still_fb, fb_ok, fb_ctx = [], {}, []
     try:
+        payload = build_payload({it["key"] for it in pending}, fb)
         msgs_fb = [
             {"role": "system", "content": build_system_prompt(fb_cfg, tr.source_lang, has_locked_names=has_locks)},
-            {"role": "user", "content": json.dumps(build_payload({it["key"] for it in pending}, fb), ensure_ascii=False, indent=1)},
+            {"role": "user", "content": json.dumps(protect_references(payload, tr.engine), ensure_ascii=False, indent=1)},
         ]
         from core.translation.prompt_registry import resolve_prompt_kind, tracked_call
 
@@ -60,10 +60,11 @@ def run_fallback_llm_batch(
         key, src = it["key"], it["src"]
         dst = got_fb.get(key)
         if dst is not None and not is_refusal_text(dst):
-            dst = apply_post_rules(dst, tr.rules, dnt_map.get(key), context=it.get("_ctx"))
-            if src == src.strip():
-                dst = dst.strip()
-            if not validate(src, dst, engine=tr.engine, source_lang=tr.source_lang):
+            dst, error = finish_line(it, dst, tr.rules, dnt_map.get(key), tr.engine, tr.source_lang)
+            if error:
+                if "_engine_tokens" in it:
+                    reasons[key] = error
+            else:
                 fb_confs = (
                     check_locked_names_in_line(
                         src, dst, tr.name_locks, engine=tr.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")
@@ -108,8 +109,7 @@ def run_google_fallback_batch(
         for _ in range(2):
             try:
                 raw_g = google_translate_fn(pre_src, engine=tr.engine, source_lang=tr.source_lang)
-                dst = apply_post_rules(raw_g, tr.rules, dnt_map.get(it["key"]), context=it.get("_ctx"))
-                g_err = validate(src, dst, engine=tr.engine, source_lang=tr.source_lang)
+                dst, g_err = finish_line(it, raw_g, tr.rules, dnt_map.get(it["key"]), tr.engine, tr.source_lang, strip=False)
                 if not g_err and has_locks:
                     g_confs = check_locked_names_in_line(
                         src, dst, tr.name_locks, engine=tr.engine, speaker=(it.get("_ctx") or {}).get("speaker", "")

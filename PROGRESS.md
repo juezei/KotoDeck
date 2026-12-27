@@ -7,12 +7,12 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.15（修复 2026-12-27 桌面测试报告 #112–#131）
+- **当前基线版本**：v0.20.16（D3 吉里吉里离线提取与 Wolf 来源审计）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
-  - **下一步候选**：D1（扩充仓库外真实商业/同人游戏兼容性实测台账）或 D3（新引擎评估：Wolf RPG / 吉里吉里）。
+  - **专项 D3**：已交付吉里吉里标准 XP3/KAG 实验性提取与 Wolf 来源审计。后续兼容验证事项见 [D3 评估报告](测试/kotodeck-d3-engine-eval-2026-12-27.md#61-首批-1220-人日)。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
 - **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，覆盖 Python、Vitest、Playwright、Ruff、文件体积与架构边界、Vue 构建和 `cargo check --locked`）。本轮实测结果见下方迭代日志。
 - **当前已知约束 / 注意事项**：
@@ -45,11 +45,17 @@
 
 - [ ] **D1 · 实机局内渲染与存读档补测**：沙盒提取与零残留卸载已覆盖 Ren'Py 7/8、RPG Maker MV/MZ、Tyrano V5 Electron、Unity Mono/IL2CPP 及 7 类扩展引擎只读实测；后续在真实游戏窗口人工补测「局内显示」与「存读档」并回填 [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md)。
 - [ ] **英文界面增量国际化（`desktop/src/i18n/` 底座已预留）**：按「顶栏/设置 → 游戏库 → 详情/工作台 → 弹窗/悬浮窗」分批接入 `t()`，全量覆盖后再将 `'en'` 加入 `AUTO_ENABLED_LOCALES` 开放系统语言自动跟随。
-- [ ] **D3 · 新引擎适配器深度边界评估**：Godot（PCK v1–v4）、RGSS（`rgss3a/2a/ad`）、Wolf（未加密二进制/LZ4）、吉里吉里（XP3 探针）与 NScripter 均已落地识别或只读提取，后续按真实样本决定是否投入加密归档/运行期挂载，或明确收敛为「离线提取 + 局内原生 OCR」。
+- [ ] **D3 · 扩展引擎兼容性补测**：吉里吉里需补第二款独立真实正例、逐帧 OCR 与人工提取质量抽验。Wolf 手动选语言列入下一阶段。通用挂载与原生补丁运行试验暂缓。
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-26；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-27；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-27 · `v0.20.16` D3 只读提取
+
+- 吉里吉里共用散件、外置与内嵌 XP3 资源视图，KAG 提取保留来源和上下文，工作台接入重提、词典导入导出与 OCR。两引擎校验并保护翻译控制符。
+- 《True Remembrance》25/25 KS 严格解码，产出 5,262 个剧情文本位置、5,138 条去重原文。Wolf 报告语言来源、可读文件覆盖与截断原因。
+- 全量检查通过。Python 398/398，Vitest 30 文件 116/116，Playwright 2/2，Vite 构建 1,758 模块，Rust `cargo check --locked` 和实样向导通过。
 
 ### 2026-12-26 · `v0.20.14` 第二轮 WebDAV、上手与校对闭环
 - 新增隔离本地 WebDAV 复跑验收脚本；Butterfly Soup 真样本覆盖双向、冲突、删除、中断恢复与友好错误。第三方账号验收待补。

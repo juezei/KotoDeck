@@ -17,6 +17,29 @@ def compute_game_fingerprint(game_dir, engine_name):
 
 
 class ProjectInstallations:
+    def _bind_extraction_files(self, meta):
+        # 首次提取沿用历史路径；KAG 的其他安装各自保留原文，词库仍归作品共享。
+        primary = meta.get("kag_primary_installation")
+        suffix = ""
+        if primary and meta.get("engine") == "kirikiri" and meta.get("game_dir"):
+            key = _make_install_id(meta["game_dir"])
+            if key != primary:
+                suffix = f".{key}"
+        self.contexts_path = os.path.join(self.dir, f"dialogue_contexts{suffix}.json")
+        self.ui_path = os.path.join(self.dir, f"ui_texts{suffix}.json")
+        self.audit_path = os.path.join(self.dir, f"extract_audit{suffix}.json")
+
+    def extraction_info(self, meta):
+        if meta.get("engine") != "kirikiri" or not meta.get("kag_primary_installation"):
+            return {}
+        key = _make_install_id(meta.get("game_dir") or "")
+        report = meta.get("kag_extractions", {}).get(key, {})
+        return {
+            "last_extract_at": report.get("at", 0),
+            "last_extract_reason": report.get("reason", ""),
+            **({"extraction_summary": report} if report else {}),
+        }
+
     def get_installations(self) -> list[dict]:
         """获取该作品下的所有本地版本安装记录（兼容未迁移的旧版 meta.json）。"""
         m = self.meta

@@ -32,6 +32,16 @@ export interface InstallationItem {
   added_at?: number
 }
 
+export interface ExtractionSummary {
+  retained?: boolean
+  state: 'partial' | 'script' | 'dictionary' | 'ocr'
+  scripts: number
+  dialogues: number
+  choices: number
+  dictionary: number
+  reason: string
+}
+
 export interface ProjectSummary {
   id: string
   name: string
@@ -65,6 +75,7 @@ export interface ProjectSummary {
   locked_count?: number
   last_extract_at?: number
   last_extract_reason?: string
+  extraction_summary?: ExtractionSummary
   total_unique?: number
   translated?: number
   note?: string

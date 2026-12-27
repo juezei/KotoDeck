@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowUpCircle, FolderOpen, Loader2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { browsePath, upgradeProjectVersion } from '@/api/projects'
+import { browsePath, getEngineCapabilities, upgradeProjectVersion } from '@/api/projects'
 import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
@@ -10,6 +10,8 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
+const caps = computed(() => getEngineCapabilities(props.project.engine))
+const manualTranslation = computed(() => caps.value.engine === 'kirikiri')
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -39,8 +41,8 @@ async function handleUpgradeVersion() {
     const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
-      auto_translate: autoTranslate.value,
-      auto_mount: autoMount.value,
+      auto_translate: !manualTranslation.value && autoTranslate.value,
+      auto_mount: caps.value.canMount && autoMount.value,
     })
     const warn = (res as { warning?: string }).warning
     if (warn) toast.info(warn)
@@ -67,7 +69,8 @@ async function handleUpgradeVersion() {
     >
       <div>
         <h3 class="text-sm font-semibold">跨版本升级与词库继承</h3>
-        <p class="kt-text-sec mt-0.5 text-xs">
+        <p v-if="manualTranslation" class="kt-text-sec mt-0.5 text-xs">升级后可在翻译流水线中选择编码，重新提取并分步翻译。</p>
+        <p v-else class="kt-text-sec mt-0.5 text-xs">
           游戏出了新版本（如 v1.0 → v1.2）时，指定新版目录即可自动复用已翻词库、迁移旧存档，并只补译新增句子
         </p>
       </div>
@@ -99,11 +102,11 @@ async function handleUpgradeVersion() {
           <input v-model="migrateSaves" type="checkbox" class="accent-[var(--accent)]" />
           <span>自动迁移旧版存档</span>
         </label>
-        <label class="inline-flex items-center gap-1.5">
+        <label v-if="!manualTranslation" class="inline-flex items-center gap-1.5">
           <input v-model="autoTranslate" type="checkbox" class="accent-[var(--accent)]" />
           <span>仅补翻新增文本</span>
         </label>
-        <label class="inline-flex items-center gap-1.5">
+        <label v-if="caps.canMount" class="inline-flex items-center gap-1.5">
           <input v-model="autoMount" type="checkbox" class="accent-[var(--accent)]" />
           <span>完成后自动挂载</span>
         </label>
@@ -118,7 +121,7 @@ async function handleUpgradeVersion() {
         >
           <Loader2 v-if="upgrading" class="h-3.5 w-3.5 animate-spin" />
           <ArrowUpCircle v-else class="h-3.5 w-3.5" />
-          <span>启动一键版本升级</span>
+          <span>{{ manualTranslation ? '升级版本' : '启动一键版本升级' }}</span>
         </button>
       </div>
     </section>

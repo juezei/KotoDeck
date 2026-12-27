@@ -46,10 +46,12 @@ export interface ImageOcrItem {
   [key: string]: unknown
 }
 
-export function extractProject(projectId: string) {
+export type ExtractionEncoding = 'auto' | 'utf-8' | 'cp932' | 'utf-16-le' | 'utf-16-be'
+
+export function extractProject(projectId: string, encoding?: ExtractionEncoding) {
   return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/extract`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({ encoding }) }
   )
 }
 
@@ -60,10 +62,10 @@ export function startTranslate(projectId: string, body: Record<string, unknown> 
   )
 }
 
-export function startProjectExtraction(projectId: string) {
+export function startProjectExtraction(projectId: string, encoding?: ExtractionEncoding) {
   return apiRequest<{ task_id: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/extract`,
-    { method: 'POST', body: JSON.stringify({ background: true }) }
+    { method: 'POST', body: JSON.stringify({ background: true, encoding }) }
   )
 }
 

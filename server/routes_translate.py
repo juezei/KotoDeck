@@ -123,7 +123,7 @@ def _record_live_override(proj_id: str, src: str, dst: str, live_lock, live_rece
 
 
 def _extraction_response(proj, result):
-    if not result.get("skipped"):
+    if not result.get("skipped") and "extraction_summary" not in result:
         proj.save_meta(last_extract_at=int(time.time()), last_extract_reason=str(result.get("reason") or ""))
     return {"result": result, "project": proj.stats()}
 
@@ -142,9 +142,16 @@ def handle_project_translate_post(
     live_overrides,
 ) -> bool:
     if action == "extract":
+        options = {}
+        if ad.name == "kirikiri":
+            encoding = body.get("encoding", "auto")
+            if encoding not in ("auto", "utf-8", "cp932", "utf-16-le", "utf-16-be"):
+                handler._send_json(400, {"error": "不支持的 KAG 脚本编码"})
+                return True
+            options["encoding"] = encoding
         if body.get("background") is True:
             def run_extract(progress_cb, stop_event):
-                result = ad.extract_with_progress(proj, gdir, progress_cb, stop_event)
+                result = ad.extract_with_progress(proj, gdir, progress_cb, stop_event, **options)
                 return _extraction_response(proj, result) if result else {}
 
             try:
@@ -155,7 +162,7 @@ def handle_project_translate_post(
             else:
                 handler._send_json(200, {"task_id": tid})
             return True
-        handler._send_json(200, _extraction_response(proj, ad.extract(proj, gdir)))
+        handler._send_json(200, _extraction_response(proj, ad.extract(proj, gdir, **options)))
         return True
 
     if action == "mount":
@@ -193,7 +200,7 @@ def handle_project_translate_post(
 
     if action == "cache-update":
         src, dst = body.get("src", ""), body.get("dst", "")
-        err = validate(src, dst)
+        err = validate(src, dst, engine=ad.name)
         if err:
             handler._send_json(400, {"error": err})
             return True

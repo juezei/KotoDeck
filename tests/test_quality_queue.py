@@ -123,7 +123,7 @@ class QualityQueueTests(unittest.TestCase):
             self.proj.save_meta(engine=engine, hook_installed=True)
             page = self.queue()
             summary = page["summary"]
-            self.assertEqual(summary["ocr_only"], engine != "generic")
+            self.assertEqual(summary["ocr_only"], engine not in ("generic", "kirikiri"))
             self.assertTrue(summary["ocr_fallback"])
             self.assertFalse(summary["can_mount"] or summary["mounted"] or summary["mount_ready"])
             self.queue(change=change(page["items"][0]))

@@ -82,14 +82,14 @@ def launch_game_project(
 
     if vanilla:
         if not install_id and meta.get("hook_installed") and target_ad.name != "generic":
-            uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
-            temporarily_unmounted = True
+            result = uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
+            temporarily_unmounted = not result.get("skipped")
     else:
-        is_no_tr = (meta.get("translation_mode") == "official_zh") or (target_ad.name == "generic")
+        is_no_tr = (meta.get("translation_mode") == "official_zh") or not target_ad.get_capabilities().get("runtime_translate")
         auto_mount = False if is_no_tr else b.get("auto_mount", st.get("auto_mount_on_launch", True))
         if auto_mount and not install_id and not meta.get("hook_installed") and proj.load_cache():
-            install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
-            mounted_now = True
+            result = install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
+            mounted_now = not result.get("skipped")
         elif not is_no_tr and not install_id and meta.get("hook_installed"):
             sync_res = sync_mounted_hook(
                 proj,

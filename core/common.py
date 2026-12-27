@@ -7,7 +7,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-APP_VERSION = "0.20.15"
+
+from core.translation.engine_tokens import KAG_RE, ORDERED_TOKEN_RES, validate_kag_scope
+
+APP_VERSION = "0.20.16"
 DEFAULT_UPDATE_REPO = "juezei/KotoDeck"
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR
@@ -15,6 +18,7 @@ _ENV_PROJECTS_DIR = os.environ.get("KOTODECK_PROJECTS_DIR", "").strip()
 PROJECTS_DIR = os.path.abspath(_ENV_PROJECTS_DIR) if _ENV_PROJECTS_DIR else os.path.join(ROOT_DIR, "projects")
 TOKEN_RE = re.compile(r"\[\[|\{\{|\[[^\[\]]*\]|\{[^{}]*\}")
 ENGINE_TOKEN_RES = {
+    **ORDERED_TOKEN_RES,
     "renpy": TOKEN_RE,
     "rpgmaker": re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\\{}]|%\d+|\[[^\[\]]*\]|\{[^{}]*\}"),
     "tyrano": re.compile(r"\[[^\[\]]+\]|&[A-Za-z_][\w.]*;?|\{[^{}]*\}"),
@@ -108,7 +112,13 @@ def unique_source_texts(contexts_data, ui_data):
 
 
 def tokens(s, engine=None):
-    return sorted(get_token_regex(engine).findall(s))
+    rx = get_token_regex(engine)
+    return _tokens(s, rx)
+
+
+def _tokens(text, rx):
+    found = rx.findall(text)
+    return found if rx in ORDERED_TOKEN_RES.values() else sorted(found)
 
 
 def validate(src, dst, engine=None, source_lang="auto"):
@@ -116,13 +126,26 @@ def validate(src, dst, engine=None, source_lang="auto"):
     if not isinstance(dst, str) or not dst.strip():
         return "译文为空"
     rx = get_token_regex(engine)
-    st, dt = sorted(rx.findall(src)), sorted(rx.findall(dst))
+    st, dt = _tokens(src, rx), _tokens(dst, rx)
     if st != dt:
+        if rx in ORDERED_TOKEN_RES.values():
+            return "占位符/标签不一致：请原样保留全部控制符、参数及顺序"
         return f"占位符/标签不一致：原文 {st}，译文 {dt}"
     rest = rx.sub("", dst)
     if "[" in rest or "{" in rest:
         return "译文含未配对的 [ 或 {（请改用【】）"
     src_plain = rx.sub("", src).strip()
+    if rx in ORDERED_TOKEN_RES.values():
+        if "[" in src_plain or "{" in src_plain:
+            return "原文控制符未闭合"
+        if src_plain.count("]") != rest.count("]") or src_plain.count("}") != rest.count("}"):
+            return "控制符结束括号不一致"
+        if src_plain and not rest.strip():
+            return "译文缺少正文"
+        if rx is KAG_RE and st:
+            error = validate_kag_scope(src, dst, st)
+            if error:
+                return error
     if not CJK_RE.search(dst) and LATIN_PHRASE_RE.search(src_plain):
         return "译文没有中文（疑似未翻译或模型拒答）"
     if (source_lang == "ja" or (source_lang == "auto" and KANA_RE.search(src_plain))) and len(src_plain) >= 6:

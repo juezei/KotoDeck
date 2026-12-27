@@ -292,7 +292,7 @@ async function handleToggleMount() {
           v-if="!isOfficialZh"
           type="button"
           :disabled="launching"
-          title="临时卸载启动原版游戏，退出后自动恢复原挂载状态"
+          :title="isEngineMountSupported(project.engine) ? '临时卸载启动原版游戏，退出后自动恢复原挂载状态' : '启动原版游戏'"
           class="kt-elevated kt-border hover:kt-border-strong h-8 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50"
           @click="handleLaunch(true)"
         >
@@ -384,7 +384,7 @@ async function handleToggleMount() {
       <!-- Tab 2: 翻译流水线 -->
       <div v-else-if="app.workbenchTab === 'pipeline'" class="h-full overflow-y-auto p-5 sm:p-6">
         <div class="mx-auto max-w-5xl">
-          <TabPipeline :key="guideProjectKey(project)" v-model:work-mode="pipelineMode" :project="project" />
+          <TabPipeline :key="guideProjectKey(project)" v-model:work-mode="pipelineMode" :project="project" @toggle-overlay="$emit('toggleOverlay')" />
         </div>
       </div>
 

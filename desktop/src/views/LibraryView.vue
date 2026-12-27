@@ -11,6 +11,7 @@ import {
   browsePath,
   deleteProject,
   getProjectDisplayTitle,
+  isEngineMountSupported,
   launchProject,
   openProject,
 } from '@/api/projects'
@@ -113,10 +114,11 @@ const filteredProjects = computed(() => {
       if (normalizePlayStatus(p.play_status) !== selectedStatus.value) return false
     }
     if (selectedMount.value === 'official' && p.translation_mode !== 'official_zh') return false
-    if (selectedMount.value === 'mounted' && !p.hook_installed) return false
+    const mounted = p.hook_installed && isEngineMountSupported(p.engine)
+    if (selectedMount.value === 'mounted' && !mounted) return false
     if (
       selectedMount.value === 'unmounted' &&
-      (p.hook_installed || p.translation_mode === 'official_zh')
+      (mounted || p.translation_mode === 'official_zh')
     ) {
       return false
     }

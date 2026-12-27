@@ -1,0 +1,173 @@
+"""KAG 离线提取结果、外部词典合并及可回滚的项目写入。"""
+from __future__ import annotations
+
+import logging
+import os
+import time
+from collections import Counter
+from pathlib import Path
+
+from core.common import load_json, save_json, validate
+from core.library.installations import _make_install_id
+from core.library.recovery import importing
+from core.library.storage_migration import CrossMediaJournal
+from .kag import decode_script, parse_script
+
+_MAX_ITEMS = 50000
+
+
+def collect_scenes(scripts, issues, encoding, progress_cb, stop_event):
+    scenes, details = [], []
+    unknown = Counter()
+    for index, script in enumerate(scripts):
+        if stop_event and stop_event.is_set():
+            break
+        path, source = script["path"], script["source"]
+        if progress_cb:
+            progress_cb({"message": f"解析 KAG · {path}", "done_jobs": index, "total_jobs": len(scripts)})
+        try:
+            text, codec = decode_script(script["data"], encoding)
+        except ValueError as exc:
+            issues.append({"file": f"{source}/{path}", "reason": str(exc)})
+            continue
+        parsed, counts = parse_script(text, path)
+        if counts["malformed"]:
+            issues.append({"file": f"{source}/{path}", "reason": f"跳过 {counts['malformed']} 处不完整的 KAG 结构"})
+        origin = {"source": source, "encoding": codec}
+        for scene in parsed:
+            scene.update(origin)
+        scenes.extend(parsed)
+        unknown.update(counts["unknown_tags"])
+        newlines = {"crlf": text.count("\r\n"), "lf": text.count("\n") - text.count("\r\n"),
+                    "cr": text.count("\r") - text.count("\r\n")}
+        details.append({"file": path, **origin, "newlines": newlines, **counts})
+    return scenes, details, dict(unknown.most_common(50))
+
+
+def read_dictionaries(root, native, issues):
+    """按原文合并，命中剧情的键只贡献译文，保留原有的全部出现位置。"""
+    items, translations, keys = [], {}, set()
+    if not root.is_dir():
+        return items, translations, 0
+    try:
+        paths = sorted(root.iterdir())
+    except OSError:
+        issues.append({"file": root.name, "reason": "无法枚举外部词典"})
+        return items, translations, 0
+    for path in paths:
+        if not (path.name.lower().startswith("manualtransfile") and path.suffix.lower() == ".json"):
+            continue
+        try:
+            if not path.is_file() or path.is_symlink() or path.stat().st_size > 32 << 20:
+                raise ValueError("文件异常或超过 32 MiB")
+            data = load_json(str(path))
+            if not isinstance(data, dict):
+                raise ValueError("需要 JSON 对象")
+        except (OSError, ValueError, RecursionError):
+            issues.append({"file": path.name, "reason": "外部词典不可读、格式错误或超过 32 MiB"})
+            continue
+        rejected = 0
+        for index, (src, dst) in enumerate(data.items(), 1):
+            if not src.strip() or src.startswith("MTool_Meta_DO_NOT_REMOVE"):
+                continue
+            if src not in keys:
+                if len(keys) >= _MAX_ITEMS:
+                    issues.append({"file": path.name, "reason": "外部词典达到 5 万条上限"})
+                    return items, translations, len(keys)
+                keys.add(src)
+                if src not in native:
+                    items.append({"id": f"{path.name}:{index}", "file": path.name,
+                                  "type": "kirikiri_mtool", "text": src, "dst": ""})
+            if isinstance(dst, str) and dst and dst != src:
+                if validate(src, dst, engine="kirikiri"):
+                    rejected += 1
+                else:
+                    translations.setdefault(src, dst)
+        if rejected:
+            issues.append({"file": path.name, "reason": f"{rejected} 条外部译文未通过校验"})
+    return items, translations, len(keys)
+
+
+def summarize(stats, details, issues, keys):
+    choices = sum(d["choices"] for d in details)
+    total = sum(d["entries"] for d in details)
+    state = "script" if total else ("dictionary" if keys else "ocr")
+    reasons = []
+    if total and issues:
+        state = "partial"
+    if not total:
+        container = "内嵌 XP3" if stats["embedded_xp3_exes"] else "XP3 / KAG"
+        reasons.append(f"{container} 未提取到可见剧情" + ("，仅有外部词典" if keys else ""))
+        if stats["scn"]:
+            reasons.append(f"暂不支持 {stats['scn']} 个 SCN 场景")
+    if issues:
+        reasons.extend(f"{i['file'][:120]} · {i['reason']}" for i in issues[:2])
+        if len(issues) > 2:
+            reasons.append(f"共 {len(issues)} 项提示，详见提取审计")
+    if reasons:
+        reasons.append("可用 Alt+Q 打开局内 OCR 伴随窗")
+    return {"state": state, "scripts": len(details), "dialogues": total - choices,
+            "choices": choices, "dictionary": keys, "reason": "；".join(reasons)}
+
+
+def publish(proj, root, contexts, items, audit, translations, stop_event):
+    """在项目锁内复查安装与现有译文，失败时成组回滚。"""
+    with importing(proj):
+        meta = proj.meta
+        if meta.get("game_dir") and Path(meta["game_dir"]).absolute() != root:
+            raise ValueError("提取期间已切换安装，请重新提取")
+        if stop_event and stop_event.is_set():
+            return None
+        summary = audit["summary"]
+        key = _make_install_id(str(root))
+        contexts["installation_id"] = key
+        previous = meta.get("kag_extractions", {})
+        preserve = False
+        if not contexts["scenes"] or audit["missed_count"]:
+            old = load_json(proj.contexts_path, {}).get("scenes", [])
+            prior_lines = Counter((s.get("file"), e["text"]) for s in old for e in s["entries"])
+            current = Counter((s["file"], e["text"]) for s in contexts["scenes"] for e in s["entries"])
+            preserve = bool(prior_lines - current)
+            if not items and not contexts["scenes"]:
+                preserve |= bool(load_json(proj.ui_path, {}).get("items"))
+        summary["retained"] = preserve
+        if preserve:
+            summary["reason"] += "；本次未替换上次成功的原文与场景"
+            translations = {}
+        existing = proj.get_cached_many(translations) if translations and hasattr(proj, "cache_db_path") else {}
+        additions = {src: dst for src, dst in translations.items() if src not in existing}
+        targets = [proj.audit_path, proj.meta_path]
+        if not preserve:
+            targets.extend([proj.contexts_path, proj.ui_path])
+        if additions and hasattr(proj, "cache_db_path"):
+            targets.append(proj.cache_db_path)
+        journal = CrossMediaJournal(proj.dir, "extract_kag").begin(targets)
+        try:
+            if not preserve:
+                save_json(proj.contexts_path, contexts, indent=None)
+                save_json(proj.ui_path, {"count": len(items), "items": items})
+            if additions:
+                proj.update_cache(additions, source="mtool", respect_locked=True, return_dict=False)
+            save_json(proj.audit_path, audit)
+            now = int(time.time())
+            report = {**summary, "at": now}
+            proj.save_meta(kag_primary_installation=meta.get("kag_primary_installation") or key,
+                           kag_extractions={**previous, key: report},
+                           last_extract_at=now, last_extract_reason=summary["reason"])
+            if stop_event and stop_event.is_set():
+                journal.rollback()
+            else:
+                journal.commit()
+                return len(additions)
+        except Exception:
+            journal.rollback()
+            raise
+        finally:
+            # 回滚失败时保留日志与备份供下次打开恢复。
+            if not os.path.exists(journal.journal_path):
+                for backup in filter(None, journal.backups.values()):
+                    try:
+                        os.remove(backup)
+                    except OSError:
+                        logging.getLogger(__name__).warning("无法清理 KAG 提取事务的临时备份")
+        return None

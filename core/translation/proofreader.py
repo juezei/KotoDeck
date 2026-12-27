@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 
-from core.common import detect_source_lang, load_json, validate
+from core.common import detect_source_lang, load_json
 from core.llm import call_llm_with_usage
-from core.rules import apply_post_rules, apply_pre_rules, load_rules
+from core.rules import load_rules
 from core.translation.budget import BudgetGuard, record_actual_usage, resolve_model_pricing
 from core.translation.name_enforcement import (
     NAME_LOCK_PROMPT_RULE,
@@ -16,6 +16,7 @@ from core.translation.name_locks import load_name_locks
 from core.translation.prompt_registry import tracked_call
 from core.translation.quality_presets import get_style_preset_instruction
 from core.translation.scene_summary import load_scene_summary_texts
+from core.translation.token_protection import finish_line, prepare_line, protect_references
 from core.translation.translation_jobs import _speaker_label
 from core.translation.translation_protocol import Hints, is_refusal_text, parse_json_array
 
@@ -135,13 +136,15 @@ def proofread_project(
         payload_lines = []
         for idx_in_b, row in enumerate(rows, start=1):
             key = str(idx_in_b)
-            pre_src, saved_dnt = apply_pre_rules(row["src"], rules, context={"scene_id": batch["scene_id"], "speaker": row["speaker"]})
+            row["key"] = key
+            row["_ctx"] = {"scene_id": batch["scene_id"], "speaker": row["speaker"]}
+            saved_dnt = prepare_line(row, engine, rules)
             if saved_dnt:
                 dnt_map[key] = saved_dnt
             item = {
                 "id": key,
                 "speaker": row["speaker"],
-                "src": pre_src,
+                "src": row["_pre_src"],
                 "draft_dst": row["draft_dst"],
             }
             if row["qa_issue"]:
@@ -164,7 +167,7 @@ def proofread_project(
 
         msgs = [
             {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False, indent=1)},
+            {"role": "user", "content": json.dumps(protect_references(user_payload, engine), ensure_ascii=False, indent=1)},
         ]
         try:
             raw_out, u = tracked_call(proj, cfg, msgs, call_llm_with_usage, "proofread", src_lang)
@@ -184,10 +187,8 @@ def proofread_project(
             if new_dst is None or is_refusal_text(new_dst):
                 failed += 1
                 continue
-            new_dst = apply_post_rules(new_dst, rules, dnt_map.get(key), context={"scene_id": batch["scene_id"], "speaker": row["speaker"]})
-            if src == src.strip():
-                new_dst = new_dst.strip()
-            if validate(src, new_dst, engine=engine, source_lang=src_lang):
+            new_dst, error = finish_line(row, new_dst, rules, dnt_map.get(key), engine, src_lang)
+            if error:
                 failed += 1
                 continue
             if has_locks:

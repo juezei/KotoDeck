@@ -77,7 +77,7 @@ test('Ren’Py 卸载后重开保留曾成功挂载，安装切换后失效', as
 })
 
 test.each([
-  ['kirikiri', 'auto', '仅 OCR · 原版启动'],
+  ['nscripter', 'auto', '仅 OCR · 原版启动'],
   ['renpy', 'official_zh', '自带官中 · 直接启动'],
   ['godot', 'auto', '提取到 0 句'],
 ])('%s 可直接完成向导，关闭后重开应用保持关闭', async (engine, translation_mode, heading) => {
@@ -108,6 +108,31 @@ test.each(['unknown_xyz', '', '   ', 'nscripter'])('引擎「%s」进入概览�
   const guide = showGuide(game)
   expect(guide.text()).toContain('仅 OCR')
   expect(guide.findAll('button').map(b => b.text()).join(' ')).not.toMatch(/挂载|提取|导出|卸载/)
+})
+
+test('吉里吉里历史 0 句可进入流水线，当前安装无脚本时保留重试、词典和 OCR', async () => {
+  const game = { ...project, engine: 'kirikiri', total_unique: 0, last_extract_reason: '旧版仅 OCR', hook_installed: true }
+  expect(getEngineCapabilities(game.engine)).toMatchObject({
+    canStaticExtract: true, canMount: false, canExportPatch: false, canExportMtool: true, tier: 'extract_only',
+  })
+  const library = mount(LibraryGuide, { props: { project: game, adding: false } })
+  expect(library.text()).toContain('可尝试提取')
+  await library.get('button').trigger('click')
+  expect(useAppStore().workbenchTab).toBe('pipeline')
+  const guide = showGuide(game)
+  expect(guide.text()).not.toMatch(/旧版仅 OCR|完成向导|卸载还原/)
+  await guide.setProps({ project: { ...game, extraction_summary: {
+    state: 'ocr', scripts: 0, dialogues: 0, choices: 0, dictionary: 0, reason: '没有可读脚本',
+  } } })
+  expect(guide.text()).toContain('没有可读脚本')
+  expect(guide.text()).toContain('导入现成词典')
+  expect(guide.text()).toContain('局内 OCR 伴随窗')
+  await guide.setProps({ project: { ...game, total_unique: 2, translated: 1, extraction_summary: {
+    state: 'script', scripts: 1, dialogues: 2, choices: 0, dictionary: 0, reason: '',
+  } } })
+  expect(guide.text()).toContain('已提取脚本')
+  expect(guide.text()).toContain('去导出')
+  expect(guide.text()).not.toMatch(/挂载译文|已挂载|卸载还原/)
 })
 
 test('显式 generic 可明文扫描和导出模板，未提取时引导进入流水线', async () => {

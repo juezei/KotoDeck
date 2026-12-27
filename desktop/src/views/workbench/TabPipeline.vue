@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { FileJson, Sparkles } from 'lucide-vue-next'
 import { getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
@@ -13,7 +13,7 @@ import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityE
 import {
   cancelTask,
   describeMountResponse,
-  getEngineCapabilities,
+  getProjectCapabilities,
   getEngineDisplayName,
   mountProject,
   redetectProjectEngine,
@@ -25,12 +25,15 @@ import {
   startAutoPipeline,
   startRetranslate,
   startTranslate,
+  type ExtractionEncoding,
 } from '@/api/workbench'
+import { guideProjectKey } from '@/stores/firstGuide'
 import { usePipelineTask } from '@/composables/usePipelineTask'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
+defineEmits<{ toggleOverlay: [] }>()
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -40,7 +43,11 @@ const workMode = computed({
   get: () => selectedMode.value ?? (props.project.translation_mode === 'pack_only' ? 'existing' : 'autonomous'),
   set: (mode) => { selectedMode.value = mode },
 })
-const caps = computed(() => getEngineCapabilities(props.project.engine))
+const caps = computed(() => getProjectCapabilities(props.project))
+const kirikiri = computed(() => caps.value.engine === 'kirikiri')
+const summary = computed(() => props.project.extraction_summary)
+const encoding = ref<ExtractionEncoding>('auto')
+watch(() => guideProjectKey(props.project), () => { encoding.value = 'auto' })
 const busyStep = ref<string | null>(null)
 const mountOnPartialFailure = ref(false)
 const budgetLimitCny = ref(0)
@@ -102,14 +109,15 @@ async function handleRedetectEngine() {
 async function handleExtract() {
   busyStep.value = 'extract'
   try {
-    const res = await startProjectExtraction(props.project.id)
+    const res = await startProjectExtraction(props.project.id, kirikiri.value ? encoding.value : undefined)
     watchTask(res.task_id, '提取文本', (task) => {
       const extraction = task.result?.result as Record<string, unknown> | undefined
       const project = task.result?.project as ProjectSummary | undefined
       syncUnityEnv(extraction)
       const count = getProjectTotalLines(project)
-      const reason = String(extraction?.reason || '未找到可提取的文本资源')
-      const message = extraction?.skipped ? reason : count ? `静态文本提取完成（共 ${count} 句）` : `提取到 0 句：${reason}`
+      const reason = getProjectCapabilities(project).extractionReason || String(extraction?.reason || '')
+      const result = count ? `静态文本提取完成（共 ${count} 句）` : '提取到 0 句'
+      const message = extraction?.skipped ? reason || '已跳过提取' : [result, reason].filter(Boolean).join(' · ')
       appendLog(message)
       if (count && !extraction?.skipped) toast.success(message)
       else toast.info(message)
@@ -137,6 +145,7 @@ async function handleTranslate() {
 }
 
 async function handleToggleMount() {
+  if (!caps.value.canMount) return
   const wasInstalled = Boolean(props.project.hook_installed)
   busyStep.value = 'mount'
   try {
@@ -157,6 +166,7 @@ async function handleToggleMount() {
 }
 
 async function handleAutoPipeline() {
+  if (!caps.value.canMount) return
   busyStep.value = 'auto'
   try {
     const payload: Record<string, unknown> = {
@@ -190,6 +200,7 @@ async function handleRetryFailed() {
 }
 
 async function handleContinueMount() {
+  if (!caps.value.canMount) return
   busyStep.value = 'mount'
   try {
     const res = await mountProject(props.project.id)
@@ -250,14 +261,49 @@ async function handleCancelActive() {
         </button>
       </div>
       <span class="kt-text-muted px-2 text-[11px]">
-        <template v-if="workMode === 'existing'">导入现成精修词典，无需配置 API Key</template>
+        <template v-if="kirikiri">吉里吉里 · {{ caps.tierLabel }} · 暂不支持挂载和一键全自动</template>
+        <template v-else-if="workMode === 'existing'">导入现成精修词典，无需配置 API Key</template>
         <template v-else>{{ caps.canMount ? '提取、调用模型翻译并挂载' : caps.pipelineStep4Text }}</template>
       </span>
     </div>
 
+    <section v-if="kirikiri" aria-label="当前安装提取情况" class="kt-surface kt-border space-y-2 rounded-xl border p-4 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0 space-y-1" aria-live="polite">
+          <strong>当前安装 · {{ caps.extractionLabel }}</strong>
+          <p v-if="summary" class="kt-text-sec tabular-nums">
+            本次读取 {{ summary.scripts }} 个脚本 · 对白及旁白 {{ summary.dialogues }} 句 · 选项 {{ summary.choices }} 条 · 词典 {{ summary.dictionary }} 条
+          </p>
+          <p v-else class="kt-text-sec">可尝试读取标准 XP3（含 EXE 内嵌）和散文件中的 KAG 脚本。</p>
+        </div>
+        <label class="inline-flex items-center gap-2">
+          脚本编码
+          <select v-model="encoding" aria-label="脚本编码" :disabled="busyStep !== null || activeTask?.status === 'running'"
+            class="kt-elevated kt-border rounded-lg border px-2 py-1 font-mono disabled:opacity-50">
+            <option value="auto">自动检测</option>
+            <option value="utf-8">UTF-8</option>
+            <option value="cp932">CP932 (Shift-JIS)</option>
+            <option value="utf-16-le">UTF-16 LE</option>
+            <option value="utf-16-be">UTF-16 BE</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="caps.extractionReason" class="kt-text-sec break-all select-text">{{ caps.extractionReason }}</p>
+      <p class="kt-text-sec">可导入现成词典。提取后可分步翻译、校对和导出 MTool JSON，有译文时可导出 .ntpack。</p>
+      <div class="flex flex-wrap gap-3 text-[var(--accent)]">
+        <button v-if="totalLines" type="button" @click="app.workbenchTab = 'proofread'">去校对</button>
+        <button v-if="totalLines || project.cache_size" type="button" @click="app.workbenchTab = 'export'">导出词典与译文包</button>
+        <button type="button" @click="$emit('toggleOverlay')">局内 OCR 伴随窗</button>
+      </div>
+    </section>
+    <p v-else-if="caps.engine === 'wolf' && caps.extractionReason" class="kt-text-sec break-all text-xs select-text">
+      {{ caps.extractionReason }}
+    </p>
+
     <template v-if="workMode === 'existing'">
       <ExistingTranslationPanel
         :project="project"
+        :encoding="kirikiri ? encoding : undefined"
         @switch-to-autonomous="workMode = 'autonomous'"
       />
       <TranslationPacksManager :project="project" />

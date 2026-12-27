@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertTriangle, FolderSearch, Loader2, X } from 'lucide-vue-next'
-import { browsePath, scanGamesRoot, type ScannedGameItem } from '@/api/projects'
+import { browsePath, getEngineCapabilities, scanGamesRoot, type ScannedGameItem } from '@/api/projects'
 import {
   batchOpenProjects,
   type BatchOpenItem,
@@ -390,11 +390,11 @@ async function applyPendingConfirmations() {
                     {{ g.engine_display || g.engine }}
                   </span>
                   <span
-                    v-if="g.engine === 'kirikiri' || g.engine === 'nscripter'"
-                    class="rounded bg-zinc-500/15 px-1.5 py-0.5 text-[11px] kt-text-sec"
-                    title="已识别引擎并可入库启动与备份存档，暂不支持静态提取，建议使用局内 OCR"
+                    v-if="!getEngineCapabilities(g.engine).canMount"
+                    class="kt-elevated kt-text-sec rounded px-1.5 py-0.5 text-[11px]"
+                    :title="getEngineCapabilities(g.engine).tierTitle"
                   >
-                    暂不支持提取（可用 OCR）
+                    {{ getEngineCapabilities(g.engine).tierLabel }}
                   </span>
                   <span
                     v-if="isAlreadyInstalled(g)"
