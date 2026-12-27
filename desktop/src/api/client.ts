@@ -45,7 +45,14 @@ export interface ExtractionSummary {
   reason: string
 }
 
-export interface ProjectSummary {
+export interface TitleProvenance {
+  title_zh_kind?: string
+  title_zh_source?: string
+  title_zh_locale?: string
+  title_zh_evidence?: Array<{ source?: string; external_id?: string; locale?: string }>
+}
+
+export interface ProjectSummary extends TitleProvenance {
   id: string
   name: string
   title_zh?: string
@@ -100,6 +107,22 @@ export function getProjectTotalLines(p?: ProjectSummary | null): number {
 
 export function getProjectTranslatedLines(p?: ProjectSummary | null): number {
   return Number(p?.translated ?? p?.translated_lines ?? 0)
+}
+
+/** 提取和导出按全部原文计数，翻译进度只统计可送翻原文。 */
+export function getTranslationProgress(p: ProjectSummary, liveDone = 0) {
+  const wolf = p.engine === 'wolf' ? p.wolf_summary : undefined
+  const extracted = getProjectTotalLines(p)
+  const total = wolf?.retained ? 0 : wolf?.translation_total ?? Math.max(0, extracted - (wolf?.skipped_localized ?? 0))
+  const covered = wolf?.translation_covered ?? getProjectTranslatedLines(p)
+  const done = Math.min(total, Math.max(covered, liveDone))
+  const ratio = total ? done / total : -1
+  const pct = ratio === 1 ? 100 : Math.min(99, Math.round(Math.max(0, ratio) * 100))
+  let status = ''
+  if (wolf?.retained) status = '旧快照'
+  else if (wolf && !extracted) status = '0 句'
+  else if (wolf && !total) status = '无需翻译'
+  return { total, done, ratio, pct, status }
 }
 
 export function getApiToken(): string {

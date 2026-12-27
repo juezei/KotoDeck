@@ -816,7 +816,8 @@ class ImportPipelineFixesTests(unittest.TestCase):
 
             # 手动封面保护与 7 天冷却期跳过
             p_man = project_mod.open_or_create_project(str(self.tmp / "あまえんぼ2"), "rpgmaker")
-            p_man.save_meta(cover_source="manual")
+            (Path(p_man.dir) / "cover.png").write_bytes(good_png)
+            p_man.save_meta(cover="cover.png", cover_source="manual")
             p_cool = project_mod.open_or_create_project(str(self.tmp / "あまえんぼ3"), "rpgmaker")
             p_cool.save_meta(cover_source="steam", dlsite_upgrade_checked_at=time.time())
             res2 = upgrade_jp_covers_from_dlsite([p_man, p_cool], timeout=5.0)

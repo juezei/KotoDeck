@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { getProjectTotalLines, getTranslationProgress, type ProjectSummary } from '@/api/client'
 import {
   getTaskFailureSummary,
   getTaskPercent,
@@ -28,36 +28,27 @@ export function usePipelineTask(
   toast: PipelineToastHost,
 ) {
   const activeTask = ref<TaskItem | null>(null)
-  const taskBaseTranslated = ref(0)
+  const taskBaseTranslated = ref<number | null>(null)
   const logs = ref<string[]>([])
   let unsub: (() => void) | null = null
 
   const activeReport = computed(() => buildTaskCompletionReport(activeTask.value))
   const totalLines = computed(() => getProjectTotalLines(getProject()))
 
-  const translatedLines = computed(() => {
+  const progress = computed(() => {
     const proj = getProject()
-    const base = getProjectTranslatedLines(proj)
     const t = activeTask.value
     if (
       t?.status === 'running' &&
+      taskBaseTranslated.value !== null &&
       (!t.project_id || t.project_id === proj.id) &&
       t.progress &&
       typeof t.progress === 'object'
     ) {
       const inc = typeof t.progress.translated === 'number' ? t.progress.translated : 0
-      if (inc > 0) {
-        const live = Math.max(base, taskBaseTranslated.value + inc)
-        return totalLines.value > 0 ? Math.min(totalLines.value, live) : live
-      }
+      if (inc > 0) return getTranslationProgress(proj, taskBaseTranslated.value + inc)
     }
-    return base
-  })
-
-  const progressPct = computed(() => {
-    if (!totalLines.value) return 0
-    if (translatedLines.value >= totalLines.value) return 100
-    return Math.min(99, Math.round((translatedLines.value / totalLines.value) * 100))
+    return getTranslationProgress(proj)
   })
 
   watch(
@@ -66,7 +57,7 @@ export function usePipelineTask(
       unsub?.()
       unsub = null
       activeTask.value = null
-      taskBaseTranslated.value = getProjectTranslatedLines(getProject())
+      taskBaseTranslated.value = null
     },
   )
 
@@ -76,9 +67,11 @@ export function usePipelineTask(
     if (logs.value.length > 200) logs.value.shift()
   }
 
-  function watchTask(taskId: string, label: string, onSuccess?: (task: TaskItem) => void) {
+  function watchTask(taskId: string, label: string, onSuccess?: (task: TaskItem) => void, incremental = false) {
     unsub?.()
-    taskBaseTranslated.value = getProjectTranslatedLines(getProject())
+    // 重译可能重复覆盖已有译文，只有增量任务的新增句数可直接计入 Wolf 覆盖率。
+    const project = getProject()
+    taskBaseTranslated.value = project.engine === 'wolf' && !incremental ? null : getTranslationProgress(project).done
     appendLog(`启动任务：${label} (${taskId.slice(0, 8)})`)
     unsub = subscribeTaskStream(
       taskId,
@@ -128,8 +121,7 @@ export function usePipelineTask(
     activeReport,
     logs,
     totalLines,
-    translatedLines,
-    progressPct,
+    progress,
     appendLog,
     watchTask,
   }

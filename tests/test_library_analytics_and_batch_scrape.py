@@ -1,6 +1,7 @@
 """专项 E 单元测试：每日游玩时长记录、游玩数据看板（排行/热力图/分布）与批量元数据刮削。"""
 import http.client
 import http.server
+import io
 import json
 import os
 import shutil
@@ -10,6 +11,8 @@ import time
 import unittest
 from datetime import datetime
 from unittest import mock
+
+from PIL import Image
 
 import core.common as common_mod
 import core.library.analytics as analytics_mod
@@ -110,16 +113,14 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
             "errors": {},
         }
 
-        def fake_dl(proj, url, timeout=8.0, *, reject_low_quality=False, cover_source="", preserve_previous=False):
-            dst = os.path.join(proj.dir, "cover.png")
-            with open(dst, "wb") as f:
-                f.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-            proj.save_meta(cover="cover.png", cover_source=cover_source)
-            return "cover.png"
-
+        raw = io.BytesIO()
+        Image.effect_noise((460, 215), 60).save(raw, format="PNG")
+        response = (raw.getvalue(), "image/png", fake_search["results"][0]["cover_url"])
         events = []
-        with mock.patch.object(analytics_mod, "search_metadata", return_value=fake_search) as m_search, \
-             mock.patch.object(analytics_mod, "download_cover_to_project", side_effect=fake_dl):
+        with (
+            mock.patch.object(analytics_mod, "search_metadata", return_value=fake_search) as m_search,
+            mock.patch("core.library.metadata_scraper._urlopen_read", return_value=response),
+        ):
             res = analytics_mod.batch_scrape_projects(
                 [p1, p2],
                 only_missing=True,

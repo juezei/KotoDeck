@@ -24,6 +24,7 @@ import {
 } from '@/api/projects'
 import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
 import ProjectMetadataLookup from '@/components/ProjectMetadataLookup.vue'
+import TitleProvenance from '@/components/TitleProvenance.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
@@ -85,8 +86,10 @@ async function handleSaveMeta() {
       .filter(Boolean)
     const res = await updateProjectMeta(props.project.id, {
       name: (nameInput.value.trim() || titleZhInput.value.trim()),
-      title_zh: titleZhInput.value.trim(),
-      search_title_zh: searchTitleZhInput.value.trim(),
+      ...(titleZhInput.value !== (props.project.title_zh || '') && { title_zh: titleZhInput.value.trim() }),
+      ...(searchTitleZhInput.value !== (props.project.search_title_zh || '') && {
+        search_title_zh: searchTitleZhInput.value.trim(),
+      }),
       original_title: originalTitleInput.value.trim(),
       aliases,
       note: noteInput.value,
@@ -254,6 +257,7 @@ async function handleImportMissed() {
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label class="space-y-1 text-xs">
               <span class="text-zinc-500">中文译名（优先显示）</span>
+              <TitleProvenance v-if="project.title_zh && titleZhInput === project.title_zh" :item="project" />
               <input
                 v-model="titleZhInput"
                 type="text"

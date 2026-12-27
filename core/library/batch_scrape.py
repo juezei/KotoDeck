@@ -14,14 +14,18 @@ from core.library.batch_scrape_helpers import (
 from core.library.batch_scrape_history import (
     BATCH_SCRAPE_HISTORY_DIR as BATCH_SCRAPE_HISTORY_DIR,
     META_FIELDS as META_FIELDS,
+    _batch_record,
     _history_dir as _history_dir,
     _save_batch_history as _save_batch_history,
     _snapshot_project_meta as _snapshot_project_meta,
+    batch_writer,
     list_batch_scrape_history as list_batch_scrape_history,
     undo_batch_scrape as undo_batch_scrape,
 )
 from core.library.catalog import get_default_catalog
+from core.library.catalog_candidates import confirmed_candidate
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
+from core.library.project_cache import get_cache_lock
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
 
@@ -191,6 +195,35 @@ def preview_batch_scrape(
     }
 
 
+def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirmed: bool, timeout: float, download_fn=None):
+    """两个批量入口共用写入和撤销快照，网络等待不占用项目锁。"""
+    with get_cache_lock(proj.id):
+        patch, before = apply_safe_meta_patch(proj, candidate, apply_cover=apply_cover, confirmed=confirmed)
+        applied_at_ns = time.time_ns()
+        had_cover = bool(proj.cover_path())
+    updates = patch["meta_updates"]
+    url = patch["cover_url"]
+    added_cover = ""
+    if url:
+        source = str(candidate.get("cover_source") or candidate.get("source") or "online").strip().lower()
+        try:
+            if download_fn:
+                added_cover = download_fn(proj, url, timeout=timeout)
+            else:
+                added_cover = download_cover_to_project(
+                    proj, url, timeout=timeout, reject_low_quality=True,
+                    cover_source=source if source and source != "manual" else "online",
+                    preserve_previous=True, expected_cover=str(before.get("cover") or ""),
+                )
+        except Exception:
+            # 封面失败时仍需为已保存的文字和编号提供撤销记录。
+            added_cover = ""
+    if updates or added_cover:
+        return _batch_record(proj, before, updates, str(added_cover or ""), applied_at_ns, had_cover)
+    return None
+
+
+@batch_writer()
 def apply_batch_scrape_plan(
     projects_by_id: dict,
     selections: list[dict],
@@ -201,7 +234,6 @@ def apply_batch_scrape_plan(
     projects_dir: str | None = None,
 ) -> dict:
     """应用用户预览/确认后的批量刮削方案，严格保留手工字段并记录可撤销批次快照。"""
-    do_dl = download_fn or download_cover_to_project
     catalog = get_default_catalog()
     updated = skipped = failed = 0
     details = []
@@ -219,43 +251,13 @@ def apply_batch_scrape_plan(
 
         pname = (proj.meta.get("title_zh") or proj.meta.get("name") or proj.id).strip()
         try:
-            patch, before = apply_safe_meta_patch(proj, cand, apply_cover=apply_cover, confirmed=True)
-            upd = patch["meta_updates"]
-            cov_url = patch["cover_url"]
-            after = _snapshot_project_meta({**before, **upd})
-            if not upd and not cov_url:
-                skipped += 1
-                details.append({"project_id": pid, "name": pname, "status": "skipped", "reason": "已有手工字段或封面，无需更新"})
-                continue
-
-            added_cover = ""
-            if cov_url:
-                try:
-                    source = str(cand.get("cover_source") or cand.get("source") or "online").strip().lower()
-                    cover_options = {} if download_fn else {
-                        "reject_low_quality": True,
-                        "cover_source": source if source and source != "manual" else "online",
-                        "preserve_previous": True,
-                        "expected_cover": str(before.get("cover") or ""),
-                    }
-                    added_cover = str(do_dl(proj, cov_url, timeout=timeout, **cover_options) or "")
-                except Exception:
-                    added_cover = ""
-
-            if upd or added_cover:
-                if added_cover:
-                    current = proj.meta
-                    if current.get("cover") == added_cover:
-                        for field in ("cover", "cover_source", "cover_url_remote", "cover_is_icon"):
-                            after[field] = current.get(field)
+            cand = confirmed_candidate(catalog, cand, proj.meta)
+            record = _apply_batch_candidate(
+                proj, cand, apply_cover=apply_cover, confirmed=True, timeout=timeout, download_fn=download_fn,
+            )
+            if record:
                 updated += 1
-                undo_records.append({
-                    "project_id": pid,
-                    "before": _snapshot_project_meta(before),
-                    "after": after,
-                    "added_cover": added_cover,
-                    "applied_fields": list(upd.keys()) + (["cover"] if added_cover else []),
-                })
+                undo_records.append(record)
                 try:
                     catalog.record_from_project(proj)
                 except Exception:
@@ -264,11 +266,11 @@ def apply_batch_scrape_plan(
                     "project_id": pid,
                     "name": proj.meta.get("title_zh") or pname,
                     "status": "updated",
-                    "fields": list(upd.keys()) + (["cover"] if added_cover else []),
+                    "fields": record["applied_fields"],
                 })
             else:
                 skipped += 1
-                details.append({"project_id": pid, "name": pname, "status": "skipped", "reason": "封面下载失败且无文本变更"})
+                details.append({"project_id": pid, "name": pname, "status": "skipped", "reason": "无需更新或封面下载失败"})
         except Exception as e:
             failed += 1
             details.append({"project_id": pid, "name": pname, "status": "failed", "reason": str(e)})

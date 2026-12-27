@@ -7,6 +7,7 @@ import { hasRealChineseTitle, setProjectCoverData } from '@/api/libraryOrg'
 import { useAppStore } from '@/stores/app'
 import { cleanQueryTitle } from '@/utils/metadataQuery'
 import { useToastStore } from '@/stores/toast'
+import TitleProvenance from '@/components/TitleProvenance.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const emit = defineEmits<{ applied: [project: ProjectSummary] }>()
@@ -149,7 +150,8 @@ async function handleApplyCoverOnly(item: MetadataCandidate) {
   const key = `cov:${item.source}:${item.external_id}`
   applyingKey.value = key
   try {
-    const res = await setProjectCoverData(props.project.id, { cover_url: item.cover_url })
+    const local = item.source === 'local' ? { source: item.source, external_id: item.external_id } : {}
+    const res = await setProjectCoverData(props.project.id, { cover_url: item.cover_url, ...local })
     if (res.project) app.upsertProject(res.project)
     app.bumpCoverRev()
     toast.success('已更换为此封面')
@@ -291,11 +293,15 @@ watch(
             <p class="line-clamp-2 font-medium">
               {{ item.title_zh || item.original_title || item.canonical_title }}
             </p>
+            <TitleProvenance v-if="item.title_zh" :item="item" />
             <p v-if="item.title_zh && item.original_title" class="kt-text-muted line-clamp-1 text-[11px]">
               {{ item.original_title }}
             </p>
             <p v-if="item.developer" class="kt-text-sec truncate text-[11px]">
               {{ item.developer }}
+            </p>
+            <p v-if="item.relation && item.relation !== 'same'" class="truncate text-[11px] text-[var(--amber)]" :title="item.reasons?.join('、')">
+              {{ item.relation === 'conflict' ? '身份冲突' : '待确认' }} · {{ item.reasons?.[0] }}
             </p>
           </div>
 

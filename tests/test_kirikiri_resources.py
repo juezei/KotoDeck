@@ -10,7 +10,7 @@ from unittest.mock import patch
 from adapters.kirikiri import xp3 as reader
 from adapters.kirikiri.resources import read_scripts
 from core.library.archive_probes import XP3_MAGIC
-from tests.kirikiri_fixtures import archive, xp3
+from tests.kirikiri_fixtures import archive, hxv4_archive, xp3
 
 
 class KirikiriResourcesTests(unittest.TestCase):
@@ -177,14 +177,7 @@ class KirikiriResourcesTests(unittest.TestCase):
         self.assertIn("累计", issues[0]["reason"])
 
     def test_hxv4_stops_at_top_level_metadata_before_any_file(self):
-        raw = archive({"a.ks": b"ignored"}, chain=True, compressed=False)
-        start = raw.index(b"File")
-        # 空首段后的索引仅模拟顶层块头和长度，负载用零填充。
-        block = struct.pack("<4sQ", b"Hxv4", 14) + bytes(14) + raw[start:]
-        packed = zlib.compress(block)
-        self.pack.write_bytes(
-            raw[: start - 9] + struct.pack("<BQQ", 1, len(packed), len(block)) + packed
-        )
+        self.pack.write_bytes(hxv4_archive())
         with patch.object(reader, "file_info") as parse_file:
             scripts, issues, stats = self.read()
         parse_file.assert_not_called()
@@ -211,6 +204,14 @@ class KirikiriResourcesTests(unittest.TestCase):
         self.assertEqual([i["file"] for i in issues], ["data.xp3"])
         self.assertIn("第 2 个顶层块为 0x00ff0d0a", issues[0]["reason"])
         self.assertNotIn("保护", issues[0]["reason"])
+
+    def test_hxv4_after_file_also_skips_the_entire_archive(self):
+        raw = archive({"first.ks": b"First[p]", "second.ks": b"Second[p]"}, compressed=False)
+        second = raw.rindex(b"File")
+        self.pack.write_bytes(raw[:second] + b"Hxv4" + raw[second + 4:])
+        scripts, issues, stats = self.read()
+        self.assertEqual((scripts, stats["entries"]), ([], 0))
+        self.assertIn("第 1 段索引的第 2 个顶层块为 Hxv4", issues[0]["reason"])
 
     def test_index_failures(self):
         raw = archive({"a.ks": b"x"}, compressed=False)

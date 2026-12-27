@@ -106,7 +106,8 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
 
                 with patch.object(metadata_scraper, "_http_get_json", side_effect=get_json):
                     candidate, = metadata_scraper.scrape_dlsite(_DLSITE_CODE)
-                self.assertEqual(candidate["title_zh"], _DLSITE_NAMES[preferred_locale])
+                self.assertEqual(candidate["title_zh"], _DLSITE_NAMES[preferred_locale].removeprefix("【日文版】"))
+                self.assertNotIn(_DLSITE_NAMES[preferred_locale], candidate["aliases"])
                 self.assertEqual(candidate["title_zh_locale"], expected_locale)
                 self.assertEqual(candidate["title_zh_kind"], "official")
                 self.assertEqual(candidate["original_title"], _DLSITE_NAMES[""])

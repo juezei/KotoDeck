@@ -29,7 +29,7 @@
 | `<PROJECTS_DIR>/<project_id>/quality_queue.json` | 原子写入的 JSON 对象 | `version: 1` | 按作品、安装和引擎隔离处置标记。译文或问题版本变化后回到待处理。队列跳过坏标记并提示，下一次保存前先复制原件到 `.bak.damaged_*`。遇到更高版本停止写入。 |
 | 桌面 WebView 的 `localStorage` | JSON 对象 | `kotodeck_first_guide_progress_v1` | 按作品、安装、引擎、提取时间与指纹记录已查看、曾挂载和导出路径。向导开关独立保存在 `kotodeck_first_guide_v1`。 |
 | `<PROJECTS_DIR>/<project_id>/cover.*` | 图片文件 | — | 作品本地封面图（`png`/`jpg`/`webp`） |
-| `<DATA_ROOT>/cache/catalog/game_catalog.db` | SQLite WAL | `PRAGMA user_version = 1` + `schema_migrations` | 跨作品本地名称库：`catalog_games`、`catalog_aliases`、`catalog_external_ids` |
+| `<DATA_ROOT>/cache/catalog/game_catalog.db` | SQLite WAL | `PRAGMA user_version = 2` + `schema_migrations` | 跨作品本地名称库：`catalog_games`、`catalog_aliases`、`catalog_external_ids` |
 | `<DATA_ROOT>/config/settings.json` | JSON（原子写入） | 兼容增量字段 | 大模型方案列表（`llm_profiles`）、主力/备用模型、界面偏好、快捷键与 WebDAV/更新通道配置 |
 | `<DATA_ROOT>/saves/<project_id>/<snap_id>/` | ZIP / 目录 + `meta.json` | 快照元数据 | 游戏存档快照压缩包、文件清单、大小与时间戳 |
 | `<任意路径>/*.ntpack` | ZIP 交换包 | `manifest.json` `format_version: 2` | 便携译文方案包：`manifest.json`、`entries.json`、`context_entries.json`、`glossary.json`、`terms.json`、`rules.json` |
@@ -70,10 +70,14 @@
 | 存储对象 | 版本字段 | 当前版本 | 兼容读取范围 | 遇到更高版本时的行为 |
 |---|---|---|---|---|
 | `cache.db` | `PRAGMA user_version` | `2` | `0`（含仅存在 `translation_cache.json` 的旧项目）、`1`、`2` | 立即抛出 `HigherVersionDataError`，停止一切建表与写入 |
-| `game_catalog.db` | `PRAGMA user_version` | `1` | `0`、`1` | 立即抛出 `HigherVersionDataError`，停止写入 |
+| `game_catalog.db` | `PRAGMA user_version` | `2` | `0`、`1`、`2` | 立即抛出 `HigherVersionDataError`，停止写入 |
 | `meta.json` | `schema_version` | `2` | 无版本字段（`0`）、`1`、`2` | 立即抛出 `HigherVersionDataError`，拒绝覆写 `meta.json` |
 | `rules.json` | `schema_version` | `2` | 无版本字段（`0`）、`1`、`2` | 立即抛出 `HigherVersionDataError`，拒绝读取/覆写 |
 | `.ntpack` (`manifest.json`) | `format_version` | `2` | 无 `manifest.json` 的旧包、`1`、`2` | 立即抛出 `HigherVersionDataError`，拒绝导入 |
+
+名称库 v2 为 `catalog_games` 增加译名性质 `title_zh_kind`、来源 `title_zh_source` 和 JSON 数组 `title_zh_evidence`。旧记录缺少证据时按未知处理。编号冲突行留在原库，查询和候选列表过滤这些行，单独提供冲突清单。
+
+作品的 `meta.json` 以 `external_ids` 按来源保存已核验编号，兼容顶层 `rj_code` 和 `steam_app_id`。手工修改或清空隐藏检索词会设置 `search_title_zh_kind=manual`。自动生成仅补空缺，保留历史检索词。批量刮削历史按记录保留写入前后值和纳秒时间，撤销只恢复仍属于该批次的字段，重试跳过已撤销记录。
 
 ### 4.2 升级前一致性备份与分步回滚流程
 

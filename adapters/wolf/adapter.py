@@ -17,6 +17,7 @@ from adapters.wolf.report import (
     TextCoverage,
     directory_language,
     extraction_report,
+    is_language_backup,
     select_language,
 )
 from core.common import load_json, save_json, unique_source_texts, validate
@@ -107,10 +108,20 @@ class WolfAdapter(EngineAdapter):
                     return True
         return False
 
-    def extract(self, proj, game_dir: str, *, source_language="auto", cancel_event=None) -> dict:
-        return self.extract_with_progress(proj, game_dir, None, cancel_event, source_language=source_language)
+    def extract(self, proj, game_dir: str, *, source_language="auto", cancel_event=None, confirm_empty=None) -> dict:
+        return self.extract_with_progress(proj, game_dir, None, cancel_event, source_language=source_language,
+                                          confirm_empty=confirm_empty)
 
-    def extract_with_progress(self, proj, game_dir, progress_cb, stop_event, *, source_language="auto") -> dict:
+    def extract_with_progress(self, proj, game_dir, progress_cb, stop_event, *, source_language="auto",
+                              confirm_empty=None) -> dict:
+        try:
+            return self._scan(proj, game_dir, progress_cb, stop_event, source_language, confirm_empty)
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            if os.path.isdir(game_dir):
+                raise
+            raise ValueError("游戏目录已移动或删除，请重新定位游戏目录后再提取") from exc
+
+    def _scan(self, proj, game_dir, progress_cb, stop_event, source_language, confirm_empty):
         if source_language not in self.source_languages:
             raise ValueError("不支持的 Wolf 源语言")
         if stop_event and stop_event.is_set():
@@ -183,13 +194,19 @@ class WolfAdapter(EngineAdapter):
             if truncated:
                 mtool.truncated += 1
 
-        # 先盘点所有语言，再分配文件额度。浅层正文优先于嵌套 DLC 及备份目录。
+        # 先排除备份并盘点语言，再分配文件额度，浅层正文优先于嵌套 DLC。
         data_dir = os.path.join(root, "Data")
         folders = []
-        for r, dirs, files in os.walk(data_dir):
+
+        def walk_error(exc):
+            if isinstance(exc, FileNotFoundError) and exc.filename == data_dir:
+                return  # 纯封包游戏没有 Data 目录。
+            raise ValueError("Wolf 数据目录读取失败，请检查路径和权限后重试") from exc
+
+        for r, dirs, files in os.walk(data_dir, onerror=walk_error):
             if stop_event and stop_event.is_set():
                 return {}
-            dirs[:] = sorted(d for d in dirs if d.lower() not in _SKIP_MEDIA_DIRS)
+            dirs[:] = sorted(d for d in dirs if d.lower() not in _SKIP_MEDIA_DIRS and not is_language_backup(d))
             names = sorted(fn for fn in files if fn.lower().endswith((".txt", ".json")))
             if not names:
                 continue
@@ -203,7 +220,6 @@ class WolfAdapter(EngineAdapter):
         effective_language = select_language(source_language, languages)
         if progress_cb:
             progress_cb({"message": "正在读取 Wolf 明文"})
-        eligible = 0
         for relative_dir, code, names in sorted(folders, key=lambda folder: folder[0].count("/")):
             if code and code != effective_language:
                 plain.skipped_language += len(names)
@@ -215,8 +231,7 @@ class WolfAdapter(EngineAdapter):
                 if len(ui_items) >= _MAX_ITEMS:
                     plain.skipped_item_limit += 1
                     continue
-                eligible += 1
-                if eligible > _MAX_SCAN_FILES:
+                if plain.scanned >= _MAX_SCAN_FILES:
                     plain.skipped_file_limit += 1
                     continue
                 rel = f"{relative_dir}/{fn}"
@@ -273,7 +288,7 @@ class WolfAdapter(EngineAdapter):
                 rel = f"Data/{folder}/{fn}"
                 group = coverage[kind]
                 group.total += 1
-                if kind == "map" and binary_scanned >= _MAX_SCAN_FILES:
+                if kind == "map" and group.scanned >= _MAX_SCAN_FILES:
                     group.skipped_file_limit += 1
                     continue
                 if kind == "database" and len(ui_items) >= _MAX_ITEMS:
@@ -283,12 +298,12 @@ class WolfAdapter(EngineAdapter):
                     if os.path.getsize(fp) > _MAX_BINARY_BYTES:
                         group.skipped_size += 1
                         continue
-                    binary_scanned += 1
                     with open(fp, "rb") as f:
                         raw = f.read()
                 except OSError as exc:
                     record_failure(group, rel, exc)
                     continue
+                binary_scanned += 1
                 group.scanned += 1
                 if kind == "database":
                     remaining = _MAX_ITEMS - len(ui_items)
@@ -334,7 +349,13 @@ class WolfAdapter(EngineAdapter):
             "scenes": scenes,
         }
         audit = {"missed_count": len(failed), "samples": failed[:50], "unread_archives": wolf_archives}
-        return publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=stop_event)
+        if not os.path.isdir(root):
+            raise ValueError("游戏目录已移动或删除，请重新定位游戏目录后再提取")
+        excluded = set()
+        if source_language == "unlocalized" and not report["unique_sources"]:
+            excluded = {f"{folder}/{name}" for folder, code, names in folders if code for name in names}
+        return publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=stop_event,
+                            excluded=excluded, confirm_empty=confirm_empty)
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {"skipped": True, "reason": "Wolf RPG 适配器当前专注离线提取与词库桥接"}

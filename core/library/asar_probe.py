@@ -6,6 +6,8 @@ import os
 import struct
 import zipfile
 
+from core.library.cover_storage import is_sample_image
+
 _MAX_ASAR_HEADER_BYTES = 16 * 1024 * 1024
 _MAX_FILE_READ_BYTES = 10 * 1024 * 1024
 _ASAR_CACHE_MAX = 32
@@ -189,7 +191,7 @@ def extract_asar_tyrano_cover(game_dir: str) -> tuple[bytes, str] | None:
                 continue
             low = name.lower()
             ext = os.path.splitext(low)[1]
-            if ext not in _IMG_EXTS:
+            if ext not in _IMG_EXTS or is_sample_image(name):
                 continue
             sz = int(child.get("size") or 0)
             if sz < 4096 or sz > _MAX_FILE_READ_BYTES:

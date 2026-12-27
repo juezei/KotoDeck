@@ -1,10 +1,11 @@
-import { apiRequest, type ProjectSummary } from './client'
+import { apiRequest, type ProjectSummary, type TitleProvenance } from './client'
 
-export interface MetadataCandidate {
+export interface MetadataCandidate extends TitleProvenance {
   source: 'local' | 'dlsite' | 'bangumi' | 'vndb' | string
   external_id: string
   rj_code?: string
   steam_app_id?: string
+  external_ids?: Record<string, string>
   title_zh?: string
   original_title?: string
   canonical_title?: string
@@ -14,6 +15,7 @@ export interface MetadataCandidate {
   sample_covers?: string[]
   relation?: 'same' | 'uncertain' | 'conflict' | string
   match_score?: number
+  reasons?: string[]
 }
 
 export function searchProjectMetadata(

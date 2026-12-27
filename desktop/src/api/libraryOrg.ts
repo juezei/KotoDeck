@@ -1,4 +1,5 @@
 import { apiRequest, type ProjectSummary } from './client'
+import type { ScrapeCandidate } from './batchScrape'
 import type { SaveBackupItem } from './system'
 
 export interface SmartCollectionItem {
@@ -82,7 +83,9 @@ export function autoFillLibraryCovers() {
   }>('/api/library/auto-fill-covers', { method: 'POST', body: JSON.stringify({}) })
 }
 
-export function setProjectCoverData(projectId: string, payload: { data_b64?: string; cover_url?: string }) {
+export function setProjectCoverData(projectId: string, payload: {
+  data_b64?: string; cover_url?: string; source?: string; external_id?: string
+}) {
   return apiRequest<{ result: { cover: string }; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/cover`,
     { method: 'POST', body: JSON.stringify(payload) }
@@ -123,32 +126,8 @@ export interface TranslateTitlesResult {
     reason: string
     proposed: Record<string, unknown>
     cover_url: string
-    candidates: Array<{
-      source: string
-      external_id: string
-      title_zh: string
-      original_title: string
-      developer: string
-      rj_code: string
-      cover_url: string
-      aliases: string[]
-      relation: 'same' | 'uncertain' | 'conflict'
-      score: number
-      reasons: string[]
-    }>
-    conflicts: Array<{
-      source: string
-      external_id: string
-      title_zh: string
-      original_title: string
-      developer: string
-      rj_code: string
-      cover_url: string
-      aliases: string[]
-      relation: 'same' | 'uncertain' | 'conflict'
-      score: number
-      reasons: string[]
-    }>
+    candidates: ScrapeCandidate[]
+    conflicts: ScrapeCandidate[]
   }>
   skipped: number
   failed: number
@@ -176,6 +155,7 @@ export interface PendingMergeConfirmation {
   matched_project_id: string
   matched_project_name: string
   matched_project?: ProjectSummary | null
+  candidate_projects?: ProjectSummary[]
 }
 
 export interface BatchOpenResult {

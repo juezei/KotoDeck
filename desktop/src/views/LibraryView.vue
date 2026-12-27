@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
-import type { ProjectSummary } from '@/api/client'
+import { getTranslationProgress, type ProjectSummary } from '@/api/client'
 import {
   fetchSmartCollections,
   translateLibraryTitles,
@@ -137,11 +137,7 @@ const filteredProjects = computed(() => {
   return matching.sort((a, b) => {
     if (sortOrder.value === 'name') return getProjectDisplayTitle(a).localeCompare(getProjectDisplayTitle(b), 'zh-CN')
     if (sortOrder.value === 'coverage') {
-      const coverage = (p: ProjectSummary) => {
-        const total = Number(p.total_unique ?? p.total_lines ?? 0)
-        return total > 0 ? Number(p.translated ?? p.translated_lines ?? 0) / total : -1
-      }
-      return coverage(b) - coverage(a)
+      return getTranslationProgress(b).ratio - getTranslationProgress(a).ratio
     }
     if (sortOrder.value === 'created') return stamp(b, 'created_at') - stamp(a, 'created_at')
     return Math.max(stamp(b, 'last_launched_at'), stamp(b, 'updated_at'), stamp(b, 'created_at')) -
@@ -192,10 +188,11 @@ async function handleAddSingleGame() {
     const picked = await browsePath('folder')
     if (!picked.path) return
     const res = await openProject({ game_dir: picked.path, auto_scrape: true })
-    if (res.need_confirm && res.matched_project) {
+    if (res.need_confirm) {
       versionMatchCtx.value = {
         pickedPath: picked.path,
         matchedProject: res.matched_project,
+        candidates: res.candidate_projects,
         reason: res.reason,
         matchType: res.match_type,
         confidence: res.confidence,

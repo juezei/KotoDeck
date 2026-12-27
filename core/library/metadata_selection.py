@@ -75,8 +75,59 @@ def _choose_title(rows: list[dict]) -> tuple[dict, list[str]]:
     return title, [row["title_zh"] for row in names]
 
 
+def project_steam_id(meta: dict) -> str:
+    external = meta.get("external_ids")
+    previous = external.get("steam") if isinstance(external, dict) else ""
+    app_id = str(meta.get("steam_app_id") or previous or "").strip()
+    return app_id if app_id.isdigit() else ""
+
+
+def sync_edited_store_ids(meta: dict, updates: dict) -> None:
+    """用户编辑顶层编号时，同步已保存的商店映射，避免清空后又从映射读回。"""
+    previous = meta.get("external_ids")
+    if not isinstance(previous, dict):
+        return
+    ids = dict(previous)
+    for key, source in (("rj_code", "dlsite"), ("steam_app_id", "steam")):
+        if key not in updates or source not in ids:
+            continue
+        if updates[key]:
+            ids[source] = updates[key]
+        else:
+            ids.pop(source)
+    if ids != previous:
+        updates["external_ids"] = ids
+
+
+def collect_external_ids(rows: list[dict]) -> dict[str, str]:
+    """合并候选的来源编号、独立商店字段与旧版映射，同一来源只允许一个编号。"""
+    ids = {}
+    for row in rows:
+        external = row.get("external_ids")
+        pairs = list(external.items()) if isinstance(external, dict) else []
+        pairs.extend([("steam", row.get("steam_app_id")), ("dlsite", row.get("rj_code")),
+                      (row.get("source"), row.get("external_id"))])
+        for source, value in pairs:
+            source = str(source or "").strip().lower()
+            if not source or source in {"local", "bing_img", "manual"} or type(value) not in (str, int):
+                continue
+            value = str(value).strip()
+            if not value or (source == "steam" and not value.isdigit()):
+                continue
+            if source == "dlsite":
+                value = value.upper()
+                if not re.fullmatch(r"[RVB]J\d{6,8}", value):
+                    continue
+            if ids.setdefault(source, value) != value:
+                raise ValueError(f"同一来源的作品编号冲突：{source}")
+    return ids
+
+
 def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
     best = dict(rows[0])
+    best["external_ids"] = collect_external_ids(rows)
+    if "steam" in best["external_ids"]:
+        best["steam_app_id"] = best["external_ids"]["steam"]
     aliases = []
     for row in rows:
         for field in ("developer", "original_title", "rj_code"):

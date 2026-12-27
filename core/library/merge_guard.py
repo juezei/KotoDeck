@@ -6,6 +6,7 @@ import re
 
 from core.library.import_hygiene import resolve_meaningful_dir_name
 from core.library.name_parser import normalize_title_key, parse_release_name
+from core.library.scrape_matcher import normalize_developer, parse_work_title
 
 AUTO_MERGE_TITLE_THRESHOLD = 0.55
 AUTO_MERGE_CONFIDENCE_THRESHOLD = 0.85
@@ -120,12 +121,88 @@ def _same_script_family(name_a: str, name_b: str) -> bool:
     return bool(_RE_CJK_CHAR.search(str(name_a or ""))) == bool(_RE_CJK_CHAR.search(str(name_b or "")))
 
 
-def finalize_match(res: dict, game_dir: str, parsed: dict) -> dict:
+def _store_values(*values) -> set[str]:
+    return {str(v).strip().upper() for v in values if v and str(v).strip()}
+
+
+def match_store_ids(rj: str, app_id: str, projects_with_meta) -> tuple[dict | None, list]:
+    """先收集各编号的全部归属，避免另一编号冲突把多义命中筛成唯一。"""
+    compatible = []
+    hits = []
+    for project, meta in projects_with_meta:
+        external = meta.get("external_ids") if isinstance(meta.get("external_ids"), dict) else {}
+        rjs = _store_values(meta.get("rj_code"), external.get("dlsite"))
+        apps = _store_values(meta.get("steam_app_id"), external.get("steam"))
+        conflicts = []
+        if rj and rjs - {rj}:
+            conflicts.append("作品编号不同")
+        if app_id and apps - {app_id}:
+            conflicts.append("Steam AppID 不同")
+        if not conflicts:
+            compatible.append(project)
+        if rj in rjs or app_id in apps:
+            hits.append((project, {
+                "id": project.id, "name": meta.get("name") or project.id,
+                "title_zh": meta.get("title_zh", ""), "developer": meta.get("developer", ""),
+                "engine": meta.get("engine", ""), "game_dir": meta.get("game_dir", ""),
+                "rj_code": " / ".join(sorted(rjs)), "steam_app_id": " / ".join(sorted(apps)),
+                "conflict_reason": "、".join(conflicts),
+            }))
+    if not hits:
+        return None, compatible
+    if len(hits) == 1 and not hits[0][1]["conflict_reason"]:
+        project, candidate = hits[0]
+        return {
+            "match_type": "rj_code" if rj and rj == candidate["rj_code"] else "steam_app_id",
+            "confidence": 0.98, "project": project, "reason": "命中同一商店作品编号",
+        }, compatible
+    numbers = "、".join(filter(None, [rj, f"Steam AppID {app_id}" if app_id else ""]))
+    return {
+        "match_type": "ambiguous_ids", "confidence": 0.0, "project": None,
+        "candidate_projects": [candidate for _, candidate in hits],
+        "reason": f"{numbers} 的归属存在冲突，请核对项目和安装目录",
+    }, compatible
+
+
+def _review_reason(res: dict, parsed: dict, anchors: dict, meta: dict) -> str:
+    dev = normalize_developer(anchors.get("developer"))
+    existing_dev = normalize_developer(meta.get("developer"))
+    if dev and existing_dev and dev != existing_dev:
+        return f"开发商/社团不同（{anchors['developer']} 与 {meta['developer']}）"
+    title = anchors.get("internal_title") or parsed.get("canonical_name") or ""
+    previous = meta.get("internal_title") or meta.get("original_title") or meta.get("name") or ""
+    current, old = parse_work_title(title), parse_work_title(previous)
+    if current["edition"] != old["edition"] or current["sequel"] != old["sequel"]:
+        return "续作或版本类型不同"
+    # 引擎可能在试玩版和正式版中沿用相同的内部标题与项目 ID。
+    if meta.get("game_dir"):
+        incoming = parse_work_title(parsed.get("raw_name") or "")
+        installed = parse_work_title(resolve_meaningful_dir_name(meta["game_dir"]))
+        if incoming["edition"] != installed["edition"] or incoming["sequel"] != installed["sequel"]:
+            return "安装目录的续作或版本类型不同"
+
+    # 引擎可能直接把标题用作构建名、存档目录或项目 ID，不能再算一份旁证。
+    fp = res.get("fingerprint") or ""
+    title_only = fp.startswith(("renpy:name:", "rpgmaker:title:", "tyrano:title:", "unity:data:"))
+    if fp.startswith(("renpy:save:", "renpy:build:", "tyrano:pid:")):
+        title_only = fp.split(":", 2)[2] in {normalize_title_key(title), parsed.get("normalized_key")}
+    if fp.startswith("unity:app:") and (not dev or not anchors.get("internal_title")):
+        title_only = True
+    if not title_only and res["match_type"] not in ("title_alias", "generic_exe_title"):
+        return ""
+    if not dev or dev != existing_dev or not anchors.get("internal_title"):
+        return "缺少一致的商店编号或原名与开发商/社团证据"
+    if not current["base"] or current["base"] != old["base"]:
+        return "引擎内原名与已有作品不一致"
+    return ""
+
+
+def finalize_match(res: dict, game_dir: str, parsed: dict, anchors: dict | None = None) -> dict:
     """统一补齐 title_similarity、auto_merge 与 needs_confirm 门槛（不同名或低置信严禁自动归并）。"""
     proj = res.get("project")
     mtype = res.get("match_type") or "none"
     if not res.get("matched") or proj is None:
-        res.update({"title_similarity": 0.0, "auto_merge": False, "needs_confirm": False})
+        res.update({"title_similarity": 0.0, "auto_merge": False, "needs_confirm": bool(res.get("candidate_projects"))})
         return res
     if mtype == "exact_dir":
         res.update({"title_similarity": 1.0, "auto_merge": False, "needs_confirm": False})
@@ -157,6 +234,13 @@ def finalize_match(res: dict, game_dir: str, parsed: dict) -> dict:
                 reason = f"{reason}（标题与已有作品不同，禁止自动归并，已转入待确认）"
     else:
         auto_merge = False
+
+    if mtype not in ("rj_code", "steam_app_id"):
+        review = _review_reason(res, parsed, anchors or {}, proj.meta)
+        if review:
+            auto_merge = False
+            conf = min(conf, 0.78)
+            reason = f"{reason}（{review}，请人工确认）"
 
     res["confidence"] = round(conf, 4)
     res["reason"] = reason

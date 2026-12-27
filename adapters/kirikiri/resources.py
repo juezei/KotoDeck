@@ -175,6 +175,8 @@ def read_scripts(game_dir: str) -> tuple[list[dict], list[dict], dict]:
     for path in patches:
         view.archive(path)
     for path in children:
+        if path.suffix.lower() == ".xp3" and path.is_dir():
+            view.issues.append({"file": path.name, "reason": "XP3 路径是目录，已跳过，请检查归档文件"})
         if path.name.lower() == "data" and path.is_dir():
             view.loose(path)
         if path.name.lower() == "scenario" and path.is_dir() and any(p.name.lower() == "startup.tjs" for p in files):

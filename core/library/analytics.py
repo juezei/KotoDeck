@@ -2,13 +2,11 @@
 import time
 from datetime import date, datetime, timedelta
 
-from core.library.batch_scrape import (
-    _save_batch_history,
-    _snapshot_project_meta,
-)
-from core.library.batch_scrape_helpers import apply_safe_meta_patch, has_display_title
+from core.library.batch_scrape import _apply_batch_candidate, _save_batch_history
+from core.library.batch_scrape_helpers import has_display_title
+from core.library.batch_scrape_history import batch_writer
 from core.library.catalog import get_default_catalog
-from core.library.metadata_scraper import download_cover_to_project, search_metadata
+from core.library.metadata_scraper import search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
 _MAX_DAILY_DAYS = 400
@@ -196,6 +194,7 @@ def _pick_best_candidate(results: list[dict], *, has_rj: bool, target_meta: dict
     return ev.get("best")
 
 
+@batch_writer()
 def batch_scrape_projects(
     projects,
     *,
@@ -261,38 +260,12 @@ def batch_scrape_projects(
                     "conflicts": ev["conflicts"],
                 })
             else:
-                best = ev["best"]
-                patch, before = apply_safe_meta_patch(proj, best, apply_cover=apply_cover)
-                upd = patch["meta_updates"]
-                cov_url = patch["cover_url"]
-                added_cover = ""
-                if cov_url:
-                    cov_src = best["cover_source"]
-                    try:
-                        added_cover = str(
-                            download_cover_to_project(
-                                proj, cov_url, timeout=timeout, reject_low_quality=True, cover_source=cov_src,
-                                preserve_previous=True,
-                            )
-                            or ""
-                        )
-                    except TypeError:
-                        try:
-                            added_cover = str(download_cover_to_project(proj, cov_url, timeout=timeout) or "")
-                        except Exception:
-                            added_cover = ""
-                    except Exception:
-                        added_cover = ""
-
-                if upd or added_cover:
+                record = _apply_batch_candidate(
+                    proj, ev["best"], apply_cover=apply_cover, confirmed=False, timeout=timeout,
+                )
+                if record:
                     updated += 1
-                    undo_records.append({
-                        "project_id": proj.id,
-                        "before": _snapshot_project_meta(before),
-                        "after": _snapshot_project_meta(proj.meta),
-                        "added_cover": added_cover,
-                        "applied_fields": list(upd.keys()) + (["cover"] if added_cover else []),
-                    })
+                    undo_records.append(record)
                     try:
                         catalog.record_from_project(proj)
                     except Exception:
@@ -301,7 +274,7 @@ def batch_scrape_projects(
                         "project_id": proj.id,
                         "name": proj.meta.get("title_zh") or pname,
                         "status": "updated",
-                        "fields": list(upd.keys()) + (["cover"] if added_cover else []),
+                        "fields": record["applied_fields"],
                     })
                 else:
                     skipped += 1

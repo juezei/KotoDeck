@@ -151,11 +151,20 @@ def handle_project_translate_post(
                 return True
             options["encoding"] = encoding
         elif ad.name == "wolf":
+            if not os.path.isdir(gdir):
+                handler._send_json(400, {"error": "游戏目录已移动或删除，请重新定位游戏目录后再提取"})
+                return True
             language = body.get("source_language", "auto")
             if not isinstance(language, str) or language not in ad.source_languages:
                 handler._send_json(400, {"error": "不支持的 Wolf 源语言"})
                 return True
             options["source_language"] = language
+            if "confirm_empty" in body:
+                confirmation = body["confirm_empty"]
+                if not isinstance(confirmation, str) or not confirmation:
+                    handler._send_json(400, {"error": "无效的空快照确认，请重新提取"})
+                    return True
+                options["confirm_empty"] = confirmation
         if body.get("background") is True:
             def run_extract(progress_cb, stop_event):
                 result = ad.extract_with_progress(proj, gdir, progress_cb, stop_event, **options)

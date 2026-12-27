@@ -213,7 +213,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
             raise PayloadTooLargeError(f"请求体过大（上限 {limit} 字节）")
-        return json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+        if not n:
+            return {}
+        try:
+            body = json.loads(self.rfile.read(n).decode("utf-8"))
+        except UnicodeDecodeError as exc:
+            raise ValueError("请求体必须使用 UTF-8 编码") from exc
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"请求体 JSON 格式错误（第 {exc.lineno} 行，第 {exc.colno} 列）") from exc
+        if not isinstance(body, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return body
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -260,7 +270,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             live_overrides=LIVE_OVERRIDES,
         ):
             return
-        self._send_json(404, {"error": "not found"})
+        self._send_json(404, {"error": "接口不存在"})
 
     def do_POST(self):
         path = self.path.partition("?")[0]
@@ -277,7 +287,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 live_overrides=LIVE_OVERRIDES,
             ):
                 return
-            self._send_json(404, {"error": "unknown endpoint"})
+            self._send_json(404, {"error": "接口不存在"})
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         except PayloadTooLargeError as e:

@@ -180,8 +180,10 @@ def _upgrade_cover_from_online(
             return False, bool(errs)
         if best_cand:
             patch, _ = apply_safe_meta_patch(proj, best_cand, apply_cover=True, allow_upgrade_local=True)
-            if patch["cover_url"] and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0):
+            downloaded = patch["cover_url"] and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
+            if downloaded or patch["meta_updates"]:
                 catalog.record_from_project(proj)
+            if downloaded:
                 return True, False
         if bing_cover_fallback and _try_bing_layered(proj, raw_title, timeout=timeout):
             return True, False
@@ -282,12 +284,11 @@ def resolve_chinese_titles(
                 if not cov_ok and bing_cover_fallback:
                     cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout)
                 cand_zh = patch["meta_updates"].get("title_zh")
+                if patch["meta_updates"] or cov_from_auth:
+                    catalog.record_from_project(proj)
                 if cand_zh:
-                    catalog.record_from_project(proj)
                     return ("matched", proj, raw_title, rj, cand_zh, best["title_zh_source"], cov_ok, False, None)
-                if cov_from_auth:
-                    catalog.record_from_project(proj)
-                elif not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
+                if not cov_from_auth and not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
                     proj.save_meta(auth_cover_checked_at=time.time())
                 return ("cover_only", proj, raw_title, rj, "", "", cov_ok, bool(errs), None)
             if ev.get("status") == "needs_confirm" and ev.get("candidates"):

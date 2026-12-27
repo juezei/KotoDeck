@@ -379,7 +379,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         ]
         ranked = rank_metadata_results_for_project(meta, candidates)
         self.assertEqual(ranked[0]["external_id"], "v57358")
-        self.assertEqual(ranked[0]["relation"], "same")
+        self.assertEqual(ranked[0]["relation"], "uncertain")
 
     def test_chinese_detection_and_multi_version_code_disambiguation(self):
         import struct

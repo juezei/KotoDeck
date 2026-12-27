@@ -1,6 +1,7 @@
 """Wolf 安装级提取快照、词典增量和翻译范围。"""
 import logging
 import os
+import secrets
 import time
 from contextlib import nullcontext
 
@@ -28,13 +29,15 @@ def translation_ui(ui):
 
 
 def translation_counts(sources, cache, review_only):
-    existing = invalid = skipped = 0
+    existing = invalid = skipped = covered = 0
     for src in sources:
         if src in cache:
             if validate(src, cache[src], engine="wolf"):
                 invalid += 1
             else:
                 existing += 1
+                if src not in review_only:
+                    covered += 1
         elif src in review_only:
             skipped += 1
     return {
@@ -42,6 +45,8 @@ def translation_counts(sources, cache, review_only):
         "needs_review": invalid,
         "skipped_localized": skipped,
         "untranslated": len(sources) - existing - invalid - skipped,
+        "translation_total": len(sources) - len(review_only),
+        "translation_covered": covered,
     }
 
 
@@ -57,9 +62,24 @@ def needs_localized_review(proj, source):
     return source not in unique_source_texts(contexts, translation_ui(ui))
 
 
-def _retain_previous(proj, contexts, ui_items, result):
+def _can_confirm_empty(result):
+    # 未读封包单独审计，不等于散文件读取失败。
+    return (result["source_language"] != "auto" and result["effective_language"] == "unlocalized"
+            and not result["unique_sources"] and not result["truncated"]
+            and not any(group["failed"] for group in result["coverage"].values()))
+
+
+def _retain_previous(proj, contexts, ui_items, result, excluded):
     if not contexts["scenes"] and not ui_items:
-        return bool(load_json(proj.contexts_path, {}).get("scenes") or load_json(proj.ui_path, {}).get("items"))
+        if load_json(proj.contexts_path, {}).get("scenes"):
+            return True
+        old_items = load_json(proj.ui_path, {}).get("items", [])
+        # 上次全部原文的来源文件仍在，且本次明确排除了这些文件，才直接发布空快照。
+        if excluded and _can_confirm_empty(result) and all(
+            item.get("type") == "wolf_text" and item.get("file") in excluded for item in old_items
+        ):
+            return False
+        return bool(old_items)
     if result.get("failed_count"):
         old = load_json(proj.contexts_path, {})
         if old.get("stats", {}).get("effective_language") == result.get("effective_language"):
@@ -68,7 +88,8 @@ def _retain_previous(proj, contexts, ui_items, result):
     return False
 
 
-def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=None):
+def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=None,
+                 *, excluded=None, confirm_empty=None):
     """扫描在锁外完成，在锁内复核安装、缓存和取消状态。升级预览只写临时 JSON。"""
     persistent = hasattr(proj, "cache_db_path")
     with importing(proj) if persistent else nullcontext():
@@ -84,12 +105,21 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
         sources = unique_source_texts(contexts, ui)
         review_only = set(sources).difference(unique_source_texts(contexts, translation_ui(ui)))
         cache = proj.get_cached_many(set(sources).union(translations)) if persistent else proj.load_cache()
-        retained = persistent and _retain_previous(proj, contexts, ui_items, result)
+        retained = persistent and _retain_previous(proj, contexts, ui_items, result, excluded)
+        if confirm_empty is not None:
+            last = meta.get("wolf_extractions", {}).get(key, {})
+            if not (retained and _can_confirm_empty(result) and last.get("retained")
+                    and last.get("source_language") == result["source_language"]
+                    and last.get("empty_confirmation") == confirm_empty):
+                raise ValueError("提取结果已变化，请重新提取并核对后再确认空快照")
+            retained = False
         additions = {src: dst for src, dst in translations.items() if src not in cache and not retained}
         result = {**result, **translation_counts(sources, cache | additions, review_only),
                   "imported_existing": len(additions), "retained": retained, "skipped": retained}
         if retained:
             result["reason"] += "；已保留上次成功的原文，请重新选择来源并提取后再翻译"
+            if _can_confirm_empty(result):
+                result["empty_confirmation"] = secrets.token_hex(16)
         audit.update(result)
         contexts["installation_id"] = key
         contexts["stats"].update(result)

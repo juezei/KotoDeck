@@ -7,8 +7,9 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.18（入库身份核验、封面发布和中文译名来源）
+- **当前基线版本**：v0.20.19（桌面测试报告 #132–#156）
 - **当前阶段**：
+  - [x] **v0.20.17 与 v0.20.18 报告复修**：25 项均完成代码修复和回归。逐项证据见 [#132–#144](测试/KotoDeck-v0.20.17-全面测试报告-2026-12-27.md) 与 [#145–#156](测试/KotoDeck-v0.20.18-全面测试报告-2026-12-28.md)。
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
@@ -16,6 +17,7 @@
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
 - **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，覆盖 Python、Vitest、Playwright、Ruff、文件体积与架构边界、Vue 构建和 `cargo check --locked`）。本轮实测结果见下方迭代日志。
 - **当前已知约束 / 注意事项**：
+  - 名称库首次打开迁移至 v2，旧版回退需配套恢复升级前备份。多义编号交人工核对。K2 本轮采用同构 Hxv4 跳过样本，未复跑原包。
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
   - Tauri v2 主窗口已启用 `decorations: false` 无边框一体化 `48px` 顶栏；严禁混用 Tauri v1 `allowlist`；退出时必须显式清理 Python Sidecar 进程树。
@@ -49,7 +51,13 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2026-12-27；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-18 ~ 2026-12-28；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-28 · `v0.20.19` 桌面测试报告 #132–#156
+
+- `audit_kirikiri.py` 拒绝无效审计，Wolf 修正语言过滤、扫描额度、空快照与进度，网关统一异常参数中文反馈。复验 K1 5,157 条，W1 日/英/中 538/549/534 条。
+- `identity.py`、`catalog.py`、`batch_scrape_history.py` 等修复同名归并、编号与译名来源、手选封面、手工清空和乱序撤销。后续实机验收范围见原报告未验项。
+- 设置 W1 授权样本目录运行 `scripts/check.ps1 -Full -SkipNpmCi` 通过。Python 512/512、Vitest 33 文件 131/131、Playwright 2/2、vue-tsc、Vite 1,768 模块、Rust `cargo check --locked` 通过。
 
 ### 2026-12-27 · `v0.20.18` 入库封面与中文译名
 

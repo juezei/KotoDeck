@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check, Gamepad2, Play, Star } from 'lucide-vue-next'
-import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
 import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
@@ -36,9 +36,11 @@ const statusBadge = computed(() => {
   if (engineCaps.value.canMount && p.hook_installed) {
     return { label: '已挂载', textClass: 'text-[var(--accent)]', dotClass: 'bg-[var(--accent)]' }
   }
-  const total = getProjectTotalLines(p)
-  const translated = getProjectTranslatedLines(p)
+  const { total, done: translated, pct, status } = getTranslationProgress(p)
   const caps = engineCaps.value
+  if (status) {
+    return { label: status, title: caps.extractionReason, textClass: 'kt-text-sec', dotClass: 'bg-[var(--accent)]' }
+  }
   if (caps.extractionLabel) {
     const progress = total > 0 ? `已译 ${translated} / ${total} 句` : ''
     return {
@@ -49,7 +51,6 @@ const statusBadge = computed(() => {
     }
   }
   if (total > 0 && translated > 0) {
-    const pct = Math.min(100, Math.round((translated / total) * 100))
     if (pct >= 100) {
       return { label: '已译完', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400', title: `已译完 ${translated.toLocaleString()} / ${total.toLocaleString()} 句` }
     }

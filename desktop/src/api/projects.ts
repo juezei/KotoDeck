@@ -41,6 +41,11 @@ export function formatInstallLabel(inst: InstallationItem): string {
   return parts.length > 0 ? parts.join(' · ') : inst.label || '默认版本'
 }
 
+export function formatProjectIdentity(project: ProjectSummary): string {
+  const steam = project.steam_app_id ? `Steam ${project.steam_app_id}` : ''
+  return [project.developer, project.rj_code, steam].filter(Boolean).join(' · ')
+}
+
 export interface ScannedGameItem {
   game_dir: string
   name: string
@@ -57,6 +62,7 @@ export interface ScannedGameItem {
   matched_project_id?: string
   matched_project_name?: string
   matched_project?: ProjectSummary | null
+  candidate_projects?: ProjectSummary[]
   [key: string]: unknown
 }
 
@@ -227,7 +233,8 @@ export function openProject(payload: {
     attached?: boolean
     relocated?: boolean
     need_confirm?: boolean
-    matched_project?: ProjectSummary
+    matched_project?: ProjectSummary | null
+    candidate_projects?: ProjectSummary[]
     match_type?: string
     confidence?: number
     reason?: string

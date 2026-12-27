@@ -1,13 +1,14 @@
 """Wolf 文件覆盖率与本次提取来源。语言仅按目录名识别，按实际入选的 UI 归属计数。"""
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 
 _LANGUAGE_DIRS = {
-    "zh": ("chinese", "zh", "zh-cn", "zh-tw", "zh-hans", "zh-hant", "中文", "简体中文", "繁體中文"),
-    "ja": ("japanese", "ja", "jp", "ja-jp", "日本語"),
-    "en": ("english", "en", "en-us", "en-gb"),
-    "ko": ("korean", "ko", "ko-kr", "한국어"),
+    "zh": ("chinese", "chs", "cht", "zho", "chi", "schinese", "tchinese", "zh", "中文", "简体中文", "繁體中文"),
+    "ja": ("japanese", "ja", "jp", "jpn", "日本語"),
+    "en": ("english", "en", "eng"),
+    "ko": ("korean", "ko", "kor", "한국어"),
 }
 _LANGUAGES = {alias: code for code, aliases in _LANGUAGE_DIRS.items() for alias in aliases}
 _LANGUAGE_NAMES = {"zh": "中文", "ja": "日文", "en": "英文", "ko": "韩文"}
@@ -15,9 +16,23 @@ SOURCE_LANGUAGES = ("auto", *_LANGUAGE_NAMES, "unlocalized")
 _LABELS = {"mtool": "MTool 词典", "text": "明文", "map": "地图", "common_event": "公共事件", "database": "数据库"}
 
 
+_LOCALE_SUFFIX = re.compile(r"(?:[-_ ]+|\s*\()(?:us|uk|gb|jp|kr|cn|tw|hk|hans|hant|simplified|traditional)\)?$")
+_BACKUP_SUFFIX = re.compile(r"(?:^|[._ -]+|\s*\()(?:backup|bak|old|备份)\)?[._ 0-9-]*$")
+
+
+def _language(part: str) -> str | None:
+    return _LANGUAGES.get(_LOCALE_SUFFIX.sub("", part.lower()))
+
+
+def is_language_backup(part: str) -> bool:
+    name = part.lower()
+    match = _BACKUP_SUFFIX.search(name)
+    return bool(match and (not match.start() or _language(name[:match.start()])))
+
+
 def directory_language(relative_dir: str) -> str | None:
-    for part in reversed(relative_dir.split("/")):
-        code = _LANGUAGES.get(part.lower().replace("_", "-"))
+    for part in reversed(relative_dir.replace("\\", "/").split("/")):
+        code = _language(part)
         if code:
             return code
     return None

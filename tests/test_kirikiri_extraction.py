@@ -15,7 +15,7 @@ from core.ocr.live_ocr import reset_session_state, run_live_ocr_tick
 from core.project import Project
 from core.runtime.launch_service import launch_game_project
 from core.translation.translation_jobs import build_jobs
-from tests.kirikiri_fixtures import xp3
+from tests.kirikiri_fixtures import hxv4_archive, xp3
 from tests.test_d2_live_ocr import _make_frame
 
 
@@ -40,6 +40,51 @@ class KirikiriExtractionTests(unittest.TestCase):
 
     def extract(self):
         return self.adapter.extract(self.proj, str(self.game))
+
+    def test_xp3_directory_and_blank_scripts_are_diagnosed_without_hiding_valid_text(self):
+        self.pack.mkdir()
+        (self.pack / "ignored.ks").write_bytes(b"Ignored[p]")
+        summary = self.extract()["extraction_summary"]
+        self.assertEqual(summary["state"], "ocr")
+        self.assertIn("data.xp3", summary["reason"])
+        self.assertIn("目录", summary["reason"])
+        self.assertEqual(load_json(self.proj.audit_path)["resources"]["xp3_files"], [])
+
+        folder = self.game / "data" / "scenario"
+        folder.mkdir(parents=True)
+        for index, raw in enumerate((b"  \n\n", b"", "\u3000".encode(), " \t".encode("utf-16-le"))):
+            (folder / f"blank{index}.ks").write_bytes(raw)
+        (folder / "binary.ks").write_bytes(bytes(range(256)))
+        (folder / "good.ks").write_bytes(b"Hello[p]")
+        self.assertEqual(self.extract()["extraction_summary"]["state"], "partial")
+        self.assertEqual(self.proj.extracted_sources(), ("Hello",))
+        issues = {i["file"]: i["reason"] for i in load_json(self.proj.audit_path)["samples"]}
+        for index in range(4):
+            self.assertEqual(issues[f"data/scenario/blank{index}.ks"], "脚本内容为空")
+        self.assertIn("二进制", issues["data/scenario/binary.ks"])
+
+    def test_hxv4_ocr_once_per_summary_and_readable_siblings_survive(self):
+        self.pack.write_bytes(hxv4_archive())
+        for count in (1, 12):
+            for index in range(1, count):
+                (self.game / f"extra{index}.xp3").write_bytes(hxv4_archive())
+            summary = self.extract()["extraction_summary"]
+            self.assertEqual(summary["state"], "ocr")
+            self.assertEqual(self.proj.stats()["total_unique"], 0)
+            self.assertEqual(summary["reason"].count("OCR"), 1)
+            for detail in ("Hxv4", "第 2 段索引", "第 1 个顶层块", "14 字节", "已跳过整包", "Alt+Q"):
+                self.assertIn(detail, summary["reason"])
+            issues = load_json(self.proj.audit_path)["samples"]
+            self.assertEqual(len(issues), count)
+            self.assertTrue(all("OCR" in issue["reason"] for issue in issues))
+        self.assertIn("共 12 项提示", summary["reason"])
+        self.pack.write_bytes(xp3({"scenario/a.ks": b"Hello[p]"}))
+        (self.game / "patch.xp3").write_bytes(hxv4_archive())
+        summary = self.extract()["extraction_summary"]
+        self.assertEqual(summary["state"], "partial")
+        self.assertEqual(summary["reason"].count("OCR"), 1)
+        self.assertIn("patch.xp3", summary["reason"])
+        self.assertEqual(self.proj.extracted_sources(), ("Hello",))
 
     def test_loose_detection_and_source_parity(self):
         data = self.game / "data"

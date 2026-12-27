@@ -158,19 +158,23 @@ class Project(ProjectInstallations, ProjectCache):
         locked_count = len(self.get_locked_keys())
         srcs, scenes_cnt, ui_cnt = _load_extracted_summary(self.contexts_path, self.ui_path)
         extraction = self.extraction_info(m)
-        wolf = extraction.get("wolf_summary")
-        if wolf and not wolf.get("retained"):
+        wolf = extraction.get("wolf_summary", {})
+        if m.get("engine") == "wolf" and (wolf or srcs):
             from .wolf_extraction import translation_counts, translation_ui
 
             review_only = set()
-            if wolf.get("languages", {}).get("zh", {}).get("ui_items"):
+            if wolf.get("retained") or wolf.get("translation_total") != len(srcs):
                 ui = translation_ui(load_json(self.ui_path, {}))
                 review_only = set(srcs).difference(unique_source_texts(load_json(self.contexts_path, {}), ui))
             counts = translation_counts(srcs, self.get_cached_many(srcs), review_only)
-            extraction["wolf_summary"] = {**wolf, **counts}
+            # 保留快照时项目统计来自旧原文，审计仍须如实显示本次扫描结果。
+            if not wolf.get("retained"):
+                extraction["wolf_summary"] = {**wolf, **counts}
             covered = counts["existing_translations"]
+            missing = counts["untranslated"]
         else:
             covered = self.count_cached_sources(srcs) if srcs else 0
+            missing = len(srcs) - covered
         cov_path = self.cover_path()
         has_cov = bool(cov_path)
         upd = int(m.get("updated_at") or 0)
@@ -186,6 +190,9 @@ class Project(ProjectInstallations, ProjectCache):
             "id": self.id,
             "name": m.get("name", self.id),
             "title_zh": m.get("title_zh", ""),
+            "title_zh_kind": m.get("title_zh_kind", ""),
+            "title_zh_source": m.get("title_zh_source", ""),
+            "title_zh_evidence": m.get("title_zh_evidence") or [],
             "search_title_zh": str(m.get("search_title_zh") or ""),
             "original_title": m.get("original_title", ""),
             "developer": m.get("developer", ""),
@@ -204,7 +211,7 @@ class Project(ProjectInstallations, ProjectCache):
             "total_lines": len(srcs),
             "translated": covered,
             "translated_lines": covered,
-            "missing": len(srcs) - covered,
+            "missing": missing,
             "cache_size": cache_size,
             "locked_count": locked_count,
             "last_extract_at": int(m.get("last_extract_at") or 0),

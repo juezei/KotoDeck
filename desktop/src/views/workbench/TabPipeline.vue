@@ -67,8 +67,7 @@ const {
   activeReport,
   logs,
   totalLines,
-  translatedLines,
-  progressPct,
+  progress,
   appendLog,
   watchTask,
 } = usePipelineTask(() => props.project, app, toast)
@@ -115,11 +114,14 @@ async function handleRedetectEngine() {
   }
 }
 
-async function handleExtract() {
+async function handleExtract(confirmEmpty?: string) {
   confirmed.value = false
   busyStep.value = 'extract'
   try {
-    const res = await startProjectExtraction(props.project.id, extractionOption.value)
+    const option = confirmEmpty
+      ? { source_language: sourceLanguage.value, confirm_empty: confirmEmpty }
+      : extractionOption.value
+    const res = await startProjectExtraction(props.project.id, option)
     if (wolf.value) activeTask.value = { id: res.task_id, type: 'extract', status: 'running' }
     watchTask(res.task_id, '提取文本', (task) => {
       const extraction = task.result?.result as Record<string, unknown> | undefined
@@ -151,7 +153,7 @@ async function handleTranslate() {
     if (budgetLimitCny.value > 0) payload.budget_limit_cny = budgetLimitCny.value
     if (stylePreset.value !== 'default') payload.style_preset = stylePreset.value
     const res = await startTranslate(props.project.id, payload)
-    watchTask(res.task_id, '智能翻译')
+    watchTask(res.task_id, '智能翻译', undefined, true)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动翻译失败')
   } finally {
@@ -320,6 +322,7 @@ async function handleCancelActive() {
       :summary="project.wolf_summary" :reason="caps.extractionReason" :warning="warning"
       :disabled="busyStep !== null || running"
       :changed="changed" :has-lines="totalLines > 0" :existing="workMode === 'existing'"
+      @confirm-empty="handleExtract"
       @show-steps="workMode = 'autonomous'" @proofread="app.workbenchTab = 'proofread'"
       @toggle-overlay="$emit('toggleOverlay')"
     />
@@ -339,8 +342,9 @@ async function handleCancelActive() {
       <PipelineStepsGrid
         :project="project"
         :total-lines="totalLines"
-        :translated-lines="translatedLines"
-        :progress-pct="progressPct"
+        :translation-total="progress.total"
+        :translated-lines="progress.done"
+        :progress-pct="progress.pct"
         :translation-block="translationBlock"
         :busy-step="busyStep"
         :running="running"

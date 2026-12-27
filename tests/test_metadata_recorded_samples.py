@@ -12,13 +12,17 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+from core.library.batch_scrape_helpers import apply_safe_meta_patch
 from core.library.catalog import GameCatalog
 from core.library.dlsite_cover_upgrader import pick_best_zh_title
 from core.library.metadata_scraper import search_metadata
 from core.library.metadata_selection import is_anchored_store_image
 from core.library.name_parser import normalize_title_key
+from core.library.project import Project
 from core.library.scrape_matcher import evaluate_scrape_candidates
+from core.library.title_translator import resolve_chinese_titles
 
 
 # #43 洗脳学園。两个编号、开发商、译名和 DLsite 主图均来自同一项目快照。
@@ -57,6 +61,42 @@ _WINTER = {
 
 
 class MetadataRecordedSampleTests(unittest.TestCase):
+    def test_verified_store_ids_survive_project_reload_catalog_and_direct_lookup(self):
+        root = self.enterContext(TemporaryDirectory())
+        catalog = GameCatalog(str(Path(root) / "game_catalog.db"))
+        project = Project("academy", projects_dir=root)
+        # 旧项目只有 RJ，先命中 DLsite，第二个已核验的 Steam 条目补充 AppID。
+        target = dict(_BRAINWASHING_ACADEMY)
+        appid = target.pop("steam_app_id")
+        project.save_meta(**target)
+        dlsite = {**target, "source": "dlsite", "external_id": target["rj_code"]}
+        steam = {"source": "steam", "external_id": appid, "original_title": target["original_title"],
+                 "developer": target["developer"], "external_ids": {"steam": appid}}
+        with (
+            patch("core.library.title_translator.get_default_catalog", return_value=catalog),
+            patch("core.library.title_translator.search_metadata", return_value={"results": [dlsite, steam]}),
+        ):
+            resolve_chinese_titles([project])
+        meta = Project(project.id, projects_dir=root).meta
+        self.assertEqual(meta["steam_app_id"], appid)
+        self.assertEqual(meta["external_ids"], {"steam": appid, "dlsite": target["rj_code"]})
+        self.assertEqual(catalog.lookup_by_external_id("steam", appid)["rj_code"], target["rj_code"])
+        with patch("core.library.metadata_scraper.scrape_steam_by_appid", return_value=[steam]) as direct:
+            search_metadata(query=target["original_title"], sources=["steam"], target_meta=meta)
+            direct.assert_called_once_with(appid, timeout=8.0)
+
+    def test_conflicting_store_map_and_late_id_change_block_patch(self):
+        project = Project("academy", projects_dir=self.enterContext(TemporaryDirectory()))
+        candidate = {**_BRAINWASHING_ACADEMY_CANDIDATE, "external_ids": {"steam": "2973120"}}
+        result = evaluate_scrape_candidates(_BRAINWASHING_ACADEMY, [candidate])
+        self.assertIsNone(result["best"])
+        project.save_meta(**_BRAINWASHING_ACADEMY)
+        project.save_meta(steam_app_id="2973120")
+        before = project.meta
+        with self.assertRaisesRegex(ValueError, "编号冲突"):
+            apply_safe_meta_patch(project, _BRAINWASHING_ACADEMY_CANDIDATE)
+        self.assertEqual(project.meta, before)
+
     def test_bing_fallback_requires_the_same_store_main_image(self):
         url = _BRAINWASHING_ACADEMY_CANDIDATE["cover_url"]
         self.assertTrue(is_anchored_store_image(_BRAINWASHING_ACADEMY, url))
@@ -178,7 +218,7 @@ class MetadataRecordedSampleTests(unittest.TestCase):
 
     def test_legacy_catalog_conflict_cannot_supply_cover_or_title(self):
         # #57 旧库 catalog_external_ids 的 RJ01738056、RJ01362137 都指向下列行。
-        # 音声素材标题取自该行的 catalog_aliases。回放查到污染行后的匹配决策。
+        # 音声素材标题取自该行的 catalog_aliases。两个方向都应在生成候选前隔离。
         # https://www.dlsite.com/maniax/work/=/product_id/RJ01738056.html
         # https://www.dlsite.com/maniax/work/=/product_id/RJ01362137.html
         audio_title = "格安!商用利用も可能なR18音声素材第13弾:大神楓 Full ver"
@@ -209,15 +249,22 @@ class MetadataRecordedSampleTests(unittest.TestCase):
                     (normalize_title_key(audio_title), audio_title, work_id),
                 )
 
-            found = search_metadata(
-                query=audio_title, rj_code=target["rj_code"], sources=["local"], catalog=catalog,
-            )
-            self.assertEqual(found["errors"], {})
-            self.assertEqual([row["external_id"] for row in found["results"]], [work_id])
-
-        result = evaluate_scrape_candidates(target, found["results"], has_rj=True)
-
-        self.assertIsNone(result["best"])
-        self.assertEqual(result["accepted"], [])
-        self.assertEqual(result["conflicts"][0]["external_id"], work_id)
-        self.assertEqual(pick_best_zh_title(result), ("", ""))
+            for query, code in ((audio_title, target["rj_code"]), (original_title, main_rj)):
+                with self.subTest(code=code):
+                    self.assertIsNone(catalog.lookup_by_external_id("dlsite", code.lower()))
+                    self.assertEqual(catalog.lookup_by_alias(query), [])
+                    found = search_metadata(query=query, rj_code=code, sources=["local"], catalog=catalog)
+                    self.assertEqual(found["errors"], {})
+                    self.assertEqual(found["results"], [])
+                    result = evaluate_scrape_candidates({"original_title": query, "rj_code": code}, found["results"], has_rj=True)
+                    self.assertIsNone(result["best"])
+                    self.assertEqual(result["accepted"], [])
+                    self.assertEqual(result["candidates"], [])
+                    self.assertEqual(pick_best_zh_title(result), ("", ""))
+                    with self.assertRaisesRegex(ValueError, "编号冲突"):
+                        catalog.upsert_work(canonical_title=query, rj_code=code)
+            self.assertEqual(catalog.count(), 1)
+            self.assertEqual(catalog.list_conflicts(), [{
+                "id": work_id, "canonical_title": original_title,
+                "conflicts": [{"source": "dlsite", "external_ids": [main_rj, target["rj_code"]], "other_work_ids": []}],
+            }])

@@ -11,8 +11,10 @@ import urllib.parse
 import urllib.request
 
 from core.common import APP_VERSION
+from core.library.catalog_candidates import local_candidate
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_likely_japanese_title, is_real_chinese_title
+from core.library.metadata_selection import project_steam_id
 from core.library.http_client import detect_image_ext as _detect_image_ext, run_source_tasks, source_circuit, urlopen_read_with_retry
 
 _REPO_URL = urllib.parse.urlunsplit(("https", "github.com", "/juezei/KotoDeck", "", ""))
@@ -114,9 +116,9 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
                     if (localized.get("workno") or localized.get("product_id")) != code:
                         continue
                     cand_zh = str(localized.get("work_name") or "").strip()
-                    cand_title = edition_prefix.sub("", cand_zh)
+                    cand_title = edition_prefix.sub("", cand_zh).strip()
                     if is_real_chinese_title(cand_title) and normalize_title_key(cand_title) != original_key:
-                        title_zh = cand_zh
+                        title_zh = cand_title
                         title_locale = locale.replace("_", "-")
                         break
             except Exception:
@@ -327,9 +329,7 @@ def search_metadata(
 
     wanted = [s.strip().lower() for s in (sources or ["local", "ymgal", "bangumi", "steam", "dlsite", "vndb", "booth", "itchio"]) if s]
     results, errors = [], {}
-    steam_app_id = str((target_meta or {}).get("steam_app_id") or "").strip()
-    if not steam_app_id.isdigit():
-        steam_app_id = ""
+    steam_app_id = project_steam_id(target_meta or {})
     if "local" in wanted and catalog is not None:
         try:
             found = catalog.search(query=q, rj_code=rj, limit=8)
@@ -337,15 +337,7 @@ def search_metadata(
                 direct = catalog.lookup_by_external_id("steam", steam_app_id)
                 if direct:
                     found = [direct] + [item for item in found if item["id"] != direct["id"]]
-            for item in found:
-                raw_local_zh = str(item.get("title_zh", "") or "").strip()
-                results.append({
-                    "source": "local", "external_id": item["id"], "rj_code": item.get("rj_code", ""),
-                    "title_zh": raw_local_zh if is_real_chinese_title(raw_local_zh) else "",
-                    "external_ids": item.get("external_ids") or {},
-                    "original_title": item.get("original_title", ""), "canonical_title": item.get("canonical_title", ""),
-                    "developer": item.get("developer", ""), "aliases": item.get("aliases", []), "cover_url": item.get("cover_url", ""),
-                })
+            results.extend(local_candidate(item) for item in found)
         except Exception as e:
             errors["local"] = str(e)
 
@@ -399,16 +391,26 @@ def download_cover_to_project(
     cover_source: str = "", preserve_previous: bool = False, expected_cover: str | None = None,
 ) -> str:
     """下载并发布唯一命名的封面，可为批量撤销保留被替换的图标文件。"""
-    from core.library.cover_storage import publish_project_cover
-    from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
+    from core.library.cover_storage import pending_cover_download, publish_project_cover
 
     url = _normalize_url(cover_url)
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
     source = str(cover_source).strip().lower() or "remote"
-    if expected_cover is None and source != "manual":
-        expected_cover = proj.meta.get("cover") or ""
+    with pending_cover_download(proj, source) as token:
+        if expected_cover is None:
+            expected_cover = proj.meta.get("cover") or ""
+        raw, ext, final_url = _download_cover_bytes(url, timeout, reject_low_quality)
+        return publish_project_cover(
+            proj, raw, ext, source=source, remote_url=final_url, preserve_previous=preserve_previous,
+            expected_cover=expected_cover, download_token=token,
+        )
+
+
+def _download_cover_bytes(url: str, timeout: float, reject_low_quality: bool) -> tuple[bytes, str, str]:
+    from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
+
     m_tiny = re.search(r"/steam/apps/(\d+)/[^?]*capsule_(?:231x87|sm_120)", url, re.I)
     if m_tiny:
         url = _fetch_steam_header_image(m_tiny.group(1), timeout=min(timeout, 5.0)) or url
@@ -458,7 +460,4 @@ def download_cover_to_project(
         if not q.get("usable", True) or q.get("is_icon"):
             raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
     raw, ext = normalize_cover_bytes(raw, ext)
-    return publish_project_cover(
-        proj, raw, ext, source=source,
-        remote_url=url, preserve_previous=preserve_previous, expected_cover=expected_cover,
-    )
+    return raw, ext, url

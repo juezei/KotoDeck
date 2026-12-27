@@ -7,6 +7,7 @@ import { ENGINE_OPTIONS, getProjectCapabilities, getTaskPercent, getTaskProgress
 const props = defineProps<{
   project: ProjectSummary
   totalLines: number
+  translationTotal?: number
   translatedLines: number
   progressPct: number
   busyStep: string | null
@@ -41,11 +42,14 @@ const extractStatusText = computed(() => {
 const translateStatusText = computed(() => {
   if (!canExtract.value) return '暂不支持离线翻译（建议使用局内 OCR）'
   if (props.totalLines === 0) return '请先完成步骤 2 提取文本（0 句）'
-  if (props.translationBlock) return props.translationBlock
-  if (engineCaps.value.engine === 'wolf' && props.project.wolf_summary?.untranslated != null && !props.running) {
-    return '待译 ' + props.project.wolf_summary.untranslated + ' 条'
+  const total = props.translationTotal ?? props.totalLines
+  const progress = `进度 ${props.progressPct}% (${props.translatedLines}/${total})`
+  if (engineCaps.value.engine === 'wolf' && total) {
+    const pending = props.project.wolf_summary?.untranslated
+    const hint = props.translationBlock || (pending != null && !props.running ? '待译 ' + pending + ' 条' : '')
+    return [progress, hint].filter(Boolean).join(' · ')
   }
-  return `进度 ${props.progressPct}% (${props.translatedLines}/${props.totalLines})`
+  return props.translationBlock || progress
 })
 
 const emit = defineEmits<{

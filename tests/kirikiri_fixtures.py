@@ -59,3 +59,12 @@ def archive(
 
 def xp3(files: dict[str, bytes]) -> bytes:
     return archive(files)
+
+
+def hxv4_archive() -> bytes:
+    """空首段，第二段的非标准顶层块只含零填充，后续普通 File 也应跳过。"""
+    raw = archive({"a.ks": b"Ignored[p]"}, chain=True, compressed=False)
+    start = raw.index(b"File")
+    block = _chunk(b"Hxv4", bytes(14)) + raw[start:]
+    packed = zlib.compress(block)
+    return raw[: start - 9] + struct.pack("<BQQ", 1, len(packed), len(block)) + packed

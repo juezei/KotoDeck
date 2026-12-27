@@ -14,7 +14,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-vue-next'
-import { getCoverUrl, getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
 import {
   describeMountResponse,
   getProjectCapabilities,
@@ -57,27 +57,21 @@ const activeVersionLabel = computed(() => {
   return active.version.startsWith('v') ? active.version : `v${active.version}`
 })
 
-const hasExtractedLines = computed(() => getProjectTotalLines(props.project) > 0)
-
-const progressPct = computed(() => {
-  const total = getProjectTotalLines(props.project)
-  const done = getProjectTranslatedLines(props.project)
-  if (!total) return 0
-  return Math.min(100, Math.round((done / total) * 100))
-})
+const progress = computed(() => getTranslationProgress(props.project))
 
 const coverageDisplay = computed(() => {
   if (isOfficialZh.value) return '官中'
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierLabel
-  if (!hasExtractedLines.value) return props.project.extraction_summary ? '0 句' : '未提取'
-  return `${progressPct.value}%`
+  if (progress.value.status) return progress.value.status
+  if (!progress.value.total) return props.project.extraction_summary ? '0 句' : '未提取'
+  return progress.value.pct + '%'
 })
 
 const coverageTitle = computed(() => {
   if (isOfficialZh.value) return '自带官方中文'
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierTitle
-  const total = getProjectTotalLines(props.project)
-  const done = getProjectTranslatedLines(props.project)
+  const { total, done, status } = progress.value
+  if (status) return engineCaps.value.extractionReason || status
   const cacheSize = Number(props.project.cache_size || 0)
   if (!total) {
     return cacheSize > 0

@@ -12,6 +12,7 @@ from core.project import (
     list_projects,
     merge_project_data,
     open_or_create_project,
+    project_dir_exists,
     relocate_project,
 )
 from core.saves import detect_save_dirs, sync_project_translation
@@ -43,9 +44,18 @@ def handle_project_meta_get(handler, proj: Project, sub: str, qs: str) -> bool:
     return False
 
 
+def _directory_argument(body: dict, key: str) -> str:
+    value = body.get(key)
+    if value is None or value == "":
+        value = body.get("path", "")
+    if not isinstance(value, str):
+        raise ValueError(f"目录路径 {key} 必须是字符串")
+    return value.strip().strip('"')
+
+
 def handle_projects_collection_post(handler, path, body, *, save_settings_fn) -> bool:
     if path == "/api/projects/identify":
-        raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
+        raw = _directory_argument(body, "game_dir")
         gdir = os.path.dirname(os.path.abspath(raw)) if os.path.isfile(raw) else raw
         if not gdir or not os.path.isdir(gdir):
             handler._send_json(400, {"error": f"目录不存在：{gdir}"})
@@ -61,6 +71,9 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             "engine": ad.name,
             "engine_display": ad.display_name,
             "matched": m["matched"],
+            "needs_confirm": m["needs_confirm"],
+            "auto_merge": m["auto_merge"],
+            "candidate_projects": m.get("candidate_projects", []),
             "match_type": m["match_type"],
             "confidence": m["confidence"],
             "reason": m["reason"],
@@ -70,13 +83,20 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
         return True
 
     if path == "/api/projects/scan":
-        root_dir = (body.get("root_dir") or body.get("path") or "").strip().strip('"')
+        root_dir = _directory_argument(body, "root_dir")
         if not root_dir:
             handler._send_json(400, {"error": f"扫描目录不存在：{root_dir}"})
             return True
+        depth = body.get("max_depth", 5)
+        try:
+            if type(depth) not in (str, int):
+                raise ValueError
+            depth = int(depth)
+        except ValueError:
+            handler._send_json(400, {"error": "扫描深度 max_depth 必须是整数"})
+            return True
         skipped = []
         try:
-            depth = int(body.get("max_depth", 5))
             found = scan_games_root(root_dir, list_project_objects(), max_depth=depth, skipped=skipped)
         except (TypeError, ValueError) as exc:
             handler._send_json(400, {"error": str(exc)})
@@ -101,6 +121,11 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             handler._send_json(400, {"error": err_msg or "未识别出支持的游戏引擎"})
             return True
         attach_id = (body.get("attach_to_project_id") or "").strip()
+        reloc_id = (body.get("relocate_project_id") or "").strip()
+        target_id = attach_id or reloc_id
+        if target_id and not project_dir_exists(target_id):
+            handler._send_json(404, {"error": "选择的项目已不存在，请重新入库"})
+            return True
         if attach_id:
             proj = Project(attach_id)
             inst = proj.add_or_update_installation(
@@ -116,7 +141,6 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             save_settings_fn({"last_project_id": proj.id})
             handler._send_json(200, {"project": proj.stats(), "attached": True, "installation": inst})
             return True
-        reloc_id = (body.get("relocate_project_id") or "").strip()
         if reloc_id:
             proj = relocate_project(Project(reloc_id), gdir, new_engine=ad.name, exe_path=exe_path)
             _ensure_auto_cover(proj, gdir)
@@ -125,8 +149,8 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             return True
         if not body.get("force_new") and not find_project_by_dir(gdir):
             m = match_existing_project(gdir, ad.name, list_project_objects())
-            matched = m["project"] if (m["matched"] and m["match_type"] != "exact_dir") else None
-            if matched:
+            if m["matched"] and m["match_type"] != "exact_dir":
+                matched = m["project"]
                 handler._send_json(200, {
                     "need_confirm": True,
                     "fingerprint": m["fingerprint"],
@@ -137,7 +161,8 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
                     "new_game_dir": os.path.abspath(gdir),
                     "new_exe_path": exe_path,
                     "engine": ad.name,
-                    "matched_project": matched.stats(),
+                    "matched_project": matched.stats() if matched else None,
+                    "candidate_projects": m.get("candidate_projects", []),
                 })
                 return True
         proj = open_or_create_project(gdir, ad.name, exe_path=exe_path)

@@ -43,6 +43,13 @@
 - Wolf 提取任务返回扫描时统计，项目摘要的可选 `wolf_summary` 返回活跃安装的审计和当前词库统计。`existing_translations`、`needs_review`、`skipped_localized`、`untranslated` 分别计有效译文、校验失败的缓存、仅见于中文目录且无缓存的原文、增量待译，均按唯一原文计数。`imported_existing` 计本次新增导入的有效 MTool 译文。
 - `retained: true` 表示上次成功的原文快照仍可浏览。本次审计仍更新，重新成功提取后方可送翻。吉里吉里可选 `extraction_summary.ui` 计可读的系统界面文本位置。
 
+### v0.20.19 增量
+
+- Wolf 的 `wolf_summary.translation_total` 和 `translation_covered` 分别统计可送翻原文及其中的有效译文。项目 `missing` 与待译数一致。手选语言后保留旧快照时，若允许确认空结果，摘要附带 `empty_confirmation`。重新提取时带原 `source_language` 和 `confirm_empty` 提交该值，后端复核安装、扫描结果和确认值。
+- 扫盘、识别、单开和批量待确认项在编号归属冲突时可返回 `match_type=ambiguous_ids` 与 `candidate_projects`，单一匹配项目可为空。确认时使用原有 `attach_to_project_id` 或 `force_new`。
+- `GET /api/library/catalog/conflicts` 返回 `conflicts`，按作品列出冲突来源、编号及其他所属作品 ID。本地候选用 `external_id` 指向名称库记录。人工采用或仅换图前若记录失效，返回 409。候选可带 `steam_app_id`、`external_ids`、`title_zh_kind`、`title_zh_source` 和 `title_zh_evidence`。
+- 批量撤销的 `result.ok=false` 时以 `reason` 提示重试办法，`restored` 仅计本次恢复记录。资料编辑省略未修改的译名、检索词，显式空字符串表示手工清空。
+
 ## 5. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。

@@ -15,8 +15,7 @@ import {
 } from 'lucide-vue-next'
 import {
   getCoverUrl,
-  getProjectTotalLines,
-  getProjectTranslatedLines,
+  getTranslationProgress,
   type ProjectSummary,
 } from '@/api/client'
 import {
@@ -80,13 +79,12 @@ const progressLabel = computed(() => {
   const caps = getProjectCapabilities(props.project)
   if (!caps.canStaticExtract) return caps.tierLabel
   if (caps.extractionLabel) return [caps.tierLabel, caps.extractionLabel].join(' · ')
-  const total = getProjectTotalLines(props.project)
-  const translated = getProjectTranslatedLines(props.project)
+  const { total, done: translated, pct, status } = getTranslationProgress(props.project)
+  if (status) return status
   if (total > 0) {
     if (translated <= 0) {
       return `已提取 ${total.toLocaleString()} 句 · 待翻译`
     }
-    const pct = Math.min(100, Math.round((translated / total) * 100))
     return `译文 ${pct}% (${translated.toLocaleString()}/${total.toLocaleString()})`
   }
   return props.project.has_external_translation ? '含汉化包' : '尚未提取文本'

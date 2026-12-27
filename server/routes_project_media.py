@@ -5,10 +5,13 @@ import os
 
 from adapters import BY_NAME
 from core.library.catalog import get_default_catalog
+from core.library.catalog_candidates import confirmed_candidate
 from core.library.cover_storage import MAX_COVER_BYTES, delete_project_cover, publish_project_cover
 from core.library.game_inspector import is_real_chinese_title
 from core.library.import_hygiene import normalize_cover_bytes
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
+from core.library.metadata_selection import collect_external_ids, project_steam_id, sync_edited_store_ids
+from core.library.project_cache import get_cache_lock
 from core.project import Project
 
 
@@ -30,7 +33,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         q = raw_q or default_q
         rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()
         sources = body.get("sources") if isinstance(body.get("sources"), list) else None
-        use_anchor = bool(m.get("steam_app_id")) and (not raw_q or raw_q == default_q)
+        use_anchor = bool(project_steam_id(m)) and (not raw_q or raw_q == default_q)
         res = search_metadata(
             query=q,
             rj_code=rj,
@@ -42,6 +45,14 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         handler._send_json(200, res)
         return True
 
+    if action == "metadata-apply" or (action == "cover" and body.get("cover_url") and body.get("source") == "local"):
+        try:
+            candidate = confirmed_candidate(get_default_catalog(), body, proj.meta)
+        except ValueError as exc:
+            handler._send_json(409, {"error": str(exc)})
+            return True
+        body = {**candidate, "apply_cover": body.get("apply_cover", True)}
+
     if action == "metadata-apply":
         m = proj.meta
         upd = {}
@@ -51,9 +62,8 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         rj = str(body.get("rj_code") or "").strip().upper()
         if tzh and is_real_chinese_title(tzh):
             upd["title_zh"] = tzh
-            upd["title_zh_kind"] = "manual"
-            upd["title_zh_source"] = str(body.get("source") or "manual")
-            upd["title_zh_evidence"] = [{"source": upd["title_zh_source"], "external_id": str(body.get("external_id") or "")}]
+            for key in ("title_zh_kind", "title_zh_source", "title_zh_evidence"):
+                upd[key] = body[key]
         if orig:
             upd["original_title"] = orig
         if dev:
@@ -72,18 +82,17 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if aliases:
             upd["aliases"] = aliases
 
-        ext_ids = dict(m.get("external_ids") or {}) if isinstance(m.get("external_ids"), dict) else {}
-        src_name = str(body.get("source") or "").strip().lower()
-        ext_id = str(body.get("external_id") or "").strip()
-        if src_name and ext_id and src_name != "local":
-            ext_ids[src_name] = ext_id
-        if rj:
-            ext_ids.setdefault("dlsite", rj)
-        if ext_ids:
-            upd["external_ids"] = ext_ids
-
-        if upd:
-            proj.save_meta(**upd)
+        selected_ids = collect_external_ids([body])
+        with get_cache_lock(proj.id):
+            if selected_ids:
+                previous = proj.meta.get("external_ids")
+                upd["external_ids"] = {**(previous if isinstance(previous, dict) else {}), **selected_ids}
+                if "steam" in selected_ids:
+                    upd["steam_app_id"] = selected_ids["steam"]
+                if "dlsite" in selected_ids:
+                    upd["rj_code"] = selected_ids["dlsite"]
+            if upd:
+                proj.save_meta(**upd)
 
         cover_downloaded = ""
         cover_error = ""
@@ -116,13 +125,14 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         upd = {}
         if "name" in body and str(body["name"]).strip():
             upd["name"] = str(body["name"]).strip()
-        if "title_zh" in body:
+        if "title_zh" in body and (not body["title_zh"] or str(body["title_zh"]).strip() != proj.meta.get("title_zh")):
             upd["title_zh"] = str(body["title_zh"] or "").strip()
             upd["title_zh_kind"] = "manual"
             upd["title_zh_source"] = "manual"
             upd["title_zh_evidence"] = []
         if "search_title_zh" in body:
             upd["search_title_zh"] = str(body["search_title_zh"] or "").strip()[:120]
+            upd["search_title_zh_kind"] = "manual"
         if "original_title" in body:
             upd["original_title"] = str(body["original_title"] or "").strip()
         if "developer" in body:
@@ -167,8 +177,11 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if new_engine:
             proj.set_engine(new_engine)
         if upd:
-            proj.save_meta(**upd)
-            if any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "developer")):
+            with get_cache_lock(proj.id):
+                if "steam_app_id" in upd or "rj_code" in upd:
+                    sync_edited_store_ids(proj.meta, upd)
+                proj.save_meta(**upd)
+            if any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "steam_app_id", "developer")):
                 try:
                     get_default_catalog().record_from_project(proj)
                 except Exception:

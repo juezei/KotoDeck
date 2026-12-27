@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { FolderSync, Gamepad2, GitMerge, Loader2, PlusCircle, X } from 'lucide-vue-next'
 import { getCoverUrl, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
-import { getProjectDisplayTitle, getProjectSubtitle, openProject } from '@/api/projects'
+import { formatProjectIdentity, getProjectDisplayTitle, getProjectSubtitle, openProject } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+import InstallationCandidates from './InstallationCandidates.vue'
 
 const app = useAppStore()
 const toast = useToastStore()
 
 export interface VersionMatchContext {
   pickedPath: string
-  matchedProject: ProjectSummary
+  matchedProject?: ProjectSummary | null
+  candidates?: ProjectSummary[]
   reason?: string
   matchType?: string
   confidence?: number
@@ -21,6 +23,8 @@ export interface VersionMatchContext {
 
 const props = defineProps<{ context: VersionMatchContext }>()
 const emit = defineEmits<{ close: [] }>()
+const selectedId = ref<string>()
+const targetId = computed(() => props.context.candidates?.length ? selectedId.value : props.context.matchedProject?.id)
 
 function onEscKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -38,13 +42,14 @@ function formatHours(sec?: number): string {
 }
 
 async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
+  if (busyAction.value || (choice !== 'new' && !targetId.value)) return
   busyAction.value = choice
   try {
     const payload =
       choice === 'attach'
-        ? { game_dir: props.context.pickedPath, attach_to_project_id: props.context.matchedProject.id }
+        ? { game_dir: props.context.pickedPath, attach_to_project_id: targetId.value }
         : choice === 'relocate'
-          ? { game_dir: props.context.pickedPath, relocate_project_id: props.context.matchedProject.id }
+          ? { game_dir: props.context.pickedPath, relocate_project_id: targetId.value }
           : { game_dir: props.context.pickedPath, force_new: true }
     const res = await openProject(payload)
     if (res.project) {
@@ -72,11 +77,11 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
     @click.self="emit('close')"
   >
-    <div class="kt-surface kt-border w-full max-w-xl overflow-hidden rounded-xl border shadow-2xl">
+    <div class="kt-surface kt-border max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border shadow-2xl">
       <div class="kt-border flex items-center justify-between border-b px-5 py-3.5">
         <div class="flex items-center gap-2">
           <GitMerge class="h-4 w-4 text-[var(--accent)]" />
-          <h3 class="text-sm font-semibold">检测到疑似同一作品的不同版本</h3>
+          <h3 class="text-sm font-semibold">确认安装目录归属</h3>
         </div>
         <button type="button" class="kt-text-muted hover:text-[var(--text-primary)]" @click="emit('close')">
           <X class="h-4 w-4" />
@@ -91,8 +96,13 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
           </span>
         </div>
 
-        <!-- 已入库目标游戏可视化卡片（含封面图） -->
-        <div class="space-y-1.5">
+        <InstallationCandidates
+          v-if="context.candidates?.length"
+          v-model="selectedId"
+          :candidates="context.candidates"
+          :disabled="Boolean(busyAction)"
+        />
+        <div v-else-if="context.matchedProject" class="space-y-1.5">
           <span class="text-[11px] font-medium text-zinc-500">库中匹配到的已有作品</span>
           <div class="kt-elevated kt-border flex items-center gap-3.5 rounded-xl border p-3">
             <div class="kt-surface kt-border h-20 w-28 shrink-0 overflow-hidden rounded-lg border">
@@ -124,6 +134,9 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
               <p v-if="getProjectSubtitle(context.matchedProject)" class="truncate text-[11px] text-zinc-400">
                 {{ getProjectSubtitle(context.matchedProject) }}
               </p>
+              <p class="kt-text-sec truncate text-[11px]" :title="formatProjectIdentity(context.matchedProject)">
+                {{ formatProjectIdentity(context.matchedProject) }}
+              </p>
               <p class="font-mono text-[11px] text-zinc-500">
                 时长 {{ formatHours(context.matchedProject.play_seconds) }} ·
                 已译 {{ getProjectTranslatedLines(context.matchedProject) }} 句
@@ -140,7 +153,7 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
           <span class="text-[11px] font-medium text-zinc-500">本次新选择的目录</span>
           <div class="kt-border-strong rounded-lg border border-dashed px-3 py-2.5">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="font-mono text-xs font-medium">
+              <span class="truncate font-mono text-xs font-medium" :title="context.pickedPath">
                 {{ context.pickedPath }}
               </span>
               <span v-if="context.version" class="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
@@ -164,7 +177,7 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
         </button>
         <button
           type="button"
-          :disabled="Boolean(busyAction)"
+          :disabled="Boolean(busyAction) || !targetId"
           title="若旧目录已移动/删除，直接用此目录替换原路径"
           class="kt-border inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleChoice('relocate')"
@@ -175,7 +188,7 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
         </button>
         <button
           type="button"
-          :disabled="Boolean(busyAction)"
+          :disabled="Boolean(busyAction) || !targetId"
           class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
           @click="handleChoice('attach')"
         >

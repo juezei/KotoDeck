@@ -1,8 +1,10 @@
 """专项 E / C1 路由模块：游戏库游玩统计看板与批量元数据刮削（预览/确认/撤销）。"""
 import os
+import sqlite3
 import urllib.parse
 
 from core.library.analytics import batch_scrape_projects, compute_library_analytics
+from core.library.catalog import get_default_catalog
 from core.library.batch_scrape import (
     apply_batch_scrape_plan,
     list_batch_scrape_history,
@@ -21,6 +23,14 @@ from server.tasks import TaskConflictError, start_bg_task
 
 
 def handle_library_get(handler, path: str, qs: str) -> bool:
+    if path == "/api/library/catalog/conflicts":
+        try:
+            conflicts = get_default_catalog().list_conflicts()
+        except (RuntimeError, OSError, sqlite3.Error) as exc:
+            handler._send_json(500, {"error": f"读取名称库冲突清单失败：{exc}"})
+        else:
+            handler._send_json(200, {"conflicts": conflicts})
+        return True
     if path == "/api/library/analytics":
         params = urllib.parse.parse_qs(qs)
         year_raw = (params.get("year") or [""])[0].strip()
@@ -104,6 +114,9 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             attach_id = str(raw_item.get("attach_to_project_id") or "").strip()
             force_new = bool(raw_item.get("force_new", not auto_group))
             target_proj = by_id.get(attach_id) if (auto_group and attach_id) else None
+            if auto_group and attach_id and target_proj is None:
+                errors.append({"game_dir": gdir, "error": "选择的项目已不存在，请重新扫描"})
+                continue
             if not target_proj and auto_group and not force_new:
                 m = match_existing_project(gdir, ad.name, existing)
                 if m["matched"] and m["match_type"] != "exact_dir":
@@ -123,6 +136,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                             "matched_project_id": mp.id if mp else "",
                             "matched_project_name": (mp.meta.get("title_zh") or mp.meta.get("name") or mp.id) if mp else "",
                             "matched_project": mp.stats() if mp else None,
+                            "candidate_projects": m.get("candidate_projects", []),
                         })
                         continue
             try:
@@ -198,7 +212,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             with get_cache_lock(p.id):
                 m = p.meta
                 cov_p = p.cover_path()
-                if m.get("cover_source") != "manual":
+                if not cov_p or str(m.get("cover_source") or "").strip().lower() != "manual":
                     unusable = bool(cov_p and not inspect_cover_quality(cov_p).get("usable", True))
                     if (unusable or not cov_p) and gdir and extract_and_save_auto_cover(p, gdir, replace_existing=unusable):
                         filled += 1

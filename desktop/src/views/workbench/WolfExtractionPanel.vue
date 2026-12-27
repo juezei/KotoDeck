@@ -13,7 +13,7 @@ const props = defineProps<{
 }>()
 const language = defineModel<WolfLanguage>({ required: true })
 const confirmed = defineModel<boolean>('confirmed', { required: true })
-defineEmits<{ toggleOverlay: []; proofread: []; showSteps: [] }>()
+defineEmits<{ toggleOverlay: []; proofread: []; showSteps: []; confirmEmpty: [confirmation: string] }>()
 
 const labels: Record<WolfLanguage, string> = {
   auto: '自动', ja: '日文', en: '英文', ko: '韩文', zh: '中文', unlocalized: '仅通用项',
@@ -62,6 +62,11 @@ const directories = computed(() => Object.entries(props.summary?.languages ?? {}
     <div aria-live="polite" class="space-y-1">
       <p v-if="summary?.retained" class="text-[var(--amber)]">本次未替换原文，已保留上次成功的快照。请重新选择源语言并重新提取后再翻译。</p>
       <p v-else-if="changed && hasLines" class="text-[var(--amber)]">源语言已更改，请重新提取后再翻译。</p>
+      <div v-if="summary?.retained && summary.empty_confirmation && !changed" class="flex flex-wrap gap-2">
+        <span>本次仅扫描通用项，结果为 0 句。确认后将重新扫描并清空当前安装的原文快照，保留词库。</span>
+        <button type="button" class="text-[var(--accent)] disabled:opacity-50" :disabled="disabled"
+          @click="$emit('confirmEmpty', summary.empty_confirmation)">确认采用空结果</button>
+      </div>
       <template v-if="summary">
         <p>上次请求 {{ labels[summary.source_language ?? 'auto'] }} · 实际选择 {{ summary.effective_language ? labels[summary.effective_language] : '未记录' }}</p>
         <p v-if="!summary.retained" class="flex flex-wrap gap-x-3">

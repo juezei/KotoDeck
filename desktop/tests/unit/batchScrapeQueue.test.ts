@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
 import { useAppStore } from '@/stores/app'
+import { useToastStore } from '@/stores/toast'
 
 const mocks = vi.hoisted(() => ({
   fetchBatchScrapeHistory: vi.fn(),
@@ -36,6 +37,29 @@ beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
   mocks.fetchBatchScrapeHistory.mockResolvedValue({ history: [] })
+})
+
+test('批量撤销未完成时显示原因并可重试同一批次', async () => {
+  vi.spyOn(useAppStore(), 'refreshProjects').mockResolvedValue()
+  const history = [{ batch_id: 'retry', count: 2, undone: false }]
+  mocks.fetchBatchScrapeHistory.mockResolvedValue({ history })
+  mocks.undoBatchScrape
+    .mockResolvedValueOnce({ result: { ok: false, restored: 1, reason: '原封面不可用，请补回原文件后重试' } })
+    .mockResolvedValueOnce({ result: { ok: true, restored: 1 } })
+  const modal = mount(BatchScrapeModal)
+  await flushPromises()
+  const undo = () => modal.findAll('button').find((button) => button.text().includes('撤销上次批量刮削'))
+  await undo()!.trigger('click')
+  await flushPromises()
+  const toast = useToastStore()
+  expect(toast.items.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('补回原文件') })
+  mocks.fetchBatchScrapeHistory.mockResolvedValue({ history: [] })
+  await undo()!.trigger('click')
+  await flushPromises()
+  expect(mocks.undoBatchScrape.mock.calls).toEqual([['retry'], ['retry']])
+  expect(toast.items.at(-1)?.type).toBe('success')
+  expect(undo()).toBeUndefined()
+  modal.unmount()
 })
 
 test('BatchScrapeModal 将低置信刮削结果送入待确认队列并支持批量采用或跳过（问题 61）', async () => {

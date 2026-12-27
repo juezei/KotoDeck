@@ -1,18 +1,20 @@
 """本地轻量游戏名称库（SQLite WAL）：沉淀作品中译名、原名、别名与外部数据源 ID。
 
-存储路径默认位于 `<PROJECTS_DIR>/_catalog/game_catalog.db`，
+存储路径默认位于 `<DATA_ROOT>/cache/catalog/game_catalog.db`，
 随 `core.common.PROJECTS_DIR` 自动隔离，不污染源码仓库。
 """
 from contextlib import contextmanager
 import hashlib
+import json
 import os
 import sqlite3
 import time
 
+from core.library.catalog_identity import (
+    external_id_key, id_owners, identity_conflicts, ids_for_work, list_conflicts, search_ids,
+)
 from core.library.name_parser import normalize_title_key, parse_release_name
 from core.library.storage_migration import ensure_catalog_db_migrated
-
-
 from core.storage_paths import get_catalog_db_path
 
 
@@ -22,10 +24,6 @@ def default_catalog_path(projects_dir: str | None = None) -> str:
 
 def _make_work_id(seed: str) -> str:
     return "work_" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
-
-
-def _external_id_key(source: str, external_id: str) -> str:
-    return external_id.upper() if source == "dlsite" else external_id
 
 
 def _dlsite_code(external_id: str) -> str:
@@ -58,7 +56,7 @@ class GameCatalog:
         ensure_catalog_db_migrated(self.db_path)
         self._initialized = True
 
-    def _hydrate(self, conn, row) -> dict:
+    def _hydrate(self, conn, row, ids_by_source) -> dict:
         gid = row["id"]
         aliases = [
             r["alias"]
@@ -67,13 +65,21 @@ class GameCatalog:
                 (gid,),
             ).fetchall()
         ]
-        ids_by_source = self._ids_for_work(conn, row)
-        ext_ids = {source: next(iter(ids)) for source, ids in ids_by_source.items() if len(ids) == 1}
+        ext_ids = {source: next(iter(ids)) for source, ids in ids_by_source.items()}
+        try:
+            evidence = json.loads(row["title_zh_evidence"])
+        except (TypeError, ValueError):
+            evidence = []
+        if not isinstance(evidence, list):
+            evidence = []
         return {
             "id": gid,
             "canonical_title": row["canonical_title"],
             "original_title": row["canonical_title"],
             "title_zh": row["title_zh"],
+            "title_zh_kind": row["title_zh_kind"] or ("unknown" if row["title_zh"] else ""),
+            "title_zh_source": row["title_zh_source"],
+            "title_zh_evidence": [entry for entry in evidence if isinstance(entry, dict)],
             "developer": row["developer"],
             "engine": row["engine"],
             "rj_code": _dlsite_code(ext_ids.get("dlsite", "")) or row["rj_code"],
@@ -85,32 +91,26 @@ class GameCatalog:
             "updated_at": row["updated_at"],
         }
 
-    @staticmethod
-    def _ids_for_work(conn, row) -> dict[str, set[str]]:
-        registered = conn.execute(
-            "SELECT source, external_id FROM catalog_external_ids WHERE game_id = ?", (row["id"],),
-        )
-        ids = {}
-        for source, external_id in [("dlsite", row["rj_code"]), *registered]:
-            if external_id:
-                ids.setdefault(source, set()).add(_external_id_key(source, external_id))
-        return ids
+    def list_conflicts(self) -> list[dict]:
+        self._ensure_init()
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            return list_conflicts(conn)
 
-    @staticmethod
-    def _id_owners(conn, source: str, external_id: str) -> set[str]:
-        # Legacy catalogs may have lowercase DLsite mappings or an RJ column without a mapping.
-        if source == "dlsite":
-            rows = conn.execute(
-                """SELECT game_id FROM catalog_external_ids WHERE source = ? AND external_id = ? COLLATE NOCASE
-                   UNION SELECT id FROM catalog_games WHERE rj_code = ? COLLATE NOCASE""",
-                (source, external_id, external_id),
-            )
-        else:
-            rows = conn.execute(
-                "SELECT game_id FROM catalog_external_ids WHERE source = ? AND external_id = ?",
-                (source, external_id),
-            )
-        return {row[0] for row in rows}
+    def lookup_by_work_id(self, work_id: str) -> dict | None:
+        self._ensure_init()
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            return self._lookup(conn, work_id)
+
+    def _lookup(self, conn, gid: str) -> dict | None:
+        row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
+        if not row:
+            return None
+        ids = ids_for_work(conn, row)
+        if identity_conflicts(conn, row, ids):
+            return None
+        return self._hydrate(conn, row, ids)
 
     @staticmethod
     def _find_provisional_work(conn, canon: str, developer: str, has_ids: bool):
@@ -148,6 +148,9 @@ class GameCatalog:
         *,
         canonical_title: str,
         title_zh: str = "",
+        title_zh_kind: str = "",
+        title_zh_source: str = "",
+        title_zh_evidence: list[dict] | None = None,
         developer: str = "",
         engine: str = "",
         rj_code: str = "",
@@ -162,6 +165,9 @@ class GameCatalog:
         if not canon:
             raise ValueError("canonical_title 不能为空")
         tzh = str(title_zh or "").strip()
+        kind = str(title_zh_kind or "").strip() if tzh else ""
+        title_source = str(title_zh_source or "").strip() if tzh else ""
+        evidence = json.dumps(title_zh_evidence if tzh and isinstance(title_zh_evidence, list) else [], ensure_ascii=False)
         dev = str(developer or "").strip()
         eng = str(engine or "").strip()
         rj = str(rj_code or "").strip().upper()
@@ -181,7 +187,7 @@ class GameCatalog:
         ext_map = {}
         for raw_source, raw_id in [*(external_ids or {}).items(), ("dlsite", rj), ("steam", steam_app_id)]:
             esrc = str(raw_source or "").strip().lower()
-            eid = _external_id_key(esrc, str(raw_id or "").strip())
+            eid = external_id_key(esrc, str(raw_id or "").strip())
             if not esrc or not eid:
                 continue
             previous = ext_map.setdefault(esrc, eid)
@@ -193,7 +199,7 @@ class GameCatalog:
         with self._connect() as conn:
             # Serialize ownership checks and writes across catalog instances.
             conn.execute("BEGIN IMMEDIATE")
-            owners = {gid for esrc, eid in ext_map.items() for gid in self._id_owners(conn, esrc, eid)}
+            owners = {gid for esrc, eid in ext_map.items() for gid in id_owners(conn, esrc, eid)}
             if len(owners) > 1:
                 raise ValueError("作品编号分别指向多条目录记录，无法合并")
             if owners:
@@ -201,13 +207,13 @@ class GameCatalog:
                 prev = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
                 if prev is None:
                     raise ValueError("作品编号指向不存在的目录记录")
-                for esrc, known in self._ids_for_work(conn, prev).items():
+                for esrc, known in ids_for_work(conn, prev).items():
                     if len(known) != 1:
                         raise ValueError(f"已登记的作品编号冲突：{esrc}")
                     registered_id = next(iter(known))
                     if esrc in ext_map and ext_map[esrc] != registered_id:
                         raise ValueError(f"已登记的作品编号冲突：{esrc}")
-                    if esrc not in ext_map and self._id_owners(conn, esrc, registered_id) - {gid}:
+                    if esrc not in ext_map and id_owners(conn, esrc, registered_id) - {gid}:
                         raise ValueError(f"作品编号已属于其他目录记录：{esrc}")
                     ext_map[esrc] = registered_id
                 rj = rj or prev["rj_code"] or _dlsite_code(ext_map.get("dlsite", ""))
@@ -217,7 +223,18 @@ class GameCatalog:
             if prev:
                 gid = prev["id"]
                 canon = prev["canonical_title"] or canon
-                tzh = tzh or prev["title_zh"]
+                # 仅补编号、封面或重复回灌旧项目时，保留与同一译名绑定的出处。
+                same_title = tzh == prev["title_zh"]
+                missing_kind = kind in ("", "unknown") and prev["title_zh_kind"] not in ("", "unknown")
+                if not tzh or (same_title and missing_kind):
+                    tzh = prev["title_zh"]
+                    kind = prev["title_zh_kind"]
+                    title_source = prev["title_zh_source"]
+                    evidence = prev["title_zh_evidence"]
+                elif same_title and kind == prev["title_zh_kind"]:
+                    title_source = title_source or prev["title_zh_source"]
+                    if title_source == prev["title_zh_source"] and evidence == "[]":
+                        evidence = prev["title_zh_evidence"]
                 dev = dev or prev["developer"]
                 eng = eng or prev["engine"]
                 cov = cov or prev["cover_url"]
@@ -235,14 +252,17 @@ class GameCatalog:
             conn.execute(
                 """
                 INSERT INTO catalog_games
-                (id, canonical_title, title_zh, developer, engine, rj_code, cover_url, source, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, canonical_title, title_zh, developer, engine, rj_code, cover_url, source, updated_at,
+                 title_zh_kind, title_zh_source, title_zh_evidence)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     canonical_title = excluded.canonical_title, title_zh = excluded.title_zh,
+                    title_zh_kind = excluded.title_zh_kind, title_zh_source = excluded.title_zh_source,
+                    title_zh_evidence = excluded.title_zh_evidence,
                     developer = excluded.developer, engine = excluded.engine, rj_code = excluded.rj_code,
                     cover_url = excluded.cover_url, source = excluded.source, updated_at = excluded.updated_at
                 """,
-                (gid, canon, tzh, dev, eng, rj, cov, src, now),
+                (gid, canon, tzh, dev, eng, rj, cov, src, now, kind, title_source, evidence),
             )
 
             for cand, atype in all_aliases:
@@ -276,7 +296,7 @@ class GameCatalog:
                 )
 
             row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
-            return self._hydrate(conn, row)
+            return self._hydrate(conn, row, ids_for_work(conn, row))
 
     def lookup_by_alias(self, text: str) -> list[dict]:
         """按名称或目录名标准化键查询本地名称库，返回匹配作品列表。"""
@@ -294,78 +314,40 @@ class GameCatalog:
             return []
         placeholders = ",".join("?" for _ in keys)
         with self._connect() as conn:
-            gids = [
-                r["game_id"]
-                for r in conn.execute(
-                    f"SELECT DISTINCT game_id FROM catalog_aliases WHERE norm_key IN ({placeholders})",
-                    tuple(keys),
-                ).fetchall()
-            ]
-            out = []
-            for gid in gids:
-                row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
-                if row:
-                    out.append(self._hydrate(conn, row))
-            return out
+            conn.execute("BEGIN")
+            gids = conn.execute(
+                f"SELECT DISTINCT game_id FROM catalog_aliases WHERE norm_key IN ({placeholders})", tuple(keys),
+            )
+            return [work for (gid,) in gids if (work := self._lookup(conn, gid))]
 
     def lookup_by_external_id(self, source: str, external_id: str) -> dict | None:
-        if not source or not external_id:
+        if not source or not external_id or not external_id.strip():
             return None
         self._ensure_init()
         with self._connect() as conn:
-            owners = self._id_owners(conn, source.strip().lower(), external_id.strip())
-            if len(owners) != 1:
-                return None
-            row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (owners.pop(),)).fetchone()
-            return self._hydrate(conn, row) if row else None
+            conn.execute("BEGIN")
+            owners = id_owners(conn, source.strip().lower(), external_id.strip())
+            return self._lookup(conn, owners.pop()) if len(owners) == 1 else None
 
     def search(self, query: str = "", rj_code: str = "", limit: int = 12) -> list[dict]:
-        """模糊搜索本地游戏名称库（支持中文译名、原名、别名与 RJ 号）。"""
+        """按 RJ、精确别名、模糊标题顺序返回无编号歧义的记录。"""
         self._ensure_init()
         q = str(query or "").strip()
         rj = str(rj_code or "").strip().upper()
-        seen_ids = []
+        seen = set()
+        out = []
         with self._connect() as conn:
-            if rj:
-                for r in conn.execute(
-                    "SELECT id FROM catalog_games WHERE rj_code = ?", (rj,)
-                ).fetchall():
-                    if r["id"] not in seen_ids:
-                        seen_ids.append(r["id"])
-            if q:
-                nk = normalize_title_key(q)
-                if nk:
-                    for r in conn.execute(
-                        "SELECT DISTINCT game_id FROM catalog_aliases WHERE norm_key = ? LIMIT ?",
-                        (nk, limit),
-                    ).fetchall():
-                        if r["game_id"] not in seen_ids:
-                            seen_ids.append(r["game_id"])
-                if len(q) >= 4:
-                    like = f"%{q}%"
-                    for r in conn.execute(
-                        """
-                        SELECT id FROM catalog_games
-                        WHERE canonical_title LIKE ? OR title_zh LIKE ? OR developer LIKE ? OR rj_code LIKE ?
-                        ORDER BY updated_at DESC LIMIT ?
-                        """,
-                        (like, like, like, like, limit),
-                    ).fetchall():
-                        if r["id"] not in seen_ids:
-                            seen_ids.append(r["id"])
-                    for r in conn.execute(
-                        "SELECT DISTINCT game_id FROM catalog_aliases WHERE alias LIKE ? LIMIT ?",
-                        (like, limit),
-                    ).fetchall():
-                        if r["game_id"] not in seen_ids:
-                            seen_ids.append(r["game_id"])
-
-            out = []
-            for gid in seen_ids[:limit]:
-                row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
-                if row:
-                    out.append(self._hydrate(conn, row))
-            return out
+            conn.execute("BEGIN")
+            for gid in search_ids(conn, q, normalize_title_key(q), rj):
+                if len(out) >= limit:
+                    break
+                if gid in seen:
+                    continue
+                seen.add(gid)
+                work = self._lookup(conn, gid)
+                if work:
+                    out.append(work)
+        return out
 
     def record_from_project(self, proj) -> dict | None:
         """从已有 Project 沉淀作品名称/译名/别名/RJ 号到本地名称库。"""
@@ -393,6 +375,9 @@ class GameCatalog:
         return self.upsert_work(
             canonical_title=canon or tzh,
             title_zh=tzh,
+            title_zh_kind=m.get("title_zh_kind"),
+            title_zh_source=m.get("title_zh_source"),
+            title_zh_evidence=m.get("title_zh_evidence"),
             developer=str(m.get("developer") or "").strip(),
             engine=str(m.get("engine") or "").strip(),
             rj_code=str(m.get("rj_code") or "").strip().upper(),

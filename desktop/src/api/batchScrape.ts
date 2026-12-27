@@ -1,8 +1,20 @@
-import { apiRequest } from './client'
+import { apiRequest, type TitleProvenance } from './client'
 
-export interface ScrapeCandidate {
+export interface CatalogConflict {
+  id: string
+  canonical_title: string
+  conflicts: Array<{ source: string; external_ids: string[]; other_work_ids: string[] }>
+}
+
+export function fetchCatalogConflicts() {
+  return apiRequest<{ conflicts: CatalogConflict[] }>('/api/library/catalog/conflicts')
+}
+
+export interface ScrapeCandidate extends TitleProvenance {
   source: string
   external_id: string
+  steam_app_id?: string
+  external_ids?: Record<string, string>
   title_zh: string
   original_title: string
   developer: string
@@ -81,7 +93,7 @@ export function fetchBatchScrapeHistory() {
 }
 
 export function undoBatchScrape(batchId = '') {
-  return apiRequest<{ result: { ok: boolean; batch_id: string; restored: number } }>(
+  return apiRequest<{ result: { ok: boolean; batch_id: string; restored: number; reason?: string } }>(
     '/api/library/batch-scrape/undo',
     {
       method: 'POST',

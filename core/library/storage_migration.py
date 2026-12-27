@@ -5,6 +5,7 @@ import hashlib
 import os
 import shutil
 import sqlite3
+import threading
 import time
 import uuid
 from typing import Callable
@@ -12,7 +13,8 @@ from typing import Callable
 from core.common import load_json, save_json
 
 CACHE_DB_SCHEMA_VERSION = 2
-CATALOG_DB_SCHEMA_VERSION = 1
+CATALOG_DB_SCHEMA_VERSION = 2
+_CATALOG_MIGRATION_LOCK = threading.Lock()
 PROJECT_META_SCHEMA_VERSION = 2
 RULES_SCHEMA_VERSION = 2
 NTPACK_FORMAT_VERSION = 2
@@ -256,7 +258,7 @@ def ensure_cache_db_migrated(
 
 
 def ensure_catalog_db_migrated(db_path: str, step_hook: Callable[[str], None] | None = None) -> dict:
-    """检查并迁移本地游戏名称库 game_catalog.db（PRAGMA user_version 0 -> 1）。"""
+    """检查并迁移本地游戏名称库 game_catalog.db（0 -> 1 -> 2）。"""
 
     def _migrate(conn: sqlite3.Connection, cur_ver: int) -> None:
         if cur_ver < 1:
@@ -301,17 +303,35 @@ def ensure_catalog_db_migrated(db_path: str, step_hook: Callable[[str], None] | 
                 )
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_catalog_games_rj ON catalog_games(rj_code)")
                 _record_schema_migration(conn, 0, 1, "init game_catalog schema")
-                conn.execute(f"PRAGMA user_version = {CATALOG_DB_SCHEMA_VERSION}")
+                conn.execute("PRAGMA user_version = 1")
             if step_hook:
                 step_hook("catalog_db:v1")
+        if cur_ver < 2:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("PRAGMA user_version").fetchone()[0] >= 2:
+                    return
+                conn.execute("ALTER TABLE catalog_games ADD COLUMN title_zh_kind TEXT NOT NULL DEFAULT ''")
+                conn.execute("ALTER TABLE catalog_games ADD COLUMN title_zh_source TEXT NOT NULL DEFAULT ''")
+                conn.execute("ALTER TABLE catalog_games ADD COLUMN title_zh_evidence TEXT NOT NULL DEFAULT '[]'")
+                conn.execute("CREATE INDEX idx_catalog_ids_gid ON catalog_external_ids(game_id)")
+                conn.execute("CREATE INDEX idx_catalog_ids_lookup ON catalog_external_ids("
+                             "lower(trim(source)), trim(external_id) COLLATE NOCASE)")
+                conn.execute("CREATE INDEX idx_catalog_rj_lookup ON catalog_games(trim(rj_code) COLLATE NOCASE)")
+                _record_schema_migration(conn, 1, 2, "preserve title provenance and index legacy identities")
+                conn.execute("PRAGMA user_version = 2")
+            if step_hook:
+                step_hook("catalog_db:v2")
 
-    return _run_sqlite_migration(
-        db_path,
-        CATALOG_DB_SCHEMA_VERSION,
-        ("catalog_games", "catalog_aliases", "catalog_external_ids", "schema_migrations"),
-        _migrate,
-        force=step_hook is not None,
-    )
+    # 并发刮削可能从多个 GameCatalog 实例同时首次打开同一个旧库。
+    with _CATALOG_MIGRATION_LOCK:
+        return _run_sqlite_migration(
+            db_path,
+            CATALOG_DB_SCHEMA_VERSION,
+            ("catalog_games", "catalog_aliases", "catalog_external_ids", "schema_migrations"),
+            _migrate,
+            force=step_hook is not None,
+        )
 
 
 def normalize_project_meta(raw):

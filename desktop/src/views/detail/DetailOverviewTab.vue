@@ -19,6 +19,7 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import CoverScrapeGallery from './CoverScrapeGallery.vue'
 import DetailHeroBanner from './DetailHeroBanner.vue'
+import TitleProvenance from '@/components/TitleProvenance.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
 
@@ -104,8 +105,10 @@ async function handleSaveMeta() {
     const aliases = aliasesInput.value.split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean)
     const res = await updateProjectMeta(props.project.id, {
       name: nameInput.value.trim() || titleZhInput.value.trim(),
-      title_zh: titleZhInput.value.trim(),
-      search_title_zh: searchTitleZhInput.value.trim(),
+      ...(titleZhInput.value !== (props.project.title_zh || '') && { title_zh: titleZhInput.value.trim() }),
+      ...(searchTitleZhInput.value !== (props.project.search_title_zh || '') && {
+        search_title_zh: searchTitleZhInput.value.trim(),
+      }),
       original_title: originalTitleInput.value.trim(),
       developer: developerInput.value.trim(),
       rj_code: rjCodeInput.value.trim().toUpperCase(),
@@ -329,6 +332,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
               </button>
             </div>
             <input v-model="titleZhInput" type="text" placeholder="例如：冬日狂想曲" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
+            <TitleProvenance v-if="project.title_zh && titleZhInput === project.title_zh" :item="project" />
           </div>
           <div>
             <label class="kt-text-sec mb-1 block text-xs">日文 / 英文原名</label>

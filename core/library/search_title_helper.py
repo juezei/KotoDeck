@@ -20,6 +20,7 @@ from core.library.game_inspector import (
     is_real_chinese_title,
 )
 from core.library.http_client import source_circuit, urlopen_read_with_retry
+from core.library.project_cache import get_cache_lock
 
 _BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -236,6 +237,26 @@ def _llm_generate_search_titles_batch(items: list[dict], cfg: dict, *, call_llm_
     return out
 
 
+def _needs_search_title(meta: dict) -> bool:
+    return (
+        meta.get("search_title_zh_kind") != "manual"
+        and not str(meta.get("search_title_zh") or "").strip()
+        and not is_real_chinese_title(meta.get("title_zh") or "")
+    )
+
+
+def _save_search_title(proj, candidate: str) -> bool:
+    # 翻译期间不占锁。与 update-meta 共用项目锁，在落盘时重读手工值和清空标记。
+    with get_cache_lock(proj.id):
+        meta = proj.meta
+        if not _needs_search_title(meta) or not is_real_chinese_title(candidate):
+            return False
+        if is_polluted_dir_title(candidate, str(meta.get("game_dir") or "")):
+            return False
+        proj.save_meta(search_title_zh=candidate, search_title_zh_kind="auto")
+        return True
+
+
 def fill_hidden_search_title_zh(
     proj,
     raw_title: str,
@@ -250,12 +271,8 @@ def fill_hidden_search_title_zh(
         from core.library import title_translator as _tt
         google_translate_fn = _tt.google_translate
 
-    m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
-    gdir = str(m.get("game_dir") or "").strip()
-    if is_real_chinese_title(m.get("title_zh") or ""):
-        return ""
-    cur_hidden = str(m.get("search_title_zh") or "").strip()
-    if is_real_chinese_title(cur_hidden) and not is_polluted_dir_title(cur_hidden, gdir):
+    m = proj.meta
+    if not _needs_search_title(m):
         return ""
     q = str(raw_title or m.get("original_title") or m.get("name") or "").strip()
     if not q:
@@ -264,10 +281,7 @@ def fill_hidden_search_title_zh(
     lang = "ja" if is_likely_japanese_title(clean_q, rj_code=str(m.get("rj_code") or "")) else "en"
     res = _free_translate_group([clean_q], lang=lang, timeout=timeout, google_translate_fn=google_translate_fn)
     cand = res[0] if res else ""
-    if is_real_chinese_title(cand) and not is_polluted_dir_title(cand, gdir):
-        proj.save_meta(search_title_zh=cand)
-        return cand
-    return ""
+    return cand if _save_search_title(proj, cand) else ""
 
 
 def fill_hidden_search_titles_batch(
@@ -281,16 +295,7 @@ def fill_hidden_search_titles_batch(
     """批量补全隐藏式 search_title_zh：有可用 LLM 优先批量 LLM，未命中或无 Key 时走多通道免 Key 批量翻译。"""
     from core.library.extra_scrapers import decircle_censored_jp
 
-    targets: list[tuple[object, dict]] = []
-    for proj, info in pending_items or []:
-        m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
-        gdir = str(m.get("game_dir") or "").strip()
-        if is_real_chinese_title(m.get("title_zh") or ""):
-            continue
-        cur_hidden = str(m.get("search_title_zh") or "").strip()
-        if is_real_chinese_title(cur_hidden) and not is_polluted_dir_title(cur_hidden, gdir):
-            continue
-        targets.append((proj, info))
+    targets = [(proj, info) for proj, info in pending_items or [] if _needs_search_title(proj.meta)]
     if not targets:
         return 0
 
@@ -312,11 +317,11 @@ def fill_hidden_search_titles_batch(
 
     for proj, info in targets:
         m = proj.meta
-        gdir = str(m.get("game_dir") or "").strip()
+        if not _needs_search_title(m):
+            continue
         cand = llm_map.get(proj.id, "")
-        if is_real_chinese_title(cand) and not is_polluted_dir_title(cand, gdir):
-            proj.save_meta(search_title_zh=cand)
-            updated += 1
+        if cand and not is_polluted_dir_title(cand, str(m.get("game_dir") or "")):
+            updated += int(_save_search_title(proj, cand))
         else:
             raw_t = str(info.get("raw_title") or m.get("original_title") or m.get("name") or "").strip()
             if raw_t:
@@ -339,8 +344,5 @@ def fill_hidden_search_titles_batch(
                 google_translate_fn=google_translate_fn,
             )
             for (proj, _), cand in zip(grp, translated):
-                gdir = str(proj.meta.get("game_dir") or "").strip()
-                if is_real_chinese_title(cand) and not is_polluted_dir_title(cand, gdir):
-                    proj.save_meta(search_title_zh=cand)
-                    updated += 1
+                updated += int(_save_search_title(proj, cand))
     return updated

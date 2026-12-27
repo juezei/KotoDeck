@@ -111,7 +111,9 @@ def summarize(stats, details, issues, keys):
         if stats["scn"]:
             reasons.append(f"暂不支持 {stats['scn']} 个 SCN 场景")
     if issues:
-        reasons.extend(f"{i['file'][:120]} · {i['reason']}" for i in issues[:2])
+        for issue in issues[:2]:
+            detail = issue["reason"].removesuffix("，可使用局内 OCR")
+            reasons.append(f"{issue['file'][:120]} · {detail}")
         if len(issues) > 2:
             reasons.append(f"共 {len(issues)} 项提示，详见提取审计")
     if reasons:

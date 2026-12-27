@@ -4,7 +4,7 @@ import os
 import pickle
 import zlib
 
-from core.library.cover_storage import MAX_COVER_BYTES, publish_project_cover
+from core.library.cover_storage import MAX_COVER_BYTES, is_sample_image, publish_project_cover
 from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -105,7 +105,7 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
 
     def add(p: str, prio: int):
         if p and os.path.isfile(p) and p.lower().endswith(IMG_EXTS):
-            if not include_icons and is_icon_like_path(p):
+            if is_sample_image(os.path.basename(p)) or (not include_icons and is_icon_like_path(p)):
                 return
             try:
                 sz = os.path.getsize(p)
@@ -189,7 +189,7 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
             low = fn.lower()
             if any(k in low for k in (
                 "cover", "title", "banner", "header", "capsule", "poster",
-                "img_main", "img_smp", "preview", "package", "jacket", "sample", "icon",
+                "img_main", "package", "jacket", "icon",
             )):
                 add(os.path.join(gdir, fn), 2 if "icon" not in low else 4)
     except OSError:
@@ -206,7 +206,7 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
 
 def _score_rpa_image_name(name: str) -> int | None:
     low = name.replace("\\", "/").lower()
-    if not low.endswith(IMG_EXTS):
+    if not low.endswith(IMG_EXTS) or is_sample_image(low):
         return None
     if low in ("gui/main_menu.png", "gui/main_menu.jpg", "gui/main_menu.webp"):
         return 1
@@ -296,7 +296,7 @@ def extract_rpgmaker_encrypted_cover(gdir: str) -> tuple[bytes, str] | None:
             try:
                 files = sorted(
                     fn for fn in os.listdir(tdir)
-                    if fn.lower().endswith((".rpgmvp", ".png_")) and not _is_rpgm_stock_title(fn)
+                    if fn.lower().endswith((".rpgmvp", ".png_")) and not _is_rpgm_stock_title(fn) and not is_sample_image(fn)
                 )
             except OSError:
                 continue
@@ -329,7 +329,7 @@ def extract_and_save_auto_cover(
     existing = proj.cover_path()
     if existing and not (replace_existing or (replace_default_icon and is_rpgmaker_default_icon(existing))):
         return ""
-    if str(meta.get("cover_source") or "").strip().lower() == "manual":
+    if existing and str(meta.get("cover_source") or "").strip().lower() == "manual":
         if replace_existing:
             raise ValueError("当前使用手动封面，已跳过自动替换")
         return ""

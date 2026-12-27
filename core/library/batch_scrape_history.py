@@ -1,5 +1,8 @@
 """C1 批量元数据刮削撤销历史持久化、查询与无损回滚。"""
+from contextlib import contextmanager
+import logging
 import os
+import threading
 import time
 import uuid
 
@@ -9,62 +12,131 @@ from core.library.project_cache import get_cache_lock
 from core.storage_paths import get_batch_scrape_history_dir
 
 BATCH_SCRAPE_HISTORY_DIR = "batch_scrape_history"
-META_FIELDS = ("title_zh", "original_title", "developer", "rj_code", "aliases", "cover")
+META_FIELDS = (
+    "title_zh", "original_title", "developer", "rj_code", "steam_app_id", "external_ids", "aliases", "cover",
+)
 _TITLE_FIELDS = ("title_zh", "title_zh_kind", "title_zh_source", "title_zh_evidence")
 _COVER_FIELDS = ("cover", "cover_source", "cover_url_remote", "cover_is_icon")
 _COVER_DEFAULTS = {"cover": "", "cover_source": "", "cover_url_remote": "", "cover_is_icon": False}
+_UNDO_LOCK = threading.Lock()
+_active_batches = 0
+_LOG = logging.getLogger(__name__)
+
+
+@contextmanager
+def batch_writer():
+    """批次写入与历史落盘之间，撤销无法判断字段归属。仅在切换状态时持锁。"""
+    global _active_batches
+    with _UNDO_LOCK:
+        _active_batches += 1
+    try:
+        yield
+    finally:
+        with _UNDO_LOCK:
+            _active_batches -= 1
 
 
 def _history_dir(projects_dir: str | None = None) -> str:
-    root = projects_dir or project_mod.PROJECTS_DIR
-    return get_batch_scrape_history_dir(root)
+    return get_batch_scrape_history_dir(projects_dir or project_mod.PROJECTS_DIR)
 
 
 def _snapshot_project_meta(m: dict) -> dict:
+    # 检索词及其手工标记独立维护，批量刮削不写入也不回滚。
+    return {key: m.get(key) for key in dict.fromkeys((*META_FIELDS, *_TITLE_FIELDS, *_COVER_FIELDS))}
+
+
+def _batch_record(proj, before: dict, updates: dict, added_cover: str, applied_at_ns: int, had_cover: bool) -> dict | None:
+    # 等待下载期间用户可能主动清空译名。文本快照只取本次补丁，封面按唯一文件名核对。
+    original = _snapshot_project_meta(before)
+    after = _snapshot_project_meta({**before, **updates})
+    if added_cover:
+        current = proj.meta
+        if current.get("cover") == added_cover:
+            after.update((key, current.get(key)) for key in _COVER_FIELDS)
+        else:
+            added_cover = ""
+        if not had_cover:
+            original.update(_COVER_DEFAULTS)
+    if not updates and not added_cover:
+        return None
     return {
-        key: m.get(key) for key in dict.fromkeys((*META_FIELDS, *_TITLE_FIELDS, *_COVER_FIELDS))
+        "project_id": proj.id,
+        "before": original,
+        "after": after,
+        "added_cover": added_cover,
+        "applied_fields": list(updates) + (["cover"] if added_cover else []),
+        "applied_at_ns": applied_at_ns,
     }
 
 
-def _undo_record(proj, rec: dict, before: dict) -> bool:
+def _restore_external_ids(before: dict, after: dict, current: dict, restore: dict) -> None:
+    old = before.get("external_ids") or {}
+    new = after.get("external_ids") or {}
+    ids = current.get("external_ids") or {}
+    if not all(isinstance(x, dict) for x in (old, new, ids)):
+        return
+    restored = dict(ids)
+    for source, value in new.items():
+        if old.get(source) == value or ids.get(source) != value:
+            continue
+        if source in old:
+            restored[source] = old[source]
+        else:
+            restored.pop(source)
+    if restored != ids:
+        restore["external_ids"] = restored
+
+
+def _undo_record(proj, rec: dict) -> bool:
+    before = rec["before"]
+    added_cover = str(rec.get("added_cover") or "")
+    after = rec.get("after")
+    if not isinstance(after, dict):
+        # 无写后快照的旧历史只能定位仍被引用的批次新图。
+        after = {"cover": added_cover}
+        applied = {"cover"} if added_cover else set()
+    else:
+        applied = set(rec.get("applied_fields") or [])
+
     with get_cache_lock(proj.id):
         current = _snapshot_project_meta(proj.meta)
-        added_cover = str(rec.get("added_cover") or "")
-        after = rec.get("after")
-        if not isinstance(after, dict):
-            # 旧历史没有写后快照，无法安全辨别后续修改，只恢复仍引用该批次新图的项目封面。
-            after = {"cover": added_cover} if added_cover else {}
-            applied = {"cover"} if added_cover else set()
-        else:
-            applied = set(rec.get("applied_fields") or [])
-
-        restore = {k: before[k] for k in applied if k in META_FIELDS and k in before and k in after and current[k] == after[k]}
-        if "title_zh" in restore:
-            if all(current[k] == after.get(k) for k in _TITLE_FIELDS):
+        restore = {}
+        for key in ("original_title", "developer", "rj_code", "steam_app_id", "aliases"):
+            if key in applied and key in before and key in after and current[key] == after[key]:
+                restore[key] = before[key]
+        if "external_ids" in applied and "external_ids" in before:
+            _restore_external_ids(before, after, current, restore)
+        if "title_zh" in applied and "title_zh" in before and "title_zh" in after:
+            # 旧 analytics 快照可能误收下载期间的手工清空。
+            hand_edit = current["title_zh_kind"] == "manual" and (
+                not current["title_zh"] or (not rec.get("applied_at_ns") and current["title_zh_source"] == "manual")
+            )
+            if not hand_edit and all(current[k] == after.get(k) for k in _TITLE_FIELDS):
                 restore.update((k, before.get(k)) for k in _TITLE_FIELDS)
-            else:
-                restore.pop("title_zh")
-        if "cover" in restore:
-            old_cover = str(before.get("cover") or "")
-            old_available = not old_cover or (
-                os.path.basename(old_cover) == old_cover and os.path.isfile(os.path.join(proj.dir, old_cover))
-            )
-            same_revision = added_cover and current["cover"] == added_cover and old_cover != added_cover
-            same_source = current["cover_source"] != "manual" and all(
-                k not in after or current[k] == after[k] for k in _COVER_FIELDS
-            )
-            if old_available and same_revision and same_source:
-                restore.update((k, before.get(k, _COVER_DEFAULTS[k])) for k in _COVER_FIELDS)
-            else:
-                restore.pop("cover")
+
+        if (
+            "cover" in applied and added_cover and "cover" in before and current["cover"] == added_cover
+            and str(current["cover_source"] or "").strip().lower() != "manual"
+            and all(k not in after or current[k] == after[k] for k in _COVER_FIELDS)
+        ):
+            old = str(before["cover"] or "")
+            if old and (
+                os.path.basename(old) != old or os.path.normcase(old) == os.path.normcase(added_cover)
+                or not os.path.isfile(os.path.join(proj.dir, old))
+            ):
+                # 同一项目先检查旧图再一次性保存，补回文件后可重试整条记录。
+                raise ValueError("原封面不可用，请补回原文件后重试")
+            restore.update((k, before.get(k, _COVER_DEFAULTS[k])) for k in _COVER_FIELDS)
         if not restore:
             return False
         proj.save_meta(**restore)
         if "cover" in restore and os.path.basename(added_cover) == added_cover:
             try:
                 os.remove(os.path.join(proj.dir, added_cover))
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as exc:
+                _LOG.warning("无法清理批次封面 %s：%s", added_cover, exc)
         return True
 
 
@@ -73,10 +145,13 @@ def _save_batch_history(records: list[dict], *, projects_dir: str | None = None)
         return ""
     hdir = _history_dir(projects_dir)
     os.makedirs(hdir, exist_ok=True)
-    batch_id = f"scrape_{int(time.time())}_{uuid.uuid4().hex[:8]}"
+    created_ns = max(rec.get("applied_at_ns", 0) for rec in records) or time.time_ns()
+    created = created_ns // 1_000_000_000
+    batch_id = f"scrape_{created}_{uuid.uuid4().hex[:8]}"
     payload = {
         "batch_id": batch_id,
-        "created_at": int(time.time()),
+        "created_at": created,
+        "created_at_ns": created_ns,
         "undone": False,
         "undone_at": 0,
         "count": len(records),
@@ -86,72 +161,107 @@ def _save_batch_history(records: list[dict], *, projects_dir: str | None = None)
     return batch_id
 
 
-def list_batch_scrape_history(*, projects_dir: str | None = None, limit: int = 20) -> list[dict]:
-    """列出可撤销的批量刮削历史批次（按时间倒序）。"""
-    hdir = _history_dir(projects_dir)
+def _history_batches(root: str, *, summaries_only: bool = False) -> list[dict]:
+    hdir = _history_dir(root)
     if not os.path.isdir(hdir):
         return []
     rows = []
-    for fn in sorted(os.listdir(hdir), reverse=True):
-        if not fn.endswith(".json"):
+    for filename in os.listdir(hdir):
+        if not filename.endswith(".json"):
             continue
-        p = os.path.join(hdir, fn)
+        path = os.path.join(hdir, filename)
         try:
-            data = load_json(p, {})
-        except Exception:
+            data = load_json(path, {})
+            if not isinstance(data, dict) or data.get("batch_id") != filename[:-5]:
+                continue
+            if not isinstance(data.get("created_at_ns"), int):
+                # 旧历史仅有秒级时间，同秒批次按落盘顺序排列，不能依赖随机 ID。
+                seconds = int(data.get("created_at") or 0)
+                data["created_at_ns"] = seconds * 10**9 + os.stat(path).st_mtime_ns % 10**9
+            if summaries_only or data.get("undone"):
+                records = data.pop("records", None)
+                data["count"] = data.get("count") or len(records or [])
+            rows.append(data)
+        except (ValueError, TypeError, OSError) as exc:
+            _LOG.warning("无法读取批量刮削历史 %s：%s", filename, exc)
+    rows.sort(key=lambda row: row["created_at_ns"], reverse=True)
+    return rows
+
+
+def list_batch_scrape_history(*, projects_dir: str | None = None, limit: int = 20) -> list[dict]:
+    """列出可撤销的批量刮削历史批次（按时间倒序）。"""
+    rows = _history_batches(projects_dir or project_mod.PROJECTS_DIR, summaries_only=True)
+    return [{
+        "batch_id": data["batch_id"],
+        "created_at": int(data.get("created_at") or 0),
+        "count": int(data["count"]),
+        "undone": bool(data.get("undone", False)),
+        "undone_at": int(data.get("undone_at") or 0),
+    } for data in rows[:limit]]
+
+
+def _has_newer_changes(target: dict, batches: list[dict]) -> bool:
+    """后续批次的 before 可能引用本次写入，必须先撤销后续批次。"""
+    affected = {}
+    for rec in target["records"]:
+        if not rec.get("undone"):
+            affected.setdefault(rec.get("project_id"), set()).update(rec.get("applied_fields") or ["cover"])
+    for batch in batches:
+        if batch is target:
+            break
+        if batch.get("undone"):
             continue
-        if not isinstance(data, dict) or not data.get("batch_id"):
-            continue
-        rows.append({
-            "batch_id": data["batch_id"],
-            "created_at": int(data.get("created_at") or 0),
-            "count": int(data.get("count") or len(data.get("records") or [])),
-            "undone": bool(data.get("undone", False)),
-            "undone_at": int(data.get("undone_at") or 0),
-        })
-    rows.sort(key=lambda x: x["created_at"], reverse=True)
-    return rows[:limit]
+        for rec in batch.get("records") or []:
+            fields = affected.get(rec.get("project_id"))
+            if fields and not rec.get("undone") and fields.intersection(rec.get("applied_fields") or ["cover"]):
+                return True
+    return False
 
 
 def undo_batch_scrape(batch_id: str = "", *, projects_dir: str | None = None) -> dict:
-    """撤销指定（或最近一次未撤销的）批量刮削：还原各项目原有手工字段并清理新增封面。"""
+    """按逆序撤销，保留后写手工字段和失败记录，重试时跳过已恢复项目。"""
     root = projects_dir or project_mod.PROJECTS_DIR
-    hdir = _history_dir(root)
-    target_path = ""
-    if batch_id:
-        safe_id = os.path.basename(batch_id.strip())
-        cand = os.path.join(hdir, f"{safe_id}.json")
-        if os.path.isfile(cand):
-            target_path = cand
-    else:
-        for row in list_batch_scrape_history(projects_dir=root, limit=50):
-            if not row["undone"]:
-                target_path = os.path.join(hdir, f"{row['batch_id']}.json")
-                break
-    if not target_path or not os.path.isfile(target_path):
-        raise ValueError("未找到可撤销的批量刮削记录")
+    with _UNDO_LOCK:
+        batches = _history_batches(root)
+        if batch_id:
+            data = next((b for b in batches if b["batch_id"] == batch_id.strip()), None)
+        else:
+            data = next((b for b in batches if not b.get("undone")), None)
+        if not data:
+            raise ValueError("未找到可撤销的批量刮削记录")
+        if data.get("undone"):
+            raise ValueError(f"批次 {data['batch_id']} 已撤销，无需重复操作")
+        if not data.get("records"):
+            raise ValueError("该批次缺少可撤销的项目记录")
+        result = {"ok": False, "batch_id": data["batch_id"], "restored": 0}
+        if _active_batches:
+            return {**result, "reason": "批量刮削正在写入，请在任务完成后重试"}
+        if _has_newer_changes(data, batches):
+            return {**result, "reason": "同一项目的字段已被后续批次更新，请先撤销后续批次再重试"}
 
-    data = load_json(target_path, {})
-    if data.get("undone"):
-        raise ValueError(f"批次 {data.get('batch_id')} 已撤销，无需重复操作")
+        failed = set()
+        path = os.path.join(_history_dir(root), f"{data['batch_id']}.json")
+        for rec in reversed(data["records"]):
+            pid = rec.get("project_id")
+            if rec.get("undone") or pid in failed:
+                continue
+            try:
+                if not project_mod.project_dir_exists(pid, projects_dir=root):
+                    raise ValueError("项目已移除")
+                proj = project_mod.Project(pid, projects_dir=root)
+                if not _undo_record(proj, rec):
+                    raise ValueError("当前字段已更改，已保留最新内容")
+            except Exception as exc:
+                failed.add(pid)
+                result["reason"] = f"{pid} 撤销未完成：{exc}"
+                continue
+            rec["undone"] = True
+            result["restored"] += 1
 
-    restored = 0
-    for rec in data.get("records") or []:
-        pid = rec.get("project_id")
-        before = rec.get("before")
-        if not pid or not isinstance(before, dict):
-            continue
-        try:
-            proj = project_mod.Project(pid, projects_dir=root)
-        except Exception:
-            continue
-        restored += int(_undo_record(proj, rec, before))
-
-    data["undone"] = True
-    data["undone_at"] = int(time.time())
-    save_json(target_path, data)
-    return {
-        "ok": True,
-        "batch_id": data.get("batch_id", ""),
-        "restored": restored,
-    }
+        if not failed:
+            data["undone"] = True
+            data["undone_at"] = int(time.time())
+            result["ok"] = True
+        if result["restored"]:
+            save_json(path, data)
+        return result

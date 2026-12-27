@@ -24,6 +24,8 @@ export interface WolfSummary {
   existing_translations?: number
   imported_existing?: number
   skipped_localized?: number
+  translation_total?: number
+  translation_covered?: number
   untranslated?: number
   wolf_archives?: number
   dialogue_count?: number
@@ -32,6 +34,7 @@ export interface WolfSummary {
   truncated?: boolean
   needs_review?: number
   retained?: boolean
+  empty_confirmation?: string
   reason?: string
 }
 
@@ -62,6 +65,7 @@ export function wolfModelActionBlock(project: ProjectSummary) {
 
 export function wolfRetranslateBlock(summary?: WolfSummary) {
   const counts = summary?.source_counts
+  if (summary?.translation_total === 0) return '没有可重译的原文'
   if (summary?.unique_sources && summary.unique_sources === summary.skipped_localized) return '没有可重译的原文'
   if (summary?.effective_language === 'zh' && counts?.localized &&
       !counts.map && !counts.common_event && !counts.database && !counts.mtool && !counts.text) {

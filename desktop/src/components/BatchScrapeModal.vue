@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Eye, Globe, Languages, Loader2, Play, RotateCcw, Square, X } from 'lucide-vue-next'
 import BatchScrapePreviewPanel from '@/components/BatchScrapePreviewPanel.vue'
+import CatalogConflicts from '@/components/CatalogConflicts.vue'
 import {
   applyBatchScrape,
   fetchBatchScrapeHistory,
@@ -130,7 +131,12 @@ async function handleApplyPreview() {
     app.bumpCoverRev()
     await refreshHistory()
     preview.value = null
-    toast.success(`已应用 ${res.result.updated} 款游戏元数据（可随时撤销）`)
+    if (res.result.failed) {
+      const failed = res.result.details?.find((item) => item.status === 'failed')
+      toast.error(`已应用 ${res.result.updated} 款，失败 ${res.result.failed} 款。${failed?.reason || '请重新预览'}`)
+    } else {
+      toast.success(`已应用 ${res.result.updated} 款游戏元数据（可随时撤销）`)
+    }
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '应用批量刮削失败')
   } finally {
@@ -178,6 +184,10 @@ async function handleUndo() {
     await app.refreshProjects()
     app.bumpCoverRev()
     await refreshHistory()
+    if (!res.result.ok) {
+      toast.error(`已还原 ${res.result.restored} 款，${res.result.reason || '批次仍可重试'}`)
+      return
+    }
     toast.success(`已撤销批量刮削，还原 ${res.result.restored} 款游戏元数据`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '撤销失败')
@@ -331,6 +341,7 @@ onBeforeUnmount(() => {
           </label>
         </div>
 
+        <CatalogConflicts />
         <div class="space-y-1.5">
           <span class="text-zinc-500">启用数据源</span>
           <div class="flex flex-wrap gap-1.5">

@@ -10,6 +10,7 @@ import {
 import { useAppStore } from '@/stores/app'
 import { cleanQueryTitle } from '@/utils/metadataQuery'
 import { useToastStore } from '@/stores/toast'
+import TitleProvenance from '@/components/TitleProvenance.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const emit = defineEmits<{ applied: [project: ProjectSummary] }>()
@@ -254,11 +255,15 @@ async function handleApply(item: MetadataCandidate, applyCover: boolean) {
               {{ item.title_zh || item.original_title || item.canonical_title }}
             </span>
           </div>
+          <TitleProvenance v-if="item.title_zh" :item="item" />
           <p v-if="item.title_zh && item.original_title" class="truncate text-[11px] text-zinc-400">
             {{ item.original_title }}
           </p>
           <p v-if="item.developer" class="truncate text-[11px] text-zinc-500">
             社团/开发：{{ item.developer }}
+          </p>
+          <p v-if="item.relation && item.relation !== 'same'" class="truncate text-[11px] text-[var(--amber)]" :title="item.reasons?.join('、')">
+            {{ item.relation === 'conflict' ? '身份冲突' : '待确认' }} · {{ item.reasons?.[0] }}
           </p>
         </div>
 

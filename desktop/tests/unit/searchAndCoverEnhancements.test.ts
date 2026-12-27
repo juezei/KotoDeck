@@ -172,5 +172,16 @@ test('DetailOverviewTab 展示封面来源徽标、支持框选截屏设封面�
     'det_1',
     expect.objectContaining({ search_title_zh: '暗影游戏 影子' })
   )
+  const save = w.findAll('button').find((b) => b.text().includes('保存作品资料'))!
+  updateSpy.mockResolvedValue({ result: { ok: true }, project: proj })
+  await hiddenInput.setValue('暗影游戏')
+  await save.trigger('click')
+  await flushPromises()
+  expect(updateSpy.mock.calls.at(-1)?.[1]).not.toHaveProperty('search_title_zh')
+  expect(updateSpy.mock.calls.at(-1)?.[1]).not.toHaveProperty('title_zh')
+  await hiddenInput.setValue('')
+  await save.trigger('click')
+  await flushPromises()
+  expect(updateSpy.mock.calls.at(-1)?.[1]).toHaveProperty('search_title_zh', '')
   w.unmount()
 })

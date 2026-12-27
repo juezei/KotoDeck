@@ -251,6 +251,88 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
             self._post(f"/api/projects/{proj.id}/auto-pipeline", {})
         self.assertEqual(error.exception.code, 400)
 
+    def _open_wolf(self):
+        game = Path(self.tmp.name) / "Wolf"
+        folder = game / "Data" / "Chinese"
+        folder.mkdir(parents=True)
+        (folder / "a.txt").write_text("一起踏上旅程吧", encoding="utf-8")
+        (game / "Data.wolf").touch()
+        self.enterContext(mock.patch.object(app_mod, "SETTINGS_PATH", str(Path(self.tmp.name) / "settings.json")))
+        _, opened = self._post("/api/projects/open", {"game_dir": str(game)})
+        self.assertEqual(opened["project"]["engine"], "wolf")
+        return game, Project(opened["project"]["id"])
+
+    def test_wolf_progress_and_deliberately_empty_general_snapshot(self):
+        _, proj = self._open_wolf()
+        path = f"/api/projects/{proj.id}/extract"
+        _, first = self._post(path, {"source_language": "zh"})
+        project = first["project"]
+        self.assertEqual((project["total_unique"], project["translated"], project["missing"]), (1, 0, 0))
+        self.assertEqual(project["wolf_summary"]["skipped_localized"], 1)
+        self.assertEqual(project["wolf_summary"]["translation_total"], 0)
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/projects/{proj.id}/estimate",
+                                         headers={"X-NT-Token": app_mod.API_TOKEN})
+        with urllib.request.urlopen(request, timeout=5) as resp:
+            self.assertEqual(json.load(resp)["missing_lines"], project["missing"])
+        proj.update_cache({"旅の記録": "旅行记录"}, source="manual", status="locked")
+        _, empty = self._post(path, {"source_language": "unlocalized"})
+        self.assertFalse(empty["result"]["retained"])
+        self.assertEqual(empty["project"]["total_unique"], 0)
+        self.assertEqual(proj.extracted_sources(), ())
+        self.assertEqual(proj.get_cached("旅の記録"), "旅行记录")
+        self.assertEqual(translate_project(proj, {})["total_items"], 0)
+
+    def test_wolf_missing_language_requires_current_confirmation_and_clean_rescan(self):
+        game, proj = self._open_wolf()
+        path = f"/api/projects/{proj.id}/extract"
+        (game / "Data" / "Chinese" / "a.txt").unlink()
+        source = game / "Data" / "Japanese" / "a.txt"
+        source.parent.mkdir()
+        source.write_text("旅に出かけましょう", encoding="utf-8")
+        self._post(path, {"source_language": "ja"})
+        source.unlink()
+        _, auto = self._post(path, {})
+        self.assertTrue(auto["result"]["retained"])
+        self.assertNotIn("empty_confirmation", auto["result"])
+        _, first = self._post(path, {"source_language": "en"})
+        self.assertTrue(first["result"]["retained"])
+        self.assertEqual(proj.extracted_sources(), ("旅に出かけましょう",))
+        confirm = {"source_language": "en", "confirm_empty": first["result"]["empty_confirmation"]}
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self._post(path, {**confirm, "source_language": "ko"})
+        self.assertEqual(err.exception.code, 400)
+        damaged = game / "Data" / "broken.json"
+        damaged.write_text("{", encoding="utf-8")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self._post(path, confirm)
+        self.assertEqual(err.exception.code, 400)
+        _, failed = self._post(path, {"source_language": "en"})
+        self.assertTrue(failed["result"]["retained"])
+        self.assertNotIn("empty_confirmation", failed["result"])
+        damaged.unlink()
+        _, latest = self._post(path, {"source_language": "en"})
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            self._post(path, confirm)
+        self.assertEqual(err.exception.code, 400)
+        self.assertEqual(proj.extracted_sources(), ("旅に出かけましょう",))
+        confirm["confirm_empty"] = latest["project"]["wolf_summary"]["empty_confirmation"]
+        _, empty = self._post(path, confirm)
+        self.assertFalse(empty["result"]["retained"])
+        self.assertEqual(proj.extracted_sources(), ())
+
+    def test_wolf_game_directory_deleted_after_open_is_bad_request(self):
+        game, proj = self._open_wolf()
+        path = f"/api/projects/{proj.id}/extract"
+        self._post(path, {"source_language": "zh"})
+        shutil.rmtree(game)
+        for background in (False, True):
+            with self.assertRaises(urllib.error.HTTPError) as err:
+                self._post(path, {"background": background})
+            self.assertEqual(err.exception.code, 400)
+            with err.exception as resp:
+                self.assertIn("重新定位游戏目录", json.load(resp)["error"])
+        self.assertEqual(proj.extracted_sources(), ("一起踏上旅程吧",))
+
     def test_wolf_language_background_counts_and_installation_isolation(self):
         proj = Project("wolf_language")
         game = Path(self.tmp.name) / "Wolf"

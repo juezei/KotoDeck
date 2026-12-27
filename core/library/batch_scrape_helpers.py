@@ -2,6 +2,7 @@
 import re
 
 from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
+from core.library.metadata_selection import collect_external_ids
 from core.library.name_parser import parse_release_name
 from core.library.project_cache import get_cache_lock
 
@@ -94,8 +95,16 @@ def compute_safe_meta_patch(
         upd["original_title"] = str(candidate["original_title"]).strip()
     if not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():
         upd["developer"] = str(candidate["developer"]).strip()
-    if not (m.get("rj_code") or "").strip() and (candidate.get("rj_code") or "").strip():
-        upd["rj_code"] = str(candidate["rj_code"]).strip().upper()
+    # 在项目锁内重新检查预览后出现的冲突，保留其他来源及历史扩展字段。
+    if collect_external_ids([candidate]):
+        ids = collect_external_ids([m, candidate])
+        current = m.get("external_ids") if isinstance(m.get("external_ids"), dict) else {}
+        merged = current | ids
+        if merged != current:
+            upd["external_ids"] = merged
+        for key, source in (("rj_code", "dlsite"), ("steam_app_id", "steam")):
+            if source in ids and not str(m.get(key) or "").strip():
+                upd[key] = ids[source]
 
     existing_aliases = list(m.get("aliases") or [])
     new_aliases = list(existing_aliases)
@@ -125,25 +134,12 @@ def compute_safe_meta_patch(
 
 
 def rank_metadata_results_for_project(meta: dict, results: list[dict]) -> list[dict]:
-    """按与当前项目的同一性得分对在线搜索候选重新排序，让精确匹配排在第一位。"""
-    from core.library.scrape_matcher import classify_work_relation, extract_work_identity
+    """手选保留全部候选与原始字段，只有核验通过的行标为同一作品。"""
+    from core.library.scrape_matcher import evaluate_candidate_rows
 
-    target_id = extract_work_identity(meta) if isinstance(meta, dict) else None
-    rel_order = {"same": 0, "uncertain": 1, "conflict": 2}
-    scored = []
-    for idx, raw in enumerate(results or []):
-        if not isinstance(raw, dict):
-            continue
-        item = dict(raw)
-        if target_id and target_id.get("bases"):
-            rel = classify_work_relation(target_id, extract_work_identity(item))
-            item["relation"] = rel["relation"]
-            item["match_score"] = rel["score"]
-        else:
-            item["relation"] = "uncertain"
-            item["match_score"] = 50
-        has_cov = 1 if (item.get("cover_url") or "").strip() else 0
-        has_zh = 1 if is_real_chinese_title(item.get("title_zh") or "") else 0
-        scored.append((rel_order.get(item["relation"], 9), -item["match_score"], -has_cov, -has_zh, idx, item))
-    scored.sort(key=lambda x: x[:5])
-    return [x[5] for x in scored]
+    target = meta if isinstance(meta, dict) else {}
+    rows, _ = evaluate_candidate_rows(target, results or [], has_rj=bool(target.get("rj_code")))
+    return [
+        {**row["raw"], "relation": row["relation"], "match_score": row["score"], "reasons": row["reasons"]}
+        for row in rows
+    ]

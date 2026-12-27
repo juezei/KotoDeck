@@ -31,6 +31,7 @@ from .merge_guard import (
     AUTO_MERGE_TITLE_THRESHOLD as AUTO_MERGE_TITLE_THRESHOLD,
     compute_title_path_similarity as compute_title_path_similarity,
     finalize_match as _finalize_match,
+    match_store_ids,
 )
 
 _LOG = logging.getLogger("kotodeck.library.identity")
@@ -51,7 +52,7 @@ def _project_title_keys(p) -> set[str]:
     """收集已有作品的中文译名、原名、显示名、别名及已关联目录的标准化标题键。"""
     m = _safe_project_meta(p)
     keys = set()
-    for field in ("name", "title_zh", "original_title"):
+    for field in ("name", "title_zh", "original_title", "internal_title"):
         val = m.get(field)
         if isinstance(val, str) and val.strip():
             k = normalize_title_key(val)
@@ -88,9 +89,10 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     parsed = parse_release_name(meaningful_name)
     hard_fp = compute_hard_fingerprint(game_dir, engine_name)
     dir_sig = compute_content_signature_from_dir(game_dir, engine_name)
+    anchors = {}
 
     def _ret(payload: dict) -> dict:
-        return _finalize_match(payload, abs_dir, parsed)
+        return _finalize_match(payload, abs_dir, parsed, anchors)
 
     # L0: 精确目录匹配（同时检查顶层 game_dir 与 installations[]）
     for p in projects:
@@ -116,31 +118,12 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     anchors = extract_local_game_anchors(abs_dir, engine_name) if projects else {}
     rj = anchors.get("rj_code") or parsed.get("rj_code") or ""
     app_id = anchors.get("steam_app_id") or ""
-    compatible = []
-    exact_ids = []
-    for p in projects:
-        pm = _safe_project_meta(p)
-        external = pm.get("external_ids") if isinstance(pm.get("external_ids"), dict) else {}
-        p_rj = str(pm.get("rj_code") or external.get("dlsite") or "").upper()
-        p_app = str(pm.get("steam_app_id") or external.get("steam") or "").strip()
-        if (rj and p_rj and rj != p_rj) or (app_id and p_app and app_id != p_app):
-            continue
-        compatible.append(p)
-        if (rj and rj == p_rj) or (app_id and app_id == p_app):
-            exact_ids.append((p, "rj_code" if rj and rj == p_rj else "steam_app_id"))
-    if len(exact_ids) == 1:
-        project, match_type = exact_ids[0]
-        return _ret({
-            "matched": True,
-            "match_type": match_type,
-            "confidence": 0.98,
-            "project": project,
-            "reason": "命中同一商店作品编号",
-            "fingerprint": hard_fp,
-            "content_sig": dir_sig,
-            "parsed": parsed,
-        })
-    projects = [p for p in compatible if all(p is not existing for existing, _ in exact_ids)]
+    if rj or app_id:
+        match, projects = match_store_ids(rj, app_id, ((p, _safe_project_meta(p)) for p in projects))
+        if match:
+            return _ret({
+                **match, "matched": True, "fingerprint": hard_fp, "content_sig": dir_sig, "parsed": parsed,
+            })
 
     # L1: 引擎内部硬指纹匹配（排除仅靠目录名兜底的 :dir: 类型）
     if hard_fp and ":dir:" not in hard_fp:
@@ -187,16 +170,19 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
 
     # L3: 多段标准化作品名 / 别名匹配（保留续作号，防止 Game 与 Game 2 误合并）
     nkey = parsed.get("normalized_key") or ""
-    if len(nkey) >= 3:
+    # 带社团的内部原名可跨目录召回同名作品，避免把模板标题作为唯一线索。
+    internal_key = normalize_title_key(anchors.get("internal_title")) if anchors.get("developer") else ""
+    title_keys = {key for key in (internal_key, nkey) if len(key) >= 3}
+    if title_keys:
         for p in projects:
-            if nkey in _project_title_keys(p):
+            if title_keys & _project_title_keys(p):
                 same_eng = bool(engine_name and _safe_project_meta(p).get("engine") == engine_name)
                 return _ret({
                     "matched": True,
                     "match_type": "title_alias",
                     "confidence": 0.88 if same_eng else 0.78,
                     "project": p,
-                    "reason": f"作品名称标准化一致（{parsed['canonical_name']}）",
+                    "reason": "作品名称或别名一致",
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
@@ -361,6 +347,7 @@ def scan_games_root(
             "title_similarity": m.get("title_similarity", 0.0),
             "auto_merge": bool(m.get("auto_merge", False)),
             "needs_confirm": bool(m.get("needs_confirm", False)),
+            "candidate_projects": m.get("candidate_projects", []),
             "reason": m["reason"],
             "matched_project_id": matched_p.id if matched_p else "",
             "matched_project_name": (_safe_project_meta(matched_p).get("name", matched_p.id) if matched_p else ""),

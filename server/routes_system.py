@@ -32,7 +32,7 @@ def _stream_task_sse(handler, tid: str):
     """通过 Server-Sent Events 持续推送指定后台任务进度，直到结束或客户端断开。"""
     view = get_task(tid)
     if not view:
-        handler._send_json(404, {"error": "task not found"})
+        handler._send_json(404, {"error": "任务不存在"})
         return
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -105,7 +105,7 @@ def handle_system_get(handler, path, qs, *, on_ping_fn, load_settings_fn) -> boo
             if view:
                 handler._send_json(200, view)
             else:
-                handler._send_json(404, {"error": "task not found"})
+                handler._send_json(404, {"error": "任务不存在"})
             return True
 
     return False

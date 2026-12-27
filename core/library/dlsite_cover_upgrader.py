@@ -71,7 +71,7 @@ def upgrade_jp_covers_from_dlsite(
     for proj in projects:
         m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
         cur_src = str(m.get("cover_source") or "").strip().lower()
-        if cur_src == "manual":
+        if cur_src == "manual" and proj.cover_path():
             skipped_manual += 1
             continue
         if cur_src == "dlsite":
@@ -131,7 +131,7 @@ _DLSITE_IDLE_EVENT.set()
 def _is_dlsite_upgrade_candidate(proj) -> bool:
     m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
     cur_src = str(m.get("cover_source") or "").strip().lower()
-    if cur_src in ("manual", "dlsite"):
+    if cur_src == "dlsite" or (cur_src == "manual" and proj.cover_path()):
         return False
     raw_title, rj = _clean_scrape_query(m)
     if not raw_title:

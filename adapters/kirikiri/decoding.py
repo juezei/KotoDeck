@@ -12,13 +12,17 @@ _KAG = re.compile(r"(?:^|[\r\n])[ \t]*[;*@]\S|\[\w+[^\]\r\n]*\]")
 _BOUNDARY = re.compile(r"\[(?:l|p|r|cm|er|ct|s|link|endlink|iscript|endscript)\s*\]", re.IGNORECASE)
 
 
+class _EmptyScript(ValueError):
+    """严格解码成功，但脚本只有空白。"""
+
+
 def _decode(data: bytes, encoding: str) -> str:
     try:
         text = data.decode(encoding)
     except UnicodeDecodeError as exc:
         raise ValueError(f"脚本无法按 {encoding} 严格解码（字节位置 {exc.start}）") from exc
     if not text.strip():
-        raise ValueError("脚本内容为空")
+        raise _EmptyScript("脚本内容为空")
     # CP932 将部分非法单字节映射到私用区，不能将这些字节当作正常文本。
     if _CONTROLS.search(text) or (encoding == "cp932" and re.search(r"[\uf8f0-\uf8f3]", text)):
         raise ValueError(f"按 {encoding} 解码后含异常字符，可能是二进制脚本或编码不符")
@@ -49,6 +53,8 @@ def decode_script(data: bytes, encoding: str = "auto") -> tuple[str, str]:
     for candidate in candidates:
         try:
             text = _decode(data, candidate)
+        except _EmptyScript:
+            raise
         except ValueError:
             continue
         if not wide or _KAG.search(text):

@@ -49,7 +49,7 @@ export interface ImageOcrItem {
 
 export type ExtractionEncoding = 'auto' | 'utf-8' | 'cp932' | 'utf-16-le' | 'utf-16-be'
 
-export type ExtractionOption = ExtractionEncoding | { source_language: WolfLanguage }
+export type ExtractionOption = ExtractionEncoding | { source_language: WolfLanguage; confirm_empty?: string }
 
 function extractionParams(option?: ExtractionOption) {
   return typeof option === 'string' ? { encoding: option } : option

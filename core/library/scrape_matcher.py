@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from core.library.chinese_detector import is_polluted_dir_title
-from core.library.metadata_selection import merge_verified_metadata
+from core.library.metadata_selection import collect_external_ids, merge_verified_metadata, project_steam_id
 
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _VERSION_RE = re.compile(r"(?:^|[\s_\-\[(（])(?:ver\.?|v)\s*\d+(?:\.\d+)*[a-z]?(?=$|[\s_\-\])）])", re.I)
@@ -160,13 +160,11 @@ def extract_work_identity(item: dict) -> dict:
 
     ids = item.get("external_ids") if isinstance(item.get("external_ids"), dict) else {}
     rj = extract_rj_code(item.get("rj_code"), ids.get("dlsite"), item.get("external_id"))
-    steam_app_id = str(item.get("steam_app_id") or ids.get("steam") or "").strip()
+    steam_app_id = project_steam_id(item)
     if not steam_app_id and str(item.get("source") or "").strip().lower() == "steam":
         ext_id = str(item.get("external_id") or "").strip()
         if ext_id.isdigit():
             steam_app_id = ext_id
-    if not steam_app_id.isdigit():
-        steam_app_id = ""
     dev_raw = str(item.get("developer") or "").strip()
     dev_norm = normalize_developer(dev_raw)
 
@@ -319,11 +317,8 @@ def _exact_original_and_developer(a: dict, b: dict) -> bool:
     )
 
 
-def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *, has_rj: bool = False) -> dict:
-    """安全筛选并合并同作品候选；疑似冲突时不自动合并，交由用户确认。"""
-    if not results:
-        return {"status": "empty", "best": None, "accepted": [], "candidates": [], "conflicts": []}
-
+def evaluate_candidate_rows(target_meta: dict | None, results: list[dict], *, has_rj: bool = False) -> tuple[list, list]:
+    """整组核验，返回全部排序行和可采纳行。手选列表和自动预览共用同一判定。"""
     priority = {
         "steam": 1 if not has_rj else 2,
         "dlsite": 1 if has_rj else 2,
@@ -347,9 +342,12 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
             item_copy["title_zh"] = ""
         cid = extract_work_identity(item_copy)
         rel = classify_work_relation(target_id, cid)
+        if not target_id["bases"] and not target_id["rj_code"] and not target_id["steam_app_id"]:
+            rel = {"relation": "uncertain", "score": 50, "reasons": ["当前项目缺少作品名称和编号"]}
         if item_copy.get("source") in {"local", "bing_img"} and rel["relation"] == "same":
             rel = {**rel, "relation": "uncertain", "reasons": ["请核对原始发行页或作品资料条目"]}
         evaluated.append({
+            "raw": raw,
             "item": item_copy,
             "identity": cid,
             "relation": rel["relation"],
@@ -389,19 +387,45 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
     if any(r.get("cross_conflicts") for r in review):
         accepted = []
 
+    if accepted:
+        try:
+            collect_external_ids([target_meta or {}, *(r["item"] for r in accepted)])
+        except ValueError as exc:
+            for row in accepted:
+                row["cross_conflicts"] = [str(exc)]
+            accepted = []
+
     for row in matched:
         if row.get("cross_conflicts"):
-            row.update(relation="conflict", reasons=list(dict.fromkeys(row["cross_conflicts"])))
+            row.update(relation="conflict", score=0, reasons=list(dict.fromkeys(row["cross_conflicts"])))
         elif row not in accepted:
             row.update(relation="uncertain", reasons=["缺少一致的作品编号或原名与开发商证据"])
+
+    for row in evaluated:
+        if row["relation"] == "uncertain":
+            row["score"] = min(row["score"], 79)
+    order = {"same": 0, "uncertain": 1, "conflict": 2}
+    ranked = sorted(evaluated, key=lambda row: (order[row["relation"]], _sort_key(row)))
+    return ranked, accepted
+
+
+def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *, has_rj: bool = False) -> dict:
+    """安全筛选并合并同作品候选；疑似冲突时不自动合并，交由用户确认。"""
+    if not results:
+        return {"status": "empty", "best": None, "accepted": [], "candidates": [], "conflicts": []}
+    ranked, accepted = evaluate_candidate_rows(target_meta, results, has_rj=has_rj)
 
     def _pack_cand(r: dict) -> dict:
         it = r["item"]
         return {
             "source": str(it.get("source") or ""),
             "external_id": str(it.get("external_id") or ""),
+            "steam_app_id": r["identity"]["steam_app_id"],
+            "external_ids": it.get("external_ids") or {},
             "title_zh": str(it.get("title_zh") or ""),
             "title_zh_kind": str(it.get("title_zh_kind") or ""),
+            "title_zh_source": str(it.get("title_zh_source") or ""),
+            "title_zh_evidence": it.get("title_zh_evidence") or [],
             "title_zh_locale": str(it.get("title_zh_locale") or ""),
             "original_title": str(it.get("original_title") or it.get("canonical_title") or ""),
             "developer": str(it.get("developer") or ""),
@@ -413,8 +437,6 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
             "reasons": list(r["reasons"]),
         }
 
-    order = {"same": 0, "uncertain": 1, "conflict": 2}
-    ranked = sorted(evaluated, key=lambda row: (order[row["relation"]], _sort_key(row)))
     verified = [r["item"] for r in accepted]
     return {
         "status": "matched" if verified else ("needs_confirm" if ranked else "empty"),

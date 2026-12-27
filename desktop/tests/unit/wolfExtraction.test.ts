@@ -4,6 +4,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import type { ProjectSummary } from '@/api/client'
 import * as workbench from '@/api/workbench'
 import TabPipeline from '@/views/workbench/TabPipeline.vue'
+import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
+import LibraryGameCard from '@/components/LibraryGameCard.vue'
+import DetailHeroBanner from '@/views/detail/DetailHeroBanner.vue'
+import WolfExtractionPanel from '@/views/workbench/WolfExtractionPanel.vue'
 
 const project: ProjectSummary = {
   id: 'wolf/game', name: 'Wolf', engine: 'wolf', game_dir: 'D:/Wolf', active_installation_id: 'a',
@@ -25,6 +29,58 @@ function pipeline(p: ProjectSummary) {
     button: (label: string) => wrapper.findAll('button').find(b => b.text() === label)!,
   }
 }
+
+test('Wolf 游戏库、详情和流水线按可送翻原文计算进度，提取数仍含中文', async () => {
+  const mixed: ProjectSummary = {
+    ...project, total_unique: 691, translated: 689,
+    wolf_summary: { translation_total: 689, translation_covered: 688, skipped_localized: 1, untranslated: 1 },
+  }
+  const drawer = mount(LibraryQuickDrawer, { props: { project: mixed } })
+  const detail = mount(DetailHeroBanner, { props: { project: mixed, favorite: false } })
+  const card = mount(LibraryGameCard, { props: {
+    project: mixed, portraitMode: false, canLoadCovers: false, coverRev: 0, selected: false,
+    batchMode: false, launching: false,
+  } })
+  const { wrapper } = pipeline(mixed)
+  expect(wrapper.text()).toContain('已提取 691 句')
+  expect(wrapper.text()).toContain('进度 99% (688/689)')
+  expect(drawer.text()).toContain('99%')
+  expect(detail.text()).toContain('译文 99% (688/689)')
+  expect(card.text()).toContain('翻译中 99%')
+  const views = [drawer, detail, card, wrapper]
+  for (const view of views) {
+    await view.setProps({ project: { ...mixed, wolf_summary: { skipped_localized: 2, untranslated: 0 } } })
+  }
+  expect(card.text()).toContain('已译完')
+  expect(detail.text()).toContain('译文 100% (689/689)')
+  expect(drawer.text()).toContain('100%')
+  expect(wrapper.text()).toContain('进度 100% (689/689)')
+  for (const view of views) {
+    await view.setProps({ project: { ...project, total_unique: 1, translated: 0,
+      wolf_summary: { skipped_localized: 1, untranslated: 0 } } })
+    expect(view.text()).toContain(view === wrapper ? '没有待译原文' : '无需翻译')
+    expect(view.text()).not.toContain('0%')
+    await view.setProps({ project: { ...mixed, wolf_summary: { retained: true, untranslated: 0 } } })
+    expect(view.text()).toContain('旧快照')
+    expect(view.text()).not.toContain('100%')
+    view.unmount()
+  }
+})
+
+test('空结果确认绑定本次保留的来源，改选后隐藏', async () => {
+  const panel = mount(WolfExtractionPanel, { props: {
+    modelValue: 'en', confirmed: false, reason: '', warning: '', disabled: false, existing: false,
+    changed: false, hasLines: true, summary: { source_language: 'en', retained: true, empty_confirmation: 'scan-id' },
+  } })
+  const confirmation = () => panel.findAll('button').find(button => button.text() === '确认采用空结果')
+  await confirmation()!.trigger('click')
+  expect(panel.emitted('confirmEmpty')).toEqual([['scan-id']])
+  await panel.setProps({ changed: true })
+  expect(confirmation()).toBeUndefined()
+  await panel.setProps({ changed: false, summary: { retained: true } })
+  expect(confirmation()).toBeUndefined()
+  panel.unmount()
+})
 
 test('Wolf 前后台提取传源语言，无选项的旧调用保持缺省', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
