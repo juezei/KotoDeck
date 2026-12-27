@@ -16,7 +16,7 @@ from .kag import decode_script, parse_script
 _MAX_ITEMS = 50000
 
 
-def collect_scenes(scripts, issues, encoding, progress_cb, stop_event):
+def collect_scenes(scripts, issues, encoding, progress_cb, stop_event, *, ui_items=None):
     scenes, details = [], []
     unknown = Counter()
     for index, script in enumerate(scripts):
@@ -30,10 +30,14 @@ def collect_scenes(scripts, issues, encoding, progress_cb, stop_event):
         except ValueError as exc:
             issues.append({"file": f"{source}/{path}", "reason": str(exc)})
             continue
-        parsed, counts = parse_script(text, path)
+        hints = []
+        parsed, counts = parse_script(text, path, ui_items=hints)
         if counts["malformed"]:
             issues.append({"file": f"{source}/{path}", "reason": f"跳过 {counts['malformed']} 处不完整的 KAG 结构"})
         origin = {"source": source, "encoding": codec}
+        counts["button_hints"] = len(hints)
+        if ui_items is not None:
+            ui_items.extend({**hint, **origin} for hint in hints)
         for scene in parsed:
             scene.update(origin)
         scenes.extend(parsed)
@@ -91,13 +95,19 @@ def read_dictionaries(root, native, issues):
 def summarize(stats, details, issues, keys):
     choices = sum(d["choices"] for d in details)
     total = sum(d["entries"] for d in details)
-    state = "script" if total else ("dictionary" if keys else "ocr")
+    hints = sum(d.get("button_hints", 0) for d in details)
+    state = "script" if total or hints else ("dictionary" if keys else "ocr")
     reasons = []
-    if total and issues:
+    if (total or hints) and issues:
         state = "partial"
     if not total:
         container = "内嵌 XP3" if stats["embedded_xp3_exes"] else "XP3 / KAG"
-        reasons.append(f"{container} 未提取到可见剧情" + ("，仅有外部词典" if keys else ""))
+        reason = f"{container} 未提取到可见剧情"
+        if hints:
+            reason += f"，提取到 {hints} 处按钮提示"
+        elif keys:
+            reason += "，仅有外部词典"
+        reasons.append(reason)
         if stats["scn"]:
             reasons.append(f"暂不支持 {stats['scn']} 个 SCN 场景")
     if issues:
@@ -107,7 +117,7 @@ def summarize(stats, details, issues, keys):
     if reasons:
         reasons.append("可用 Alt+Q 打开局内 OCR 伴随窗")
     return {"state": state, "scripts": len(details), "dialogues": total - choices,
-            "choices": choices, "dictionary": keys, "reason": "；".join(reasons)}
+            "choices": choices, "dictionary": keys, "ui": hints, "reason": "；".join(reasons)}
 
 
 def publish(proj, root, contexts, items, audit, translations, stop_event):
@@ -128,8 +138,13 @@ def publish(proj, root, contexts, items, audit, translations, stop_event):
             prior_lines = Counter((s.get("file"), e["text"]) for s in old for e in s["entries"])
             current = Counter((s["file"], e["text"]) for s in contexts["scenes"] for e in s["entries"])
             preserve = bool(prior_lines - current)
+            old_items = load_json(proj.ui_path, {}).get("items", [])
+            if audit["missed_count"]:
+                prior_hints = Counter(i["text"] for i in old_items if i.get("type") == "kirikiri_button_hint")
+                current_hints = Counter(i["text"] for i in items if i.get("type") == "kirikiri_button_hint")
+                preserve |= bool(prior_hints - current_hints)
             if not items and not contexts["scenes"]:
-                preserve |= bool(load_json(proj.ui_path, {}).get("items"))
+                preserve |= bool(old_items)
         summary["retained"] = preserve
         if preserve:
             summary["reason"] += "；本次未替换上次成功的原文与场景"

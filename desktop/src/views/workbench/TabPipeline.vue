@@ -10,6 +10,8 @@ import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import QualityControlsCard from '@/views/workbench/QualityControlsCard.vue'
 import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.vue'
 import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityEnvGuideBanner.vue'
+import WolfExtractionPanel from './WolfExtractionPanel.vue'
+import { useWolfExtraction } from '@/composables/useWolfExtraction'
 import {
   cancelTask,
   describeMountResponse,
@@ -47,6 +49,11 @@ const caps = computed(() => getProjectCapabilities(props.project))
 const kirikiri = computed(() => caps.value.engine === 'kirikiri')
 const summary = computed(() => props.project.extraction_summary)
 const encoding = ref<ExtractionEncoding>('auto')
+const { wolf, sourceLanguage, confirmed, warning, changed, translationBlock, retranslationBlock } = useWolfExtraction(() => props.project)
+const extractionOption = computed(() => {
+  if (wolf.value) return { source_language: sourceLanguage.value }
+  return kirikiri.value ? encoding.value : undefined
+})
 watch(() => guideProjectKey(props.project), () => { encoding.value = 'auto' })
 const busyStep = ref<string | null>(null)
 const mountOnPartialFailure = ref(false)
@@ -65,6 +72,8 @@ const {
   appendLog,
   watchTask,
 } = usePipelineTask(() => props.project, app, toast)
+const running = computed(() => activeTask.value?.status === 'running' ||
+  (wolf.value && activeTask.value?.type === 'extract' && activeTask.value.status === 'queued'))
 
 function syncUnityEnv(result: Record<string, unknown> | undefined) {
   const raw = result?.unity_env as UnityEnvInfo | undefined
@@ -107,17 +116,21 @@ async function handleRedetectEngine() {
 }
 
 async function handleExtract() {
+  confirmed.value = false
   busyStep.value = 'extract'
   try {
-    const res = await startProjectExtraction(props.project.id, kirikiri.value ? encoding.value : undefined)
+    const res = await startProjectExtraction(props.project.id, extractionOption.value)
+    if (wolf.value) activeTask.value = { id: res.task_id, type: 'extract', status: 'running' }
     watchTask(res.task_id, '提取文本', (task) => {
       const extraction = task.result?.result as Record<string, unknown> | undefined
       const project = task.result?.project as ProjectSummary | undefined
+      if (project?.wolf_summary && guideProjectKey(project) === guideProjectKey(props.project)) app.upsertProject(project)
       syncUnityEnv(extraction)
-      const count = getProjectTotalLines(project)
+      const retained = project?.wolf_summary?.retained
+      const count = retained ? 0 : getProjectTotalLines(project)
       const reason = getProjectCapabilities(project).extractionReason || String(extraction?.reason || '')
-      const result = count ? `静态文本提取完成（共 ${count} 句）` : '提取到 0 句'
-      const message = extraction?.skipped ? reason || '已跳过提取' : [result, reason].filter(Boolean).join(' · ')
+      const result = retained ? '本次提取保留了旧快照' : count ? `静态文本提取完成（共 ${count} 句）` : '提取到 0 句'
+      const message = extraction?.skipped && !retained ? reason || '已跳过提取' : [result, reason].filter(Boolean).join(' · ')
       appendLog(message)
       if (count && !extraction?.skipped) toast.success(message)
       else toast.info(message)
@@ -130,6 +143,8 @@ async function handleExtract() {
 }
 
 async function handleTranslate() {
+  if (translationBlock.value) return
+  confirmed.value = false
   busyStep.value = 'translate'
   try {
     const payload: Record<string, unknown> = {}
@@ -188,6 +203,7 @@ async function handleAutoPipeline() {
 }
 
 async function handleRetryFailed() {
+  if (retranslationBlock.value || warning.value) return
   busyStep.value = 'retry'
   try {
     const res = await startRetranslate(props.project.id, 'failed')
@@ -236,6 +252,7 @@ async function handleCancelActive() {
         <button
           type="button"
           class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors"
+          :disabled="wolf && (busyStep !== null || running)"
           :class="
             workMode === 'existing'
               ? 'kt-surface text-[var(--accent)] shadow-xs'
@@ -249,6 +266,7 @@ async function handleCancelActive() {
         <button
           type="button"
           class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors"
+          :disabled="wolf && (busyStep !== null || running)"
           :class="
             workMode === 'autonomous'
               ? 'kt-surface text-[var(--accent)] shadow-xs'
@@ -273,6 +291,7 @@ async function handleCancelActive() {
           <strong>当前安装 · {{ caps.extractionLabel }}</strong>
           <p v-if="summary" class="kt-text-sec tabular-nums">
             本次读取 {{ summary.scripts }} 个脚本 · 对白及旁白 {{ summary.dialogues }} 句 · 选项 {{ summary.choices }} 条 · 词典 {{ summary.dictionary }} 条
+            <span v-if="summary.ui"> · 按钮提示 {{ summary.ui }} 处</span>
           </p>
           <p v-else class="kt-text-sec">可尝试读取标准 XP3（含 EXE 内嵌）和散文件中的 KAG 脚本。</p>
         </div>
@@ -296,14 +315,20 @@ async function handleCancelActive() {
         <button type="button" @click="$emit('toggleOverlay')">局内 OCR 伴随窗</button>
       </div>
     </section>
-    <p v-else-if="caps.engine === 'wolf' && caps.extractionReason" class="kt-text-sec break-all text-xs select-text">
-      {{ caps.extractionReason }}
-    </p>
+    <WolfExtractionPanel
+      v-else-if="wolf" v-model="sourceLanguage" v-model:confirmed="confirmed"
+      :summary="project.wolf_summary" :reason="caps.extractionReason" :warning="warning"
+      :disabled="busyStep !== null || running"
+      :changed="changed" :has-lines="totalLines > 0" :existing="workMode === 'existing'"
+      @show-steps="workMode = 'autonomous'" @proofread="app.workbenchTab = 'proofread'"
+      @toggle-overlay="$emit('toggleOverlay')"
+    />
 
     <template v-if="workMode === 'existing'">
       <ExistingTranslationPanel
         :project="project"
-        :encoding="kirikiri ? encoding : undefined"
+        :extraction-option="extractionOption"
+        @extracting="busyStep = $event ? 'extract' : null"
         @switch-to-autonomous="workMode = 'autonomous'"
       />
       <TranslationPacksManager :project="project" />
@@ -316,8 +341,9 @@ async function handleCancelActive() {
         :total-lines="totalLines"
         :translated-lines="translatedLines"
         :progress-pct="progressPct"
+        :translation-block="translationBlock"
         :busy-step="busyStep"
-        :running="activeTask?.status === 'running'"
+        :running="running"
         :extraction-task="activeTask?.type === 'extract' ? activeTask : null"
         @change-engine="handleChangeEngine"
         @redetect-engine="handleRedetectEngine"
@@ -335,12 +361,13 @@ async function handleCancelActive() {
           </span>
         </summary>
         <div class="kt-border space-y-4 border-t p-4">
-          <BudgetEstimateCard v-model="budgetLimitCny" :project-id="project.id" :refresh-key="totalLines" />
+          <BudgetEstimateCard v-if="!project.wolf_summary?.retained" v-model="budgetLimitCny" :project-id="project.id"
+            :key="wolf ? project.last_extract_at : undefined" :refresh-key="wolf ? project.wolf_summary?.untranslated : totalLines" />
           <QualityControlsCard
             v-model="stylePreset"
             :project-id="project.id"
             :budget-limit-cny="budgetLimitCny"
-            :disabled="busyStep !== null || activeTask?.status === 'running'"
+            :disabled="!!(retranslationBlock || warning) || busyStep !== null || running"
             @started="watchTask"
           />
         </div>
@@ -354,7 +381,8 @@ async function handleCancelActive() {
         :busy-step="busyStep"
         :active-task="activeTask"
         :active-report="activeReport"
-        :logs="logs"
+        :translation-block="retranslationBlock || warning"
+        :retranslation-block="retranslationBlock" :logs="logs"
         @cancel-active="handleCancelActive"
         @open-preserve-names="showPreserveNames = true"
         @run-auto="handleAutoPipeline"
@@ -364,7 +392,7 @@ async function handleCancelActive() {
     </template>
 
     <PreserveNamesModal
-      v-if="showPreserveNames"
+      v-if="showPreserveNames && !retranslationBlock"
       :project="project"
       @close="showPreserveNames = false"
       @started="(tid) => { showPreserveNames = false; watchTask(tid, '保留旧人名重译全文') }"

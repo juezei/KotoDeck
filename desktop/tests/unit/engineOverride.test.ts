@@ -77,8 +77,8 @@ test('吉里吉里旧项目可按编码重新提取并分步翻译、校对和�
   wrapper.unmount()
 })
 
-test('吉里吉里升级版本禁用自动翻译和挂载', async () => {
-  const project = { ...baseGenericProj, engine: 'kirikiri' }
+test.each(['kirikiri', 'wolf'])('%s 升级版本禁用自动翻译和挂载', async engine => {
+  const project = { ...baseGenericProj, engine }
   const upgrade = vi.spyOn(projectsApi, 'upgradeProjectVersion').mockResolvedValue({ task_id: 'u1' })
   vi.spyOn(useAppStore(), 'refreshStatus').mockResolvedValue()
   const wrapper = mount(DetailVersionsTab, {

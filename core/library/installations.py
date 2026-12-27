@@ -5,6 +5,8 @@ import time
 
 from core.library.name_parser import parse_release_name
 
+EXTRACTION_PREFIX = {"kirikiri": "kag", "wolf": "wolf"}
+
 
 def _make_install_id(game_dir: str) -> str:
     norm = os.path.normcase(os.path.abspath(game_dir))
@@ -18,10 +20,11 @@ def compute_game_fingerprint(game_dir, engine_name):
 
 class ProjectInstallations:
     def _bind_extraction_files(self, meta):
-        # 首次提取沿用历史路径；KAG 的其他安装各自保留原文，词库仍归作品共享。
-        primary = meta.get("kag_primary_installation")
+        # 首次提取沿用历史路径，其他安装各自保留原文，词库仍归作品共享。
+        prefix = EXTRACTION_PREFIX.get(meta.get("engine"))
+        primary = meta.get(f"{prefix}_primary_installation") if prefix else None
         suffix = ""
-        if primary and meta.get("engine") == "kirikiri" and meta.get("game_dir"):
+        if primary and meta.get("game_dir"):
             key = _make_install_id(meta["game_dir"])
             if key != primary:
                 suffix = f".{key}"
@@ -30,14 +33,16 @@ class ProjectInstallations:
         self.audit_path = os.path.join(self.dir, f"extract_audit{suffix}.json")
 
     def extraction_info(self, meta):
-        if meta.get("engine") != "kirikiri" or not meta.get("kag_primary_installation"):
+        prefix = EXTRACTION_PREFIX.get(meta.get("engine"))
+        if not prefix or not meta.get(f"{prefix}_primary_installation"):
             return {}
         key = _make_install_id(meta.get("game_dir") or "")
-        report = meta.get("kag_extractions", {}).get(key, {})
+        report = meta.get(f"{prefix}_extractions", {}).get(key, {})
+        field = "wolf_summary" if prefix == "wolf" else "extraction_summary"
         return {
             "last_extract_at": report.get("at", 0),
             "last_extract_reason": report.get("reason", ""),
-            **({"extraction_summary": report} if report else {}),
+            **({field: report} if report else {}),
         }
 
     def get_installations(self) -> list[dict]:

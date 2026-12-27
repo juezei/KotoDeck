@@ -157,11 +157,17 @@ class Archive:
     def entries(self) -> list[memoryview]:
         # 先验证完整索引链，防止后续读取脚本改变续块指针位置。
         entries = []
-        for block in self._index_blocks():
-            for tag, entry in _chunks(block):
+        for index_no, block in enumerate(self._index_blocks(), 1):
+            for chunk_no, (tag, entry) in enumerate(_chunks(block), 1):
                 if tag != b"File":
+                    # 未知顶层块可能影响整包，不能跳过它再按普通 File 读取。
+                    label = tag.decode("ascii") if tag.isalnum() else f"0x{tag.hex()}"
+                    reason = (
+                        "非标准索引，可能受保护" if tag == b"Hxv4" else "非标准索引布局"
+                    )
                     raise FormatError(
-                        "XP3 索引含非标准 File 块，暂不支持此布局，可使用局内 OCR"
+                        f"XP3 第 {index_no} 段索引的第 {chunk_no} 个顶层块为 "
+                        f"{label}（{len(entry)} 字节），{reason}，已跳过整包，可使用局内 OCR"
                     )
                 if self.budget.entries >= _MAX_ENTRIES:
                     raise FormatError("XP3 索引总项数超限")

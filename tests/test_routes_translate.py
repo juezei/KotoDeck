@@ -20,6 +20,8 @@ import server.app as app_mod
 from adapters import RENPY_BUILTIN_ZH, get_adapter
 from core.library.analytics import compute_library_analytics
 from core.project import Project
+from core.translation.budget import estimate_project_translation
+from core.translator import translate_project
 from server.tasks import get_task
 
 
@@ -248,6 +250,59 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as error:
             self._post(f"/api/projects/{proj.id}/auto-pipeline", {})
         self.assertEqual(error.exception.code, 400)
+
+    def test_wolf_language_background_counts_and_installation_isolation(self):
+        proj = Project("wolf_language")
+        game = Path(self.tmp.name) / "Wolf"
+        for language, source in (("Japanese", "旅に出かけましょう"), ("Chinese", "一起踏上旅程吧")):
+            folder = game / "Data" / language
+            folder.mkdir(parents=True)
+            (folder / "dialogue.txt").write_text(source, encoding="utf-8")
+        (game / "Data" / "MapData.wolf").touch()
+        proj.save_meta(engine="wolf", game_dir=str(game))
+        path = f"/api/projects/{proj.id}/extract"
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self._post(path, {"source_language": ["ja"]})
+        self.assertEqual(error.exception.code, 400)
+
+        proj.update_cache({"旅に出かけましょう": "出发吧"}, source="manual", status="locked")
+        _, job = self._post(path, {"source_language": "ja", "background": True})
+        deadline = time.monotonic() + 5
+        task = get_task(job["task_id"])
+        while task["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.02)
+            task = get_task(job["task_id"])
+        self.assertEqual(task["status"], "done", task.get("error"))
+        summary = task["result"]["project"]["wolf_summary"]
+        self.assertEqual((summary["source_language"], summary["existing_translations"], summary["untranslated"]), ("ja", 1, 0))
+        self.assertEqual(proj.extracted_sources(), ("旅に出かけましょう",))
+        self.assertEqual(translate_project(proj, {})["reused"], 1)
+
+        _, selected = self._post(path, {"source_language": "zh"})
+        self.assertEqual(selected["project"]["wolf_summary"]["skipped_localized"], 1)
+        self.assertEqual(estimate_project_translation(proj, {})["missing_lines"], 0)
+        self.assertEqual(translate_project(proj, {})["total_items"], 0)
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self._post(f"/api/projects/{proj.id}/live-retranslate", {"src": "一起踏上旅程吧"})
+        self.assertEqual(error.exception.code, 400)
+
+        _, failed = self._post(path, {"source_language": "ko"})
+        self.assertTrue(failed["project"]["wolf_summary"]["retained"])
+        self.assertEqual(proj.extracted_sources(), ("一起踏上旅程吧",))
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self._post(f"/api/projects/{proj.id}/translate", {})
+        self.assertEqual(error.exception.code, 400)
+
+        other = Path(self.tmp.name) / "Wolf2"
+        other.mkdir()
+        (other / "Data.wolf").touch()
+        proj.save_meta(game_dir=str(other))
+        self.assertEqual(proj.extracted_sources(), ())
+        _, empty = self._post(path, {})
+        self.assertEqual(empty["project"]["wolf_summary"]["unique_sources"], 0)
+        self.assertEqual(proj.get_cached("旅に出かけましょう"), "出发吧")
+        proj.save_meta(game_dir=str(game))
+        self.assertTrue(proj.stats()["wolf_summary"]["retained"])
 
 
 if __name__ == "__main__":

@@ -215,6 +215,9 @@ def record_actual_usage(
 def estimate_project_translation(proj, st: dict) -> dict:
     """区分预估用量与实际累计用量：保留所有历史字段，同时返回 estimated 与 actual 结构。"""
     dc, ui = load_json(proj.contexts_path, {"scenes": []}), load_json(proj.ui_path, {"items": []})
+    if dc.get("engine") == "Wolf RPG Editor":
+        from core.library.wolf_extraction import translation_ui
+        ui = translation_ui(ui)
     srcs = unique_source_texts(dc, ui)
     cache = proj.load_cache()
     missing = [s for s in srcs if s not in cache]

@@ -12,6 +12,7 @@ const props = withDefaults(
     loadingMore?: boolean
     savingSrc: string | null
     retranslatingSrc: string | null
+    retranslationBlock?: string
   }>(),
   { loadingMore: false },
 )
@@ -275,9 +276,9 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                :disabled="retranslatingSrc === entry.src"
+                :disabled="retranslatingSrc === entry.src || !!retranslationBlock"
                 class="kt-border kt-text-sec rounded-md border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                title="AI 定向重翻本句"
+                :title="retranslationBlock || 'AI 定向重翻本句'"
                 @click="emit('retranslate', entry)"
               >
                 <Loader2 v-if="retranslatingSrc === entry.src" class="h-3 w-3 animate-spin" />

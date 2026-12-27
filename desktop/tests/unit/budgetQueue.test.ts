@@ -132,6 +132,14 @@ test('TasksView 展示预算暂停与重启中断的持久化队列，并支持�
   await flushPromises()
   expect(mocks.resumeQueueTask).toHaveBeenCalledWith('q_budget_1', 0)
 
+  app.upsertProject({ id: 'p1', name: 'BudgetVN', game_dir: 'D:/BudgetVN', engine: 'wolf', wolf_summary: { retained: true } })
+  await flushPromises()
+  expect(w.text()).toContain('请重新选择源语言并重新提取后再翻译')
+  const resume = w.findAll('button').find(b => b.text().includes('放开预算续传'))!
+  expect(resume.element.disabled).toBe(true)
+  await resume.trigger('click')
+  expect(mocks.resumeQueueTask).toHaveBeenCalledTimes(1)
+
   await w.findAll('button[title="移除队列记录"]')[1].trigger('click')
   await flushPromises()
   expect(mocks.removeQueueTask).toHaveBeenCalledWith('q_restart_2')

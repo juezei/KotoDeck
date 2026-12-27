@@ -6,6 +6,7 @@ defineProps<{
   preview: DictImportPreview
   selectedCategory: DictPreviewCategory | ''
   extracting: boolean
+  extractDisabled?: boolean
   loadingCategory: boolean
 }>()
 
@@ -44,7 +45,7 @@ function formatRate(val: number | null): string {
       </div>
       <button
         type="button"
-        :disabled="extracting"
+        :disabled="extracting || extractDisabled"
         class="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1 font-medium text-white hover:bg-amber-500 disabled:opacity-50"
         @click="emit('extractFirst')"
       >

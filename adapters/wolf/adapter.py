@@ -2,21 +2,25 @@
 from __future__ import annotations
 
 import os
-import re
 from typing import ClassVar
 
 from adapters.base import EngineAdapter
 from adapters.wolf.binary_reader import (
     extract_wolf_dat_strings,
     extract_wolf_event_entries,
+    is_meaningful_wolf_text,
 )
 from adapters.wolf.report import (
+    SOURCE_LANGUAGES,
     FileCoverage,
     LanguageCoverage,
+    TextCoverage,
     directory_language,
     extraction_report,
+    select_language,
 )
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.wolf_extraction import publish_wolf
 
 _MAX_FILE_BYTES = 2 * 1024 * 1024
 _MAX_BINARY_BYTES = 16 * 1024 * 1024
@@ -29,22 +33,21 @@ _SKIP_MEDIA_DIRS = {
     "cg", "picture", "pictures", "cutin", "systemgraphic",
     "charachip", "mapchip", "enemygraphic", "battleeffect", "ficon",
 }
-_RE_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
-_RE_WORDS = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
-_RE_CJK_KANA = re.compile(r"[\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]")
 
 
 def _is_meaningful(s: str) -> bool:
-    if not isinstance(s, str):
-        return False
     t = s.strip()
-    if len(t) < 2 or len(t) > 500:
-        return False
-    if t.startswith(("#", "//", "/", "./", "http://", "https://")):
-        return False
-    if _RE_CODE_ID.match(t) or re.fullmatch(r"[\d\s\W_]+", t):
-        return False
-    return bool(_RE_WORDS.search(t) or _RE_CJK_KANA.search(t))
+    return len(t) <= 500 and not t.startswith("/") and is_meaningful_wolf_text(t)
+
+
+def _read_lines(path: str) -> list[str]:
+    with open(path, "rb") as f:
+        raw = f.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp932")
+    return [line.strip() for line in text.splitlines() if _is_meaningful(line)]
 
 
 def _iter_json_strings(obj, out: list[str]):
@@ -80,6 +83,7 @@ def _find_wolf_archives(root: str) -> list[str]:
 
 class WolfAdapter(EngineAdapter):
     name = "wolf"
+    source_languages = SOURCE_LANGUAGES
     display_name = "Wolf RPG Editor"
     capabilities: ClassVar[dict[str, bool]] = {
         "runtime_translate": False,
@@ -103,25 +107,53 @@ class WolfAdapter(EngineAdapter):
                     return True
         return False
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def extract(self, proj, game_dir: str, *, source_language="auto", cancel_event=None) -> dict:
+        return self.extract_with_progress(proj, game_dir, None, cancel_event, source_language=source_language)
+
+    def extract_with_progress(self, proj, game_dir, progress_cb, stop_event, *, source_language="auto") -> dict:
+        if source_language not in self.source_languages:
+            raise ValueError("不支持的 Wolf 源语言")
+        if stop_event and stop_event.is_set():
+            return {}
+        if progress_cb:
+            progress_cb({"message": "正在检查 Wolf 词典与语言目录"})
         root = os.path.abspath(game_dir)
         scenes: list[dict] = []
         ui_items: list[dict] = []
         seen: set[str] = set()
+        chinese_positions: dict[str, int] = {}
         failed: list[dict] = []
-        cache = proj.load_cache()
-        imported_existing = 0
+        translations: dict[str, str] = {}
 
-        coverage = {key: FileCoverage() for key in ("mtool", "text", "map", "common_event", "database")}
+        plain = TextCoverage()
+        coverage = {key: FileCoverage() for key in ("mtool", "map", "common_event", "database")}
+        coverage["text"] = plain
         languages: dict[str, LanguageCoverage] = {}
 
         def record_failure(group: FileCoverage, rel: str, exc: Exception):
             group.failed += 1
             failed.append({"file": rel, "reason": str(exc)[:160]})
 
+        def add_ui(item):
+            text = item["text"]
+            language = item.get("language")
+            if text in seen:
+                if not language and text in chinese_positions:
+                    ui_items[chinese_positions.pop(text)] = item
+                    languages["zh"].ui_items -= 1
+                return
+            if language == "zh":
+                chinese_positions[text] = len(ui_items)
+            if language:
+                languages[language].ui_items += 1
+            seen.add(text)
+            ui_items.append(item)
+
         # 词典译文的导入独立于 UI 上限，延续原有缓存优先级。
         mtool = coverage["mtool"]
         for fn in sorted(os.listdir(root)):
+            if stop_event and stop_event.is_set():
+                return {}
             if not (fn.lower().startswith("manualtransfile") and fn.lower().endswith(".json")):
                 continue
             mtool.total += 1
@@ -135,55 +167,69 @@ class WolfAdapter(EngineAdapter):
             mtool.scanned += 1
             truncated = False
             for idx, (src, dst) in enumerate(data.items(), 1):
-                if src.startswith("MTool_Meta_DO_NOT_REMOVE"):
+                if stop_event and stop_event.is_set():
+                    return {}
+                if not src.strip() or src.startswith("MTool_Meta_DO_NOT_REMOVE"):
                     continue
                 if src not in seen:
                     if len(ui_items) < _MAX_ITEMS:
-                        seen.add(src)
-                        ui_items.append({"id": f"{fn}:{idx}", "file": fn, "type": "wolf_mtool", "text": src, "dst": ""})
+                        add_ui({"id": f"{fn}:{idx}", "file": fn, "type": "wolf_mtool", "text": src, "dst": ""})
                     else:
                         truncated = True
-                if isinstance(dst, str) and dst and dst != src and src not in cache and not validate(src, dst, engine=self.name):
-                    cache[src] = dst
-                    imported_existing += 1
+                if not isinstance(dst, str) or not dst.strip() or dst.strip() == src.strip() or src in translations:
+                    continue
+                if not validate(src, dst, engine=self.name):
+                    translations[src] = dst
             if truncated:
                 mtool.truncated += 1
 
-        # 额度耗尽后仅枚举候选文件名，以便统计未读目录及实际分母。
+        # 先盘点所有语言，再分配文件额度。浅层正文优先于嵌套 DLC 及备份目录。
         data_dir = os.path.join(root, "Data")
-        plain = coverage["text"]
+        folders = []
         for r, dirs, files in os.walk(data_dir):
+            if stop_event and stop_event.is_set():
+                return {}
             dirs[:] = sorted(d for d in dirs if d.lower() not in _SKIP_MEDIA_DIRS)
+            names = sorted(fn for fn in files if fn.lower().endswith((".txt", ".json")))
+            if not names:
+                continue
             relative_dir = os.path.relpath(r, root).replace("\\", "/")
             code = directory_language(relative_dir)
-            lang = None
-            for fn in sorted(files):
-                low = fn.lower()
-                if not low.endswith((".txt", ".json")):
-                    continue
-                if code:
-                    if lang is None:
-                        lang = languages.setdefault(code, LanguageCoverage())
-                    lang.total += 1
-                plain.total += 1
+            folders.append((relative_dir, code, names))
+            plain.total += len(names)
+            if code:
+                languages.setdefault(code, LanguageCoverage()).total += len(names)
+
+        effective_language = select_language(source_language, languages)
+        if progress_cb:
+            progress_cb({"message": "正在读取 Wolf 明文"})
+        eligible = 0
+        for relative_dir, code, names in sorted(folders, key=lambda folder: folder[0].count("/")):
+            if code and code != effective_language:
+                plain.skipped_language += len(names)
+                continue
+            lang = languages.get(code)
+            for fn in names:
+                if stop_event and stop_event.is_set():
+                    return {}
                 if len(ui_items) >= _MAX_ITEMS:
                     plain.skipped_item_limit += 1
                     continue
-                if plain.total > _MAX_SCAN_FILES:
+                eligible += 1
+                if eligible > _MAX_SCAN_FILES:
                     plain.skipped_file_limit += 1
                     continue
-                fp = os.path.join(r, fn)
                 rel = f"{relative_dir}/{fn}"
+                fp = os.path.join(root, rel)
                 try:
                     if os.path.getsize(fp) > _MAX_FILE_BYTES:
                         plain.skipped_size += 1
                         continue
-                    if low.endswith(".json"):
+                    if fn.lower().endswith(".json"):
                         texts: list[str] = []
                         _iter_json_strings(load_json(fp), texts)
                     else:
-                        with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
-                            texts = [ln.strip() for ln in f if _is_meaningful(ln)]
+                        texts = _read_lines(fp)
                 except (OSError, ValueError, RecursionError) as exc:
                     record_failure(plain, rel, exc)
                     continue
@@ -191,23 +237,25 @@ class WolfAdapter(EngineAdapter):
                 if lang:
                     lang.scanned += 1
                 for idx, val in enumerate(texts, 1):
-                    if val in seen:
-                        continue
-                    if len(ui_items) >= _MAX_ITEMS:
+                    if val not in seen and len(ui_items) >= _MAX_ITEMS:
                         plain.truncated += 1
                         break
-                    seen.add(val)
-                    ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "wolf_text", "text": val, "dst": ""})
+                    item = {"id": f"{rel}:{idx}", "file": rel, "type": "wolf_text", "text": val, "dst": ""}
                     if lang:
-                        lang.ui_items += 1
+                        item["language"] = code
+                    add_ui(item)
 
         # 地图单独限额，公共事件不受地图文件数或 UI 条目数限制。
+        if progress_cb:
+            progress_cb({"message": "正在读取 Wolf 地图、公共事件与数据库"})
         binary_scanned = 0
         for folder in ("MapData", "BasicData"):
             directory = os.path.join(data_dir, folder)
             if not os.path.isdir(directory):
                 continue
             for fn in sorted(os.listdir(directory)):
+                if stop_event and stop_event.is_set():
+                    return {}
                 low = fn.lower()
                 if folder == "MapData":
                     if not low.endswith(".mps"):
@@ -248,13 +296,12 @@ class WolfAdapter(EngineAdapter):
                     if len(values) > remaining:
                         group.truncated += 1
                     for idx, val in enumerate(values[:remaining], 1):
-                        if val not in seen:
-                            seen.add(val)
-                            ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "wolf_dat", "text": val, "dst": ""})
+                        add_ui({"id": f"{rel}:{idx}", "file": rel, "type": "wolf_dat", "text": val, "dst": ""})
                     continue
-                entries = extract_wolf_event_entries(raw, rel, max_entries=_MAX_EVENT_ENTRIES)
-                if len(entries) >= _MAX_EVENT_ENTRIES:
+                entries = extract_wolf_event_entries(raw, rel, max_entries=_MAX_EVENT_ENTRIES + 1)
+                if len(entries) > _MAX_EVENT_ENTRIES:
                     group.truncated += 1
+                    entries = entries[:_MAX_EVENT_ENTRIES]
                 if entries:
                     scenes.append({
                         "scene_id": rel,
@@ -264,36 +311,30 @@ class WolfAdapter(EngineAdapter):
                         "entries": entries,
                     })
 
+        if stop_event and stop_event.is_set():
+            return {}
         wolf_archives = _find_wolf_archives(root)
-        report = extraction_report(coverage, languages, scenes, ui_items, wolf_archives)
+        report = extraction_report(coverage, languages, scenes, ui_items, wolf_archives,
+                                   source_language, effective_language)
         if not ui_items and not scenes:
             failed.extend({"file": arch, "reason": "unread_wolf_archive"} for arch in wolf_archives)
 
-        if imported_existing:
-            proj.save_cache(cache)
-        save_json(proj.glossary_path, load_json(proj.glossary_path, []))
-        stats = {
+        result = {
             "scenes": len(scenes),
+            "ui_items": len(ui_items),
+            "failed_count": len(failed),
             "wolf_archives": len(wolf_archives),
             "binary_files_scanned": binary_scanned,
             **report,
         }
-        save_json(proj.contexts_path, {
+        contexts = {
             "engine": "Wolf RPG Editor",
             "total_scenes": len(scenes),
-            "stats": {**stats, "ui_text": len(ui_items)},
+            "stats": {**result, "ui_text": len(ui_items)},
             "scenes": scenes,
-        })
-        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {
-            "missed_count": len(failed), "samples": failed[:50], "unread_archives": wolf_archives, **report,
-        })
-        return {
-            **stats,
-            "ui_items": len(ui_items),
-            "imported_existing": imported_existing,
-            "failed_count": len(failed),
         }
+        audit = {"missed_count": len(failed), "samples": failed[:50], "unread_archives": wolf_archives}
+        return publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=stop_event)
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {"skipped": True, "reason": "Wolf RPG 适配器当前专注离线提取与词库桥接"}

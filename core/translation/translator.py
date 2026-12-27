@@ -284,6 +284,13 @@ _LOGGER = logging.getLogger("kotodeck.translator")
 def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     dc = load_json(proj.contexts_path, {"scenes": []})
     ui = load_json(proj.ui_path, {"items": []})
+    wolf_language = None
+    if dc.get("engine") == "Wolf RPG Editor":
+        from core.library.wolf_extraction import retained_extraction, translation_ui
+        if hasattr(proj, "extraction_info") and retained_extraction(proj):
+            raise ValueError("已保留上次成功的 Wolf 原文，请重新选择来源并提取后再翻译")
+        ui = translation_ui(ui)
+        wolf_language = dc.get("stats", {}).get("effective_language")
     cache = proj.load_cache()
     all_sources = unique_source_texts(dc, ui)
     hints = Hints(load_json(proj.glossary_path, []), load_json(proj.terms_path, {}))
@@ -300,6 +307,13 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     else:
         polished_set = set()
         jobs = build_retranslate_jobs(cfg["retranslate"], cache, cfg) if is_retranslate else build_jobs(dc, ui, cache, cfg)
+        if is_retranslate and dc.get("engine") == "Wolf RPG Editor":
+            # 旧失败清单可能来自另一种语言或另一个安装。
+            current = set(all_sources)
+            for job in jobs:
+                job["items"] = [item for item in job["items"] if item["src"] in current]
+                job["size"] = len(job["items"])
+            jobs = [job for job in jobs if job["size"]]
     total_items = sum(j["size"] for j in jobs)
     if is_retranslate:
         reused_count, skipped_base = 0, 0
@@ -317,6 +331,8 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         }
 
     src_lang = (cfg.get("source_lang") or proj.meta.get("source_lang") or "auto").strip().lower()
+    if src_lang == "auto" and wolf_language in ("ja", "en", "ko"):
+        src_lang = wolf_language
     if src_lang == "auto":
         samples = [e["text"] for sc in dc.get("scenes", [])[:8] for e in sc.get("entries", [])[:40]]
         samples += [x["text"] for x in ui.get("items", [])[:60]]

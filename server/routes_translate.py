@@ -6,6 +6,7 @@ import urllib.parse
 from core.common import load_json, save_json, validate
 from core.library.dict_import import list_dict_snapshots
 from core.library.quality_files import read_qa_report
+from core.library.wolf_extraction import needs_localized_review, retained_extraction
 from core.pipeline import upgrade_project_version
 from core.profiler import build_profiles
 from core.project import Project
@@ -123,7 +124,7 @@ def _record_live_override(proj_id: str, src: str, dst: str, live_lock, live_rece
 
 
 def _extraction_response(proj, result):
-    if not result.get("skipped") and "extraction_summary" not in result:
+    if not result.get("skipped") and "extraction_summary" not in result and "source_language" not in result:
         proj.save_meta(last_extract_at=int(time.time()), last_extract_reason=str(result.get("reason") or ""))
     return {"result": result, "project": proj.stats()}
 
@@ -149,6 +150,12 @@ def handle_project_translate_post(
                 handler._send_json(400, {"error": "不支持的 KAG 脚本编码"})
                 return True
             options["encoding"] = encoding
+        elif ad.name == "wolf":
+            language = body.get("source_language", "auto")
+            if not isinstance(language, str) or language not in ad.source_languages:
+                handler._send_json(400, {"error": "不支持的 Wolf 源语言"})
+                return True
+            options["source_language"] = language
         if body.get("background") is True:
             def run_extract(progress_cb, stop_event):
                 result = ad.extract_with_progress(proj, gdir, progress_cb, stop_event, **options)
@@ -284,6 +291,9 @@ def handle_project_translate_post(
 
     if action == "live-retranslate":
         src = body.get("src") or ""
+        if ad.name == "wolf" and (retained_extraction(proj) or needs_localized_review(proj, src)):
+            handler._send_json(400, {"error": "请在校对中使用中文目录文本，或重新提取其他源语言后再翻译"})
+            return True
         st = load_settings_fn()
         cfg = {
             "engine": body.get("engine") or st.get("engine", "llm"),
@@ -307,6 +317,9 @@ def handle_project_translate_post(
     if action in ("translate", "retranslate", "profiles", "extract-terms", "auto-pipeline", "upgrade-version"):
         if action == "auto-pipeline" and not ad.get_capabilities().get("runtime_translate"):
             handler._send_json(400, {"error": "当前引擎不支持运行期挂载，无法执行全自动流水线"})
+            return True
+        if action != "upgrade-version" and ad.name == "wolf" and retained_extraction(proj):
+            handler._send_json(400, {"error": "上次提取保留了旧快照，请重新选择来源并提取后再翻译"})
             return True
         if action in ("translate", "auto-pipeline"):
             needs_text = action == "translate" or proj.meta.get("last_extract_at")

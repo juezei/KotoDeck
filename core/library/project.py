@@ -10,7 +10,7 @@ from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
 from core.library import storage_migration as _sm
 from core.library.name_parser import parse_release_name
 from core.library.quality_files import read_quality_map
-from .installations import ProjectInstallations, _make_install_id, compute_game_fingerprint
+from .installations import EXTRACTION_PREFIX, ProjectInstallations, _make_install_id, compute_game_fingerprint
 from .project_cache import ProjectCache, get_cache_lock
 
 
@@ -119,8 +119,9 @@ class Project(ProjectInstallations, ProjectCache):
             m = self.meta
             _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
             # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
-            if m.get("engine") == "kirikiri" and m.get("game_dir") and "game_dir" in updates:
-                m.setdefault("kag_primary_installation", _make_install_id(m["game_dir"]))
+            prefix = EXTRACTION_PREFIX.get(m.get("engine"))
+            if prefix and m.get("game_dir") and "game_dir" in updates:
+                m.setdefault(f"{prefix}_primary_installation", _make_install_id(m["game_dir"]))
             m.update(updates)
             m.setdefault("id", self.id)
             if not os.path.isfile(self.meta_path):
@@ -156,7 +157,20 @@ class Project(ProjectInstallations, ProjectCache):
         cache_size = self.count_cache()
         locked_count = len(self.get_locked_keys())
         srcs, scenes_cnt, ui_cnt = _load_extracted_summary(self.contexts_path, self.ui_path)
-        covered = self.count_cached_sources(srcs) if srcs else 0
+        extraction = self.extraction_info(m)
+        wolf = extraction.get("wolf_summary")
+        if wolf and not wolf.get("retained"):
+            from .wolf_extraction import translation_counts, translation_ui
+
+            review_only = set()
+            if wolf.get("languages", {}).get("zh", {}).get("ui_items"):
+                ui = translation_ui(load_json(self.ui_path, {}))
+                review_only = set(srcs).difference(unique_source_texts(load_json(self.contexts_path, {}), ui))
+            counts = translation_counts(srcs, self.get_cached_many(srcs), review_only)
+            extraction["wolf_summary"] = {**wolf, **counts}
+            covered = counts["existing_translations"]
+        else:
+            covered = self.count_cached_sources(srcs) if srcs else 0
         cov_path = self.cover_path()
         has_cov = bool(cov_path)
         upd = int(m.get("updated_at") or 0)
@@ -195,7 +209,7 @@ class Project(ProjectInstallations, ProjectCache):
             "locked_count": locked_count,
             "last_extract_at": int(m.get("last_extract_at") or 0),
             "last_extract_reason": str(m.get("last_extract_reason") or ""),
-            **self.extraction_info(m),
+            **extraction,
             "context_cache_size": self.cache_store.context_count(),
             "scenes": scenes_cnt,
             "ui_items": ui_cnt,

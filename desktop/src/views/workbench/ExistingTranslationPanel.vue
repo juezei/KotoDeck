@@ -25,14 +25,14 @@ import {
   updateProjectMeta,
 } from '@/api/projects'
 import { reportLaunchFailure } from '@/api/launchHelper'
-import { extractProject, type ExtractionEncoding } from '@/api/workbench'
+import { extractProject, type ExtractionOption } from '@/api/workbench'
 import DictPreviewDetails from '@/views/workbench/DictPreviewDetails.vue'
 import ExistingStatusBanner from '@/views/workbench/ExistingStatusBanner.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ project: ProjectSummary; encoding?: ExtractionEncoding }>()
-const emit = defineEmits<{ (e: 'switchToAutonomous'): void }>()
+const props = defineProps<{ project: ProjectSummary; extractionOption?: ExtractionOption }>()
+const emit = defineEmits<{ switchToAutonomous: []; extracting: [busy: boolean] }>()
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -143,19 +143,26 @@ async function runPreview(cat: DictPreviewCategory | '' = selectedCategory.value
 }
 
 async function handleExtractFirst() {
+  if (busyAction.value) return
   busyAction.value = 'extract'
+  emit('extracting', true)
   try {
-    const res = await extractProject(props.project.id, props.encoding)
+    const res = await extractProject(props.project.id, props.extractionOption)
     if (res.project) app.upsertProject(res.project)
+    if (res.project?.wolf_summary?.retained) {
+      toast.info('已保留旧快照，请重新选择源语言并提取后再比对')
+      return
+    }
     if (res.result.skipped || !getProjectTotalLines(res.project)) {
       toast.info(String(res.result.reason || '提取到 0 句，请核对引擎或使用局内 OCR'))
       return
     }
-    toast.success('已提取游戏原文，正在重新比对词典')
+    toast.success(res.project.engine === 'wolf' ? '已提取可读文本，正在重新比对词典' : '已提取游戏原文，正在重新比对词典')
     await runPreview('')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '提取原文失败')
   } finally {
+    emit('extracting', false)
     busyAction.value = null
   }
 }
@@ -433,6 +440,7 @@ onMounted(() => {
       :preview="preview"
       :selected-category="selectedCategory"
       :extracting="busyAction === 'extract'"
+      :extract-disabled="busyAction !== null"
       :loading-category="busyAction === 'category'"
       @select-category="runPreview"
       @extract-first="handleExtractFirst"

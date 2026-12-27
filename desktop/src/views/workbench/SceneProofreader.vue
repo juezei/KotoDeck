@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   AlertTriangle,
   BookOpen,
@@ -12,6 +12,7 @@ import {
   Search,
 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
+import { wolfModelActionBlock } from '@/api/wolf'
 import {
   deleteContextOverride,
   fetchProjectScenes,
@@ -27,6 +28,7 @@ import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const toast = useToastStore()
+const retranslationBlock = computed(() => wolfModelActionBlock(props.project))
 
 const scenes = ref<SceneSummary[]>([])
 const sceneSearch = ref('')
@@ -164,6 +166,7 @@ async function revertContext(row: SceneEntry) {
 }
 
 async function handleRetranslate(row: SceneEntry) {
+  if (retranslationBlock.value) return
   busyKey.value = `ai:${row.index}`
   try {
     const res = await retranslateSingleLine(props.project.id, row.src, row.dst || '', 'proofread')
@@ -349,8 +352,8 @@ onMounted(loadScenes)
             </button>
             <button
               type="button"
-              :disabled="busyKey !== null"
-              title="AI 单句重翻"
+              :disabled="busyKey !== null || !!retranslationBlock"
+              :title="retranslationBlock || 'AI 单句重翻'"
               class="rounded p-1 kt-text-muted hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] disabled:opacity-50"
               @click="handleRetranslate(row)"
             >

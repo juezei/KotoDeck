@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Download, Loader2, Replace, Search, ShieldAlert, Upload } from 'lucide-vue-next'
 import { getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { wolfModelActionBlock } from '@/api/wolf'
 import { browsePath } from '@/api/projects'
 import {
   exportReviewCsv,
@@ -167,6 +168,7 @@ async function commitEdit(entry: DictEntry, nextDst: string) {
 }
 
 async function handleRetranslate(entry: DictEntry) {
+  if (wolfModelActionBlock(props.project)) return
   retranslatingSrc.value = entry.src
   try {
     if (entry.locked) return
@@ -423,6 +425,7 @@ onMounted(() => {
       :loading-more="loadingMore"
       :saving-src="savingSrc"
       :retranslating-src="retranslatingSrc"
+      :retranslation-block="wolfModelActionBlock(project)"
       @commit="commitEdit"
       @retranslate="handleRetranslate"
       @inspect-history="(src) => { historyInspectSrc = src; viewMode = 'history' }"

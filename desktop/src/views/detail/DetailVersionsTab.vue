@@ -11,7 +11,7 @@ import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const caps = computed(() => getEngineCapabilities(props.project.engine))
-const manualTranslation = computed(() => caps.value.engine === 'kirikiri')
+const manualTranslation = computed(() => ['kirikiri', 'wolf'].includes(caps.value.engine))
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -69,7 +69,8 @@ async function handleUpgradeVersion() {
     >
       <div>
         <h3 class="text-sm font-semibold">跨版本升级与词库继承</h3>
-        <p v-if="manualTranslation" class="kt-text-sec mt-0.5 text-xs">升级后可在翻译流水线中选择编码，重新提取并分步翻译。</p>
+        <p v-if="caps.engine === 'wolf'" class="kt-text-sec mt-0.5 text-xs">升级后请在翻译流水线选择源语言，重新提取并核对待译条目。</p>
+        <p v-else-if="manualTranslation" class="kt-text-sec mt-0.5 text-xs">升级后可在翻译流水线中选择编码，重新提取并分步翻译。</p>
         <p v-else class="kt-text-sec mt-0.5 text-xs">
           游戏出了新版本（如 v1.0 → v1.2）时，指定新版目录即可自动复用已翻词库、迁移旧存档，并只补译新增句子
         </p>

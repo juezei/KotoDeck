@@ -296,6 +296,24 @@ test('吉里吉里词典比对使用所选编码，确认导入不触发挂载',
   wrapper.unmount()
 })
 
+test('Wolf 词典比对使用所选语言，保留旧快照时停止自动比对', async () => {
+  const project: ProjectSummary = { id: 'w', name: 'Wolf', engine: 'wolf', game_dir: 'D:/W', translation_mode: 'pack_only' }
+  const preview = makePreview()
+  mocks.previewDictImport.mockResolvedValueOnce({ preview: makePreview({
+    rates: { ...preview.rates, coverage_unknown: true, can_extract_first: true },
+  }) })
+  mocks.extractProject.mockResolvedValueOnce({ result: {}, project: { ...project, total_unique: 4, wolf_summary: { retained: true } } })
+  const wrapper = mount(TabPipeline, { props: { project }, global: { stubs: { TranslationPacksManager: true } } })
+  await wrapper.get('select[aria-label="源语言"]').setValue('ko')
+  await wrapper.findAll('button').find(b => b.text() === '选择词典文件')!.trigger('click')
+  await flushPromises()
+  await wrapper.findAll('button').find(b => b.text() === '先提取再比对')!.trigger('click')
+  await flushPromises()
+  expect(mocks.extractProject).toHaveBeenCalledWith('w', { source_language: 'ko' })
+  expect(mocks.previewDictImport).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+})
+
 test('后端未确认离线模式时停止自动挂载', async () => {
   const project = { id: 'offline', name: 'VN', engine: 'renpy', game_dir: 'D:/VN', cache_size: 0, hook_installed: false }
   mocks.previewDictImport.mockResolvedValueOnce({ preview: makePreview() })

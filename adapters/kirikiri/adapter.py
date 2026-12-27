@@ -1,8 +1,8 @@
 """吉里吉里标准 XP3 / KAG 的离线只读提取与 MTool 词典桥接。"""
 from __future__ import annotations
 
-from pathlib import Path
 from collections import Counter
+from pathlib import Path
 
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
@@ -37,14 +37,18 @@ class KirikiriAdapter(EngineAdapter):
         if progress_cb:
             progress_cb({"message": "检查 XP3 索引与 KAG 散件"})
         scripts, issues, resources = read_scripts(str(root))
-        scenes, details, unknown = collect_scenes(scripts, issues, encoding, progress_cb, stop_event)
+        hints = []
+        scenes, details, unknown = collect_scenes(scripts, issues, encoding, progress_cb, stop_event, ui_items=hints)
         if stop_event and stop_event.is_set():
             return {}
         native = {entry["text"] for scene in scenes for entry in scene["entries"]}
-        items, translations, keys = read_dictionaries(root, native, issues)
+        ui_keys = {hint["text"] for hint in hints}
+        extra, translations, keys = read_dictionaries(root, native | ui_keys, issues)
+        items = hints + extra
         summary = summarize(resources, details, issues, keys)
         stats = {
             "scenes": len(scenes), "ui_text": len(items), "script_unique": len(native),
+            "button_hints": len(hints), "button_hint_unique": len(ui_keys), "dictionary_only": len(extra),
             "xp3_files": len(resources["xp3_files"]), "embedded_xp3_exes": len(resources["embedded_xp3_exes"]),
             "script_kinds": dict(Counter(d["kind"] for d in details)),
         }

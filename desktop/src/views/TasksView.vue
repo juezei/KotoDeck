@@ -34,6 +34,7 @@ import {
 } from '@/api/projects'
 import { buildTaskCompletionReport } from '@/api/taskReport'
 import { startRetranslate } from '@/api/workbench'
+import { wolfTranslationBlock, wolfSourceWarning } from '@/api/wolf'
 import TaskReportSummary from '@/components/TaskReportSummary.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -49,8 +50,12 @@ const resumingQueueId = ref<string | null>(null)
 const queueItems = ref<PersistedQueueItem[]>([])
 const expandedErrors = ref<Set<string>>(new Set())
 
+const wolfBlocks = computed(() => new Map(app.projects.filter(p => p.engine === 'wolf').map(p => [
+  p.id, wolfTranslationBlock(p) || wolfSourceWarning(p.wolf_summary),
+])))
 const resumableQueue = computed(() =>
   queueItems.value.filter((q) => q.status === 'paused_budget' || q.status === 'interrupted' || q.status === 'queued')
+    .map(q => ({ ...q, blocked: wolfBlocks.value.get(q.project_id) }))
 )
 
 const runningTasks = computed(() =>
@@ -62,6 +67,7 @@ const historyTasks = computed(() => {
   return app.tasks.filter(t => t.status !== 'running').map(t => {
     const report = buildTaskCompletionReport(t)
     if (!t.project_id || !mountable.has(t.project_id)) report.canContinueMount = false
+    if (t.project_id && wolfBlocks.value.get(t.project_id)) report.canRetryFailed = false
     return { ...t, report }
   })
 })
@@ -109,6 +115,7 @@ async function handleRefresh() {
 }
 
 async function handleResumeQueue(item: PersistedQueueItem) {
+  if (wolfBlocks.value.get(item.project_id)) return
   resumingQueueId.value = item.id
   try {
     const nextBudget = item.status === 'paused_budget' ? 0 : undefined
@@ -145,7 +152,7 @@ async function handleCancel(tid: string) {
 }
 
 async function handleRetryFailed(t: TaskItem) {
-  if (!t.project_id) return
+  if (!t.project_id || wolfBlocks.value.get(t.project_id)) return
   retryingId.value = t.id
   try {
     await startRetranslate(t.project_id, 'failed')
@@ -283,11 +290,12 @@ onMounted(() => {
             <p v-if="q.pause_reason" class="text-[11px] text-amber-700 dark:text-amber-300">
               {{ q.pause_reason }}
             </p>
+            <p v-if="q.blocked" class="text-[var(--amber)]">{{ q.blocked }} 请前往翻译流水线核对。</p>
           </div>
           <div class="flex items-center gap-2">
             <button
               type="button"
-              :disabled="resumingQueueId === q.id"
+              :disabled="resumingQueueId === q.id || !!q.blocked"
               class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-50"
               @click="handleResumeQueue(q)"
             >

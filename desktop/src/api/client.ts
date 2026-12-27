@@ -1,3 +1,5 @@
+import type { WolfSummary } from './wolf'
+
 const DEFAULT_API_HOST = '127.0.0.1'
 const DEFAULT_API_PORT = 8765
 
@@ -39,6 +41,7 @@ export interface ExtractionSummary {
   dialogues: number
   choices: number
   dictionary: number
+  ui?: number
   reason: string
 }
 
@@ -76,6 +79,7 @@ export interface ProjectSummary {
   last_extract_at?: number
   last_extract_reason?: string
   extraction_summary?: ExtractionSummary
+  wolf_summary?: WolfSummary
   total_unique?: number
   translated?: number
   note?: string

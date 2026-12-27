@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { Check, FolderOpen, Loader2, Sparkles, UserCheck, X } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
+import { wolfSourceWarning } from '@/api/wolf'
 import {
   confirmNameLocks,
   extractNameCandidates,
@@ -235,6 +236,10 @@ async function handleRollback(snapshotId: string) {
 async function handleStartRetranslate() {
   busy.value = 'start'
   try {
+    const warning = props.project.engine === 'wolf' && wolfSourceWarning(props.project.wolf_summary)
+    if (warning && !await toast.confirm({
+      title: '确认付费重译', message: warning + ' 重译可能产生费用。', confirmText: '确认重译',
+    })) return
     const res = await startPreserveNamesRetranslate(props.project.id, {
       old_dict_path: oldJsonPath.value.trim() || undefined,
       keep_old_style: keepOldStyle.value,

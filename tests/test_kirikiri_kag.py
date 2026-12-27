@@ -44,6 +44,67 @@ class DecodeScriptTests(unittest.TestCase):
 
 
 class ParseScriptTests(unittest.TestCase):
+    def test_button_hints_only_from_static_attribute_outside_hidden_blocks(self):
+        text = (
+            '; [button hint="Comment text."]\n  // [button hint="Other comment."]\n'
+            '[macro name=menu][button hint="Macro text."][endmacro]\n'
+            '[ignore][button hint="Hidden text."][endignore]\n'
+            '[iscript]var b = \'[button hint="Script text."]\';[endscript]\n'
+            '[button graphic=start hint="&f.label"][button hint="%label|Default"]'
+            '[button hint="$label"][button hint="getLabel()"][button hint="f.second.label"]'
+            '[button hint="img/background"][button hint="Picture.tlg"][button hint="../Title"]\n'
+            '[button target=*open hint="open"][button hint="menu_open"][button hint="*north"]'
+            '[button hint="item42"][button hint="menuOpen"][button hint="UI_EXIT"]\n'
+            '[button hint="One." hint="Two."][button hint=Unquoted]'
+            '[button exp=\'f.x = " hint=Fake"\'][button cond="false" hint="Hidden."]\n'
+            '[button graphic="img/start.tlg" target=*start exp="f.i = a[0]" hint="Start  here."]'
+            '[button hint=\'Back\']\n  @button graphic=help hint="案内を開く"\n'
+            '[button\n hint="Return to menu."]\n'
+        )
+        for path in ("scenario/first.ks", "scenario/menu.ks", "system/dialog.ks"):
+            with self.subTest(path=path):
+                hints = []
+                scenes, stats = parse_script(text, path, ui_items=hints)
+                self.assertEqual(scenes, [])
+                self.assertEqual(stats["choices"], 0)
+                self.assertEqual([i["text"] for i in hints], ["Start here.", "Back", "案内を開く", "Return to menu."])
+                self.assertEqual(hints[0]["raw_hint"], "Start  here.")
+                self.assertEqual(len({i["id"] for i in hints}), 4)
+                self.assertEqual(hints[0]["line"], hints[1]["line"])
+
+    def test_button_hint_does_not_change_dialogue_or_choice_ids(self):
+        before = '*start\nHello[l][link target=*yes]Go[endlink][p]'
+        after = before.replace("[l]", '[button hint="Open menu."][l]')
+        hints = []
+        self.assertEqual(parse_script(before, "first.ks"), parse_script(after, "first.ks", ui_items=hints))
+        self.assertEqual([i["text"] for i in hints], ["Open menu."])
+
+    def test_click_reactions_preserve_existing_scene_and_entry_ids(self):
+        text = (
+            '*town\nStart[p]\n*town\n[nowait]＜Moon＞[endnowait]“...?”[p]\n'
+            '*town\n[wrap text="..."]...[l]Next[p]\n*town\nLast[p]\n'
+            '...[p]----[l]42[p][wrap text="..."]...'
+        )
+        scenes, stats = parse_script(text, "story.ks")
+        self.assertEqual(stats["entries"], 5)
+        self.assertEqual([s["scene_id"] for s in scenes], [
+            "story.ks::town", "story.ks:extra:3", "story.ks::town:2", "story.ks::town:3",
+        ])
+        entries = [e for s in scenes for e in s["entries"]]
+        self.assertEqual([e["text"] for e in entries], ["Start", "“...?”", "...", "Next", "Last"])
+        self.assertEqual(entries[1]["speaker"], "Moon")
+        self.assertEqual(entries[3]["id"], "story.ks:6#1")
+
+    def test_numeric_choice_and_internal_targets(self):
+        text = (
+            '[link target=*one]1[endlink][link target=*two]*two[endlink]'
+            '[link target=*cg]art/night sky.png[endlink]'
+            '[link target=*back]Go home[endlink]'
+        )
+        scenes, stats = parse_script(text, "select.ks")
+        self.assertEqual(stats["choices"], 2)
+        self.assertEqual([e["text"] for e in scenes[0]["entries"]], ["1", "Go home"])
+
     def test_word_wrap_speaker_repeated_label_and_clicks(self):
         source = (
             '*town|Test title\r\n[er]\\\r\n[nowait]\\\r\n'

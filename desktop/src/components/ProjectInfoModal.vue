@@ -179,8 +179,8 @@ async function handleUpgradeVersion() {
     const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
-      auto_translate: autoTranslate.value,
-      auto_mount: autoMount.value,
+      auto_translate: props.project.engine !== 'wolf' && autoTranslate.value,
+      auto_mount: props.project.engine !== 'wolf' && autoMount.value,
     })
     if (res?.warning) {
       toast.info(res.warning)
@@ -447,11 +447,12 @@ async function handleImportMissed() {
                 <input v-model="migrateSaves" type="checkbox" class="accent-[var(--accent)]" />
                 <span>迁移存档</span>
               </label>
-              <label class="flex cursor-pointer items-center gap-1.5">
+              <span v-if="project.engine === 'wolf'">升级后请在翻译流水线选择源语言并重新提取。</span>
+              <label v-else class="flex cursor-pointer items-center gap-1.5">
                 <input v-model="autoTranslate" type="checkbox" class="accent-[var(--accent)]" />
                 <span>增量翻译新增文本</span>
               </label>
-              <label class="flex cursor-pointer items-center gap-1.5">
+              <label v-if="project.engine !== 'wolf'" class="flex cursor-pointer items-center gap-1.5">
                 <input v-model="autoMount" type="checkbox" class="accent-[var(--accent)]" />
                 <span>升级后自动挂载</span>
               </label>

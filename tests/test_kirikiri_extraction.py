@@ -1,11 +1,11 @@
 """D3 适配器集成；自制工程与外部真实样本分别验收。"""
-from collections import Counter
 import hashlib
 import os
-from pathlib import Path
 import tempfile
 import threading
 import unittest
+from collections import Counter
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from adapters import detect_adapter, get_adapter
@@ -79,6 +79,19 @@ class KirikiriExtractionTests(unittest.TestCase):
         out = self.adapter.export_mtool(self.proj)
         self.assertEqual(load_json(out["out"]), {"Hello": "你好", "Go": "走吧", "Exit": "退出"})
         self.assertEqual(self.proj.stats()["translated"], 3)
+
+    def test_native_ui_only_deduplicates_dictionary_and_survives_partial_retry(self):
+        self.pack.write_bytes(xp3({"menu.ks": b'[button graphic=back hint="Go back."]'}))
+        save_json(str(self.game / "ManualTransFile.json"), {"Go back.": "返回"})
+        result = self.extract()
+        self.assertEqual((result["scenes"], result["ui_items"], result["imported_existing"]), (0, 1, 1))
+        self.assertEqual(result["extraction_summary"]["state"], "script")
+        item, = load_json(self.proj.ui_path)["items"]
+        self.assertEqual((item["type"], item["source"], item["line"]), ("kirikiri_button_hint", "data.xp3", 1))
+        self.assertEqual(load_json(self.adapter.export_mtool(self.proj)["out"]), {"Go back.": "返回"})
+        self.pack.write_bytes(xp3({"menu.ks": b"\xff\xfeA", "first.ks": b"Hello[p]"}))
+        self.assertTrue(self.extract()["skipped"])
+        self.assertEqual(load_json(self.proj.ui_path)["items"], [item])
 
     def test_interrupted_retries_and_stale_installation(self):
         self.pack.write_bytes(xp3({"first.ks": self.content}))
@@ -171,7 +184,11 @@ class KirikiriExtractionTests(unittest.TestCase):
         self.game = exe.parent
         self.proj.save_meta(game_dir=str(self.game), last_extract_at=1, last_extract_reason="旧版 0 句")
         save_json(self.proj.contexts_path, {"scenes": []})
-        self.assertEqual(self.extract()["scenes"], 3075)
+        result = self.extract()
+        self.assertEqual(result["scenes"], 3128)
+        self.assertEqual(result["ui_items"], 37)
+        self.assertEqual(result["extraction_summary"]["choices"], 0)
+        self.assertEqual(result["extraction_summary"]["dialogues"], 5381)
         audit = load_json(self.proj.audit_path)
         self.assertEqual(audit["resources"]["entries"], 695)
         self.assertEqual(audit["resources"]["tjs"], 22)
@@ -180,17 +197,27 @@ class KirikiriExtractionTests(unittest.TestCase):
         self.assertEqual(audit["stats"]["script_kinds"], {"story": 11, "system": 9, "macro": 5})
         scenes = load_json(self.proj.contexts_path)["scenes"]
         rows = [e for scene in scenes for e in scene["entries"]]
-        self.assertEqual(Counter(e["type"] for e in rows), {"dialogue": 2435, "narration": 2827})
+        self.assertEqual(Counter(e["type"] for e in rows), {"dialogue": 2537, "narration": 2844})
+        self.assertEqual(sum("#extra-" in e["id"] for e in rows), 119)
         self.assertEqual(len({s["scene_id"] for s in scenes}), len(scenes))
         self.assertEqual(len({e["id"] for e in rows}), len(rows))
         self.assertTrue(any(e.get("branch") == "if@1779" for e in rows))
         self.assertFalse(any("[wrap" in e["text"] or "target=" in e["text"] for e in rows))
-        self.assertEqual(self.proj.stats()["total_unique"], 5138)
+        ui = load_json(self.proj.ui_path)["items"]
+        self.assertEqual(Counter(e["file"] for e in ui), {
+            "scenario/extra.ks": 4, "scenario/first.ks": 4, "scenario/gallery.ks": 1, "scenario/setting.ks": 28,
+        })
+        self.assertEqual(len({e["id"] for e in ui}), 37)
+        self.assertEqual(len({e["text"] for e in ui}), 11)
+        self.assertTrue(all(e["type"] == "kirikiri_button_hint" and e["source"] == "true.exe" for e in ui))
+        self.assertEqual(self.proj.stats()["total_unique"], 5157)
         digest = file_hash(self.proj.contexts_path)
+        ui_digest = file_hash(self.proj.ui_path)
         src = rows[0]["text"]
         self.proj.update_cache({src: "人工校对测试"}, source="manual", status="locked")
         self.extract()
         self.assertEqual(file_hash(self.proj.contexts_path), digest)
+        self.assertEqual(file_hash(self.proj.ui_path), ui_digest)
         self.assertEqual(file_hash(exe), before)
         self.assertEqual(load_json(self.adapter.export_mtool(self.proj)["out"]), {src: "人工校对测试"})
         reset_session_state(self.proj.id)

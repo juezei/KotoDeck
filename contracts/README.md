@@ -37,6 +37,12 @@
 - 吉里吉里提取任务结果及活跃安装的项目摘要可含 `extraction_summary`，包含 `state`（`script`、`partial`、`dictionary`、`ocr`）、`scripts`、`dialogues`、`choices`、`dictionary`、`reason`。若 `retained` 为真，本次审计已更新，界面仍显示上次成功的原文快照。历史响应缺少摘要时可尝试重新提取。
 - Wolf 提取任务增加 `source_counts`、`unique_sources`、`duplicate_positions`、`dialogue_count`、`choice_count`、`coverage`（按来源分组）、`languages`（按语言目录分组）、`mixed_languages`、`mixed_language_items`、`truncated`、`reason`。旧响应缺字段时沿用原有提取数量。
 
+### v0.20.17 增量
+
+- Wolf 的提取请求可带 `source_language`，支持 `auto`、`ja`、`en`、`ko`、`zh`、`unlocalized`。缺省为 `auto`，无效值返回 400。结果中的 `effective_language` 表示实际选中的目录语言。
+- Wolf 提取任务返回扫描时统计，项目摘要的可选 `wolf_summary` 返回活跃安装的审计和当前词库统计。`existing_translations`、`needs_review`、`skipped_localized`、`untranslated` 分别计有效译文、校验失败的缓存、仅见于中文目录且无缓存的原文、增量待译，均按唯一原文计数。`imported_existing` 计本次新增导入的有效 MTool 译文。
+- `retained: true` 表示上次成功的原文快照仍可浏览。本次审计仍更新，重新成功提取后方可送翻。吉里吉里可选 `extraction_summary.ui` 计可读的系统界面文本位置。
+
 ## 5. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。

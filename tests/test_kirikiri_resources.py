@@ -176,6 +176,42 @@ class KirikiriResourcesTests(unittest.TestCase):
         self.assertEqual([s["path"] for s in scripts], ["a.ks"])
         self.assertIn("累计", issues[0]["reason"])
 
+    def test_hxv4_stops_at_top_level_metadata_before_any_file(self):
+        raw = archive({"a.ks": b"ignored"}, chain=True, compressed=False)
+        start = raw.index(b"File")
+        # 空首段后的索引仅模拟顶层块头和长度，负载用零填充。
+        block = struct.pack("<4sQ", b"Hxv4", 14) + bytes(14) + raw[start:]
+        packed = zlib.compress(block)
+        self.pack.write_bytes(
+            raw[: start - 9] + struct.pack("<BQQ", 1, len(packed), len(block)) + packed
+        )
+        with patch.object(reader, "file_info") as parse_file:
+            scripts, issues, stats = self.read()
+        parse_file.assert_not_called()
+        self.assertEqual((scripts, stats["entries"]), ([], 0))
+        self.assertEqual([i["file"] for i in issues], ["data.xp3"])
+        for detail in (
+            "第 2 段索引",
+            "第 1 个顶层块",
+            "Hxv4",
+            "14 字节",
+            "可能受保护",
+            "OCR",
+        ):
+            self.assertIn(detail, issues[0]["reason"])
+
+    def test_unknown_top_level_tag_discards_earlier_entries_only_in_that_pack(self):
+        raw = archive({"a.ks": b"a", "b.ks": b"b"}, compressed=False)
+        second = raw.rindex(b"File")
+        self.pack.write_bytes(raw[:second] + b"\x00\xff\r\n" + raw[second + 4 :])
+        (self.root / "extra.xp3").write_bytes(xp3({"c.ks": b"c"}))
+        scripts, issues, stats = self.read()
+        self.assertEqual([s["path"] for s in scripts], ["c.ks"])
+        self.assertEqual(stats["entries"], 1)
+        self.assertEqual([i["file"] for i in issues], ["data.xp3"])
+        self.assertIn("第 2 个顶层块为 0x00ff0d0a", issues[0]["reason"])
+        self.assertNotIn("保护", issues[0]["reason"])
+
     def test_index_failures(self):
         raw = archive({"a.ks": b"x"}, compressed=False)
         self.assert_invalid(raw[:10], "截断")

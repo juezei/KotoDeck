@@ -24,6 +24,9 @@ def _parse_json_obj(raw):
 def sample_project_texts(proj, max_samples=160):
     dc = load_json(proj.contexts_path, {"scenes": []})
     ui = load_json(proj.ui_path, {"items": []})
+    if dc.get("engine") == "Wolf RPG Editor":
+        from core.library.wolf_extraction import translation_ui
+        ui = translation_ui(ui)
     pool = [t for t in unique_source_texts(dc, ui) if isinstance(t, str) and 4 <= len(t.strip()) <= 240]
     if len(pool) <= max_samples:
         return pool

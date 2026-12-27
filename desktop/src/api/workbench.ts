@@ -1,5 +1,6 @@
 import { API_BASE, apiRequest, getApiToken, type ProjectSummary } from './client'
 import { isTerminalTaskStatus, type TaskItem } from './projects'
+import type { WolfLanguage } from './wolf'
 
 export interface DictEntry {
   src: string
@@ -48,10 +49,16 @@ export interface ImageOcrItem {
 
 export type ExtractionEncoding = 'auto' | 'utf-8' | 'cp932' | 'utf-16-le' | 'utf-16-be'
 
-export function extractProject(projectId: string, encoding?: ExtractionEncoding) {
+export type ExtractionOption = ExtractionEncoding | { source_language: WolfLanguage }
+
+function extractionParams(option?: ExtractionOption) {
+  return typeof option === 'string' ? { encoding: option } : option
+}
+
+export function extractProject(projectId: string, option?: ExtractionOption) {
   return apiRequest<{ result: Record<string, unknown>; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/extract`,
-    { method: 'POST', body: JSON.stringify({ encoding }) }
+    { method: 'POST', body: JSON.stringify(extractionParams(option) ?? {}) }
   )
 }
 
@@ -62,10 +69,10 @@ export function startTranslate(projectId: string, body: Record<string, unknown> 
   )
 }
 
-export function startProjectExtraction(projectId: string, encoding?: ExtractionEncoding) {
+export function startProjectExtraction(projectId: string, option?: ExtractionOption) {
   return apiRequest<{ task_id: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/extract`,
-    { method: 'POST', body: JSON.stringify({ background: true, encoding }) }
+    { method: 'POST', body: JSON.stringify({ background: true, ...extractionParams(option) }) }
   )
 }
 

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Loader2, Plus, Save, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
+import { wolfModelActionBlock } from '@/api/wolf'
 import {
   buildProjectProfiles,
   extractProjectTerms,
@@ -15,6 +16,7 @@ import RulesPanel from '@/views/workbench/RulesPanel.vue'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary; compact?: boolean }>()
+const aiBlock = computed(() => wolfModelActionBlock(props.project))
 const toast = useToastStore()
 
 const glossary = ref<GlossaryItem[]>([])
@@ -87,6 +89,7 @@ async function handleSaveTerms() {
 }
 
 async function handleAutoProfiles() {
+  if (aiBlock.value) return
   try {
     await buildProjectProfiles(props.project.id)
     toast.success('已启动 AI 自动抽样生成角色人设任务（可在任务中心查看进度）')
@@ -96,6 +99,7 @@ async function handleAutoProfiles() {
 }
 
 async function handleAutoTerms() {
+  if (aiBlock.value) return
   try {
     await extractProjectTerms(props.project.id)
     toast.success('已启动 AI 自动提取专有术语任务（可在任务中心查看进度）')
@@ -126,6 +130,7 @@ onMounted(loadData)
             type="button"
             class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"
             @click="handleAutoProfiles"
+            :disabled="!!aiBlock" :title="aiBlock"
           >
             <Sparkles class="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>AI 生成</span>
@@ -192,6 +197,7 @@ onMounted(loadData)
             type="button"
             class="kt-border inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"
             @click="handleAutoTerms"
+            :disabled="!!aiBlock" :title="aiBlock"
           >
             <Sparkles class="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>AI 提取</span>

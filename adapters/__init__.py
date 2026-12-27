@@ -11,6 +11,7 @@ from adapters.rpgmaker_rgss.adapter import RPGMakerRGSSAdapter
 from adapters.tyrano.adapter import TyranoAdapter, resolve_tyrano_root as resolve_tyrano_root
 from adapters.unity.adapter import UnityAdapter, _resolve_xunity_layout as resolve_xunity_layout  # noqa: F401
 from adapters.wolf.adapter import WolfAdapter
+from adapters.wolf.report import directory_language as wolf_directory_language  # noqa: F401
 
 ADAPTERS = [
     RenPyAdapter(),

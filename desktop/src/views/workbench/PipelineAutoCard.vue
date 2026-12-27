@@ -13,6 +13,8 @@ const props = defineProps<{
   busyStep: string | null
   activeTask: TaskItem | null
   activeReport: TaskCompletionReport
+  translationBlock?: string
+  retranslationBlock?: string
   logs: string[]
 }>()
 
@@ -23,7 +25,7 @@ const autoDisabledReason = computed(() => {
   return ''
 })
 const canRunAutoPipeline = computed(() => !autoDisabledReason.value)
-const canPreserveRetranslate = computed(() => caps.value.canStaticExtract && Number(props.totalLines ?? 0) > 0)
+const canPreserveRetranslate = computed(() => !props.retranslationBlock && caps.value.canStaticExtract && Number(props.totalLines ?? 0) > 0)
 
 const emit = defineEmits<{
   'update:mountOnPartialFailure': [val: boolean]
@@ -73,8 +75,8 @@ const emit = defineEmits<{
         </button>
         <button
           type="button"
-          :disabled="busyStep !== null || activeTask?.status === 'running' || !canPreserveRetranslate"
-          :title="canPreserveRetranslate ? '' : '请先提取到可翻译文本后再执行保留旧人名重译'"
+          :disabled="busyStep !== null || activeTask?.status === 'running' || activeTask?.status === 'queued' || !canPreserveRetranslate"
+          :title="canPreserveRetranslate ? '' : retranslationBlock || '请先提取到可翻译文本后再执行保留旧人名重译'"
           class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3.5 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:cursor-not-allowed disabled:opacity-50"
           @click="emit('open-preserve-names')"
         >
@@ -116,7 +118,7 @@ const emit = defineEmits<{
     <!-- 统一完成报告（与任务中心一致） -->
     <TaskReportSummary
       v-if="activeReport.hasReport"
-      :report="caps.canMount ? activeReport : { ...activeReport, canContinueMount: false }"
+      :report="caps.canMount ? activeReport : { ...activeReport, canContinueMount: false, canRetryFailed: !translationBlock && activeReport.canRetryFailed }"
       :retrying="busyStep === 'retry'"
       :mounting="busyStep === 'mount'"
       @retry-failed="emit('retry-failed')"

@@ -12,14 +12,17 @@ const props = defineProps<{
   busyStep: string | null
   running: boolean
   extractionTask?: TaskItem | null
+  translationBlock?: string
 }>()
 
 const engineCaps = computed(() => getProjectCapabilities(props.project))
-const attempted = computed(() => engineCaps.value.engine === 'kirikiri' &&
-  Boolean(props.project.extraction_summary || props.project.last_extract_at))
+const attempted = computed(() => {
+  if (engineCaps.value.engine === 'wolf') return Boolean(props.project.wolf_summary || props.project.last_extract_at)
+  return engineCaps.value.engine === 'kirikiri' && Boolean(props.project.extraction_summary || props.project.last_extract_at)
+})
 const canExtract = computed(() => engineCaps.value.canStaticExtract)
 const canMount = computed(() => engineCaps.value.canMount)
-const canTranslate = computed(() => canExtract.value && props.totalLines > 0)
+const canTranslate = computed(() => canExtract.value && props.totalLines > 0 && !props.translationBlock)
 const mountUnsupportedTip = computed(() => engineCaps.value.drawerNotice)
 
 const extractStatusText = computed(() => {
@@ -27,9 +30,10 @@ const extractStatusText = computed(() => {
     return getTaskProgressDetail(props.extractionTask) || '正在启动提取'
   }
   if (!canExtract.value) return '当前引擎暂不支持静态提取（建议使用局内 OCR）'
+  if (engineCaps.value.engine === 'wolf' && props.project.wolf_summary?.retained) return '本次未更新，当前为旧快照'
   if (props.totalLines > 0) return `已提取 ${props.totalLines.toLocaleString()} 句`
   if (engineCaps.value.engine === 'kirikiri' && !props.project.extraction_summary) return '可尝试提取当前安装的文本'
-  if (attempted.value) return '未提取到原文，可切换编码重试'
+  if (attempted.value) return engineCaps.value.engine === 'wolf' ? '可切换源语言重试或使用 OCR' : '未提取到原文，可切换编码重试'
   if (Number(props.project.last_extract_at || 0) > 0) return '已尝试提取（0 句可读文本）'
   return '尚未提取文本'
 })
@@ -37,6 +41,10 @@ const extractStatusText = computed(() => {
 const translateStatusText = computed(() => {
   if (!canExtract.value) return '暂不支持离线翻译（建议使用局内 OCR）'
   if (props.totalLines === 0) return '请先完成步骤 2 提取文本（0 句）'
+  if (props.translationBlock) return props.translationBlock
+  if (engineCaps.value.engine === 'wolf' && props.project.wolf_summary?.untranslated != null && !props.running) {
+    return '待译 ' + props.project.wolf_summary.untranslated + ' 条'
+  }
   return `进度 ${props.progressPct}% (${props.translatedLines}/${props.totalLines})`
 })
 
@@ -89,7 +97,7 @@ const emit = defineEmits<{
       <div>
         <div class="kt-text-sec flex items-center justify-between text-xs">
           <span class="font-mono">STEP 2</span>
-          <CheckCircle2 v-if="totalLines > 0" class="h-4 w-4 text-[var(--emerald)]" />
+          <CheckCircle2 v-if="totalLines > 0 && !project.wolf_summary?.retained" class="h-4 w-4 text-[var(--emerald)]" />
         </div>
         <h3 class="mt-1.5 text-sm font-semibold">提取文本</h3>
         <p class="kt-text-sec mt-1 font-mono text-xs tabular-nums" :title="engineCaps.extractionReason">

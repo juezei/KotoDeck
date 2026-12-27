@@ -11,30 +11,26 @@ from __future__ import annotations
 import re
 import struct
 
+from core.translation.engine_tokens import WOLF_RE
+
 _MAX_STR_LEN = 8192
 _MAX_DAT_STR_LEN = 4096
 _MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024
 _TEXT_CMD_IDS = (101, 102)
 
-_RE_WOLF_CTRL = re.compile(
-    r"\\(?:cself|self|cdb|udb|sdb|sys|f|s|c|v|i|font|space|ax|ay|r|n)\[[^\]]*\]"
-    r"|\\[@!<>E\-\\]",
-    re.I,
-)
 _RE_ASSET_EXT = re.compile(
     r"\.(?:png|jpg|jpeg|bmp|gif|webp|ogg|wav|mp3|mid|midi|mp4|avi|wmv|"
     r"ttf|otf|dat|mps|wolf|project|ini|dll|exe|txt|csv|json|db|bak)$",
-    re.I,
+    re.I | re.M,
 )
 _RE_ASSET_PREFIX = re.compile(
-    r"^(?:CharaChip|MapChip|Picture|SystemGraphic|BGM|SE|Voice|Movie|"
+    r"^(?:CharaChip|MapChip|Picture|SystemGraphic|SystemFile|BGM|SE|Voice|Movie|"
     r"BattleEffect|EnemyGraphic|Data|BasicData|MapData|Save)[/\\]",
     re.I,
 )
-_RE_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
-_RE_WORDS = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
-_RE_CJK_KANA = re.compile(r"[\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]")
-_RE_HALFWIDTH_KATA = re.compile(r"[\uff61-\uff9f]")
+_RE_CJK_KANA = re.compile(r"[ぁ-ゖァ-ヺｦ-ﾝ\uac00-\ud7af\u3400-\u9fff]")
+_RE_WORD = re.compile(r"(?<![A-Za-z0-9_/])[A-Za-z]{2,}(?![A-Za-z0-9_/])")
+_RE_CODE_ID = re.compile(r"[a-z][A-Z]|[A-Za-z]\.[A-Za-z]")
 _FONT_NAMES = {
     "ms gothic", "ms pgothic", "ms mincho", "ms pmincho",
     "meiryo", "meiryo ui", "yu gothic", "yu mincho",
@@ -138,16 +134,12 @@ def _decode_wolf_cstr(raw: bytes) -> str:
         return ""
     try:
         text = raw.decode("utf-8")
-        from_cp932 = False
     except UnicodeDecodeError:
         try:
             text = raw.decode("cp932")
-            from_cp932 = True
         except UnicodeDecodeError:
             return ""
     if "\ufffd" in text:
-        return ""
-    if from_cp932 and _RE_HALFWIDTH_KATA.search(text):
         return ""
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
 
@@ -156,21 +148,22 @@ def is_meaningful_wolf_text(s: str) -> bool:
     if not isinstance(s, str):
         return False
     t = s.strip()
-    if len(t) < 2 or len(t) > 2000:
+    if not t or len(t) > 2000 or "\ufffd" in t or "\x00" in t:
         return False
     low = t.lower()
     if low in _FONT_NAMES:
         return False
-    if low.startswith(("http://", "https://", "//", "./", "../")):
+    if low.startswith(("http://", "https://", "//", "./", "../", "#")):
         return False
     if _RE_ASSET_PREFIX.match(t) or _RE_ASSET_EXT.search(t):
         return False
-    plain = _RE_WOLF_CTRL.sub("", t).strip()
-    if len(plain) < 2:
+    plain = WOLF_RE.sub("", t).strip()
+    if _RE_CJK_KANA.search(plain):
+        return True
+    # 保留 Yes、No、Go! 等短答，同时排除变量名、点分标识和素材路径。
+    if not any(ch.isspace() for ch in plain) and (_RE_CODE_ID.search(plain) or "_" in plain):
         return False
-    if _RE_CODE_ID.match(plain) or re.fullmatch(r"[\d\s\W_]+", plain):
-        return False
-    return bool(_RE_CJK_KANA.search(plain) or _RE_WORDS.search(plain))
+    return bool(_RE_WORD.search(plain))
 
 
 def _read_lp_cstr(data: bytes, pos: int, max_len: int) -> tuple[str, int] | None:
@@ -243,6 +236,8 @@ def extract_wolf_event_entries(
                                     })
                             else:
                                 for ci, ch in enumerate(parsed):
+                                    if len(entries) >= max_entries:
+                                        break
                                     if is_meaningful_wolf_text(ch):
                                         idx += 1
                                         entries.append({
@@ -270,7 +265,7 @@ def extract_wolf_dat_strings(
     found: list[str] = []
     seen: set[str] = set()
     pos = 0
-    while pos + 6 < n and len(found) < max_items:
+    while pos + 6 <= n and len(found) < max_items:
         item = _read_lp_cstr(data, pos, _MAX_DAT_STR_LEN)
         if item is not None:
             text, end = item

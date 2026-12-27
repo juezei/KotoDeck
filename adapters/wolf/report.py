@@ -11,6 +11,7 @@ _LANGUAGE_DIRS = {
 }
 _LANGUAGES = {alias: code for code, aliases in _LANGUAGE_DIRS.items() for alias in aliases}
 _LANGUAGE_NAMES = {"zh": "中文", "ja": "日文", "en": "英文", "ko": "韩文"}
+SOURCE_LANGUAGES = ("auto", *_LANGUAGE_NAMES, "unlocalized")
 _LABELS = {"mtool": "MTool 词典", "text": "明文", "map": "地图", "common_event": "公共事件", "database": "数据库"}
 
 
@@ -34,14 +35,26 @@ class FileCoverage:
 
 
 @dataclass
+class TextCoverage(FileCoverage):
+    skipped_language: int = 0
+
+
+@dataclass
 class LanguageCoverage:
     total: int = 0
     scanned: int = 0
     ui_items: int = 0
 
 
+def select_language(requested: str, languages: dict[str, LanguageCoverage]) -> str:
+    if requested == "auto":
+        return next((code for code in ("ja", "en", "ko", "zh") if code in languages), "unlocalized")
+    return requested if requested in languages else "unlocalized"
+
+
 def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, LanguageCoverage],
-                      scenes: list[dict], ui_items: list[dict], archives: list[str]) -> dict:
+                      scenes: list[dict], ui_items: list[dict], archives: list[str],
+                      source_language: str, effective_language: str) -> dict:
     # 事件按位置计数，UI 沿用提取时的跨文件去重和优先顺序。
     sources = dict.fromkeys(_LABELS, 0)
     scene_counts = {"map": 0, "common_event": 0}
@@ -77,17 +90,25 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
             reasons.append(f"已扫描 {scanned} 个{_LABELS[kind]}文件，其中 {scanned - count} 个未解析出对白或选项")
 
     mixed_items = sum(lang.ui_items > 0 for lang in languages.values()) > 1
+    if effective_language == "unlocalized":
+        if source_language in _LANGUAGE_NAMES:
+            reasons.append(f"未发现{_LANGUAGE_NAMES[source_language]}目录的明文，仅扫描通用项")
+        elif languages:
+            reasons.append("仅扫描通用项")
+    else:
+        mode = "自动选择" if source_language == "auto" else "已选择"
+        reasons.append(f"{mode}{_LANGUAGE_NAMES[effective_language]}目录及通用项")
+        if effective_language == "zh":
+            reasons.append("中文目录可能已有汉化，请避免重复付费翻译")
     if languages:
-        label = "检测到多语言目录" if len(languages) > 1 else "检测到语言目录"
-        if mixed_items:
-            label = "提取结果混合了多语言目录的文本"
-        counts = []
-        for code, lang in languages.items():
-            amount = f"{lang.ui_items} 条" if lang.scanned else "未扫描"
-            counts.append(f"{_LANGUAGE_NAMES[code]}{amount}")
-        reasons.append(f"{label}（{'、'.join(counts)}），可能包含现成译文")
+        label = "多语言目录" if len(languages) > 1 else "语言目录"
+        counts = [f"{_LANGUAGE_NAMES[code]} {lang.scanned}/{lang.total} 个文件、{lang.ui_items} 条"
+                  for code, lang in languages.items()]
+        reasons.append(f"{label}（{'、'.join(counts)}）")
     for key, group in coverage.items():
         skips = []
+        if isinstance(group, TextCoverage) and group.skipped_language:
+            skips.append(f"按语言跳过 {group.skipped_language} 个")
         if group.skipped_file_limit:
             skips.append(f"达到文件数上限，扫描截断，跳过 {group.skipped_file_limit} 个")
         if group.skipped_size:
@@ -106,6 +127,8 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
         reasons.append("可使用局内 OCR 伴随窗")
     positions = sources["map"] + sources["common_event"]
     return {
+        "source_language": source_language,
+        "effective_language": effective_language,
         "source_counts": sources,
         "unique_sources": len(unique),
         "duplicate_positions": positions + len(ui_items) - len(unique),

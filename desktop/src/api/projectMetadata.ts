@@ -178,10 +178,11 @@ export function getProjectCapabilities(project?: ProjectSummary | null) {
   // 旧版的时间、句数和原因可能来自另一安装，只有当前安装的摘要能说明脚本覆盖范围。
   const kirikiri = caps.engine === 'kirikiri'
   const summary = kirikiri ? project?.extraction_summary : undefined
+  const wolf = caps.engine === 'wolf' ? project?.wolf_summary : undefined
   return {
     ...caps,
     extractionLabel: summary ? extractionLabels[summary.state] : kirikiri ? '可尝试提取' : '',
-    extractionReason: kirikiri ? summary?.reason || '' : project?.last_extract_reason || '',
+    extractionReason: kirikiri ? summary?.reason || '' : wolf?.reason ?? project?.last_extract_reason ?? '',
   }
 }
 
