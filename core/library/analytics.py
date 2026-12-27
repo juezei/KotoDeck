@@ -5,10 +5,9 @@ from datetime import date, datetime, timedelta
 from core.library.batch_scrape import (
     _save_batch_history,
     _snapshot_project_meta,
-    compute_safe_meta_patch,
 )
+from core.library.batch_scrape_helpers import apply_safe_meta_patch, has_display_title
 from core.library.catalog import get_default_catalog
-from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
@@ -211,8 +210,7 @@ def batch_scrape_projects(
     targets = []
     for p in projects:
         m = p.meta
-        cur_zh = str(m.get("title_zh") or "").strip()
-        need_zh = not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, str(m.get("game_dir") or ""))
+        need_zh = not has_display_title(m)
         need_cov = apply_cover and (not bool(p.cover_path()) or bool(m.get("cover_is_icon", False)))
         if not only_missing or need_zh or need_cov:
             targets.append(p)
@@ -244,7 +242,7 @@ def batch_scrape_projects(
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
 
         try:
-            agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout)
+            agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout, target_meta=m)
             ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
             if ev["status"] == "empty":
                 skipped += 1
@@ -264,21 +262,17 @@ def batch_scrape_projects(
                 })
             else:
                 best = ev["best"]
-                patch = compute_safe_meta_patch(proj, best, apply_cover=apply_cover)
+                patch, before = apply_safe_meta_patch(proj, best, apply_cover=apply_cover)
                 upd = patch["meta_updates"]
                 cov_url = patch["cover_url"]
-                before = _snapshot_project_meta(proj) if (upd or cov_url) else None
-
-                if upd:
-                    proj.save_meta(**upd)
-
                 added_cover = ""
                 if cov_url:
-                    cov_src = str(best.get("source") or "").strip().lower()
+                    cov_src = best["cover_source"]
                     try:
                         added_cover = str(
                             download_cover_to_project(
-                                proj, cov_url, timeout=timeout, reject_low_quality=True, cover_source=cov_src
+                                proj, cov_url, timeout=timeout, reject_low_quality=True, cover_source=cov_src,
+                                preserve_previous=True,
                             )
                             or ""
                         )
@@ -294,7 +288,8 @@ def batch_scrape_projects(
                     updated += 1
                     undo_records.append({
                         "project_id": proj.id,
-                        "before": before,
+                        "before": _snapshot_project_meta(before),
+                        "after": _snapshot_project_meta(proj.meta),
                         "added_cover": added_cover,
                         "applied_fields": list(upd.keys()) + (["cover"] if added_cover else []),
                     })

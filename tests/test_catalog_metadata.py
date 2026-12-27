@@ -142,12 +142,18 @@ class TestCatalogMetadata(unittest.TestCase):
         with self.assertRaises(ValueError):
             scraper_mod.download_cover_to_project(proj, "file" + ":///C:/Windows/win.ini")
 
-        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (128, 128), "navy").save(buf, format="PNG")
+        png = buf.getvalue()
 
         class _FakeResp:
             headers = {"Content-Type": "image/png"}
             def read(self, n=-1):
-                return fake_png
+                return png
             def __enter__(self):
                 return self
             def __exit__(self, *args):
@@ -186,8 +192,12 @@ class TestCatalogMetadata(unittest.TestCase):
             self.assertEqual(resp.status, 200)
             self.assertEqual(data["project"]["title_zh"], "猩红法则")
             self.assertEqual(data["project"]["developer"], "jypgames")
-            self.assertEqual(data["result"]["cover"], "cover.png")
-            self.assertTrue(os.path.isfile(os.path.join(proj.dir, "cover.png")))
+            self.assertEqual(data["result"]["cover_error"], "")
+            fname = data["result"]["cover"]
+            self.assertRegex(fname, r"^cover\.[0-9a-f]{32}\.png$")
+            self.assertEqual(proj.meta["cover"], fname)
+            self.assertEqual(proj.meta["cover_source"], "manual")
+            self.assertTrue(os.path.isfile(os.path.join(proj.dir, fname)))
 
             # 应用后应自动沉淀进本地 game_catalog.db，且通过 /metadata-search 本地库可查到
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)

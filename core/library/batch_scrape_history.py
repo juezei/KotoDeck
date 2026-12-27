@@ -5,10 +5,14 @@ import uuid
 
 from core.common import load_json, save_json
 import core.library.project as project_mod
+from core.library.project_cache import get_cache_lock
 from core.storage_paths import get_batch_scrape_history_dir
 
 BATCH_SCRAPE_HISTORY_DIR = "batch_scrape_history"
 META_FIELDS = ("title_zh", "original_title", "developer", "rj_code", "aliases", "cover")
+_TITLE_FIELDS = ("title_zh", "title_zh_kind", "title_zh_source", "title_zh_evidence")
+_COVER_FIELDS = ("cover", "cover_source", "cover_url_remote", "cover_is_icon")
+_COVER_DEFAULTS = {"cover": "", "cover_source": "", "cover_url_remote": "", "cover_is_icon": False}
 
 
 def _history_dir(projects_dir: str | None = None) -> str:
@@ -16,16 +20,52 @@ def _history_dir(projects_dir: str | None = None) -> str:
     return get_batch_scrape_history_dir(root)
 
 
-def _snapshot_project_meta(proj) -> dict:
-    m = proj.meta
+def _snapshot_project_meta(m: dict) -> dict:
     return {
-        "title_zh": m.get("title_zh", ""),
-        "original_title": m.get("original_title", ""),
-        "developer": m.get("developer", ""),
-        "rj_code": m.get("rj_code", ""),
-        "aliases": list(m.get("aliases") or []),
-        "cover": m.get("cover", ""),
+        key: m.get(key) for key in dict.fromkeys((*META_FIELDS, *_TITLE_FIELDS, *_COVER_FIELDS))
     }
+
+
+def _undo_record(proj, rec: dict, before: dict) -> bool:
+    with get_cache_lock(proj.id):
+        current = _snapshot_project_meta(proj.meta)
+        added_cover = str(rec.get("added_cover") or "")
+        after = rec.get("after")
+        if not isinstance(after, dict):
+            # 旧历史没有写后快照，无法安全辨别后续修改，只恢复仍引用该批次新图的项目封面。
+            after = {"cover": added_cover} if added_cover else {}
+            applied = {"cover"} if added_cover else set()
+        else:
+            applied = set(rec.get("applied_fields") or [])
+
+        restore = {k: before[k] for k in applied if k in META_FIELDS and k in before and k in after and current[k] == after[k]}
+        if "title_zh" in restore:
+            if all(current[k] == after.get(k) for k in _TITLE_FIELDS):
+                restore.update((k, before.get(k)) for k in _TITLE_FIELDS)
+            else:
+                restore.pop("title_zh")
+        if "cover" in restore:
+            old_cover = str(before.get("cover") or "")
+            old_available = not old_cover or (
+                os.path.basename(old_cover) == old_cover and os.path.isfile(os.path.join(proj.dir, old_cover))
+            )
+            same_revision = added_cover and current["cover"] == added_cover and old_cover != added_cover
+            same_source = current["cover_source"] != "manual" and all(
+                k not in after or current[k] == after[k] for k in _COVER_FIELDS
+            )
+            if old_available and same_revision and same_source:
+                restore.update((k, before.get(k, _COVER_DEFAULTS[k])) for k in _COVER_FIELDS)
+            else:
+                restore.pop("cover")
+        if not restore:
+            return False
+        proj.save_meta(**restore)
+        if "cover" in restore and os.path.basename(added_cover) == added_cover:
+            try:
+                os.remove(os.path.join(proj.dir, added_cover))
+            except OSError:
+                pass
+        return True
 
 
 def _save_batch_history(records: list[dict], *, projects_dir: str | None = None) -> str:
@@ -105,16 +145,7 @@ def undo_batch_scrape(batch_id: str = "", *, projects_dir: str | None = None) ->
             proj = project_mod.Project(pid, projects_dir=root)
         except Exception:
             continue
-        added_cover = str(rec.get("added_cover") or "").strip()
-        if added_cover and added_cover != before.get("cover"):
-            cov_p = os.path.join(proj.dir, added_cover)
-            if os.path.isfile(cov_p):
-                try:
-                    os.remove(cov_p)
-                except OSError:
-                    pass
-        proj.save_meta(**{k: before.get(k) for k in META_FIELDS if k in before})
-        restored += 1
+        restored += int(_undo_record(proj, rec, before))
 
     data["undone"] = True
     data["undone_at"] = int(time.time())

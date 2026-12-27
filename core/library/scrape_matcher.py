@@ -4,8 +4,7 @@ import re
 import unicodedata
 
 from core.library.chinese_detector import is_polluted_dir_title
-
-AUTO_SCRAPE_MIN_SCORE = 80
+from core.library.metadata_selection import merge_verified_metadata
 
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _VERSION_RE = re.compile(r"(?:^|[\s_\-\[(（])(?:ver\.?|v)\s*\d+(?:\.\d+)*[a-z]?(?=$|[\s_\-\])）])", re.I)
@@ -145,11 +144,12 @@ def extract_work_identity(item: dict) -> dict:
     from core.library.extra_scrapers import decircle_censored_jp
 
     titles_raw = []
-    for k in ("original_title", "canonical_title", "name", "title_zh"):
+    for k in ("internal_title", "original_title", "canonical_title", "name"):
         v = str(item.get(k) or "").strip()
         if v and v not in titles_raw:
             titles_raw.append(v)
-    for al in item.get("aliases") or []:
+    primary = parse_work_title(titles_raw[0] if titles_raw else "")
+    for al in [item.get("title_zh"), *(item.get("aliases") or [])]:
         s = str(al or "").strip()
         if s and s not in titles_raw:
             titles_raw.append(s)
@@ -158,8 +158,9 @@ def extract_work_identity(item: dict) -> dict:
         if dec and dec != t and dec not in titles_raw:
             titles_raw.append(dec)
 
-    rj = extract_rj_code(item.get("rj_code"), item.get("external_id"), *titles_raw)
-    steam_app_id = str(item.get("steam_app_id") or "").strip()
+    ids = item.get("external_ids") if isinstance(item.get("external_ids"), dict) else {}
+    rj = extract_rj_code(item.get("rj_code"), ids.get("dlsite"), item.get("external_id"))
+    steam_app_id = str(item.get("steam_app_id") or ids.get("steam") or "").strip()
     if not steam_app_id and str(item.get("source") or "").strip().lower() == "steam":
         ext_id = str(item.get("external_id") or "").strip()
         if ext_id.isdigit():
@@ -170,10 +171,6 @@ def extract_work_identity(item: dict) -> dict:
     dev_norm = normalize_developer(dev_raw)
 
     parsed_list = [parse_work_title(t) for t in titles_raw]
-    # 续作/版本标识优先以 original_title / canonical_title / name / title_zh 为主
-    primary_parsed = parsed_list[:4]
-    sequel = next((p["sequel"] for p in primary_parsed if p["sequel"]), "")
-    edition = next((p["edition"] for p in primary_parsed if p["edition"]), "")
     bases = []
     for p in parsed_list:
         if p["base"] and p["base"] not in bases:
@@ -184,11 +181,11 @@ def extract_work_identity(item: dict) -> dict:
         "steam_app_id": steam_app_id,
         "developer": dev_raw,
         "developer_norm": dev_norm,
-        "sequel": sequel,
-        "edition": edition,
+        "sequel": primary["sequel"],
+        "edition": primary["edition"],
         "bases": bases,
-        "primary_base": bases[0] if bases else "",
-        "primary_raw": titles_raw[0] if titles_raw else "",
+        "primary_base": primary["base"],
+        "primary_raw": primary["raw"],
     }
 
 
@@ -256,16 +253,16 @@ def classify_work_relation(target_id: dict, cand_id: dict) -> dict:
     """判断目标作品与候选条目是否同一作品：返回 same / uncertain / conflict 及原因。"""
     reasons: list[str] = []
     rj_a, rj_b = target_id["rj_code"], cand_id["rj_code"]
-    if rj_a and rj_b:
-        if rj_a == rj_b:
-            return {"relation": "same", "score": 100, "reasons": [f"作品编号一致（{rj_a}）"]}
+    if rj_a and rj_b and rj_a != rj_b:
         return {"relation": "conflict", "score": 0, "reasons": [f"作品编号不同（{rj_a} vs {rj_b}）"]}
     sa_a = str(target_id.get("steam_app_id") or "")
     sa_b = str(cand_id.get("steam_app_id") or "")
-    if sa_a and sa_b:
-        if sa_a == sa_b:
-            return {"relation": "same", "score": 100, "reasons": [f"Steam AppID 一致（{sa_a}）"]}
+    if sa_a and sa_b and sa_a != sa_b:
         return {"relation": "conflict", "score": 0, "reasons": [f"Steam AppID 不同（{sa_a} vs {sa_b}）"]}
+    if rj_a and rj_a == rj_b:
+        return {"relation": "same", "score": 100, "reasons": [f"作品编号一致（{rj_a}）"]}
+    if sa_a and sa_a == sa_b:
+        return {"relation": "same", "score": 100, "reasons": [f"Steam AppID 一致（{sa_a}）"]}
 
     # 续作与派生版本（FD / 重制版）强校验
     if target_id["sequel"] != cand_id["sequel"]:
@@ -315,10 +312,17 @@ def classify_work_relation(target_id: dict, cand_id: dict) -> dict:
     return {"relation": "conflict", "score": int(round(sim * 40)), "reasons": ["标题差异过大，疑似不同作品"]}
 
 
+def _exact_original_and_developer(a: dict, b: dict) -> bool:
+    return bool(
+        a["primary_base"] and a["primary_base"] == b["primary_base"]
+        and a["developer_norm"] and a["developer_norm"] == b["developer_norm"]
+    )
+
+
 def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *, has_rj: bool = False) -> dict:
     """安全筛选并合并同作品候选；疑似冲突时不自动合并，交由用户确认。"""
     if not results:
-        return {"status": "empty", "best": None, "candidates": [], "conflicts": []}
+        return {"status": "empty", "best": None, "accepted": [], "candidates": [], "conflicts": []}
 
     priority = {
         "steam": 1 if not has_rj else 2,
@@ -331,7 +335,7 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         "local": 8,
         "bing_img": 9,
     }
-    target_id = extract_work_identity(target_meta) if isinstance(target_meta, dict) else None
+    target_id = extract_work_identity(target_meta or {})
     target_gdir = str((target_meta or {}).get("game_dir") or "").strip() if isinstance(target_meta, dict) else ""
 
     evaluated = []
@@ -342,10 +346,9 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         if item_copy.get("title_zh") and is_polluted_dir_title(str(item_copy.get("title_zh") or ""), target_gdir):
             item_copy["title_zh"] = ""
         cid = extract_work_identity(item_copy)
-        if target_id is not None:
-            rel = classify_work_relation(target_id, cid)
-        else:
-            rel = {"relation": "same", "score": 80, "reasons": []}
+        rel = classify_work_relation(target_id, cid)
+        if item_copy.get("source") in {"local", "bing_img"} and rel["relation"] == "same":
+            rel = {**rel, "relation": "uncertain", "reasons": ["请核对原始发行页或作品资料条目"]}
         evaluated.append({
             "item": item_copy,
             "identity": cid,
@@ -362,8 +365,35 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         return (-row["score"], -has_zh, priority.get(src, 9), -has_cov)
 
     matched = sorted([r for r in evaluated if r["relation"] == "same"], key=_sort_key)
-    uncertain = sorted([r for r in evaluated if r["relation"] == "uncertain"], key=_sort_key)
-    rejected = sorted([r for r in evaluated if r["relation"] == "conflict"], key=_sort_key)
+    anchored = [r for r in matched if r["score"] == 100 and (
+        (target_id["rj_code"] and target_id["rj_code"] == r["identity"]["rj_code"])
+        or (target_id["steam_app_id"] and target_id["steam_app_id"] == r["identity"]["steam_app_id"])
+    )]
+    direct = [r for r in matched if _exact_original_and_developer(target_id, r["identity"])]
+    accepted = []
+    if anchored:
+        accepted = anchored + [r for r in matched if r not in anchored and any(
+            _exact_original_and_developer(a["identity"], r["identity"]) for a in anchored
+        )]
+    elif direct:
+        accepted = direct
+
+    # 任意两条拟使用的记录都必须相容。无目标编号时，近似同名的互斥候选也要人工核查。
+    review = accepted if anchored else matched
+    for index, row in enumerate(review):
+        for other in review[index + 1:]:
+            rel = classify_work_relation(row["identity"], other["identity"])
+            if rel["relation"] == "conflict":
+                row.setdefault("cross_conflicts", []).extend(rel["reasons"])
+                other.setdefault("cross_conflicts", []).extend(rel["reasons"])
+    if any(r.get("cross_conflicts") for r in review):
+        accepted = []
+
+    for row in matched:
+        if row.get("cross_conflicts"):
+            row.update(relation="conflict", reasons=list(dict.fromkeys(row["cross_conflicts"])))
+        elif row not in accepted:
+            row.update(relation="uncertain", reasons=["缺少一致的作品编号或原名与开发商证据"])
 
     def _pack_cand(r: dict) -> dict:
         it = r["item"]
@@ -371,6 +401,8 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
             "source": str(it.get("source") or ""),
             "external_id": str(it.get("external_id") or ""),
             "title_zh": str(it.get("title_zh") or ""),
+            "title_zh_kind": str(it.get("title_zh_kind") or ""),
+            "title_zh_locale": str(it.get("title_zh_locale") or ""),
             "original_title": str(it.get("original_title") or it.get("canonical_title") or ""),
             "developer": str(it.get("developer") or ""),
             "rj_code": str(it.get("rj_code") or r["identity"]["rj_code"] or ""),
@@ -381,74 +413,13 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
             "reasons": list(r["reasons"]),
         }
 
-    if not matched:
-        all_cands = [_pack_cand(r) for r in (uncertain + rejected)[:6]]
-        return {
-            "status": "needs_confirm" if all_cands else "empty",
-            "best": None,
-            "candidates": all_cands,
-            "conflicts": [c for c in all_cands if c["relation"] != "same"],
-        }
-
-    # 低置信度结果（无精确编号锚点且最高分 < 80）严禁自动落库，转入待确认队列（宁可留空）
-    has_anchor = has_rj or bool((target_id or {}).get("steam_app_id"))
-    if not has_anchor and matched[0]["score"] < AUTO_SCRAPE_MIN_SCORE:
-        all_cands = []
-        for r in (matched + uncertain + rejected)[:6]:
-            c = _pack_cand(r)
-            if c["relation"] == "same":
-                c["relation"] = "uncertain"
-                c["reasons"] = list(c["reasons"]) + [f"匹配置信度偏低（{c['score']} < {AUTO_SCRAPE_MIN_SCORE}），请人工确认"]
-            all_cands.append(c)
-        return {
-            "status": "needs_confirm",
-            "best": None,
-            "candidates": all_cands,
-            "conflicts": [c for c in all_cands if c["relation"] != "same"],
-        }
-
-    # 若同批 matched 候选之间存在不同 RJ 号或明确冲突（如同名不同社团），不贸然合并，交由用户确认
-    primary = matched[0]
-    best = dict(primary["item"])
-    primary_id = primary["identity"]
-    cross_conflicts = []
-
-    for sec in matched[1:]:
-        rel_pair = classify_work_relation(primary_id, sec["identity"])
-        if rel_pair["relation"] != "same":
-            cross_conflicts.append({**_pack_cand(sec), "relation": "conflict", "reasons": rel_pair["reasons"]})
-            continue
-        cand = sec["item"]
-        if not (best.get("title_zh") or "").strip() and (cand.get("title_zh") or "").strip():
-            best["title_zh"] = cand["title_zh"]
-        if not (best.get("cover_url") or "").strip() and (cand.get("cover_url") or "").strip():
-            best["cover_url"] = cand["cover_url"]
-        if not (best.get("developer") or "").strip() and (cand.get("developer") or "").strip():
-            best["developer"] = cand["developer"]
-        if not (best.get("original_title") or "").strip() and (cand.get("original_title") or "").strip():
-            best["original_title"] = cand["original_title"]
-        if not (best.get("rj_code") or "").strip() and (cand.get("rj_code") or "").strip():
-            best["rj_code"] = cand["rj_code"]
-        aliases = list(best.get("aliases") or [])
-        for al in cand.get("aliases") or []:
-            s = str(al or "").strip()
-            if s and s not in aliases:
-                aliases.append(s)
-        best["aliases"] = aliases
-
-    # 如果目标未指定开发商/RJ 且两个 matched 候选互为冲突，标记待确认
-    if target_id is not None and cross_conflicts and not target_id["rj_code"] and not target_id["developer_norm"]:
-        all_cands = [_pack_cand(primary)] + cross_conflicts + [_pack_cand(r) for r in uncertain[:3]]
-        return {
-            "status": "needs_confirm",
-            "best": None,
-            "candidates": all_cands[:6],
-            "conflicts": cross_conflicts,
-        }
-
+    order = {"same": 0, "uncertain": 1, "conflict": 2}
+    ranked = sorted(evaluated, key=lambda row: (order[row["relation"]], _sort_key(row)))
+    verified = [r["item"] for r in accepted]
     return {
-        "status": "matched",
-        "best": best,
-        "candidates": [_pack_cand(r) for r in (matched + uncertain + rejected)[:6]],
-        "conflicts": [_pack_cand(r) for r in rejected[:4]] + cross_conflicts,
+        "status": "matched" if verified else ("needs_confirm" if ranked else "empty"),
+        "best": merge_verified_metadata(target_meta or {}, verified) if verified else None,
+        "accepted": verified,
+        "candidates": [_pack_cand(r) for r in ranked[:6]],
+        "conflicts": [_pack_cand(r) for r in ranked if r["relation"] == "conflict"][:6],
     }

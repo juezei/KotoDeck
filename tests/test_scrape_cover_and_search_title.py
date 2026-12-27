@@ -127,13 +127,11 @@ class ScrapeCoverAndSearchTitleTests(unittest.TestCase):
 
         gdir = self.tmp / "時姦勇者"
         gdir.mkdir()
-        dl_url = urllib.parse.urlunsplit(("https", "img.dlsite.jp", "/RJ01000099_img_main.png", "", ""))
-        st_url = urllib.parse.urlunsplit(("https", "shared.akamai.steamstatic.com", "/s.png", "", ""))
+        dl_url = "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01443000/RJ01442791_img_main.jpg"
         good_png = _make_rich_png((560, 420))
         agg = {
             "results": [
-                {"source": "steam", "external_id": "10", "original_title": "時姦勇者", "title_zh": "时停勇者", "cover_url": st_url},
-                {"source": "dlsite", "external_id": "RJ01000099", "rj_code": "RJ01000099", "original_title": "時姦勇者", "title_zh": "", "cover_url": dl_url},
+                {"source": "dlsite", "external_id": "RJ01442791", "rj_code": "RJ01442791", "original_title": "時姦勇者", "title_zh": "", "cover_url": dl_url},
             ],
             "errors": {},
         }
@@ -144,11 +142,12 @@ class ScrapeCoverAndSearchTitleTests(unittest.TestCase):
             patch.object(scraper_mod, "_urlopen_read", side_effect=lambda req, **kw: (good_png, "image/png", req.full_url)),
         ):
             proj = project_mod.open_or_create_project(str(gdir), "rpgmaker")
+            proj.save_meta(rj_code="RJ01442791")
             self.assertEqual(proj.meta.get("title_zh", ""), "")
             res = resolve_chinese_titles([proj], settings_cfg={}, use_online_db=True)
             mock_search.assert_called_once()
-            self.assertEqual(res["updated"], 1)
-            self.assertEqual(proj.meta.get("title_zh"), "时停勇者")
+            self.assertEqual(res["covers_updated"], 1)
+            self.assertEqual(proj.meta.get("title_zh"), "")
             self.assertEqual(proj.meta.get("cover_source"), "dlsite")
 
     def test_manual_gallery_cover_marked_manual_and_protected_from_dlsite_upgrade(self):
@@ -295,11 +294,11 @@ class ScrapeCoverAndSearchTitleTests(unittest.TestCase):
 
             p_icon = project_mod.open_or_create_project(str(g_icon), "unity")
             (Path(p_icon.dir) / "cover.png").write_bytes(_make_rich_png((256, 256)))
-            p_icon.save_meta(cover="cover.png", cover_is_icon=True, title_zh="已有译名")
+            p_icon.save_meta(cover="cover.png", cover_is_icon=True, title_zh="已有译名", steam_app_id="123456")
 
             good_url = urllib.parse.urlunsplit(("https", "cdn.steam.example", "/hd.png", "", ""))
             fake_search = {
-                "results": [{"source": "steam", "original_title": "IconGame", "title_zh": "已有译名", "cover_url": good_url}],
+                "results": [{"source": "steam", "external_id": "123456", "original_title": "IconGame", "cover_url": good_url}],
                 "errors": {},
             }
             with (

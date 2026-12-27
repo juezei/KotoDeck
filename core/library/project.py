@@ -405,23 +405,22 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         }
         zh_det = detect_bundled_chinese(norm_dir, engine_name)
         init_mode = "official_zh" if zh_det["has_chinese"] else "auto"
-        from core.library.extra_scrapers import lookup_known_chinese_title
         from core.library.local_anchors import extract_local_game_anchors
         anchors = extract_local_game_anchors(norm_dir, engine_name)
-        init_rj = (parsed.get("rj_code") or anchors.get("rj_code") or "").upper()
+        init_rj = (anchors.get("rj_code") or parsed.get("rj_code") or "").upper()
         init_steam_id = str(anchors.get("steam_app_id") or "").strip()
         init_dev = str(anchors.get("developer") or "").strip()
         internal_title = str(anchors.get("internal_title") or "").strip()
         if internal_title and internal_title not in aliases and internal_title != canon:
             aliases.append(internal_title)
-        init_title_zh = (
-            extract_local_chinese_title(norm_dir, engine_name)
-            or lookup_known_chinese_title(canon, raw_base, internal_title)
-        )
+        init_title_zh = extract_local_chinese_title(norm_dir, engine_name)
         proj.save_meta(
             name=canon,
             title_zh=init_title_zh,
+            title_zh_source="game_files" if init_title_zh else "",
+            title_zh_kind="local" if init_title_zh else "",
             original_title=canon,
+            internal_title=internal_title,
             developer=init_dev,
             aliases=aliases,
             rj_code=init_rj,

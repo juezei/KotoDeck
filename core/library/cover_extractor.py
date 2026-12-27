@@ -2,9 +2,9 @@
 import hashlib
 import os
 import pickle
-import shutil
 import zlib
 
+from core.library.cover_storage import MAX_COVER_BYTES, publish_project_cover
 from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -318,22 +318,34 @@ def extract_rpgmaker_encrypted_cover(gdir: str) -> tuple[bytes, str] | None:
     return None
 
 
-def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool = False) -> str:
+def extract_and_save_auto_cover(
+    proj, gdir: str, *, replace_default_icon: bool = False, replace_existing: bool = False,
+) -> str:
     """按 裸标题图 -> Ren'Py .rpa / RPGM 加密标题图 -> 本地 icon -> EXE 图标 顺序提取封面。"""
     if not gdir or not os.path.isdir(gdir):
         return ""
+    meta = proj.meta
+    expected_cover = meta.get("cover") or ""
     existing = proj.cover_path()
-    if existing:
-        if not (replace_default_icon and is_rpgmaker_default_icon(existing)):
-            return ""
-    eng = (proj.meta.get("engine") or "").lower()
+    if existing and not (replace_existing or (replace_default_icon and is_rpgmaker_default_icon(existing))):
+        return ""
+    if str(meta.get("cover_source") or "").strip().lower() == "manual":
+        if replace_existing:
+            raise ValueError("当前使用手动封面，已跳过自动替换")
+        return ""
+    eng = (meta.get("engine") or "").lower()
 
-    def _remove_stale_cover(new_fname: str):
-        if existing and os.path.isfile(existing) and os.path.basename(existing) != new_fname:
-            try:
-                os.remove(existing)
-            except OSError:
-                pass
+    def _publish_candidate(raw: bytes, ext: str, *, is_icon: bool) -> str:
+        if len(raw) > MAX_COVER_BYTES:
+            return ""
+        try:
+            raw, ext = normalize_cover_bytes(raw, ext)
+        except ValueError:
+            return ""
+        return publish_project_cover(
+            proj, raw, ext, source="icon" if is_icon else "local", is_icon=is_icon,
+            expected_cover=expected_cover,
+        )
 
     # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 或纯色占位图抢占封面）
     found_real = find_plain_cover_image(gdir, eng, include_icons=False)
@@ -342,14 +354,11 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         if q["usable"]:
             ext = os.path.splitext(found_real)[1].lower() or ".png"
             with open(found_real, "rb") as rf:
-                raw, ext = normalize_cover_bytes(rf.read(), ext)
-            fname = f"cover{ext}"
-            _remove_stale_cover(fname)
-            with open(os.path.join(proj.dir, fname), "wb") as wf:
-                wf.write(raw)
+                raw = rf.read(MAX_COVER_BYTES + 1)
             is_ic = bool(q["is_icon"] or is_rpgmaker_default_icon(found_real))
-            proj.save_meta(cover=fname, cover_is_icon=is_ic, cover_source="icon" if is_ic else "local")
-            return fname
+            fname = _publish_candidate(raw, ext, is_icon=is_ic)
+            if fname:
+                return fname
 
     # 2. 解包 Ren'Py .rpa / Tyrano app.asar 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
     extracted = None
@@ -365,16 +374,11 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         raw, ext = extracted
         q = inspect_cover_quality(raw)
         if q["usable"]:
-            raw, ext = normalize_cover_bytes(raw, ext)
-            fname = f"cover{ext}"
-            _remove_stale_cover(fname)
-            with open(os.path.join(proj.dir, fname), "wb") as f:
-                f.write(raw)
-            is_ic = bool(q["is_icon"])
-            proj.save_meta(cover=fname, cover_is_icon=is_ic, cover_source="icon" if is_ic else "local")
-            return fname
+            fname = _publish_candidate(raw, ext, is_icon=bool(q["is_icon"]))
+            if fname:
+                return fname
 
-    if existing and replace_default_icon:
+    if existing and replace_default_icon and not replace_existing:
         return ""
 
     # 3. 退回本地 icon 文件（显式标记 cover_is_icon=True，允许后续在线刮削替换）
@@ -383,21 +387,17 @@ def extract_and_save_auto_cover(proj, gdir: str, *, replace_default_icon: bool =
         q = inspect_cover_quality(found_icon)
         if q["usable"]:
             ext = os.path.splitext(found_icon)[1].lower() or ".png"
-            fname = f"cover{ext}"
-            _remove_stale_cover(fname)
-            shutil.copy2(found_icon, os.path.join(proj.dir, fname))
+            with open(found_icon, "rb") as f:
+                raw = f.read(MAX_COVER_BYTES + 1)
             is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon))
-            proj.save_meta(cover=fname, cover_is_icon=is_icon, cover_source="icon" if is_icon else "local")
-            return fname
+            fname = _publish_candidate(raw, ext, is_icon=is_icon)
+            if fname:
+                return fname
 
     # 4. 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标
     from core.library.pe_icon_extractor import extract_exe_icon_png
     icon_png = extract_exe_icon_png(gdir, exe_path=str(proj.meta.get("exe_path") or ""))
     if icon_png and len(icon_png) >= 256 and inspect_cover_quality(icon_png)["usable"]:
-        fname = "cover.png"
-        with open(os.path.join(proj.dir, fname), "wb") as f:
-            f.write(icon_png)
-        proj.save_meta(cover=fname, cover_is_icon=True, cover_source="icon")
-        return fname
+        return _publish_candidate(icon_png, ".png", is_icon=True)
 
     return ""

@@ -32,10 +32,14 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
 
     def test_moon2_never_inherits_moon_base_cover_or_cross_merges(self):
         """离线回归样例：Moon 2 标题绝不能搭配 Moon 本篇封面。"""
+        target = {"name": "Moon 2", "original_title": "Moon 2", "developer": "Studio Luna"}
         results = [
             {
-                "source": "bangumi",
+                "source": "steam",
+                "external_id": "1002",
                 "title_zh": "月之物语 2",
+                "title_zh_kind": "official",
+                "title_zh_locale": "zh-CN",
                 "original_title": "Moon 2",
                 "developer": "Studio Luna",
                 "cover_url": "",
@@ -49,7 +53,7 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
             },
         ]
         # 1) 带目标元数据校验
-        ev = evaluate_scrape_candidates({"name": "Moon 2", "original_title": "Moon 2"}, results)
+        ev = evaluate_scrape_candidates(target, results)
         self.assertEqual(ev["status"], "matched")
         self.assertEqual(ev["best"]["title_zh"], "月之物语 2")
         self.assertEqual(ev["best"]["cover_url"], "")
@@ -57,7 +61,8 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         self.assertIn("续作标识不一致", ev["conflicts"][0]["reasons"][0])
 
         # 2) 直接调用历史入口 _pick_best_candidate 同样禁止跨作品拼接封面
-        picked = analytics_mod._pick_best_candidate(results, has_rj=False)
+        self.assertIsNone(analytics_mod._pick_best_candidate(results, has_rj=False))
+        picked = analytics_mod._pick_best_candidate(results, has_rj=False, target_meta=target)
         self.assertEqual(picked["original_title"], "Moon 2")
         self.assertEqual(picked["cover_url"], "")
 
@@ -69,7 +74,7 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
             "developer": "Studio Luna",
             "cover_url": "https://img.example/moon2_cover.jpg",
         }]
-        ev2 = evaluate_scrape_candidates({"name": "Moon 2", "original_title": "Moon 2"}, results_same)
+        ev2 = evaluate_scrape_candidates(target, results_same)
         self.assertEqual(ev2["status"], "matched")
         self.assertEqual(ev2["best"]["title_zh"], "月之物语 2")
         self.assertEqual(ev2["best"]["cover_url"], "https://img.example/moon2_cover.jpg")
@@ -134,7 +139,10 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         """批量操作可只读预览、保留手工字段并支持完整撤销。"""
         # p1: 已有手工中文译名，只缺开发商与封面 -> 必须保留手工译名
         p1 = project_mod.Project("g_moon2")
-        p1.save_meta(name="Moon 2", original_title="Moon 2", title_zh="我的手工译名", engine="renpy")
+        p1.save_meta(
+            name="Moon 2", original_title="Moon 2", steam_app_id="1002",
+            title_zh="我的手工译名", title_zh_kind="manual", engine="renpy",
+        )
 
         # p2: 仅搜到 FD 冲突候选 -> 预览标记 needs_confirm，绝不自动写入
         p2 = project_mod.Project("g_moon_base")
@@ -144,9 +152,12 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
             if "2" in query:
                 return {
                     "results": [{
-                        "source": "bangumi",
+                        "source": "steam",
+                        "external_id": "1002",
                         "original_title": "Moon 2",
                         "title_zh": "外部译名不应覆盖手工",
+                        "title_zh_kind": "official",
+                        "title_zh_locale": "zh-CN",
                         "developer": "Studio Luna",
                         "cover_url": "https://img.example/moon2.png",
                     }],
@@ -186,6 +197,7 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         self.assertEqual(applied["updated"], 1)
         self.assertTrue(applied["batch_id"])
         self.assertEqual(p1.meta["title_zh"], "我的手工译名")
+        self.assertEqual(p1.meta["title_zh_kind"], "manual")
         self.assertEqual(p1.meta["developer"], "Studio Luna")
         self.assertTrue(bool(p1.cover_path()))
         self.assertEqual(p2.meta.get("title_zh", ""), "")
@@ -195,6 +207,7 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         self.assertTrue(undone["ok"])
         self.assertEqual(undone["restored"], 1)
         self.assertEqual(p1.meta["title_zh"], "我的手工译名")
+        self.assertEqual(p1.meta["title_zh_kind"], "manual")
         self.assertEqual(p1.meta.get("developer", ""), "")
         self.assertFalse(bool(p1.cover_path()))
         self.assertFalse(os.path.exists(os.path.join(p1.dir, "cover.png")))
@@ -202,13 +215,18 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
     def test_http_batch_scrape_preview_apply_history_and_undo(self):
         """验证 HTTP 路由端到端：preview -> apply -> history -> undo。"""
         p1 = project_mod.Project("http_c1")
-        p1.save_meta(name="Starlight Remake", original_title="Starlight Remake", engine="unity")
+        p1.save_meta(
+            name="Starlight Remake", original_title="Starlight Remake", steam_app_id="1003", engine="unity",
+        )
 
         fake_search = {
             "results": [{
-                "source": "bangumi",
+                "source": "steam",
+                "external_id": "1003",
                 "original_title": "Starlight Remake",
                 "title_zh": "星光重制版",
+                "title_zh_kind": "official",
+                "title_zh_locale": "zh-CN",
                 "developer": "NovaSoft",
                 "cover_url": "",
             }],
@@ -242,6 +260,8 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
             self.assertEqual(st, 200)
             bid = app_res["result"]["batch_id"]
             self.assertEqual(p1.meta["title_zh"], "星光重制版")
+            self.assertEqual(p1.meta["title_zh_kind"], "official")
+            self.assertEqual(p1.meta["title_zh_source"], "steam")
 
             st, hist = req("GET", "/api/library/batch-scrape/history")
             self.assertEqual(st, 200)
@@ -268,37 +288,53 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         self.assertEqual(ev2["status"], "needs_confirm")
         self.assertIsNone(ev2["best"])
 
+        dusk_identity = {"original_title": "Dusk City", "developer": "Dusk Studio"}
         ev3 = evaluate_scrape_candidates(
-            {"name": "Dusk City", "original_title": "Dusk City"},
+            dusk_identity,
             [
-                {"source": "bangumi", "original_title": "Dusk City", "title_zh": "黄昏之城", "cover_url": "https://bgm/1.jpg"},
-                {"source": "steam", "original_title": "Dusk City", "title_zh": "暮色之城", "cover_url": "https://steam/1.jpg"},
+                {
+                    **dusk_identity, "source": "bangumi", "external_id": "1234",
+                    "title_zh": "黄昏之城", "title_zh_kind": "community", "cover_url": "https://bgm/1.jpg",
+                },
+                {
+                    **dusk_identity, "source": "steam", "external_id": "1004",
+                    "title_zh": "暮色之城", "title_zh_kind": "official", "title_zh_locale": "zh-CN",
+                    "cover_url": "https://steam/1.jpg",
+                },
             ],
         )
         self.assertEqual(ev3["status"], "matched")
-        self.assertEqual(ev3["best"]["source"], "steam")
+        self.assertEqual(len(ev3["accepted"]), 2)
+        self.assertEqual(ev3["best"]["title_zh"], "暮色之城")
+        self.assertEqual(ev3["best"]["title_zh_source"], "steam")
+        self.assertEqual(ev3["best"]["cover_source"], "steam")
 
     def test_rpgm_encrypted_title_beats_icon_and_icon_marked_true(self):
         """RPG Maker 有加密标题图时优先解密标题图；仅剩 icon.png 时标 cover_is_icon=True。"""
+        import io
+        from PIL import Image
         from core.library.cover_extractor import RPGM_ENC_MAGIC, extract_and_save_auto_cover
         from core.project import open_or_create_project
 
+        title, icon = io.BytesIO(), io.BytesIO()
+        Image.effect_noise((480, 300), 60).save(title, format="PNG")
+        Image.effect_noise((192, 192), 60).save(icon, format="PNG")
         # 1) 同时存在 icon/icon.png 与加密 titles1/Title.rpgmvp -> 优先还原加密标题图
         g1 = self.tmp / "rpgm_enc"
         (g1 / "www" / "icon").mkdir(parents=True)
         (g1 / "www" / "img" / "titles1").mkdir(parents=True)
-        (g1 / "www" / "icon" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"I" * 2048)
-        (g1 / "www" / "img" / "titles1" / "Title.rpgmvp").write_bytes(RPGM_ENC_MAGIC + b"\x00" * 24 + b"REAL_TITLE" * 300)
+        (g1 / "www" / "icon" / "icon.png").write_bytes(icon.getvalue())
+        (g1 / "www" / "img" / "titles1" / "Title.rpgmvp").write_bytes(RPGM_ENC_MAGIC + b"\x00" * 24 + title.getvalue()[16:])
         p1 = open_or_create_project(str(g1), "rpgmaker")
         fname1 = extract_and_save_auto_cover(p1, str(g1))
         self.assertEqual(fname1, "cover.png")
         self.assertFalse(p1.meta.get("cover_is_icon"))
-        self.assertIn(b"REAL_TITLE", (Path(p1.dir) / "cover.png").read_bytes())
+        self.assertEqual(Path(p1.cover_path()).read_bytes(), title.getvalue())
 
         # 2) 仅存在 icon/icon.png -> 兜底使用但必须标 cover_is_icon=True
         g2 = self.tmp / "rpgm_icon_only"
         (g2 / "www" / "icon").mkdir(parents=True)
-        (g2 / "www" / "icon" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"I" * 2048)
+        (g2 / "www" / "icon" / "icon.png").write_bytes(icon.getvalue())
         p2 = open_or_create_project(str(g2), "rpgmaker")
         fname2 = extract_and_save_auto_cover(p2, str(g2))
         self.assertEqual(fname2, "cover.png")
@@ -336,15 +372,15 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
             d.mkdir(parents=True)
             self.assertFalse(detect_bundled_chinese(str(d), "generic")["has_chinese"])
 
-        # 2. 即使上游候选夹带父目录污染名，也会被清洗留空；低置信度候选（<80 分）转入待确认队列
+        # 2. 上游候选的父目录污染名被过滤，低置信候选进入待确认队列。
         p_bt = project_mod.open_or_create_project(str(games[0]), "renpy")
-        p_bt.save_meta(title_zh="Koto Deck测试")  # 模拟历史已污染记录
 
         ev_polluted = evaluate_scrape_candidates(
             {"name": "ButterflySoup", "original_title": "ButterflySoup", "game_dir": str(games[0])},
             [{"source": "local", "original_title": "ButterflySoup", "title_zh": "Koto Deck测试"}],
         )
-        self.assertEqual((ev_polluted.get("best") or {}).get("title_zh", ""), "")
+        self.assertEqual(ev_polluted["status"], "needs_confirm")
+        self.assertEqual(ev_polluted["candidates"][0]["title_zh"], "")
 
         low_conf_agg = {
             "results": [{
@@ -359,7 +395,7 @@ class C1BatchScrapeMatchingTests(unittest.TestCase):
         }
         with patch("core.library.title_translator.search_metadata", return_value=low_conf_agg):
             res = resolve_chinese_titles([p_bt], settings_cfg={}, use_online_db=True)
-        # 历史污染名被清空且低置信结果未自动写入（宁可留空），而是进入 needs_confirm_items
+        # 低置信结果未自动写入中文译名，仍可人工核对。
         self.assertEqual(p_bt.meta.get("title_zh", ""), "")
         self.assertEqual(res["updated"], 0)
         self.assertEqual(res["needs_confirm"], 1)

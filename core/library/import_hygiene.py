@@ -320,6 +320,7 @@ def inspect_cover_quality(source: str | bytes) -> dict:
     try:
         stream = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source
         with Image.open(stream) as im:
+            im.load()
             w, h = im.size
             if w <= 0 or h <= 0:
                 return {**default, "usable": False, "reason": "invalid_size"}
@@ -346,35 +347,46 @@ def inspect_cover_quality(source: str | bytes) -> dict:
             )
             return {"usable": True, "is_icon": is_icon, "width": w, "height": h, "reason": ""}
     except Exception:
-        return default
+        return {**default, "usable": False, "reason": "decode_error"}
+
+
+_COVER_EXTENSIONS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "BMP": ".bmp", "GIF": ".gif"}
 
 
 def normalize_cover_bytes(raw: bytes, ext: str = ".jpg", *, max_edge: int = 1200, max_bytes: int = 512 * 1024) -> tuple[bytes, str]:
-    """对过大或超高分辨率封面进行等比缩放与压缩归一，避免数 MB 原图拖慢游戏库加载。"""
-    if not raw or len(raw) <= max_bytes:
-        try:
-            from PIL import Image
-            with Image.open(io.BytesIO(raw)) as im:
-                if max(im.size) <= max_edge:
-                    return raw, ext
-        except Exception:
-            return raw, ext
+    """验证并完整解码封面，按实际格式确定扩展名，必要时等比缩放压缩。"""
     try:
-        from PIL import Image
-        with Image.open(io.BytesIO(raw)) as im:
+        from PIL import Image, ImageSequence
+    except ImportError as exc:
+        raise ValueError("缺少 Pillow，无法验证封面图片") from exc
+    try:
+        formats = tuple(_COVER_EXTENSIONS)
+        with Image.open(io.BytesIO(raw), formats=formats) as im:
+            im.verify()
+        with Image.open(io.BytesIO(raw), formats=formats) as im:
+            image_ext = _COVER_EXTENSIONS[im.format]
+            if im.format == "JPEG" and ext == ".jpeg":
+                image_ext = ext
+            pixels = 0
+            for frame in ImageSequence.Iterator(im):
+                pixels += frame.width * frame.height
+                if Image.MAX_IMAGE_PIXELS and pixels > Image.MAX_IMAGE_PIXELS:
+                    raise ValueError("封面图片解码后的总像素数过大")
+                frame.load()
+            im.seek(0)
+            if max(im.size) <= max_edge and len(raw) <= max_bytes:
+                return raw, image_ext
             if max(im.size) > max_edge:
                 im.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
             out = io.BytesIO()
             has_alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)
             if has_alpha:
                 im.convert("RGBA").save(out, format="WEBP", quality=85, method=4)
-                norm = out.getvalue()
-                return (norm, ".webp") if len(norm) < len(raw) or max(im.size) <= max_edge else (raw, ext)
+                return out.getvalue(), ".webp"
             im.convert("RGB").save(out, format="JPEG", quality=85, optimize=True)
-            norm = out.getvalue()
-            return (norm, ".jpg") if len(norm) < len(raw) or max(im.size) <= max_edge else (raw, ext)
-    except Exception:
-        return raw, ext
+            return out.getvalue(), ".jpg"
+    except Exception as exc:
+        raise ValueError("封面图片无法完整解码或格式不受支持") from exc
 
 
 def is_low_info_local_cover(path: str) -> bool:

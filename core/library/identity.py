@@ -15,6 +15,7 @@ from core.library.import_hygiene import (
     get_generic_signature_label,
     resolve_meaningful_dir_name,
 )
+from core.library.local_anchors import extract_local_game_anchors
 from core.library.name_parser import normalize_title_key, parse_release_name
 from .fingerprints import (
     CONTENT_SIG_LIMIT as CONTENT_SIG_LIMIT,
@@ -111,24 +112,35 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "parsed": parsed,
                 })
 
-    # L0.5: DLsite RJ 号精确匹配
-    if parsed.get("rj_code"):
-        rj = parsed["rj_code"]
-        for p in projects:
-            pm = _safe_project_meta(p)
-            p_rj = str(pm.get("rj_code") or "").upper()
-            p_aliases = [str(a).upper() for a in (pm.get("aliases") or [])]
-            if p_rj == rj or rj in p_aliases or rj in str(pm.get("name") or "").upper():
-                return _ret({
-                    "matched": True,
-                    "match_type": "rj_code",
-                    "confidence": 0.98,
-                    "project": p,
-                    "reason": f"命中作品编号 {rj}",
-                    "fingerprint": hard_fp,
-                    "content_sig": dir_sig,
-                    "parsed": parsed,
-                })
+    # L0.5: 先比较安装内编号，再尝试指纹或别名。
+    anchors = extract_local_game_anchors(abs_dir, engine_name) if projects else {}
+    rj = anchors.get("rj_code") or parsed.get("rj_code") or ""
+    app_id = anchors.get("steam_app_id") or ""
+    compatible = []
+    exact_ids = []
+    for p in projects:
+        pm = _safe_project_meta(p)
+        external = pm.get("external_ids") if isinstance(pm.get("external_ids"), dict) else {}
+        p_rj = str(pm.get("rj_code") or external.get("dlsite") or "").upper()
+        p_app = str(pm.get("steam_app_id") or external.get("steam") or "").strip()
+        if (rj and p_rj and rj != p_rj) or (app_id and p_app and app_id != p_app):
+            continue
+        compatible.append(p)
+        if (rj and rj == p_rj) or (app_id and app_id == p_app):
+            exact_ids.append((p, "rj_code" if rj and rj == p_rj else "steam_app_id"))
+    if len(exact_ids) == 1:
+        project, match_type = exact_ids[0]
+        return _ret({
+            "matched": True,
+            "match_type": match_type,
+            "confidence": 0.98,
+            "project": project,
+            "reason": "命中同一商店作品编号",
+            "fingerprint": hard_fp,
+            "content_sig": dir_sig,
+            "parsed": parsed,
+        })
+    projects = [p for p in compatible if all(p is not existing for existing, _ in exact_ids)]
 
     # L1: 引擎内部硬指纹匹配（排除仅靠目录名兜底的 :dir: 类型）
     if hard_fp and ":dir:" not in hard_fp:

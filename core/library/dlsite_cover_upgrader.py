@@ -1,12 +1,12 @@
 """三轨权威封面源优先级、标题源选举与日文作品 DLsite 高清封面二次升级通道。"""
 import os
-import re
 import threading
 import time
 
-from core.library.batch_scrape import _clean_scrape_query
+from core.library.batch_scrape_helpers import _clean_scrape_query, apply_safe_meta_patch
 from core.library.catalog import get_default_catalog
-from core.library.game_inspector import is_likely_japanese_title, is_real_chinese_title
+from core.library.game_inspector import is_likely_japanese_title
+from core.library.metadata_selection import select_cover_priority as select_cover_priority
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
 _DLSITE_QUEUE_LOCK = threading.Lock()
@@ -14,52 +14,9 @@ _DLSITE_PENDING_QUEUE: list[tuple[object, bool, float]] = []
 _DLSITE_PENDING_KEYS: dict[tuple[str, str], int] = {}
 _DLSITE_WORKER_RUNNING = False
 
-_COVER_SOURCE_PRIORITY_JP = {
-    "dlsite": 1, "steam": 2, "bangumi": 3, "vndb": 4, "ymgal": 5, "booth": 6, "itchio": 7,
-}
-_COVER_SOURCE_PRIORITY_EN = {
-    "steam": 1, "itchio": 2, "vndb": 3, "dlsite": 4, "bangumi": 5, "ymgal": 6, "booth": 7,
-}
-_COVER_SOURCE_PRIORITY_DEFAULT = {
-    "steam": 1, "dlsite": 2, "bangumi": 3, "vndb": 4, "itchio": 5, "ymgal": 6, "booth": 7,
-}
-_ZH_TITLE_SOURCE_PRIORITY = {
-    "steam": 1, "dlsite": 2, "bangumi": 3, "vndb": 4, "ymgal": 5, "booth": 6, "itchio": 7,
-}
-
-
-def select_cover_priority(meta: dict) -> dict[str, int]:
-    """按语种/作品特征选择三轨权威封面源优先级（与中文标题源解耦）。"""
-    rj = str(meta.get("rj_code") or "").strip()
-    orig_txt = f"{meta.get('original_title') or ''} {meta.get('name') or ''}".strip()
-    if is_likely_japanese_title(orig_txt, rj_code=rj):
-        return _COVER_SOURCE_PRIORITY_JP
-    has_cjk = bool(re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", orig_txt))
-    has_latin = bool(re.search(r"[A-Za-z]", orig_txt))
-    if has_latin and not has_cjk:
-        return _COVER_SOURCE_PRIORITY_EN
-    return _COVER_SOURCE_PRIORITY_DEFAULT
-
-
 def pick_best_zh_title(ev: dict, fallback_best: dict | None = None) -> tuple[str, str]:
-    """按独立中文标题源优先级，从同作品候选中选出最权威的中文译名。"""
-    zh_cands: list[tuple[int, int, str, str]] = []
-    for idx, c in enumerate(ev.get("candidates") or []):
-        if not isinstance(c, dict) or c.get("relation") != "same":
-            continue
-        t = str(c.get("title_zh") or "").strip()
-        if not is_real_chinese_title(t):
-            continue
-        src = str(c.get("source") or "").strip().lower()
-        zh_cands.append((_ZH_TITLE_SOURCE_PRIORITY.get(src, 9), idx, t, src))
-    if zh_cands:
-        zh_cands.sort(key=lambda x: (x[0], x[1]))
-        return zh_cands[0][2], zh_cands[0][3]
-    if isinstance(fallback_best, dict):
-        t = str(fallback_best.get("title_zh") or "").strip()
-        if is_real_chinese_title(t):
-            return t, str(fallback_best.get("source") or "online_db").strip().lower()
-    return "", ""
+    best = (ev.get("best") or fallback_best or {}) if ev.get("status") == "matched" else {}
+    return best.get("title_zh") or "", best.get("title_zh_source") or ""
 
 
 AUTH_COVER_COOLDOWN_SECONDS = 7 * 86400
@@ -143,24 +100,14 @@ def upgrade_jp_covers_from_dlsite(
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             continue
         ev = evaluate_scrape_candidates(m, dl_items, has_rj=bool(rj))
-        best_dl = next(
-            (c for c in (ev.get("candidates") or []) if isinstance(c, dict) and c.get("source") == "dlsite" and c.get("relation") == "same" and c.get("cover_url")),
-            None,
-        )
-        if not best_dl:
+        best_dl = ev["best"]
+        if not best_dl or best_dl.get("cover_source") != "dlsite":
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             continue
         try:
             download_cover_to_project(proj, str(best_dl["cover_url"]), timeout=timeout, reject_low_quality=True, cover_source="dlsite")
-            updates = {"dlsite_upgrade_checked_at": now_ts}
-            rj_new = str(best_dl.get("rj_code") or "").strip().upper()
-            if rj_new and not str(m.get("rj_code") or "").strip():
-                updates["rj_code"] = rj_new
-            if not is_real_chinese_title(str(m.get("title_zh") or "")):
-                t_zh = str(best_dl.get("title_zh") or "").strip()
-                if is_real_chinese_title(t_zh):
-                    updates["title_zh"] = t_zh
-            proj.save_meta(**updates)
+            apply_safe_meta_patch(proj, best_dl, apply_cover=False)
+            proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             catalog.record_from_project(proj)
             upgraded += 1
             upgraded_ids.append(proj.id)

@@ -135,10 +135,11 @@ def finalize_match(res: dict, game_dir: str, parsed: dict) -> dict:
     conf = float(res.get("confidence") or 0.0)
     reason = str(res.get("reason") or "")
 
-    if mtype == "rj_code":
+    if mtype in ("rj_code", "steam_app_id"):
         auto_merge = True
     elif mtype == "catalog_alias":
-        auto_merge = conf >= AUTO_MERGE_CONFIDENCE_THRESHOLD
+        auto_merge = False
+        reason = f"{reason}（请核对商店编号或安装版本）"
     elif mtype in ("title_alias", "generic_exe_title"):
         auto_merge = conf >= AUTO_MERGE_CONFIDENCE_THRESHOLD and title_sim >= AUTO_MERGE_TITLE_THRESHOLD
     elif mtype in ("hard_fingerprint", "content_similarity"):

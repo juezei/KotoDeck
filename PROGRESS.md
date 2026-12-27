@@ -7,7 +7,7 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.17（Wolf 语言选择与费用范围审计、KAG 抽样审计和系统按钮提示）
+- **当前基线版本**：v0.20.18（入库身份核验、封面发布和中文译名来源）
 - **当前阶段**：
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
@@ -50,6 +50,12 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-27；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-27 · `v0.20.18` 入库封面与中文译名
+
+- 入库归并先核对商店编号，在线自动补全只采用已核验的候选。名称库按编号归属合并并隔离旧库冲突。封面完整解码后切换引用，批量撤销可恢复旧图标和原来源。
+- 中文展示名保存商店本地化出处，社区候选用于检索别名。保护手工改名及主动清空。社区惯用名的实际用法证据、旧库冲突清单和真实卡片裁切待验证。[专项研究与修复记录](测试/KotoDeck-入库封面与中文译名专项研究.md)
+- 完整门禁通过。Python 451/451，Vitest 31 文件 125/125，Playwright 2/2，Vue 类型检查和 Vite 构建 1,762 模块，Rust `cargo check --locked` 通过。
 
 ### 2026-12-27 · `v0.20.16` D3 只读提取
 

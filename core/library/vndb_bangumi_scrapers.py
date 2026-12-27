@@ -3,6 +3,7 @@ import urllib.parse
 
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_real_chinese_title
+from core.library.name_parser import normalize_title_key
 
 
 def _norm_url(u: str) -> str:
@@ -62,6 +63,7 @@ def fetch_vndb_candidates(query: str, *, post_json_fn, timeout: float = 8.0, lim
                 "external_id": vid,
                 "rj_code": "",
                 "title_zh": title_zh,
+                **({"title_zh_kind": "community"} if title_zh else {}),
                 "original_title": alt or title_en,
                 "canonical_title": title_en or alt,
                 "developer": " / ".join(devs[:2]),
@@ -107,7 +109,9 @@ def fetch_bangumi_candidates(
         bid = str(it.get("id") or "").strip()
         name = str(it.get("name") or "").strip()
         raw_cn = str(it.get("name_cn") or "").strip()
-        name_cn = raw_cn if is_real_chinese_title(raw_cn) else (name if is_real_chinese_title(name) else "")
+        name_cn = ""
+        if is_real_chinese_title(raw_cn) and normalize_title_key(raw_cn) != normalize_title_key(name):
+            name_cn = raw_cn
         imgs = it.get("images") if isinstance(it.get("images"), dict) else {}
         cover = _norm_url(imgs.get("large") or imgs.get("common") or imgs.get("medium") or "")
         aliases = list(dict.fromkeys([x for x in (name, raw_cn) if x]))
@@ -117,6 +121,7 @@ def fetch_bangumi_candidates(
                 "external_id": bid,
                 "rj_code": "",
                 "title_zh": name_cn,
+                **({"title_zh_kind": "community"} if name_cn else {}),
                 "original_title": name,
                 "canonical_title": name or name_cn,
                 "developer": "",

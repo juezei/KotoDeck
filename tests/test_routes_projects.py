@@ -222,39 +222,39 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertIn(os.path.normcase(os.path.abspath(deep_g)), deep_dirs)
 
     def test_auto_cover_extracts_renpy_rpa_and_rpgmaker_encrypted_png(self):
+        import io
         import pickle
         import zlib
-        from core.library.cover_extractor import (
-            PNG_FIXED_HEADER_16,
-            RPGM_ENC_MAGIC,
-            extract_and_save_auto_cover,
-        )
+        from PIL import Image
+        from core.library.cover_extractor import RPGM_ENC_MAGIC, extract_and_save_auto_cover
 
         # 1. Ren'Py RPA-3.0 归档提取 gui/main_menu.png
         renpy_dir = os.path.join(self.tmp.name, "renpy_rpa_game")
         os.makedirs(os.path.join(renpy_dir, "game"), exist_ok=True)
-        fake_png = PNG_FIXED_HEADER_16 + b"\x00" * 1200
+        buf = io.BytesIO()
+        Image.effect_noise((480, 300), 60).save(buf, format="PNG")
+        png = buf.getvalue()
         key = 0x12345678
         header_stub = b"RPA-3.0 0000000000000000 12345678\n"
         data_offset = len(header_stub)
-        idx_offset = data_offset + len(fake_png)
+        idx_offset = data_offset + len(png)
         header_real = f"RPA-3.0 {idx_offset:016x} {key:08x}\n".encode("ascii")
-        index = {"gui/main_menu.png": [(data_offset ^ key, len(fake_png) ^ key, b"")]}
+        index = {"gui/main_menu.png": [(data_offset ^ key, len(png) ^ key, b"")]}
         with open(os.path.join(renpy_dir, "game", "archive.rpa"), "wb") as f:
-            f.write(header_real + fake_png + zlib.compress(pickle.dumps(index)))
+            f.write(header_real + png + zlib.compress(pickle.dumps(index)))
 
         p_renpy = Project("renpy_rpa_cov")
         p_renpy.save_meta(name="RenPyRPA", engine="renpy", game_dir=renpy_dir)
         fname = extract_and_save_auto_cover(p_renpy, renpy_dir)
         self.assertEqual(fname, "cover.png")
         with open(os.path.join(p_renpy.dir, fname), "rb") as f:
-            self.assertEqual(f.read(), fake_png)
+            self.assertEqual(f.read(), png)
 
         # 2. RPG Maker MV/MZ 加密 .rpgmvp 标题图免密钥还原
         rpgm_dir = os.path.join(self.tmp.name, "rpgm_enc_game")
         tdir = os.path.join(rpgm_dir, "www", "img", "titles1")
         os.makedirs(tdir, exist_ok=True)
-        enc_blob = RPGM_ENC_MAGIC + b"\x00" * 8 + b"\xff" * 16 + b"REST_OF_PNG_DATA" * 80
+        enc_blob = RPGM_ENC_MAGIC + b"\x00" * 8 + b"\xff" * 16 + png[16:]
         with open(os.path.join(tdir, "Book.rpgmvp"), "wb") as f:
             f.write(RPGM_ENC_MAGIC + b"\x00" * 8 + b"\xff" * 16 + b"STOCK_BOOK_IMG" * 80)
         with open(os.path.join(tdir, "HeroTitle.rpgmvp"), "wb") as f:
@@ -266,8 +266,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(fname2, "cover.png")
         with open(os.path.join(p_rpgm.dir, fname2), "rb") as f:
             restored = f.read()
-        self.assertTrue(restored.startswith(PNG_FIXED_HEADER_16))
-        self.assertIn(b"REST_OF_PNG_DATA", restored)
+        self.assertEqual(restored, png)
 
     def test_batch_scrape_preview_cleans_query_and_surfaces_source_errors(self):
         from core.library.batch_scrape import preview_batch_scrape
@@ -292,17 +291,28 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
 
     def test_paste_base64_cover_and_exe_pe_icon_fallback(self):
         import base64
+        import io
         import struct
-        from core.library.cover_extractor import PNG_FIXED_HEADER_16
+        from PIL import Image
 
         # 1. POST /cover 支持 data_b64（Ctrl+V 粘贴剪贴板图片）
         p1 = Project("paste_cov_proj")
         p1.save_meta(name="PasteCov", engine="unity", game_dir=self.tmp.name)
-        fake_png = PNG_FIXED_HEADER_16 + b"\x00" * 512
-        b64_url = "data:image/png;base64," + base64.b64encode(fake_png).decode("ascii")
+        buf = io.BytesIO()
+        Image.new("RGB", (256, 256), (75, 120, 210)).save(buf, format="PNG")
+        png = buf.getvalue()
+        b64_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
         code, body = self._request("POST", "/api/projects/paste_cov_proj/cover", {"data_b64": b64_url})
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body.decode("utf-8"))["result"]["cover"], "cover.png")
+        cover_meta = p1.meta
+        truncated = "data:image/png;base64," + base64.b64encode(png[:80]).decode("ascii")
+        for invalid in ("not!base64", truncated):
+            with self.subTest(invalid=invalid[:24]):
+                code, _ = self._request("POST", "/api/projects/paste_cov_proj/cover", {"data_b64": invalid})
+                self.assertEqual(code, 400)
+                self.assertEqual(p1.meta, cover_meta)
+                self.assertEqual(Path(p1.cover_path()).read_bytes(), png)
 
         # 2. 构造含 RT_ICON(3) + RT_GROUP_ICON(14) 的最小合法 PE .exe，验证 auto-fill-covers 自动提取图标
         gdir = os.path.join(self.tmp.name, "unity_exe_only")
@@ -313,7 +323,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         # lvl2 dir for type 14 @ 0x38 (1 entry: id 1 -> lvl3 @ 0x68)
         # lvl3 dir for type 3 @ 0x50 (1 entry -> data entry @ 0x80)
         # lvl3 dir for type 14 @ 0x68 (1 entry -> data entry @ 0x90)
-        icon_payload = PNG_FIXED_HEADER_16 + b"\x11" * 600
+        icon_payload = png
         grp_payload = struct.pack("<HHHBBBBHHIH", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(icon_payload), 1)
         rsrc = bytearray(0xA0 + len(icon_payload) + len(grp_payload))
         struct.pack_into("<HH", rsrc, 12, 0, 2)
@@ -493,7 +503,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
 
         # 4. /api/library/translate-titles：优先命中权威库公认译名，未命中回退 LLM/在线翻译，保留 original_title
         p_steam = Project("winter_mem_test")
-        p_steam.save_meta(name="Winter Memories", original_title="Winter Memories", engine="rpgmaker")
+        p_steam.save_meta(name="Winter Memories", original_title="Winter Memories", engine="rpgmaker", steam_app_id="2495450")
 
         fake_steam_res = {
             "results": [
@@ -501,6 +511,8 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
                     "source": "steam",
                     "external_id": "2495450",
                     "title_zh": "冬日狂想曲",
+                    "title_zh_kind": "official",
+                    "title_zh_locale": "schinese",
                     "original_title": "Winter Memories",
                     "aliases": ["Winter Memories", "冬日狂想曲"],
                     "cover_url": "",
@@ -532,8 +544,10 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         res_tr = json.loads(body_tr.decode("utf-8"))["result"]
         self.assertEqual(res_tr["updated"], 2)
         self.assertEqual(Project("winter_mem_test").meta.get("title_zh"), "冬日狂想曲")
+        self.assertEqual(Project("winter_mem_test").meta.get("title_zh_kind"), "official")
         self.assertEqual(Project("winter_mem_test").meta.get("original_title"), "Winter Memories")
         self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "堕落：崭新世界")
+        self.assertEqual(Project("fallen_en_test").meta.get("title_zh_kind"), "machine")
         self.assertEqual(Project("fallen_en_test").meta.get("original_title"), "Fallen / Brand New World")
 
     def test_unity_binary_bundle_version_from_ggm_and_unityfs_lz4(self):

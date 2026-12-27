@@ -3,6 +3,7 @@ import re
 
 from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
 from core.library.name_parser import parse_release_name
+from core.library.project_cache import get_cache_lock
 
 _SCRAPE_BRACKET_NOISE_RE = re.compile(
     r"[\[(（【][^\]\)）】]*(?:dl|汉化|漢化|中文|官中|机翻|精翻|无修|無修|步兵|修正|魔改|整合|完整版|正式版|体験版|体验版|pc|win|steam|patch|ver\.?\d|v\d)[^\]\)）】]*[\])）】]",
@@ -30,7 +31,7 @@ def strip_engine_query_prefix(text: str) -> str:
 def _clean_scrape_query(meta: dict) -> tuple[str, str]:
     gdir = str(meta.get("game_dir") or "").strip()
     raw_q = ""
-    for k in ("original_title", "name", "title_zh"):
+    for k in ("internal_title", "original_title", "name", "title_zh"):
         v = str(meta.get(k) or "").strip()
         if v and not is_polluted_dir_title(v, gdir):
             raw_q = v
@@ -44,22 +45,51 @@ def _clean_scrape_query(meta: dict) -> tuple[str, str]:
     return (stripped or clean_q or raw_q), rj
 
 
+def has_display_title(meta: dict) -> bool:
+    title = str(meta.get("title_zh") or "").strip()
+    return meta.get("title_zh_kind") == "manual" or bool(
+        title and not is_polluted_dir_title(title, str(meta.get("game_dir") or ""))
+    )
+
+
+def save_missing_display_title(proj, title: str, *, source: str, kind: str) -> bool:
+    with get_cache_lock(proj.id):
+        meta = proj.meta
+        if has_display_title(meta) or not is_real_chinese_title(title) or is_polluted_dir_title(
+            title, str(meta.get("game_dir") or "")
+        ):
+            return False
+        proj.save_meta(title_zh=title, title_zh_source=source, title_zh_kind=kind, title_zh_evidence=[])
+        return True
+
+
+def apply_safe_meta_patch(proj, candidate: dict, **options) -> tuple[dict, dict]:
+    with get_cache_lock(proj.id):
+        before = proj.meta
+        patch = compute_safe_meta_patch(proj, candidate, **options)
+        if patch["meta_updates"]:
+            proj.save_meta(**patch["meta_updates"])
+        return patch, before
+
+
 def compute_safe_meta_patch(
     proj,
     candidate: dict,
     *,
     apply_cover: bool = True,
     allow_upgrade_local: bool = False,
+    confirmed: bool = False,
 ) -> dict:
     """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段；默认不覆盖本地已有封面（权威库自动升级时可显式开启）。"""
     m = proj.meta
     gdir = str(m.get("game_dir") or "").strip()
     upd: dict = {}
     cand_zh = str(candidate.get("title_zh") or "").strip()
-    cur_zh = str(m.get("title_zh") or "").strip()
-    has_valid_cur_zh = is_real_chinese_title(cur_zh) and not is_polluted_dir_title(cur_zh, gdir)
-    if not has_valid_cur_zh and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
+    if not has_display_title(m) and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
         upd["title_zh"] = cand_zh
+        upd["title_zh_source"] = str(candidate.get("title_zh_source") or candidate.get("source") or "")
+        upd["title_zh_kind"] = str(candidate.get("title_zh_kind") or ("manual" if confirmed else ""))
+        upd["title_zh_evidence"] = candidate.get("title_zh_evidence") or []
     if not (m.get("original_title") or "").strip() and (candidate.get("original_title") or "").strip():
         upd["original_title"] = str(candidate["original_title"]).strip()
     if not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():

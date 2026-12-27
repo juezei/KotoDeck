@@ -133,7 +133,11 @@ class ImportPipelineFixesTests(unittest.TestCase):
                 patch.object(scraper_mod, "_urlopen_read", return_value=(good_hd, "image/png", hd_url)),
             ):
                 fname = scraper_mod.download_cover_to_project(proj, tiny_url, reject_low_quality=True)
-                self.assertEqual(fname, "cover.png")
+                self.assertRegex(fname, r"^cover\.[0-9a-f]{32}\.png$")
+                self.assertEqual(proj.meta["cover"], fname)
+                self.assertEqual(Path(proj.cover_path()), Path(proj.dir) / fname)
+                with Image.open(proj.cover_path()) as cover:
+                    self.assertEqual(cover.size, (460, 215))
                 mock_hdr.assert_called_once_with("3668560", timeout=5.0)
                 self.assertEqual(proj.meta.get("cover_url_remote"), hd_url)
                 self.assertFalse(proj.meta.get("cover_is_icon"))
@@ -156,12 +160,14 @@ class ImportPipelineFixesTests(unittest.TestCase):
                 self.assertIn(p1.id, res1.get("retryable_ids") or [])
 
             # 2) 主候选封面 256x90 拒收，回退第二条 same 候选的 460x215 封面成功
-            bad_url = _u("cdn.ymgal.games", "/tiny_256x90.png")
-            good_url = _u("cdn.steam.example", "/hd_460x215.png")
+            identity = {"original_title": "Scarlet Law", "developer": "Test Studio"}
+            p2.save_meta(**identity, steam_app_id="2")
+            bad_url = _u("shared.akamai.steamstatic.com", "/store_item_assets/steam/apps/2/header.jpg")
+            good_url = _u("cdn.ymgal.games", "/hd_460x215.png")
             fake_agg = {
                 "results": [
-                    {"source": "ymgal", "external_id": "1", "original_title": "Scarlet Law", "title_zh": "绯红之律", "cover_url": bad_url},
-                    {"source": "steam", "external_id": "2", "original_title": "Scarlet Law", "title_zh": "绯红之律", "cover_url": good_url},
+                    {**identity, "source": "steam", "external_id": "2", "cover_url": bad_url},
+                    {**identity, "source": "ymgal", "external_id": "1", "cover_url": good_url},
                 ],
                 "errors": {},
             }
@@ -169,17 +175,18 @@ class ImportPipelineFixesTests(unittest.TestCase):
             good_bytes = _make_rich_png((460, 215))
 
             def _fake_read(req, **kwargs):
-                if "tiny_256x90" in req.full_url:
+                if req.full_url == bad_url:
                     return bad_bytes, "image/png", req.full_url
                 return good_bytes, "image/png", req.full_url
 
             with (
                 patch("core.library.title_translator.search_metadata", return_value=fake_agg),
-                patch.object(scraper_mod, "_urlopen_read", side_effect=_fake_read),
+                patch.object(scraper_mod, "_urlopen_read", side_effect=_fake_read) as mock_read,
             ):
                 res2 = resolve_chinese_titles([p2], settings_cfg={}, use_online_db=True)
                 self.assertEqual(res2.get("covers_updated"), 1)
                 self.assertEqual(p2.meta.get("cover_url_remote"), good_url)
+                self.assertEqual([call.args[0].full_url for call in mock_read.call_args_list], [bad_url, good_url])
 
     def test_unwrap_nested_dir_and_auto_fill_replaces_unusable_cover(self):
         """POST /api/projects/open 自动解包套娃目录；auto-fill-covers 清理不可用的 256x90 旧封面。"""
@@ -245,6 +252,7 @@ class ImportPipelineFixesTests(unittest.TestCase):
         hit = [{
             "source": "steam", "external_id": "100",
             "original_title": "Scarlet Law", "title_zh": "绯红之律",
+            "developer": "Test Studio", "title_zh_kind": "official", "title_zh_locale": "zh-CN",
             "cover_url": _u("cdn.steam.example", "/header.jpg"),
         }]
         with (
@@ -258,7 +266,7 @@ class ImportPipelineFixesTests(unittest.TestCase):
             res = scraper_mod.search_metadata(
                 query="Scarlet Law",
                 sources=["steam", "bangumi", "ymgal", "vndb", "booth", "itchio"],
-                target_meta={"name": "Scarlet Law", "original_title": "Scarlet Law"},
+                target_meta={"original_title": "Scarlet Law", "developer": "Test Studio"},
                 tiered=True,
             )
             self.assertEqual(len(res["results"]), 1)
@@ -286,32 +294,48 @@ class ImportPipelineFixesTests(unittest.TestCase):
         """bing_cover_fallback=True 在权威库未命中时仅兜底封面，不篡改标题/开发商；命中权威库则不调 Bing。"""
         proj_root = self.tmp / "projects_bing"
         proj_root.mkdir()
-        g1 = self.tmp / "Unknown Indie RPG"
+        g1 = self.tmp / "Dusk City"
         g2 = self.tmp / "Known Game"
         g1.mkdir()
         g2.mkdir()
-        bing_url = _u("images.example.com", "/cover.png")
-        good_png = _make_rich_png((460, 215))
+        # 「封面名字对照」2026-12-23 报告 #04，测试输出 projects 的 Dusk City meta.json。
+        # AppID 从记录的 cover_url_remote 取出。https://store.steampowered.com/app/2973120/
+        bing_url = _u("shared.akamai.steamstatic.com", "/store_item_assets/steam/apps/2973120/capsule_616x353.jpg")
+        good_png = _make_rich_png((616, 353))
 
         with patch.object(common_mod, "PROJECTS_DIR", str(proj_root)), patch.object(project_mod, "PROJECTS_DIR", str(proj_root)):
             p1 = project_mod.open_or_create_project(str(g1), "rpgmaker")
+            p1.save_meta(original_title="Dusk City", steam_app_id="2973120")
             p2 = project_mod.open_or_create_project(str(g2), "unity")
+            p2.save_meta(original_title="Known Game", steam_app_id="9")
 
             with (
                 patch("core.library.title_translator.search_metadata", return_value={"results": [], "errors": {}}),
-                patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"source": "bing_img", "cover_url": bing_url, "title_zh": "不应写入的噪声标题"}]) as mock_bing,
+                patch(
+                    "core.library.extra_scrapers.scrape_bing_images",
+                    return_value=[{
+                        "source": "bing_img", "cover_url": bing_url,
+                        "title_zh": "不应写入的噪声标题", "developer": "Ignored Studio",
+                    }],
+                ) as mock_bing,
                 patch.object(scraper_mod, "_urlopen_read", return_value=(good_png, "image/png", bing_url)),
             ):
                 res = resolve_chinese_titles([p1], settings_cfg={}, use_online_db=True, bing_cover_fallback=True)
                 self.assertEqual(res["covers_updated"], 1)
                 mock_bing.assert_called_once()
                 self.assertEqual(p1.meta.get("cover_url_remote"), bing_url)
+                self.assertEqual(p1.meta.get("cover_source"), "bing_cdn")
                 self.assertFalse(p1.meta.get("title_zh"))
+                self.assertFalse(p1.meta.get("developer"))
 
             # 权威库命中且下载封面成功时，不应触发 Bing 兜底
             auth_url = _u("cdn.steam.example", "/known.png")
             auth_agg = {
-                "results": [{"source": "steam", "external_id": "9", "original_title": "Known Game", "title_zh": "已知游戏", "cover_url": auth_url}],
+                "results": [{
+                    "source": "steam", "external_id": "9", "original_title": "Known Game",
+                    "title_zh": "已知游戏", "title_zh_kind": "official", "title_zh_locale": "zh-CN",
+                    "cover_url": auth_url,
+                }],
                 "errors": {},
             }
             with (
@@ -517,7 +541,9 @@ class ImportPipelineFixesTests(unittest.TestCase):
 
     def test_cover_source_persisted_and_three_track_priority(self):
         """显式 cover_source 持久化，且三轨封面源优先级与中文标题源解耦。"""
-        from core.library.title_translator import _download_best_cover, _pick_best_zh_title
+        from core.library.dlsite_cover_upgrader import pick_best_zh_title
+        from core.library.scrape_matcher import evaluate_scrape_candidates
+        from core.library.title_translator import _download_best_cover
 
         proj_root = self.tmp / "projects_3track"
         proj_root.mkdir()
@@ -528,33 +554,38 @@ class ImportPipelineFixesTests(unittest.TestCase):
         good_png = _make_rich_png((460, 215))
         u_steam = _u("shared.akamai.steamstatic.com", "/s.png")
         u_dlsite = _u("img.dlsite.jp", "/d.png")
-        ev = {
-            "best": {"source": "steam", "title_zh": "Steam简中名", "cover_url": u_steam, "relation": "same"},
-            "candidates": [
-                {"source": "steam", "title_zh": "Steam简中名", "cover_url": u_steam, "relation": "same"},
-                {"source": "dlsite", "title_zh": "DLsite译名", "cover_url": u_dlsite, "relation": "same"},
-            ],
-        }
+        rows = [
+            {
+                "source": "steam", "external_id": "12", "title_zh": "Steam简中名", "cover_url": u_steam,
+                "title_zh_kind": "official", "title_zh_locale": "zh-CN",
+            },
+            {
+                "source": "dlsite", "external_id": "RJ01000001", "title_zh": "DLsite译名", "cover_url": u_dlsite,
+                "title_zh_kind": "official", "title_zh_locale": "zh-CN",
+            },
+        ]
         with (
             patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
             patch.object(project_mod, "PROJECTS_DIR", str(proj_root)),
             patch.object(scraper_mod, "_urlopen_read", side_effect=lambda req, **kw: (good_png, "image/png", req.full_url)),
         ):
-            p_jp = project_mod.open_or_create_project(str(g_jp), "rpgmaker")
-            p_en = project_mod.open_or_create_project(str(g_en), "renpy")
-            # JP 封面优先 DLsite，但中文标题仍独立优先 Steam
-            self.assertTrue(_download_best_cover(p_jp, u_steam, ev, timeout=2.0))
-            self.assertEqual(p_jp.meta.get("cover_source"), "dlsite")
-            self.assertEqual(p_jp.meta.get("cover_url_remote"), u_dlsite)
-            best_zh, zh_src = _pick_best_zh_title(ev)
-            self.assertEqual((best_zh, zh_src), ("Steam简中名", "steam"))
-            # 纯英文封面优先 Steam
-            self.assertTrue(_download_best_cover(p_en, u_dlsite, ev, timeout=2.0))
-            self.assertEqual(p_en.meta.get("cover_source"), "steam")
-            self.assertEqual(p_en.meta.get("cover_url_remote"), u_steam)
+            for game_dir, engine, expected_source, expected_url in (
+                (g_jp, "rpgmaker", "dlsite", u_dlsite),
+                (g_en, "renpy", "steam", u_steam),
+            ):
+                with self.subTest(game=game_dir.name):
+                    proj = project_mod.open_or_create_project(str(game_dir), engine)
+                    identity = {"original_title": game_dir.name, "developer": "Test Studio"}
+                    proj.save_meta(**identity)
+                    ev = evaluate_scrape_candidates(proj.meta, [{**row, **identity} for row in rows])
+                    self.assertEqual(ev["status"], "matched")
+                    self.assertTrue(_download_best_cover(proj, ev["best"]["cover_url"], ev, timeout=2.0))
+                    self.assertEqual(proj.meta.get("cover_source"), expected_source)
+                    self.assertEqual(proj.meta.get("cover_url_remote"), expected_url)
+                    self.assertEqual(pick_best_zh_title(ev), ("Steam简中名", "steam"))
 
     def test_bing_layered_fallback_respects_local_cover_quality(self):
-        """严禁任何 Bing 搜图（含 preferred CDN rel=3）覆盖正常本地图；仅无图/图标/低信息量本地图允许 Bing 兜底。"""
+        """Bing 商店主图仅在发行编号相同且本地图缺失、为图标或信息量过低时兜底。"""
         from core.library import extra_scrapers as es
         from core.library.title_translator import _try_bing_layered
 
@@ -576,40 +607,48 @@ class ImportPipelineFixesTests(unittest.TestCase):
         flat_png = flat_buf.getvalue()
 
         u_blog = _u("blog.example.com", "/cover.png")
-        u_cdn = _u("img.dlsite.jp", "/RJ01000001_img_main.png")
+        rj = "RJ01000001"
+        u_cdn = _u("img.dlsite.jp", f"/{rj}_img_main.png")
+        u_other_rj = _u("img.dlsite.jp", "/RJ01000002_img_main.png")
+        u_sample = _u("img.dlsite.jp", f"/{rj}_img_smp1.png")
 
         with (
             patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
             patch.object(project_mod, "PROJECTS_DIR", str(proj_root)),
-            patch.object(scraper_mod, "_urlopen_read", side_effect=lambda req, **kw: (rich_png, "image/png", req.full_url)),
+            patch.object(scraper_mod, "_urlopen_read", side_effect=lambda req, **kw: (rich_png, "image/png", req.full_url)) as mock_read,
         ):
             p_norm = project_mod.open_or_create_project(str(g_norm), "generic")
             (Path(p_norm.dir) / "cover.png").write_bytes(rich_png)
-            p_norm.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local")
+            p_norm.save_meta(rj_code=rj, cover="cover.png", cover_is_icon=False, cover_source="local")
 
             p_low = project_mod.open_or_create_project(str(g_low), "generic")
             (Path(p_low.dir) / "cover.png").write_bytes(flat_png)
-            p_low.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local")
+            p_low.save_meta(rj_code=rj, cover="cover.png", cover_is_icon=False, cover_source="local")
 
             p_icon = project_mod.open_or_create_project(str(g_icon), "generic")
             (Path(p_icon.dir) / "cover.png").write_bytes(rich_png)
             p_icon.save_meta(cover="cover.png", cover_is_icon=True, cover_source="icon")
 
-            # 正常本地图严禁被任何 Bing 候选覆盖（即使 preferred=True 且 relevance=3）
-            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_blog, "preferred": False, "relevance": 3}]):
-                self.assertFalse(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
+            # 即使 Bing 能找到同 RJ 主图，已有正常本地图也不搜图。
             with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_cdn, "preferred": True, "relevance": 3}]) as mock_bing:
                 self.assertFalse(_try_bing_layered(p_norm, "Normal Local Game", timeout=2.0))
+                self.assertFalse(_try_bing_layered(p_icon, "Icon Only Game", timeout=2.0))
                 mock_bing.assert_not_called()
             self.assertEqual(p_norm.meta.get("cover_source"), "local")
 
-            # 低信息量本地图与图标兜底仍允许高置信度 Bing
-            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_blog, "preferred": False, "relevance": 2}]):
-                self.assertTrue(_try_bing_layered(p_low, "Low Info Local Game", timeout=2.0))
-                self.assertEqual(p_low.meta.get("cover_source"), "bing_img")
+            unverified = [{"cover_url": url, "relevance": 3} for url in (u_blog, u_other_rj, u_sample)]
+            with patch("core.library.extra_scrapers.scrape_bing_images", return_value=unverified):
+                self.assertFalse(_try_bing_layered(p_low, "Low Info Local Game", timeout=2.0))
+                self.assertEqual(p_low.meta.get("cover_source"), "local")
+                mock_read.assert_not_called()
+
+            p_icon.save_meta(rj_code=rj)
             with patch("core.library.extra_scrapers.scrape_bing_images", return_value=[{"cover_url": u_cdn, "preferred": True, "relevance": 2}]):
+                self.assertTrue(_try_bing_layered(p_low, "Low Info Local Game", timeout=2.0))
                 self.assertTrue(_try_bing_layered(p_icon, "Icon Only Game", timeout=2.0))
-                self.assertEqual(p_icon.meta.get("cover_source"), "bing_cdn")
+                for proj in (p_low, p_icon):
+                    self.assertEqual(proj.meta.get("cover_source"), "bing_cdn")
+                    self.assertEqual(proj.meta.get("cover_url_remote"), u_cdn)
 
     def test_cover_source_stats_local_auto_upgrade_cooldown_and_manual_guard(self):
         """stats() 透出 cover_source；local 封面可自动升至高置信权威库，未命中写冷却，manual 绝不覆盖。"""
@@ -645,12 +684,12 @@ class ImportPipelineFixesTests(unittest.TestCase):
         ):
             p_jp = project_mod.open_or_create_project(str(g_jp), "rpgmaker")
             (Path(p_jp.dir) / "cover.png").write_bytes(rich_png)
-            p_jp.save_meta(cover="cover.png", cover_is_icon=False, cover_source="local", title_zh="夏日狂想曲")
+            p_jp.save_meta(rj_code="RJ258362", cover="cover.png", cover_is_icon=False, cover_source="local", title_zh="夏日狂想曲")
             self.assertEqual(p_jp.stats().get("cover_source"), "local")
 
             p_jp2 = project_mod.open_or_create_project(str(g_jp2), "rpgmaker")
             (Path(p_jp2.dir) / "cover.png").write_bytes(rich_png)
-            p_jp2.save_meta(cover="cover.png", cover_is_icon=False, title_zh="夏日狂想曲")
+            p_jp2.save_meta(rj_code="RJ258362", cover="cover.png", cover_is_icon=False, title_zh="夏日狂想曲")
             # 存量未显式写 cover_source 的正常本地图在 stats() 中兼容推导为 local
             self.assertEqual(p_jp2.stats().get("cover_source"), "local")
 
@@ -737,6 +776,7 @@ class ImportPipelineFixesTests(unittest.TestCase):
         g_en.mkdir()
         good_png = _make_rich_png((560, 420))
         dl_url = _u("img.dlsite.jp", "/RJ01000002_img_main.png")
+        identity = {"original_title": "あまえんぼ", "developer": "Test Studio"}
 
         with (
             patch.object(common_mod, "PROJECTS_DIR", str(proj_root)),
@@ -745,17 +785,22 @@ class ImportPipelineFixesTests(unittest.TestCase):
             patch(
                 "core.library.metadata_scraper.search_dlsite_by_keyword",
                 return_value=[{
+                    **identity,
                     "source": "dlsite",
                     "external_id": "RJ01000002",
                     "rj_code": "RJ01000002",
-                    "original_title": "あまえんぼ",
                     "title_zh": "DLsite译名",
+                    "title_zh_kind": "official",
+                    "title_zh_locale": "zh-CN",
                     "cover_url": dl_url,
                 }],
             ) as mock_dl,
         ):
             p_jp = project_mod.open_or_create_project(str(g_jp), "rpgmaker")
-            p_jp.save_meta(title_zh="Steam简中名", cover_source="steam", cover_url_remote=_u("shared.akamai.steamstatic.com", "/s.png"))
+            p_jp.save_meta(
+                **identity, title_zh="Steam简中名", title_zh_source="steam", title_zh_kind="official",
+                cover_source="steam", cover_url_remote=_u("shared.akamai.steamstatic.com", "/s.png"),
+            )
             p_en = project_mod.open_or_create_project(str(g_en), "renpy")
             p_en.save_meta(title_zh="琥珀地平线", cover_source="steam", cover_url_remote=_u("shared.akamai.steamstatic.com", "/e.png"))
 
@@ -765,6 +810,7 @@ class ImportPipelineFixesTests(unittest.TestCase):
             self.assertEqual(p_jp.meta.get("cover_source"), "dlsite")
             self.assertEqual(p_jp.meta.get("rj_code"), "RJ01000002")
             self.assertEqual(p_jp.meta.get("title_zh"), "Steam简中名")
+            self.assertEqual(p_jp.meta.get("title_zh_source"), "steam")
             self.assertEqual(p_en.meta.get("cover_source"), "steam")
             mock_dl.assert_called_once()
 

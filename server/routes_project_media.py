@@ -1,13 +1,22 @@
 """项目资料、元数据刮削应用、引擎修正与封面管理路由模块（从 server/routes_projects.py 解耦）。"""
 import base64
+import binascii
 import os
-import shutil
 
 from adapters import BY_NAME
 from core.library.catalog import get_default_catalog
+from core.library.cover_storage import MAX_COVER_BYTES, delete_project_cover, publish_project_cover
 from core.library.game_inspector import is_real_chinese_title
+from core.library.import_hygiene import normalize_cover_bytes
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.project import Project
+
+
+def _save_manual_cover(proj: Project, raw: bytes, ext: str = "") -> str:
+    if not raw or len(raw) > MAX_COVER_BYTES:
+        raise ValueError("图片数据无效或超过 10MB")
+    raw, ext = normalize_cover_bytes(raw, ext)
+    return publish_project_cover(proj, raw, ext, source="manual")
 
 
 def handle_project_media_post(handler, proj: Project, gdir: str, action: str, body) -> bool:
@@ -42,6 +51,9 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         rj = str(body.get("rj_code") or "").strip().upper()
         if tzh and is_real_chinese_title(tzh):
             upd["title_zh"] = tzh
+            upd["title_zh_kind"] = "manual"
+            upd["title_zh_source"] = str(body.get("source") or "manual")
+            upd["title_zh_evidence"] = [{"source": upd["title_zh_source"], "external_id": str(body.get("external_id") or "")}]
         if orig:
             upd["original_title"] = orig
         if dev:
@@ -106,6 +118,9 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             upd["name"] = str(body["name"]).strip()
         if "title_zh" in body:
             upd["title_zh"] = str(body["title_zh"] or "").strip()
+            upd["title_zh_kind"] = "manual"
+            upd["title_zh_source"] = "manual"
+            upd["title_zh_evidence"] = []
         if "search_title_zh" in body:
             upd["search_title_zh"] = str(body["search_title_zh"] or "").strip()[:120]
         if "original_title" in body:
@@ -166,14 +181,8 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         return True
 
     if action == "cover":
-        old = proj.cover_path()
         if body.get("action") == "delete":
-            if old and os.path.isfile(old):
-                try:
-                    os.remove(old)
-                except OSError:
-                    pass
-            proj.save_meta(cover="")
+            delete_project_cover(proj)
             handler._send_json(200, {"result": {"deleted": True}, "project": proj.stats()})
             return True
         if body.get("cover_url"):
@@ -184,20 +193,11 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             raw_b64 = str(body.get("data_b64")).strip()
             if "," in raw_b64:
                 raw_b64 = raw_b64.split(",", 1)[1]
-            raw = base64.b64decode(raw_b64)
-            if not raw or len(raw) > 10 * 1024 * 1024:
-                handler._send_json(400, {"error": "图片数据无效或超过 10MB"})
-                return True
-            if old and os.path.isfile(old):
-                try:
-                    os.remove(old)
-                except OSError:
-                    pass
-            ext = ".jpg" if raw.startswith(b"\xff\xd8\xff") else (".webp" if raw[:4] == b"RIFF" else ".png")
-            fname = f"cover{ext}"
-            with open(os.path.join(proj.dir, fname), "wb") as f:
-                f.write(raw)
-            proj.save_meta(cover=fname, cover_is_icon=False, cover_source="manual", cover_url_remote="")
+            try:
+                raw = base64.b64decode(raw_b64, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise ValueError("图片 Base64 数据无效") from exc
+            fname = _save_manual_cover(proj, raw)
             handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         src_img = (body.get("path") or "").strip().strip('"')
@@ -208,27 +208,14 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if ext not in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
             handler._send_json(400, {"error": "不支持的图片格式"})
             return True
-        if old and os.path.isfile(old):
-            try:
-                os.remove(old)
-            except OSError:
-                pass
-        fname = f"cover{ext}"
-        shutil.copy2(src_img, os.path.join(proj.dir, fname))
-        proj.save_meta(cover=fname, cover_is_icon=False, cover_source="manual", cover_url_remote="")
+        with open(src_img, "rb") as f:
+            fname = _save_manual_cover(proj, f.read(MAX_COVER_BYTES + 1), ext)
         handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
         return True
 
     if action == "auto-cover":
         from core.library.cover_extractor import extract_and_save_auto_cover
-        old = proj.cover_path()
-        if old and os.path.isfile(old):
-            try:
-                os.remove(old)
-            except OSError:
-                pass
-            proj.save_meta(cover="")
-        fname = extract_and_save_auto_cover(proj, gdir)
+        fname = extract_and_save_auto_cover(proj, gdir, replace_existing=True)
         if not fname:
             handler._send_json(400, {"error": "未在游戏目录中自动找到合适的标题图或封面，请点击「选择封面图片」手动指定"})
             return True
@@ -236,7 +223,6 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         return True
 
     if action == "capture-cover":
-        from core.library.import_hygiene import normalize_cover_bytes
         from core.ocr.screen_ocr import capture_screen_region_detailed
 
         cap = capture_screen_region_detailed()
@@ -246,17 +232,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if cap.get("status") != "ok" or not cap.get("image_bytes"):
             handler._send_json(400, {"error": cap.get("reason") or "框选截屏失败，请重试"})
             return True
-        raw, ext = normalize_cover_bytes(cap["image_bytes"], ".png")
-        old = proj.cover_path()
-        if old and os.path.isfile(old):
-            try:
-                os.remove(old)
-            except OSError:
-                pass
-        fname = f"cover{ext}"
-        with open(os.path.join(proj.dir, fname), "wb") as f:
-            f.write(raw)
-        proj.save_meta(cover=fname, cover_is_icon=False, cover_source="manual", cover_url_remote="")
+        fname = _save_manual_cover(proj, cap["image_bytes"], ".png")
         handler._send_json(200, {"result": {"cover": fname, "cancelled": False}, "project": proj.stats()})
         return True
 

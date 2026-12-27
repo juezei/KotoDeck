@@ -7,15 +7,17 @@ import re
 import time
 
 from core.common import google_translate
-from core.library.batch_scrape import _clean_scrape_query
+from core.library.batch_scrape_helpers import (
+    _clean_scrape_query, apply_safe_meta_patch, has_display_title, save_missing_display_title,
+)
 from core.library.catalog import get_default_catalog
 from core.library.game_inspector import (
     extract_local_chinese_title,
     is_confirmed_local_chinese_title,
-    is_polluted_dir_title,
     is_real_chinese_title,
 )
 from core.library.metadata_scraper import search_metadata
+from core.library.metadata_selection import is_anchored_store_image, verified_cover_rows
 from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.library.search_title_helper import (
     fill_hidden_search_title_zh as fill_hidden_search_title_zh,
@@ -85,8 +87,6 @@ def _llm_translate_titles_batch(items: list[dict], cfg: dict) -> dict[str, str]:
 
 from core.library.dlsite_cover_upgrader import (
     cover_upgrade_flags as _cover_upgrade_flags,
-    pick_best_zh_title as _pick_best_zh_title,
-    select_cover_priority as _select_cover_priority,
     upgrade_jp_covers_from_dlsite as upgrade_jp_covers_from_dlsite,
 )
 
@@ -94,31 +94,16 @@ def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0)
     """按三轨权威封面源优先级尝试同作品候选的高清封面，并写入显式 cover_source。"""
     from core.library.metadata_scraper import download_cover_to_project
 
-    m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
-    prio = _select_cover_priority(m)
-
-    same_cands: list[tuple[int, int, str, str]] = []
-    for idx, c in enumerate(ev.get("candidates") or []):
-        if isinstance(c, dict) and c.get("relation") == "same":
-            u = str(c.get("cover_url") or "").strip()
-            src = str(c.get("source") or "").strip().lower()
-            if u:
-                same_cands.append((prio.get(src, 9), idx, u, src))
-    same_cands.sort(key=lambda x: (x[0], x[1]))
-
-    best_src = str((ev.get("best") or {}).get("source") or "").strip().lower()
-    pairs: list[tuple[str, str]] = []
+    if not primary_url or ev.get("status") != "matched":
+        return False
     seen_urls: set[str] = set()
-    for _, _, u, src in same_cands:
-        if u not in seen_urls:
-            seen_urls.add(u)
-            pairs.append((u, src))
-    if primary_url and primary_url not in seen_urls:
-        pairs.append((primary_url, best_src))
-
-    for u, src in pairs:
+    for row in verified_cover_rows(proj.meta, ev["accepted"]):
+        url = row["cover_url"]
+        if url in seen_urls:
+            continue
+        seen_urls.add(url)
         try:
-            download_cover_to_project(proj, u, timeout=timeout, reject_low_quality=True, cover_source=src)
+            download_cover_to_project(proj, url, timeout=timeout, reject_low_quality=True, cover_source=row["source"])
             return True
         except Exception:
             continue
@@ -129,16 +114,14 @@ def _fallback_bing_cover(
     proj,
     raw_title: str,
     timeout: float = 8.0,
-    *,
-    preferred_only: bool = False,
 ) -> bool:
-    """权威库未命中时用高置信度 Bing 搜图兜底（preferred_only=True 仅允许权威 CDN 域名且 rel>=2 覆盖正常本地图）。"""
+    """通过搜图补找已知发行编号所指向的商店主图。"""
     from core.library.extra_scrapers import scrape_bing_images
     from core.library.http_client import source_circuit
     from core.library.metadata_scraper import download_cover_to_project
 
     q = str(raw_title or "").strip()
-    if not q or source_circuit.is_open("bing_img"):
+    if not q or not (proj.meta.get("rj_code") or proj.meta.get("steam_app_id")) or source_circuit.is_open("bing_img"):
         return False
     try:
         items = scrape_bing_images(q, timeout=min(timeout, 8.0), limit=6) or []
@@ -150,18 +133,10 @@ def _fallback_bing_cover(
         if not isinstance(it, dict):
             continue
         url = str(it.get("cover_url") or "").strip()
-        if not url:
+        if not url or not is_anchored_store_image(proj.meta, url):
             continue
-        is_pref = bool(it.get("preferred", False))
-        # 需满足 relevance >= 2（短单词元已在 extra_scrapers 限权为 rel<=1），严防陌生/缩写游戏名错配封面
-        if "relevance" in it or "preferred" in it:
-            if int(it.get("relevance") or 0) < 2:
-                continue
-        if preferred_only and not is_pref:
-            continue
-        c_src = "bing_cdn" if is_pref else "bing_img"
         try:
-            download_cover_to_project(proj, url, timeout=8.0, reject_low_quality=True, cover_source=c_src)
+            download_cover_to_project(proj, url, timeout=8.0, reject_low_quality=True, cover_source="bing_cdn")
             return True
         except Exception:
             continue
@@ -173,7 +148,7 @@ def _try_bing_layered(proj, raw_title: str, timeout: float = 8.0) -> bool:
     """仅无图/图标/低信息量本地图允许高置信度 Bing 兜底；严禁任何 Bing 搜图覆盖正常本地图。"""
     _, _, need_general_bing = _cover_upgrade_flags(proj)
     if need_general_bing:
-        return _fallback_bing_cover(proj, raw_title, timeout=timeout, preferred_only=False)
+        return _fallback_bing_cover(proj, raw_title, timeout=timeout)
     return False
 
 
@@ -188,7 +163,6 @@ def _upgrade_cover_from_online(
     ignore_cooldown: bool = False,
 ) -> tuple[bool, bool]:
     """按 手动 > 权威库 > 正常本地图 > 高置信度Bing 优先级补齐或升级封面；返回 (updated, transient_err)。"""
-    from core.library.batch_scrape import compute_safe_meta_patch
 
     if not raw_title and not rj:
         return False, False
@@ -202,11 +176,10 @@ def _upgrade_cover_from_online(
         errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
         best_cand = ev.get("best")
-        top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
-        if ev.get("status") == "matched" and best_cand and (rj or top_score >= 80):
-            patch = compute_safe_meta_patch(proj, best_cand, apply_cover=True, allow_upgrade_local=True)
-            if patch["meta_updates"]:
-                proj.save_meta(**patch["meta_updates"])
+        if ev["status"] == "needs_confirm":
+            return False, bool(errs)
+        if best_cand:
+            patch, _ = apply_safe_meta_patch(proj, best_cand, apply_cover=True, allow_upgrade_local=True)
             if patch["cover_url"] and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0):
                 catalog.record_from_project(proj)
                 return True, False
@@ -234,8 +207,7 @@ def resolve_chinese_titles(
 ) -> dict:
     """为一组项目并发补全权威中文显示标题与封面（优先级：权威库 > 权威CDN型Bing > 正常本地图 > 高置信度Bing）。"""
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    from core.library.batch_scrape import compute_safe_meta_patch
-    from core.library.extra_scrapers import decircle_censored_jp, lookup_known_chinese_title
+    from core.library.extra_scrapers import decircle_censored_jp
 
     catalog = get_default_catalog()
     updated_items: list[dict] = []
@@ -247,44 +219,31 @@ def resolve_chinese_titles(
     l1_cover_queue: list[tuple[object, str, str]] = []
     pending_ai: list[tuple[object, dict]] = []
 
-    # 1. 本地零耗时层（L1：本地文件提取 / 社区公认译名词典）
+    # 1. 本地文件中的中文标题
     for proj in projects:
         m = proj.meta
         gdir = str(m.get("game_dir") or "").strip()
-        cur_zh = str(m.get("title_zh") or "").strip()
-        if cur_zh and is_polluted_dir_title(cur_zh, gdir):
-            proj.save_meta(title_zh="")
-            cur_zh = ""
         raw_title, rj = _clean_scrape_query(m)
         if not raw_title:
             raw_title = str(m.get("original_title") or m.get("name") or proj.id).strip()
         need_cover, _, _ = _cover_upgrade_flags(proj, ignore_cooldown=force)
 
-        if not force and is_real_chinese_title(cur_zh):
+        if has_display_title(m):
             if use_online_db and need_cover:
                 l1_cover_queue.append((proj, raw_title, rj))
             skipped += 1
             continue
 
-        known_zh = lookup_known_chinese_title(raw_title, m.get("original_title", ""), m.get("name", ""))
-        if known_zh and not is_polluted_dir_title(known_zh, gdir):
-            proj.save_meta(title_zh=known_zh)
-            catalog.record_from_project(proj)
-            updated_items.append({"project_id": proj.id, "title_zh": known_zh, "source": "community_dict"})
-            if use_online_db and need_cover:
-                l1_cover_queue.append((proj, raw_title, rj))
-            continue
-
-        if is_confirmed_local_chinese_title(raw_title) and not is_polluted_dir_title(raw_title, gdir) and not force:
-            proj.save_meta(title_zh=raw_title)
+        if is_confirmed_local_chinese_title(raw_title) and save_missing_display_title(
+            proj, raw_title, source="local_name", kind="local"
+        ):
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
             if use_online_db and need_cover:
                 l1_cover_queue.append((proj, raw_title, rj))
             continue
 
         local_zh = extract_local_chinese_title(gdir, m.get("engine", ""))
-        if is_real_chinese_title(local_zh) and not is_polluted_dir_title(local_zh, gdir):
-            proj.save_meta(title_zh=local_zh)
+        if save_missing_display_title(proj, local_zh, source="game_files", kind="local"):
             catalog.record_from_project(proj)
             updated_items.append({"project_id": proj.id, "title_zh": local_zh, "source": "game_files"})
             if use_online_db and need_cover:
@@ -316,26 +275,16 @@ def resolve_chinese_titles(
             errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
             ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
             best = ev.get("best")
-            top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
-            if ev.get("status") == "matched" and best and (rj or top_score >= 80):
-                patch = compute_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
-                cov_ok = False
-                cov_from_auth = False
-                if patch["meta_updates"]:
-                    proj.save_meta(**patch["meta_updates"])
-                if patch["cover_url"]:
-                    cov_ok = _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
-                    cov_from_auth = cov_ok
+            if best:
+                patch, _ = apply_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
+                cov_from_auth = bool(patch["cover_url"]) and _download_best_cover(proj, patch["cover_url"], ev)
+                cov_ok = cov_from_auth
                 if not cov_ok and bing_cover_fallback:
                     cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout)
-                cand_zh, zh_src = _pick_best_zh_title(ev, best)
-                gdir = str(proj.meta.get("game_dir") or "").strip()
-                if is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
-                    if proj.meta.get("title_zh") != cand_zh:
-                        proj.save_meta(title_zh=cand_zh)
-                    if cov_from_auth or not cov_ok:
-                        catalog.record_from_project(proj)
-                    return ("matched", proj, raw_title, rj, cand_zh, zh_src or "online_db", cov_ok, False, None)
+                cand_zh = patch["meta_updates"].get("title_zh")
+                if cand_zh:
+                    catalog.record_from_project(proj)
+                    return ("matched", proj, raw_title, rj, cand_zh, best["title_zh_source"], cov_ok, False, None)
                 if cov_from_auth:
                     catalog.record_from_project(proj)
                 elif not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
@@ -390,6 +339,8 @@ def resolve_chinese_titles(
                         needs_confirm_items.append(nc_entry)
                     if has_err and proj.id not in retryable_ids:
                         retryable_ids.append(proj.id)
+                    if kind == "needs_confirm" and allow_machine_translate:
+                        continue
                     pending_ai.append(
                         (
                             proj,
@@ -423,9 +374,7 @@ def resolve_chinese_titles(
         gt_queue: list[tuple[object, dict]] = []
         for proj, info in pending_ai:
             zh = ai_map.get(proj.id, "")
-            if is_real_chinese_title(zh):
-                proj.save_meta(title_zh=zh)
-                catalog.record_from_project(proj)
+            if save_missing_display_title(proj, zh, source="llm", kind="machine"):
                 updated_items.append({"project_id": proj.id, "title_zh": zh, "source": "llm"})
             else:
                 gt_queue.append((proj, info))
@@ -445,8 +394,7 @@ def resolve_chinese_titles(
             with ThreadPoolExecutor(max_workers=min(6, len(gt_queue))) as pool:
                 for fut in as_completed([pool.submit(_run_gt, it) for it in gt_queue]):
                     proj, gt = fut.result()
-                    if is_real_chinese_title(gt):
-                        proj.save_meta(title_zh=gt)
+                    if save_missing_display_title(proj, gt, source="google_fallback", kind="machine"):
                         updated_items.append({"project_id": proj.id, "title_zh": gt, "source": "google_fallback"})
                     else:
                         failed += 1

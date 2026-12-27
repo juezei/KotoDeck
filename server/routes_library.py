@@ -181,6 +181,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
 
     if path == "/api/library/auto-fill-covers":
         from core.library.cover_extractor import extract_and_save_auto_cover
+        from core.library.cover_storage import delete_project_cover
         from core.library.extra_scrapers import lookup_known_chinese_title
         from core.library.game_inspector import (
             detect_bundled_chinese,
@@ -188,27 +189,29 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             is_real_chinese_title,
         )
         from core.library.import_hygiene import inspect_cover_quality
+        from core.library.project_cache import get_cache_lock
         filled = zh_detected = titles_fixed = 0
         for p in list_project_objects():
             m = p.meta
             gdir = str(m.get("game_dir") or "").strip()
             eng = str(m.get("engine") or "").strip()
-            cov_p = p.cover_path()
-            if cov_p and not inspect_cover_quality(cov_p).get("usable", True):
-                try:
-                    os.remove(cov_p)
-                except OSError:
-                    pass
-                p.save_meta(cover="", cover_is_icon=False)
-                cov_p = ""
-            if not cov_p and gdir and extract_and_save_auto_cover(p, gdir):
-                filled += 1
-            cur_zh = str(m.get("title_zh") or "").strip()
-            if cur_zh and (not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, gdir)):
-                known_zh = lookup_known_chinese_title(m.get("original_title", ""), m.get("name", ""))
-                if not known_zh or cur_zh != known_zh or is_polluted_dir_title(cur_zh, gdir):
-                    p.save_meta(title_zh="")
-                    titles_fixed += 1
+            with get_cache_lock(p.id):
+                m = p.meta
+                cov_p = p.cover_path()
+                if m.get("cover_source") != "manual":
+                    unusable = bool(cov_p and not inspect_cover_quality(cov_p).get("usable", True))
+                    if (unusable or not cov_p) and gdir and extract_and_save_auto_cover(p, gdir, replace_existing=unusable):
+                        filled += 1
+                    elif unusable:
+                        delete_project_cover(p)
+                cur_zh = str(m.get("title_zh") or "").strip()
+                if m.get("title_zh_kind") != "manual" and cur_zh and (
+                    not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, gdir)
+                ):
+                    known_zh = lookup_known_chinese_title(m.get("original_title", ""), m.get("name", ""))
+                    if cur_zh != known_zh or is_polluted_dir_title(cur_zh, gdir):
+                        p.save_meta(title_zh="", title_zh_kind="", title_zh_source="", title_zh_evidence=[])
+                        titles_fixed += 1
             if gdir and not m.get("chinese_checked"):
                 zh_info = detect_bundled_chinese(gdir, eng)
                 patch = {"chinese_checked": True, "chinese_detect_reason": zh_info["reason"]}

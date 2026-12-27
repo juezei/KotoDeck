@@ -13,6 +13,7 @@ from core.library.bing_image_scraper import (
     _host_matches_any as _host_matches_any,
     scrape_bing_images as _scrape_bing_images_impl,
 )
+from core.library.name_parser import normalize_title_key
 from core.library.scrape_query_rules import (
     _BRACKET_PREFIX_RE as _BRACKET_PREFIX_RE,
     _CENSORED_JP_REPLACEMENTS as _CENSORED_JP_REPLACEMENTS,
@@ -41,6 +42,7 @@ _YMGAL_CARD_RE = re.compile(
 )
 _YMGAL_IMG_RE = re.compile(r'(?:data-original|src)="(https?://[^"]+)"', re.I)
 _YMGAL_H3_RE = re.compile(r"<h3[^>]*>(.*?)</h3>", re.S | re.I)
+_YMGAL_SUBTITLE_RE = re.compile(r'<div\b[^>]*\sclass="subtitle"[^>]*>(.*?)</div>', re.S | re.I)
 _YMGAL_TAG_RE = re.compile(r'<span[^>]+class="[^"]*ant-tag[^"]*"[^>]*>(.*?)</span>', re.S | re.I)
 
 _BOOTH_CARD_RE = re.compile(r'data-product-id="(\d+)"(.*?)</li>', re.S | re.I)
@@ -99,13 +101,15 @@ def scrape_itchio(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict
             dev = html.unescape(am.group(1)).strip() if am else ""
             im = _ITCH_IMG_RE.search(chunk)
             cover = html.unescape(im.group(1)).strip() if im else ""
+            title_zh = lookup_known_chinese_title(title)
             seen_ids.add(gid)
             out.append(
                 {
                     "source": "itchio",
                     "external_id": gid,
                     "rj_code": "",
-                    "title_zh": lookup_known_chinese_title(title),
+                    "title_zh": title_zh,
+                    **({"title_zh_kind": "community"} if title_zh else {}),
                     "original_title": title,
                     "canonical_title": title,
                     "developer": dev,
@@ -148,10 +152,16 @@ def scrape_ymgal(query: str, timeout: float = 6.0, limit: int = 6) -> list[dict]
                 if tag_txt and "发行" not in tag_txt and "中文" not in tag_txt and "全年龄" not in tag_txt:
                     dev = tag_txt
                     break
-            zh = h3_title if is_real_chinese_title(h3_title) else (attr_title if is_real_chinese_title(attr_title) else "")
             orig = attr_title or h3_title
             if not orig:
                 continue
+            sm = _YMGAL_SUBTITLE_RE.search(chunk)
+            subtitle = html.unescape(re.sub(r"<[^>]+>", "", sm.group(1))).strip() if sm else ""
+            zh = ""
+            if is_real_chinese_title(subtitle) and normalize_title_key(subtitle) not in {
+                normalize_title_key(orig), normalize_title_key(h3_title),
+            }:
+                zh = subtitle
             seen.add(gid)
             out.append(
                 {
@@ -159,6 +169,7 @@ def scrape_ymgal(query: str, timeout: float = 6.0, limit: int = 6) -> list[dict]
                     "external_id": f"ga{gid}",
                     "rj_code": "",
                     "title_zh": zh,
+                    **({"title_zh_kind": "community"} if zh else {}),
                     "original_title": orig,
                     "canonical_title": orig,
                     "developer": dev,
@@ -197,13 +208,15 @@ def scrape_booth(query: str, timeout: float = 6.0, limit: int = 5) -> list[dict]
             dev = html.unescape(re.sub(r"<[^>]+>", "", sm.group(1))).strip() if sm else ""
             im = _BOOTH_IMG_RE.search(chunk)
             cover = html.unescape(im.group(1)).strip() if im else ""
+            title_zh = lookup_known_chinese_title(title)
             seen.add(pid)
             out.append(
                 {
                     "source": "booth",
                     "external_id": pid,
                     "rj_code": "",
-                    "title_zh": lookup_known_chinese_title(title),
+                    "title_zh": title_zh,
+                    **({"title_zh_kind": "community"} if title_zh else {}),
                     "original_title": title,
                     "canonical_title": title,
                     "developer": dev,

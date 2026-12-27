@@ -3,7 +3,6 @@
 零第三方网络依赖，全部使用 Python 标准库 urllib 实现，默认带超时与容错降级。
 """
 import json
-import os
 import re
 import threading
 import time
@@ -68,6 +67,8 @@ def _normalize_url(u: str) -> str:
 
 def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     """按 DLsite 作品号（RJ/VJ/BJ）抓取官方公开 JSON 元数据。"""
+    from core.library.name_parser import normalize_title_key
+
     if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
         return []
     m = _RJ_RE.search(str(rj_code or ""))
@@ -95,19 +96,28 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
 
     work_name = str(data.get("work_name") or "").strip()
     maker = str(data.get("maker_name") or "").strip()
-    title_zh = work_name if is_real_chinese_title(work_name) else ""
-    if not title_zh:
-        for loc in ("zh_CN", "zh_TW"):
+    title_zh = title_locale = ""
+    # product.json 会在没有中文标题时回退到原名。
+    base_code = data.get("workno") or data.get("product_id")
+    if work_name and base_code == code:
+        edition_prefix = re.compile(r"^【(?:日文|日[语語]|日本語|简体中文|簡[体體]中文|繁[体體]中文|中文)版】")
+        original_key = normalize_title_key(edition_prefix.sub("", work_name))
+        for locale in ("zh_CN", "zh_TW"):
             try:
                 loc_url = (
                     f"https://www.dlsite.com/{matched_area}/api/=/product.json"
-                    f"?workno={urllib.parse.quote(code)}&locale={loc}"
+                    f"?workno={urllib.parse.quote(code)}&locale={locale}"
                 )
                 loc_res = _http_get_json(loc_url, timeout=min(timeout, 4.0))
                 if isinstance(loc_res, list) and loc_res and isinstance(loc_res[0], dict):
-                    cand_zh = str(loc_res[0].get("work_name") or "").strip()
-                    if is_real_chinese_title(cand_zh) and cand_zh != work_name:
+                    localized = loc_res[0]
+                    if (localized.get("workno") or localized.get("product_id")) != code:
+                        continue
+                    cand_zh = str(localized.get("work_name") or "").strip()
+                    cand_title = edition_prefix.sub("", cand_zh)
+                    if is_real_chinese_title(cand_title) and normalize_title_key(cand_title) != original_key:
                         title_zh = cand_zh
+                        title_locale = locale.replace("_", "-")
                         break
             except Exception:
                 continue
@@ -132,6 +142,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
             "external_id": code,
             "rj_code": code,
             "title_zh": title_zh,
+            **({"title_zh_kind": "official", "title_zh_locale": title_locale} if title_zh else {}),
             "original_title": work_name,
             "canonical_title": work_name,
             "developer": maker,
@@ -316,13 +327,22 @@ def search_metadata(
 
     wanted = [s.strip().lower() for s in (sources or ["local", "ymgal", "bangumi", "steam", "dlsite", "vndb", "booth", "itchio"]) if s]
     results, errors = [], {}
+    steam_app_id = str((target_meta or {}).get("steam_app_id") or "").strip()
+    if not steam_app_id.isdigit():
+        steam_app_id = ""
     if "local" in wanted and catalog is not None:
         try:
-            for item in catalog.search(query=q, rj_code=rj, limit=8):
+            found = catalog.search(query=q, rj_code=rj, limit=8)
+            if steam_app_id:
+                direct = catalog.lookup_by_external_id("steam", steam_app_id)
+                if direct:
+                    found = [direct] + [item for item in found if item["id"] != direct["id"]]
+            for item in found:
                 raw_local_zh = str(item.get("title_zh", "") or "").strip()
                 results.append({
                     "source": "local", "external_id": item["id"], "rj_code": item.get("rj_code", ""),
                     "title_zh": raw_local_zh if is_real_chinese_title(raw_local_zh) else "",
+                    "external_ids": item.get("external_ids") or {},
                     "original_title": item.get("original_title", ""), "canonical_title": item.get("canonical_title", ""),
                     "developer": item.get("developer", ""), "aliases": item.get("aliases", []), "cover_url": item.get("cover_url", ""),
                 })
@@ -330,9 +350,6 @@ def search_metadata(
             errors["local"] = str(e)
 
     from core.library.extra_scrapers import scrape_bing_images, scrape_booth, scrape_itchio, scrape_ymgal
-    steam_app_id = str((target_meta or {}).get("steam_app_id") or "").strip()
-    if not steam_app_id.isdigit():
-        steam_app_id = ""
     tasks = {}
     if "steam" in wanted and (steam_app_id or q):
         tasks["steam"] = (
@@ -377,12 +394,21 @@ def search_metadata(
     return {"results": results, "errors": errors, "query": q, "rj_code": rj}
 
 
-def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False, cover_source: str = "") -> str:
-    """安全下载远程封面图到项目目录（支持 Steam 缩略图升高清与自动质检拦截）。"""
+def download_cover_to_project(
+    proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False,
+    cover_source: str = "", preserve_previous: bool = False, expected_cover: str | None = None,
+) -> str:
+    """下载并发布唯一命名的封面，可为批量撤销保留被替换的图标文件。"""
+    from core.library.cover_storage import publish_project_cover
+    from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
+
     url = _normalize_url(cover_url)
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
+    source = str(cover_source).strip().lower() or "remote"
+    if expected_cover is None and source != "manual":
+        expected_cover = proj.meta.get("cover") or ""
     m_tiny = re.search(r"/steam/apps/(\d+)/[^?]*capsule_(?:231x87|sm_120)", url, re.I)
     if m_tiny:
         url = _fetch_steam_header_image(m_tiny.group(1), timeout=min(timeout, 5.0)) or url
@@ -427,23 +453,12 @@ def download_cover_to_project(proj, cover_url: str, timeout: float = 12.0, *, re
     ext = _detect_image_ext(raw, ctype, url)
     if not ext:
         raise ValueError("远程资源不是有效的图片格式")
-    from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
     if reject_low_quality:
         q = inspect_cover_quality(raw)
         if not q.get("usable", True) or q.get("is_icon"):
             raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
     raw, ext = normalize_cover_bytes(raw, ext)
-    old = proj.cover_path()
-    if old and os.path.isfile(old):
-        try:
-            os.remove(old)
-        except OSError:
-            pass
-    fname = f"cover{ext}"
-    with open(os.path.join(proj.dir, fname), "wb") as f:
-        f.write(raw)
-    meta_kw = {"cover": fname, "cover_is_icon": False, "cover_url_remote": url}
-    if cover_source:
-        meta_kw["cover_source"] = str(cover_source).strip().lower()
-    proj.save_meta(**meta_kw)
-    return fname
+    return publish_project_cover(
+        proj, raw, ext, source=source,
+        remote_url=url, preserve_previous=preserve_previous, expected_cover=expected_cover,
+    )

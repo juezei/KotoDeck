@@ -216,10 +216,10 @@ class ImportHygieneTests(unittest.TestCase):
         self.assertNotEqual(rel["relation"], "same")
 
         ev = evaluate_scrape_candidates(
-            {"original_title": "Demo Game"},
+            {"original_title": "Demo Game", "steam_app_id": "123456"},
             [
                 {"source": "local", "original_title": "Demo Game", "title_zh": "旧机翻名"},
-                {"source": "steam", "original_title": "Demo Game", "title_zh": "官方简中名"},
+                {"source": "steam", "external_id": "123456", "original_title": "Demo Game", "title_zh": "官方简中名", "title_zh_kind": "official"},
             ],
         )
         self.assertEqual(ev["best"]["title_zh"], "官方简中名")
@@ -271,7 +271,8 @@ class ImportHygieneTests(unittest.TestCase):
         with patch.object(common_mod, "PROJECTS_DIR", str(proj_root)), patch.object(project_mod, "PROJECTS_DIR", str(proj_root)):
             p = project_mod.open_or_create_project(str(gdir), "unity")
             self.assertTrue(p.meta.get("chinese_checked"))
-            self.assertEqual(p.meta.get("title_zh"), "NTRaholic")
+            self.assertEqual(p.meta.get("original_title"), "NTRaholic")
+            self.assertEqual(p.meta.get("title_zh"), "")
             self.assertTrue(p.meta.get("exe_path", "").endswith("Ntraholic.exe"))
 
             # 多版本归并自动解析结构目录名与主程序 exe_path，不置空
@@ -351,6 +352,7 @@ class ImportHygieneTests(unittest.TestCase):
         gdir.mkdir()
         with patch.object(common_mod, "PROJECTS_DIR", str(proj_root)), patch.object(project_mod, "PROJECTS_DIR", str(proj_root)):
             p = project_mod.open_or_create_project(str(gdir), "unity")
+            p.save_meta(steam_app_id="3734630")
             fake_agg = {
                 "results": [
                     {
@@ -358,6 +360,7 @@ class ImportHygieneTests(unittest.TestCase):
                         "external_id": "3734630",
                         "original_title": "Immoral Bathhouse",
                         "title_zh": "背德浴场",
+                        "title_zh_kind": "official",
                         "cover_url": real_hdr,
                     }
                 ],

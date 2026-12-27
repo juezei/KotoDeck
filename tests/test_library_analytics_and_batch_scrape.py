@@ -87,7 +87,7 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
 
     def test_batch_scrape_only_missing_and_cancel(self):
         p1 = project_mod.Project("need_meta")
-        p1.save_meta(name="Scarlet Law", original_title="Scarlet Law", engine="renpy")
+        p1.save_meta(name="Scarlet Law", original_title="Scarlet Law", steam_app_id="1001", engine="renpy")
         p2 = project_mod.Project("already_done")
         p2.save_meta(name="Done", title_zh="已完成", engine="renpy", cover="cover.png")
         with open(os.path.join(p2.dir, "cover.png"), "wb") as f:
@@ -96,9 +96,11 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
         fake_search = {
             "results": [
                 {
-                    "source": "bangumi",
+                    "source": "steam",
                     "external_id": "1001",
                     "title_zh": "猩红法则",
+                    "title_zh_kind": "official",
+                    "title_zh_locale": "zh-CN",
                     "original_title": "Scarlet Law",
                     "developer": "jypgames",
                     "aliases": ["ScarletLaw"],
@@ -108,11 +110,11 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
             "errors": {},
         }
 
-        def fake_dl(proj, url, timeout=8.0):
+        def fake_dl(proj, url, timeout=8.0, *, reject_low_quality=False, cover_source="", preserve_previous=False):
             dst = os.path.join(proj.dir, "cover.png")
             with open(dst, "wb") as f:
                 f.write(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
-            proj.save_meta(cover="cover.png")
+            proj.save_meta(cover="cover.png", cover_source=cover_source)
             return "cover.png"
 
         events = []
@@ -130,8 +132,10 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
         self.assertEqual(res["updated"], 1)
         self.assertEqual(m_search.call_count, 1)
         self.assertEqual(p1.meta["title_zh"], "猩红法则")
+        self.assertEqual(p1.meta["title_zh_kind"], "official")
         self.assertEqual(p1.meta["developer"], "jypgames")
         self.assertTrue(bool(p1.cover_path()))
+        self.assertEqual(p1.meta["cover_source"], "steam")
         self.assertTrue(any(e.get("percent") == 100 for e in events))
 
     def test_http_library_analytics_and_batch_scrape(self):

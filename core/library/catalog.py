@@ -24,6 +24,16 @@ def _make_work_id(seed: str) -> str:
     return "work_" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
 
 
+def _external_id_key(source: str, external_id: str) -> str:
+    return external_id.upper() if source == "dlsite" else external_id
+
+
+def _dlsite_code(external_id: str) -> str:
+    if external_id and parse_release_name(external_id)["rj_code"] == external_id:
+        return external_id
+    return ""
+
+
 class GameCatalog:
     def __init__(self, db_path: str | None = None):
         self.db_path = db_path or default_catalog_path()
@@ -57,13 +67,8 @@ class GameCatalog:
                 (gid,),
             ).fetchall()
         ]
-        ext_ids = {
-            r["source"]: r["external_id"]
-            for r in conn.execute(
-                "SELECT source, external_id FROM catalog_external_ids WHERE game_id = ?",
-                (gid,),
-            ).fetchall()
-        }
+        ids_by_source = self._ids_for_work(conn, row)
+        ext_ids = {source: next(iter(ids)) for source, ids in ids_by_source.items() if len(ids) == 1}
         return {
             "id": gid,
             "canonical_title": row["canonical_title"],
@@ -71,13 +76,72 @@ class GameCatalog:
             "title_zh": row["title_zh"],
             "developer": row["developer"],
             "engine": row["engine"],
-            "rj_code": row["rj_code"],
+            "rj_code": _dlsite_code(ext_ids.get("dlsite", "")) or row["rj_code"],
+            "steam_app_id": ext_ids.get("steam", ""),
             "cover_url": row["cover_url"],
             "source": row["source"],
             "aliases": aliases,
             "external_ids": ext_ids,
             "updated_at": row["updated_at"],
         }
+
+    @staticmethod
+    def _ids_for_work(conn, row) -> dict[str, set[str]]:
+        registered = conn.execute(
+            "SELECT source, external_id FROM catalog_external_ids WHERE game_id = ?", (row["id"],),
+        )
+        ids = {}
+        for source, external_id in [("dlsite", row["rj_code"]), *registered]:
+            if external_id:
+                ids.setdefault(source, set()).add(_external_id_key(source, external_id))
+        return ids
+
+    @staticmethod
+    def _id_owners(conn, source: str, external_id: str) -> set[str]:
+        # Legacy catalogs may have lowercase DLsite mappings or an RJ column without a mapping.
+        if source == "dlsite":
+            rows = conn.execute(
+                """SELECT game_id FROM catalog_external_ids WHERE source = ? AND external_id = ? COLLATE NOCASE
+                   UNION SELECT id FROM catalog_games WHERE rj_code = ? COLLATE NOCASE""",
+                (source, external_id, external_id),
+            )
+        else:
+            rows = conn.execute(
+                "SELECT game_id FROM catalog_external_ids WHERE source = ? AND external_id = ?",
+                (source, external_id),
+            )
+        return {row[0] for row in rows}
+
+    @staticmethod
+    def _find_provisional_work(conn, canon: str, developer: str, has_ids: bool):
+        title_key = normalize_title_key(canon)
+        if title_key:
+            title_match = "g.id IN (SELECT game_id FROM catalog_aliases WHERE norm_key = ?)"
+        else:
+            title_match = "g.canonical_title = ?"
+        rows = conn.execute(
+            f"""SELECT g.*, EXISTS(SELECT 1 FROM catalog_external_ids e WHERE e.game_id = g.id) AS has_ids
+                FROM catalog_games g WHERE {title_match}""",
+            (title_key or canon,),
+        )
+        dev_key = normalize_title_key(developer)
+        candidates = []
+        for row in rows:
+            if (normalize_title_key(row["canonical_title"]) or row["canonical_title"]) != (title_key or canon):
+                continue
+            existing_dev = normalize_title_key(row["developer"])
+            if dev_key and existing_dev and dev_key != existing_dev:
+                continue
+            candidates.append(row)
+
+        provisional = [row for row in candidates if not row["rj_code"] and not row["has_ids"]]
+        if has_ids:
+            # An unclaimed number can enrich a provisional row with a corroborating developer.
+            if len(candidates) != 1 or not dev_key or dev_key != normalize_title_key(candidates[0]["developer"]):
+                return None
+        if len(provisional) > 1:
+            raise ValueError("作品原名对应多条无编号记录，无法合并")
+        return provisional[0] if provisional else None
 
     def upsert_work(
         self,
@@ -87,13 +151,13 @@ class GameCatalog:
         developer: str = "",
         engine: str = "",
         rj_code: str = "",
+        steam_app_id: str = "",
         cover_url: str = "",
         source: str = "user",
         aliases: list[str] | None = None,
         external_ids: dict[str, str] | None = None,
     ) -> dict:
         """写入或合并一部作品及其别名/外部 ID 映射。"""
-        self._ensure_init()
         canon = str(canonical_title or "").strip() or str(title_zh or "").strip()
         if not canon:
             raise ValueError("canonical_title 不能为空")
@@ -114,67 +178,69 @@ class GameCatalog:
             if cand:
                 all_aliases.append((cand, atype))
 
-        ext_map = {
-            str(k).strip().lower(): str(v).strip()
-            for k, v in (external_ids or {}).items()
-            if str(k).strip() and str(v).strip()
-        }
-        if rj:
-            ext_map.setdefault("dlsite", rj)
+        ext_map = {}
+        for raw_source, raw_id in [*(external_ids or {}).items(), ("dlsite", rj), ("steam", steam_app_id)]:
+            esrc = str(raw_source or "").strip().lower()
+            eid = _external_id_key(esrc, str(raw_id or "").strip())
+            if not esrc or not eid:
+                continue
+            previous = ext_map.setdefault(esrc, eid)
+            if previous != eid:
+                raise ValueError(f"同一来源的作品编号冲突：{esrc}")
+        rj = rj or _dlsite_code(ext_map.get("dlsite", ""))
 
+        self._ensure_init()
         with self._connect() as conn:
-            gid = None
-            # 1. 优先按外部 ID 定位已有记录
-            for esrc, eid in ext_map.items():
-                r = conn.execute(
-                    "SELECT game_id FROM catalog_external_ids WHERE source = ? AND external_id = ?",
-                    (esrc, eid),
-                ).fetchone()
-                if r:
-                    gid = r["game_id"]
-                    break
-
-            # 2. 按 RJ 号定位
-            if not gid and rj:
-                r = conn.execute(
-                    "SELECT id FROM catalog_games WHERE rj_code = ?",
-                    (rj,),
-                ).fetchone()
-                if r:
-                    gid = r["id"]
-
-            # 3. 按标准化别名定位
-            if not gid:
-                for cand, _ in all_aliases:
-                    nk = normalize_title_key(cand)
-                    if len(nk) < 2:
-                        continue
-                    r = conn.execute(
-                        "SELECT game_id FROM catalog_aliases WHERE norm_key = ? LIMIT 1",
-                        (nk,),
-                    ).fetchone()
-                    if r:
-                        gid = r["game_id"]
-                        break
-
-            if gid:
+            # Serialize ownership checks and writes across catalog instances.
+            conn.execute("BEGIN IMMEDIATE")
+            owners = {gid for esrc, eid in ext_map.items() for gid in self._id_owners(conn, esrc, eid)}
+            if len(owners) > 1:
+                raise ValueError("作品编号分别指向多条目录记录，无法合并")
+            if owners:
+                gid = owners.pop()
                 prev = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
-                if prev:
-                    canon = prev["canonical_title"] or canon
-                    tzh = tzh or prev["title_zh"]
-                    dev = dev or prev["developer"]
-                    eng = eng or prev["engine"]
-                    rj = rj or prev["rj_code"]
-                    cov = cov or prev["cover_url"]
+                if prev is None:
+                    raise ValueError("作品编号指向不存在的目录记录")
+                for esrc, known in self._ids_for_work(conn, prev).items():
+                    if len(known) != 1:
+                        raise ValueError(f"已登记的作品编号冲突：{esrc}")
+                    registered_id = next(iter(known))
+                    if esrc in ext_map and ext_map[esrc] != registered_id:
+                        raise ValueError(f"已登记的作品编号冲突：{esrc}")
+                    if esrc not in ext_map and self._id_owners(conn, esrc, registered_id) - {gid}:
+                        raise ValueError(f"作品编号已属于其他目录记录：{esrc}")
+                    ext_map[esrc] = registered_id
+                rj = rj or prev["rj_code"] or _dlsite_code(ext_map.get("dlsite", ""))
+            else:
+                prev = self._find_provisional_work(conn, canon, dev, bool(ext_map))
+
+            if prev:
+                gid = prev["id"]
+                canon = prev["canonical_title"] or canon
+                tzh = tzh or prev["title_zh"]
+                dev = dev or prev["developer"]
+                eng = eng or prev["engine"]
+                cov = cov or prev["cover_url"]
             else:
                 seed = rj or normalize_title_key(canon) or canon
+                if ext_map and not rj:
+                    id_source, external_id = min(ext_map.items())
+                    seed = f"{id_source}:{external_id}"
                 gid = _make_work_id(seed)
+                suffix = 1
+                while conn.execute("SELECT 1 FROM catalog_games WHERE id = ?", (gid,)).fetchone():
+                    gid = _make_work_id(f"{seed}:{suffix}")
+                    suffix += 1
 
             conn.execute(
                 """
-                INSERT OR REPLACE INTO catalog_games
+                INSERT INTO catalog_games
                 (id, canonical_title, title_zh, developer, engine, rj_code, cover_url, source, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    canonical_title = excluded.canonical_title, title_zh = excluded.title_zh,
+                    developer = excluded.developer, engine = excluded.engine, rj_code = excluded.rj_code,
+                    cover_url = excluded.cover_url, source = excluded.source, updated_at = excluded.updated_at
                 """,
                 (gid, canon, tzh, dev, eng, rj, cov, src, now),
             )
@@ -202,8 +268,9 @@ class GameCatalog:
             for esrc, eid in ext_map.items():
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO catalog_external_ids (source, external_id, game_id)
+                    INSERT INTO catalog_external_ids (source, external_id, game_id)
                     VALUES (?, ?, ?)
+                    ON CONFLICT(source, external_id) DO NOTHING
                     """,
                     (esrc, eid, gid),
                 )
@@ -246,13 +313,10 @@ class GameCatalog:
             return None
         self._ensure_init()
         with self._connect() as conn:
-            r = conn.execute(
-                "SELECT game_id FROM catalog_external_ids WHERE source = ? AND external_id = ?",
-                (source.strip().lower(), external_id.strip()),
-            ).fetchone()
-            if not r:
+            owners = self._id_owners(conn, source.strip().lower(), external_id.strip())
+            if len(owners) != 1:
                 return None
-            row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (r["game_id"],)).fetchone()
+            row = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (owners.pop(),)).fetchone()
             return self._hydrate(conn, row) if row else None
 
     def search(self, query: str = "", rj_code: str = "", limit: int = 12) -> list[dict]:
@@ -306,13 +370,25 @@ class GameCatalog:
     def record_from_project(self, proj) -> dict | None:
         """从已有 Project 沉淀作品名称/译名/别名/RJ 号到本地名称库。"""
         m = proj.meta
-        canon = (m.get("original_title") or m.get("name") or "").strip()
+        original = str(m.get("original_title") or "").strip()
+        name = str(m.get("name") or "").strip()
         tzh = (m.get("title_zh") or "").strip()
+        aliases = list(m.get("aliases") or [])
+        if m.get("title_zh_kind") == "machine" and tzh:
+            machine_key = normalize_title_key(tzh) or tzh
+            aliases = [a for a in aliases if (normalize_title_key(a) or str(a).strip()) != machine_key]
+            if (normalize_title_key(original) or original) == machine_key:
+                original = ""
+            if (normalize_title_key(name) or name) == machine_key:
+                name = ""
+            tzh = ""
+        canon = original or name
         if not canon and not tzh:
             return None
-        aliases = list(m.get("aliases") or [])
-        if m.get("name") and m["name"] not in aliases:
-            aliases.append(m["name"])
+        if name and name not in aliases:
+            aliases.append(name)
+        cover_source = str(m.get("cover_source") or "").strip().lower()
+        cover_url = "" if cover_source == "manual" or cover_source.startswith("bing_") else m.get("cover_url_remote")
         ext_ids = m.get("external_ids") if isinstance(m.get("external_ids"), dict) else {}
         return self.upsert_work(
             canonical_title=canon or tzh,
@@ -320,7 +396,8 @@ class GameCatalog:
             developer=str(m.get("developer") or "").strip(),
             engine=str(m.get("engine") or "").strip(),
             rj_code=str(m.get("rj_code") or "").strip().upper(),
-            cover_url=str(m.get("cover_url_remote") or "").strip(),
+            steam_app_id=str(m.get("steam_app_id") or "").strip(),
+            cover_url=str(cover_url or "").strip(),
             source="local_project",
             aliases=aliases,
             external_ids=ext_ids,

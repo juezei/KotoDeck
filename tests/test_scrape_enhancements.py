@@ -137,7 +137,7 @@ class ScrapeEnhancementsTests(unittest.TestCase):
         ):
             proj = project_mod.open_or_create_project(str(gdir), "unity")
             fname = scraper_mod.download_cover_to_project(proj, cap_url, reject_low_quality=True, cover_source="steam")
-            self.assertEqual(fname, "cover.png")
+            self.assertRegex(fname, r"^cover\.[0-9a-f]{32}\.png$")
             self.assertEqual(proj.meta.get("cover_url_remote"), hdr_url)
             self.assertEqual(proj.meta.get("cover_source"), "steam")
 

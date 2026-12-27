@@ -6,7 +6,9 @@ import time
 from core.library.batch_scrape_helpers import (
     _SCRAPE_BRACKET_NOISE_RE as _SCRAPE_BRACKET_NOISE_RE,
     _clean_scrape_query as _clean_scrape_query,
+    apply_safe_meta_patch,
     compute_safe_meta_patch as compute_safe_meta_patch,
+    has_display_title,
     rank_metadata_results_for_project as rank_metadata_results_for_project,
 )
 from core.library.batch_scrape_history import (
@@ -19,7 +21,6 @@ from core.library.batch_scrape_history import (
     undo_batch_scrape as undo_batch_scrape,
 )
 from core.library.catalog import get_default_catalog
-from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
 
@@ -29,53 +30,38 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
     try:
         if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
             return False
-        from core.library.extra_scrapers import lookup_known_chinese_title
-        known_zh = lookup_known_chinese_title(
-            proj.meta.get("original_title", ""),
-            proj.meta.get("name", ""),
-        )
-        known_updated = False
-        if known_zh and proj.meta.get("title_zh") != known_zh and not is_real_chinese_title(proj.meta.get("title_zh") or ""):
-            proj.save_meta(title_zh=known_zh)
-            known_updated = True
-        from core.library.dlsite_cover_upgrader import cover_upgrade_flags, pick_best_zh_title
+        from core.library.dlsite_cover_upgrader import cover_upgrade_flags
         from core.library.title_translator import _download_best_cover, fill_hidden_search_title_zh
         need_auth_cover, is_local_cover, _ = cover_upgrade_flags(proj)
-        has_real_zh = bool(known_zh) or is_real_chinese_title(proj.meta.get("title_zh") or "")
+        has_real_zh = has_display_title(proj.meta)
         if not need_auth_cover and has_real_zh:
-            return known_updated
+            return False
         q, rj = _clean_scrape_query(proj.meta)
         if not q and not rj:
-            return known_updated
+            return False
         catalog = get_default_catalog()
         agg = search_metadata(
             query=q,
             rj_code=rj,
             catalog=catalog,
             timeout=timeout,
-            target_meta=proj.meta if proj.meta.get("steam_app_id") else None,
+            target_meta=proj.meta,
         )
         errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
         best = ev.get("best")
-        top_score = int((ev.get("candidates") or [{}])[0].get("score") or 0)
-        if ev.get("status") != "matched" or not best or (not rj and top_score < 80):
+        if not best:
             if is_local_cover and not errs:
                 proj.save_meta(auth_cover_checked_at=time.time())
             hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0)))
-            return bool(known_updated or hidden_ok)
-        patch = compute_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
-        cand_zh, _ = pick_best_zh_title(ev, best)
-        if cand_zh and not is_real_chinese_title(proj.meta.get("title_zh") or "") and not is_polluted_dir_title(cand_zh, str(proj.meta.get("game_dir") or "")):
-            patch["meta_updates"]["title_zh"] = cand_zh
-        if patch["meta_updates"]:
-            proj.save_meta(**patch["meta_updates"])
+            return hidden_ok
+        patch, _ = apply_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
         cov_ok = bool(patch["cover_url"]) and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
         if not cov_ok and is_local_cover and not errs:
             proj.save_meta(auth_cover_checked_at=time.time())
-        hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0))) if not is_real_chinese_title(proj.meta.get("title_zh") or "") else False
+        hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0))) if not has_display_title(proj.meta) else False
         catalog.record_from_project(proj)
-        return bool(known_updated or patch["meta_updates"] or cov_ok or hidden_ok)
+        return bool(patch["meta_updates"] or cov_ok or hidden_ok)
     except Exception:
         return False
 
@@ -95,7 +81,7 @@ def preview_batch_scrape(
     targets = []
     for p in projects:
         m = p.meta
-        need_zh = not is_real_chinese_title(m.get("title_zh") or "")
+        need_zh = not has_display_title(m)
         need_cov = apply_cover and (not bool(p.cover_path()) or bool(m.get("cover_is_icon", False)))
         if not only_missing or need_zh or need_cov:
             targets.append(p)
@@ -112,7 +98,8 @@ def preview_batch_scrape(
         q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
         try:
-            agg = do_search(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout)
+            search_options = {"target_meta": m} if search_fn is None else {}
+            agg = do_search(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout, **search_options)
             errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
             ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
             if ev["status"] == "empty":
@@ -232,29 +219,40 @@ def apply_batch_scrape_plan(
 
         pname = (proj.meta.get("title_zh") or proj.meta.get("name") or proj.id).strip()
         try:
-            patch = compute_safe_meta_patch(proj, cand, apply_cover=apply_cover)
+            patch, before = apply_safe_meta_patch(proj, cand, apply_cover=apply_cover, confirmed=True)
             upd = patch["meta_updates"]
             cov_url = patch["cover_url"]
+            after = _snapshot_project_meta({**before, **upd})
             if not upd and not cov_url:
                 skipped += 1
                 details.append({"project_id": pid, "name": pname, "status": "skipped", "reason": "已有手工字段或封面，无需更新"})
                 continue
 
-            before = _snapshot_project_meta(proj)
-            if upd:
-                proj.save_meta(**upd)
             added_cover = ""
             if cov_url:
                 try:
-                    added_cover = str(do_dl(proj, cov_url, timeout=timeout) or "")
+                    source = str(cand.get("cover_source") or cand.get("source") or "online").strip().lower()
+                    cover_options = {} if download_fn else {
+                        "reject_low_quality": True,
+                        "cover_source": source if source and source != "manual" else "online",
+                        "preserve_previous": True,
+                        "expected_cover": str(before.get("cover") or ""),
+                    }
+                    added_cover = str(do_dl(proj, cov_url, timeout=timeout, **cover_options) or "")
                 except Exception:
                     added_cover = ""
 
             if upd or added_cover:
+                if added_cover:
+                    current = proj.meta
+                    if current.get("cover") == added_cover:
+                        for field in ("cover", "cover_source", "cover_url_remote", "cover_is_icon"):
+                            after[field] = current.get(field)
                 updated += 1
                 undo_records.append({
                     "project_id": pid,
-                    "before": before,
+                    "before": _snapshot_project_meta(before),
+                    "after": after,
                     "added_cover": added_cover,
                     "applied_fields": list(upd.keys()) + (["cover"] if added_cover else []),
                 })
