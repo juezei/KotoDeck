@@ -45,6 +45,20 @@ class CoverSubmissionTests(unittest.TestCase):
         self.assertEqual(list(Path(self.proj.dir).glob("cover.*")), [self.old_file])
         self.assertFalse(list(Path(self.proj.dir).glob(".cover-*.tmp")))
 
+    def test_identity_change_and_cover_evidence(self):
+        def changed(*args, **kwargs):
+            self.proj.save_meta(steam_app_id='897220')
+            return _image(), 'image/png', self.url
+        with patch.object(metadata_scraper, '_urlopen_read', side_effect=changed), self.assertRaises(ValueError):
+            metadata_scraper.download_cover_to_project(self.proj, self.url, cover_source='steam')
+        self.assertEqual(self.proj.cover_path(), str(self.old_file))
+        row = dict(source='steam', external_id='897220', release_id='r71942')
+        self._download(_image(), cover_source='manual', candidate=row)
+        info = self.proj.meta['cover_evidence']
+        self.assertEqual((info['source'], info['method'], info['external_id'], info['release_id']),
+                         ('steam', 'manual', '897220', 'r71942'))
+        self.assertEqual(len(info['sha256']), 64)
+
     def test_truncated_pixels_rejected_by_quality_and_online_submission(self):
         raw = self.old_bytes[:100]
         with Image.open(io.BytesIO(raw)) as im:

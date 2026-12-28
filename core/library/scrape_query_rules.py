@@ -86,11 +86,18 @@ def extract_core_query_title(query: str) -> str:
     return core if len(core) >= 2 else s
 
 
+from contextvars import ContextVar
+
+_SINGLE_QUERY = ContextVar('single_query', default=False)
+
+
 def build_scrape_query_variants(query: str) -> list[str]:
     """生成多源刮削降级词：原词 -> 伏字还原 -> 剥离 Premium Bundle/副标题 -> 粘连后缀拆分与高命中别名。"""
     q = str(query or "").strip()
     if not q:
         return []
+    if _SINGLE_QUERY.get():
+        return [q]
     out = [q]
     dec_q = decircle_censored_jp(q)
     if dec_q and dec_q not in out:

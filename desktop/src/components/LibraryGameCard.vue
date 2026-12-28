@@ -100,6 +100,7 @@ function formatHours(sec?: number): string {
         :src="getCoverUrl(project.id, `${project.updated_at || 0}_${coverRev}`)"
         :alt="project.name"
         :is-icon="Boolean(project.cover_is_icon)"
+        :complete="project.cover_contain"
         :target-ratio="portraitMode ? 3 / 4 : 16 / 10"
         hover-zoom
       />

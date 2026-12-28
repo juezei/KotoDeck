@@ -26,10 +26,12 @@ def _norm_key(path: str) -> str:
 
 
 def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...], dict[str, frozenset[str]], tuple[str, ...]]:
+    if hasattr(proj, '_bind_extraction_files'):
+        proj._bind_extraction_files(proj.meta)
     ctx_sig = _stat_sig(proj.contexts_path)
     ui_sig = _stat_sig(proj.ui_path)
     sig = (ctx_sig, ui_sig)
-    key = _norm_key(proj.dir)
+    key = _norm_key(proj.contexts_path)
     with _CACHE_LOCK:
         hit = _EXTRACTED_CACHE.get(key)
         if hit is not None and hit[0] == sig:
@@ -49,11 +51,19 @@ def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...], dict[str, froze
         for e in sc.get("entries") or []:
             if isinstance(e, dict) and e.get("text"):
                 bucket.add(str(e["text"]))
+    groups = {}
     for it in (ui.get("items") if isinstance(ui, dict) else []) or []:
         if isinstance(it, dict) and it.get("text"):
             fn = str(it.get("file") or "").strip()
             if fn:
                 file_sets.setdefault(fn, set()).add(str(it["text"]))
+            row = it if it.get('kind') else {**it, 'kind': 'ui', 'role': '界面', 'scene_label': '界面'}
+            groups.setdefault(fn or 'UI', []).append(row)
+    scenes = list(scenes)
+    for file, lines in groups.items():
+        for offset in range(0, len(lines), 100):
+            scenes.append(dict(file=file, label=f'界面 · {offset + 1}', scene_id=f'UI:{file}:{offset}',
+                               entries=lines[offset:offset + 100]))
     file_index = {k: frozenset(v) for k, v in file_sets.items()}
     files = tuple(sorted(file_index.keys()))
     with _CACHE_LOCK:
@@ -100,9 +110,9 @@ def _load_cached_qa_map(qa_path: str) -> dict[str, str]:
     return qa_map
 
 
-def search_entries(proj, q, flt, page, size, file_filter: str = ""):
+def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", scene=""):
     """分页检索项目词典条目（按需访问 SQLite 索引与当前分页行，不加载整表译文）。"""
-    _, srcs, file_index, files = _load_extracted_bundle(proj)
+    scenes, srcs, file_index, files = _load_extracted_bundle(proj)
     gf = _load_cached_json_dict(proj.google_path)
     fl = _load_cached_json_dict(proj.failed_path)
     qa_map = _load_cached_qa_map(proj.qa_path)
@@ -115,6 +125,24 @@ def search_entries(proj, q, flt, page, size, file_filter: str = ""):
     else:
         base_srcs = srcs
 
+    locations = {}
+    roles = set()
+    for group in scenes:
+        for row in group.get('entries', []):
+            actor = row.get('role') or row.get('speaker') or '未标注'
+            roles.add(actor)
+            if role and actor != role:
+                continue
+            if kind and row.get('kind', 'unknown') != kind:
+                continue
+            if ff and (row.get('file') or group.get('file')) != ff:
+                continue
+            label = row.get('scene_label') or group.get('label') or ''
+            if scene and scene.casefold() not in label.casefold():
+                continue
+            locations.setdefault(row.get('text'), row)
+    if role or kind or scene:
+        base_srcs = [s for s in base_srcs if s in locations]
     if flt == "google":
         cands = [s for s in base_srcs if s in gf]
     elif flt == "failed":
@@ -147,23 +175,34 @@ def search_entries(proj, q, flt, page, size, file_filter: str = ""):
         d, is_locked = page_rows.get(s, ("", False))
         tag = "failed" if s in fl else ("qa" if s in qa_map else ("google" if s in gf else ("ok" if d else "todo")))
         note = str(fl.get(s) or qa_map.get(s) or "")
-        items.append({"src": s, "dst": d, "tag": tag, "note": note, "locked": is_locked})
-    return {"total": total, "page": page, "size": size, "items": items, "files": list(files[:200])}
+        row = locations.get(s, {})
+        details = {key: row.get(key) for key in ('file', 'kind', 'scene_label', 'speaker_id', 'origin', 'position')}
+        details['position'] = details['position'] or row.get('line') or row.get('id')
+        items.append({**details, "speaker": row.get('role') or row.get('speaker'), "src": s, "dst": d, "tag": tag, "note": note, "locked": is_locked})
+    return {"total": total, "page": page, "size": size, "items": items, "roles": sorted(roles), "files": list(files)}
 
 
-def list_project_scenes(proj, q: str = "", page: int = 1, size: int = 100) -> dict:
+def list_project_scenes(proj, q: str = "", page: int = 1, size: int = 100, role: str = "") -> dict:
     """汇总项目剧情场景目录（仅查询非空主键集合，无需加载全部译文字符串）。"""
     scenes, _, _, _ = _load_extracted_bundle(proj)
     qa_map = _load_cached_qa_map(proj.qa_path)
     ql = str(q or "").strip().lower()
 
+    roles = {}
     matched_scenes: list[tuple[int, str, str, str, list]] = []
     needed_srcs: list[str] = []
     for idx, sc in enumerate(scenes or []):
         if not isinstance(sc, dict):
             continue
         entries = sc.get("entries") or []
-        sid = str(sc.get("id") or sc.get("label") or f"scene_{idx}")
+        for entry in entries:
+            actor = entry.get('role') or entry.get('speaker') or '未标注'
+            roles[actor] = roles.get(actor, 0) + 1
+        if role:
+            entries = [e for e in entries if (e.get('role') or e.get('speaker') or '未标注') == role]
+            if not entries:
+                continue
+        sid = str(sc.get("scene_id") or sc.get("id") or sc.get("label") or f"scene_{idx}")
         fname = str(sc.get("file") or "")
         label = str(sc.get("label") or sc.get("name") or sid)
         if ql and ql not in sid.lower() and ql not in fname.lower() and ql not in label.lower():
@@ -196,7 +235,7 @@ def list_project_scenes(proj, q: str = "", page: int = 1, size: int = 100) -> di
             "qa_count": qa_cnt,
         })
     start = max(0, (page - 1) * size)
-    return {"total": len(items), "page": page, "size": size, "scenes": items[start : start + size]}
+    return {"total": len(items), "page": page, "size": size, "roles": roles, "scenes": items[start : start + size]}
 
 
 def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = False) -> dict:
@@ -207,7 +246,7 @@ def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = F
 
     sc = scenes[scene_index]
     entries = sc.get("entries") or []
-    sid = str(sc.get("id") or sc.get("label") or f"scene_{scene_index}")
+    sid = str(sc.get("scene_id") or sc.get("id") or sc.get("label") or f"scene_{scene_index}")
     fname = str(sc.get("file") or "")
     label = str(sc.get("label") or sc.get("name") or sid)
     engine = str(proj.meta.get("engine") or "")
@@ -227,7 +266,7 @@ def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = F
         qa_detail = qa_map.get(src, "")
         if only_issues and not qa_detail:
             continue
-        speaker = str(e.get("speaker") or "")
+        speaker = str(e.get("role") or e.get("speaker") or "")
         etype = str(e.get("type") or "dialogue")
         prev_src = str(entries[i - 1].get("text") or "") if i > 0 and isinstance(entries[i - 1], dict) else ""
         next_src = str(entries[i + 1].get("text") or "") if i + 1 < n and isinstance(entries[i + 1], dict) else ""
@@ -262,7 +301,12 @@ def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = F
             "index": i,
             "id": str(e.get("id") or f"{scene_index}:{i}"),
             "speaker": speaker,
-            "type": etype,
+            "type": etype, "kind": e.get("kind", "unknown"),
+            "file": e.get('file') or fname,
+            "position": e.get('position') or e.get('line') or e.get('id'),
+            "sequence": e.get('sequence', i + 1),
+            "branch": e.get('branch', ''),
+            "speaker_raw": e.get('speaker_raw', ''),
             "src": src,
             "prev_src": prev_src,
             "next_src": next_src,

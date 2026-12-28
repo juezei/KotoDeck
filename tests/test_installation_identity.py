@@ -85,7 +85,7 @@ class InstallationIdentityTests(unittest.TestCase):
         opened = self.open(path)["project"]
         self.assertEqual((opened["id"], opened["game_dir"], opened["engine"]), (project_id, path, "renpy"))
         extracted = self.post(f"projects/{project_id}/extract")["project"]
-        self.assertEqual((extracted["engine"], extracted["total_unique"], extracted["translated"]), ("renpy", 301, 8))
+        self.assertEqual((extracted["engine"], extracted["total_unique"], extracted["translated"]), ("renpy", 443, 8))
 
     def test_digital_sample_with_inner_launcher_keeps_its_game_root(self):
         sample = self.digital_sample()
@@ -98,7 +98,7 @@ class InstallationIdentityTests(unittest.TestCase):
         identified = self.post("projects/identify", game_dir=str(sample))
         self.assertEqual((identified["match_type"], identified["matched_project"]["id"]), ("exact_dir", opened["id"]))
         extracted = self.post(f"projects/{opened['id']}/extract")["project"]
-        self.assertEqual((extracted["total_unique"], extracted["translated"]), (181, 2))
+        self.assertEqual((extracted["total_unique"], extracted["translated"]), (323, 2))
 
     def assert_pending(self, game, kind):
         def snapshot():
@@ -125,6 +125,75 @@ class InstallationIdentityTests(unittest.TestCase):
             self.assertEqual(row["candidate_projects"], pending["candidate_projects"])
         self.assertEqual(snapshot(), before)
         return pending
+
+    def test_paper_night_conflicts_and_false_store_link(self):
+        from core.library.catalog import get_default_catalog
+        from core.library.batch_scrape_helpers import compute_safe_meta_patch
+        moon = self.open(self.renpy('Moon Oak', app_id='9990001'))['project']
+        self.post(f"projects/{moon['id']}/update-meta", steam_app_id='9990001')
+        candidate = dict(source='steam', external_id='9990001', original_title='Moon Oak',
+                         cover_url='https://example.org/moon.png', title_zh='月夜橡树', title_zh_kind='official')
+        for name, ids in [('Paper Night', ['9990001', '9990002']), ('Wrong link', ['9990001']),
+                          ('[RJ555555] Paper Night', ['RJ666666'])]:
+            with self.subTest(name=name):
+                game = self.renpy(name, config='define config.name = "Paper Night"')
+                Path(game, 'README.md').write_text(' '.join('https://store.steampowered.com/app/' + i for i in ids))
+                pending = self.batch(game)
+                self.assertEqual((pending['merged'], pending['imported']), (0, 0))
+                reason = pending['pending_confirmations'][0]['reason']
+                for code in ids:
+                    self.assertIn(code, reason)
+                self.assertIn('README.md', reason)
+                self.assertTrue(self.open(game)['need_confirm'])
+                self.open(game, force_new=True)
+                proj = project.find_project_by_dir(game)
+                self.assertIsNone(evaluate_scrape_candidates(proj.meta, [candidate])['best'])
+                self.assertEqual(compute_safe_meta_patch(proj, candidate), {'meta_updates': {}, 'cover_url': ''})
+                self.assertIsNone(get_default_catalog().record_from_project(proj))
+                self.assertFalse(proj.meta['title_zh'])
+                self.assertFalse(proj.cover_path())
+
+    def test_menu_never_becomes_title_and_review_respects_manual_clear(self):
+        game = self.renpy('Paper Night', config='define config.name = _("Paper Night")')
+        path = Path(game, 'game/tl/schinese/options.rpy')
+        path.parent.mkdir(parents=True)
+        menu = 'old "Start Game"\nnew "开始游戏"\n'
+        pair = 'old "Paper Night"\nnew "纸船夜航"\n'
+        path.write_text(menu, encoding='utf8')
+        first = self.open(game)['project']
+        self.assertFalse(first['title_zh'])
+        proj = project.Project(first['id'])
+        proj.save_meta(title_zh='开始游戏', title_zh_kind='local')
+        url = f'projects/{proj.id}/review-identity'
+        for text in (menu + pair, pair + menu):
+            path.write_text(text, encoding='utf8')
+            review = self.post(url)
+            self.assertEqual(review['proposed'], '纸船夜航')
+        self.post(url, decision='repair', **review)
+        self.assertEqual(proj.meta['title_zh'], '纸船夜航')
+        self.post(url, decision='undo', **self.post(url))
+        self.assertEqual(proj.meta['title_zh'], '开始游戏')
+        for value in ('人工译名', ''):
+            self.post(f'projects/{proj.id}/update-meta', title_zh=value)
+            self.assertFalse(self.post(url)['can_repair'])
+            self.assertEqual(proj.meta['title_zh'], value)
+
+    def test_system_json_is_complete_bounded_and_language_aware(self):
+        from adapters import installation_titles
+        from adapters.titles import SYSTEM_LIMIT
+        from core.library.chinese_detector import extract_local_chinese_title
+        system = self.root / 'game/data/System.json'
+        system.parent.mkdir(parents=True)
+        for locale, title, expected in [('ja_JP', '東京幻想', ''), ('', '東京幻想', ''), ('zh_CN', '3D魔方rmmv', '3D魔方rmmv'),
+                                        ('zh_TW', '東京幻想', '東京幻想'), ('en_US', '东京幻想', '')]:
+            system.write_text(json.dumps(dict(gameTitle=title, locale=locale, padding='a' * 85000)), encoding='utf-8-sig')
+            self.assertEqual(installation_titles(str(system.parents[1]), 'rpgmaker')['title'], title)
+            self.assertEqual(extract_local_chinese_title(str(system.parents[1]), 'rpgmaker'), expected)
+        system.write_bytes(b'{}' + b' ' * (SYSTEM_LIMIT - 2))
+        self.assertIn('system', installation_titles(system.parents[1], 'rpgmaker'))
+        for raw in [b' ' * (SYSTEM_LIMIT + 1), b'{']:
+            system.write_bytes(raw)
+            self.assertIn('reason', installation_titles(system.parents[1], 'rpgmaker'))
 
     def test_moon_same_engine_only_never_inherits_existing_metadata(self):
         first = self.open(self.renpy("A/[RJ100001] Moon"))["project"]
@@ -266,6 +335,9 @@ class InstallationIdentityTests(unittest.TestCase):
         a = self.open(game)["project"]
         self.assertEqual((a["rj_code"], a["steam_app_id"]), ("RJ318008", "3773380"))
         copy = self.renpy("B/[RJ318008] 洗脳学園", app_id="3773380")
+        self.assertEqual(self.batch(copy)["merged"], 0)  # 目录标签尚待核对
+        from urllib.parse import quote
+        self.post(f"projects/{quote(a['id'])}/update-meta", steam_app_id="3773380")
         self.assertEqual(self.batch(copy)["merged"], 1)
         self.open(self.renpy("C/Other", app_id="3773380"), force_new=True)
         pending = self.assert_pending(self.renpy("D/New", app_id="3773380"), "ambiguous_ids")

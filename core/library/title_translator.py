@@ -17,6 +17,7 @@ from core.library.game_inspector import (
     is_real_chinese_title,
 )
 from core.library.metadata_scraper import search_metadata
+from core.library.metadata_lookup import transient
 from core.library.metadata_selection import is_anchored_store_image, verified_cover_rows
 from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.library.search_title_helper import (
@@ -103,10 +104,12 @@ def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0)
             continue
         seen_urls.add(url)
         try:
-            download_cover_to_project(proj, url, timeout=timeout, reject_low_quality=True, cover_source=row["source"])
+            download_cover_to_project(proj, url, timeout=timeout, reject_low_quality=True, cover_source=row["source"], candidate=row)
             return True
-        except Exception:
-            continue
+        except ValueError as exc:
+            ev.setdefault('invalid_images', []).append(str(exc))
+        except OSError as exc:
+            ev.setdefault('network_errors', []).append(str(exc))
     return False
 
 
@@ -177,7 +180,7 @@ def _upgrade_cover_from_online(
         ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
         best_cand = ev.get("best")
         if ev["status"] == "needs_confirm":
-            return False, bool(errs)
+            return False, transient(errs)
         if best_cand:
             patch, _ = apply_safe_meta_patch(proj, best_cand, apply_cover=True, allow_upgrade_local=True)
             downloaded = patch["cover_url"] and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
@@ -189,7 +192,7 @@ def _upgrade_cover_from_online(
             return True, False
         if is_local_cover and not errs:
             proj.save_meta(auth_cover_checked_at=time.time())
-        return False, bool(errs)
+        return False, transient(errs)
     except Exception:
         if bing_cover_fallback and _try_bing_layered(proj, raw_title, timeout=timeout):
             return True, False
@@ -216,6 +219,7 @@ def resolve_chinese_titles(
     needs_confirm_items: list[dict] = []
     skipped = 0
     covers_updated = 0
+    outcomes = dict(matched=0, cover_only=0, needs_confirm=0, empty=0, network=0, invalid_image=0, error=0)
     retryable_ids: list[str] = []
     l2_queue: list[tuple[object, str, str]] = []
     l1_cover_queue: list[tuple[object, str, str]] = []
@@ -224,6 +228,13 @@ def resolve_chinese_titles(
     # 1. 本地文件中的中文标题
     for proj in projects:
         m = proj.meta
+        from .id_evidence import conflicts
+        if conflicts(m):
+            skipped += 1
+            outcomes['needs_confirm'] += 1
+            needs_confirm_items.append(dict(project_id=proj.id, name=m.get("name"), reason=conflicts(m),
+                                           status="needs_confirm", candidates=[], conflicts=[], proposed={}, cover_url=""))
+            continue
         gdir = str(m.get("game_dir") or "").strip()
         raw_title, rj = _clean_scrape_query(m)
         if not raw_title:
@@ -236,7 +247,7 @@ def resolve_chinese_titles(
             skipped += 1
             continue
 
-        if is_confirmed_local_chinese_title(raw_title) and save_missing_display_title(
+        if not m.get("internal_title") and is_confirmed_local_chinese_title(raw_title) and save_missing_display_title(
             proj, raw_title, source="local_name", kind="local"
         ):
             updated_items.append({"project_id": proj.id, "title_zh": raw_title, "source": "local_name"})
@@ -280,6 +291,10 @@ def resolve_chinese_titles(
             if best:
                 patch, _ = apply_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
                 cov_from_auth = bool(patch["cover_url"]) and _download_best_cover(proj, patch["cover_url"], ev)
+                if ev.get('invalid_images'):
+                    outcomes['invalid_image'] += len(ev['invalid_images'])
+                if ev.get('network_errors'):
+                    errs['cover'] = str(ev['network_errors'])
                 cov_ok = cov_from_auth
                 if not cov_ok and bing_cover_fallback:
                     cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout)
@@ -290,7 +305,7 @@ def resolve_chinese_titles(
                     return ("matched", proj, raw_title, rj, cand_zh, best["title_zh_source"], cov_ok, False, None)
                 if not cov_from_auth and not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
                     proj.save_meta(auth_cover_checked_at=time.time())
-                return ("cover_only", proj, raw_title, rj, "", "", cov_ok, bool(errs), None)
+                return ("cover_only", proj, raw_title, rj, "", "", cov_ok, transient(errs), None)
             if ev.get("status") == "needs_confirm" and ev.get("candidates"):
                 top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
                 nc_entry = {
@@ -303,14 +318,14 @@ def resolve_chinese_titles(
                     "candidates": ev["candidates"],
                     "conflicts": ev.get("conflicts") or [],
                 }
-                return ("needs_confirm", proj, raw_title, rj, "", "", False, bool(errs), nc_entry)
+                return ("needs_confirm", proj, raw_title, rj, "", "", False, transient(errs), nc_entry)
             cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout) if bing_cover_fallback else False
             if not cov_ok and not errs and _cover_upgrade_flags(proj, ignore_cooldown=force)[1]:
                 proj.save_meta(auth_cover_checked_at=time.time())
-            return ("miss", proj, raw_title, rj, "", "", cov_ok, bool(errs), None)
-        except Exception:
+            return ("miss", proj, raw_title, rj, "", "", cov_ok, transient(errs), None)
+        except Exception as exc:
             cov_ok = _try_bing_layered(proj, raw_title, timeout=timeout) if bing_cover_fallback else False
-            return ("miss", proj, raw_title, rj, "", "", cov_ok, True, None)
+            return ("error", proj, raw_title, rj, "", "", cov_ok, transient({"source": exc}), None)
 
     if l2_queue or l1_cover_queue:
         workers = min(3, max(1, len(l2_queue) + len(l1_cover_queue)))
@@ -331,6 +346,7 @@ def resolve_chinese_titles(
             }
             for fut in as_completed(l2_futs):
                 kind, proj, raw_title, rj, cand_zh, src, cov_ok, has_err, nc_entry = fut.result()
+                outcomes['network' if has_err else ('empty' if kind == 'miss' else kind)] += 1
                 if cov_ok:
                     covers_updated += 1
                 if kind == "matched":
@@ -418,6 +434,6 @@ def resolve_chinese_titles(
         "skipped": skipped,
         "failed": failed,
         "items": updated_items,
-        "retryable_ids": retryable_ids,
+        "retryable_ids": retryable_ids, "outcomes": outcomes,
     }
 

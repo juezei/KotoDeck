@@ -10,6 +10,7 @@ import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import QualityControlsCard from '@/views/workbench/QualityControlsCard.vue'
 import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.vue'
 import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityEnvGuideBanner.vue'
+import TextCoverage from './TextCoverage.vue'
 import WolfExtractionPanel from './WolfExtractionPanel.vue'
 import { useWolfExtraction } from '@/composables/useWolfExtraction'
 import {
@@ -287,6 +288,7 @@ async function handleCancelActive() {
       </span>
     </div>
 
+    <TextCoverage v-if="project.coverage_summary || (!kirikiri && !wolf)" :key="project.id + project.active_installation_id" :project="project" />
     <section v-if="kirikiri" aria-label="当前安装提取情况" class="kt-surface kt-border space-y-2 rounded-xl border p-4 text-xs">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0 space-y-1" aria-live="polite">

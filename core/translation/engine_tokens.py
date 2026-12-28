@@ -20,6 +20,7 @@ WOLF_RE = re.compile(
     rf"\\[a-zA-Z_][a-zA-Z_0-9]*+{_WOLF_ARG}"
     r"|\\[Ee]|\\[a-zA-Z]+|\\[@.$|!><^\\{}+\-~#%&*]|%\d+|\[\[|\[[^\[\]]*\]|\{\{|\{[^{}]*\}"
 )
+RENPY_RE = re.compile(r"\[\[|\{\{|\[[^\[\]]*\]|\{[^{}]*\}|%%|%(?:\([\w.]+\))?[-+#0]*\d*(?:\.\d+)?[diouxXeEfFgGcrsa]")
 ORDERED_TOKEN_RES = {"kirikiri": KAG_RE, "wolf": WOLF_RE}
 
 _KAG_OPEN = {

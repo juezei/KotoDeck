@@ -213,7 +213,24 @@ def finalize_match(res: dict, game_dir: str, parsed: dict, anchors: dict | None 
     reason = str(res.get("reason") or "")
 
     if mtype in ("rj_code", "steam_app_id"):
-        auto_merge = True
+        from .id_evidence import confirmed, conflicts
+        site = "steam" if mtype == "steam_app_id" else "dlsite"
+        rows = (anchors or {}).get("id_evidence", [])
+        if any(r['site'] == 'steam' and r['kind'] == 'config' and r['value'] == confirmed(proj.meta, 'steam') for r in rows):
+            site = 'steam'
+        config = any(row["site"] == site and row["kind"] == "config" for row in rows)
+        same_title = normalize_title_key(anchors.get("internal_title")) == normalize_title_key(proj.meta.get("internal_title"))
+        dev = normalize_developer(anchors.get("developer"))
+        verified = same_title and bool(anchors.get("internal_title")) and dev and dev == normalize_developer(proj.meta.get("developer"))
+        review = _review_reason(res, parsed, anchors, proj.meta) or conflicts(proj.meta)
+        if anchors.get('internal_title') and proj.meta.get('internal_title') and not same_title:
+            review = '两份安装的内部原名不同'
+        if not same_title and anchors.get('internal_title') and proj.meta.get('original_title'):
+            if normalize_title_key(anchors['internal_title']) != normalize_title_key(proj.meta['original_title']):
+                review = '安装内部原名与已有作品不一致'
+        auto_merge = bool(config and (confirmed(proj.meta, site) or verified) and not review)
+        if not auto_merge:
+            reason += "，" + (review or "编号来源待核对") + "：" + "；".join(f"{r['value']} ({r['file']})" for r in rows)
     elif mtype == "catalog_alias":
         auto_merge = False
         reason = f"{reason}（请核对商店编号或安装版本）"

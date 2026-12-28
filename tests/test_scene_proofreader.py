@@ -227,6 +227,13 @@ class TestSceneProofreader(unittest.TestCase):
             ]
         })
         self.assertEqual(search_entries(proj, "", "all", 1, 50)["total"], 3)
+        common_mod.save_json(proj.ui_path, {
+            "items": [{"file": "screens.rpy", "id": "screens.rpy:3", "type": "ui_ts", "text": "Save game"}]
+        })
+        ui_page = search_entries(proj, "", "all", 1, 50, file_filter="screens.rpy", kind="ui", scene="界面")
+        self.assertEqual(ui_page["total"], 1)
+        self.assertEqual(ui_page["items"][0]["src"], "Save game")
+        self.assertEqual(ui_page["items"][0]["position"], "screens.rpy:3")
 
 if __name__ == "__main__":
     unittest.main()

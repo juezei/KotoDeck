@@ -118,7 +118,8 @@ def _walk_plugin_args(obj, out):
             _walk_plugin_args(it, out)
 
 
-def _extract_event_list(cmds, scene_id, entries):
+def _extract_event_list(cmds, scene_id, entries, faces=None):
+    start = 0
     speaker = None
     buf = []
 
@@ -127,7 +128,7 @@ def _extract_event_list(cmds, scene_id, entries):
         if buf:
             txt = "\n".join(buf)
             if _meaningful(txt):
-                entries.append({"id": f"{scene_id}:{idx}", "type": "dialogue" if speaker else "narration",
+                entries.append({"id": f"{scene_id}:{idx}", "node": start, "type": "dialogue" if speaker else "narration",
                                 "speaker_var": speaker, "speaker": speaker, "text": txt, "dst": ""})
             buf = []
 
@@ -137,7 +138,13 @@ def _extract_event_list(cmds, scene_id, entries):
             flush_buf(idx)
             # MZ params[4] is speaker name; MV params[0] is face image filename (not a speaker name)
             spk = params[4].strip() if len(params) > 4 and isinstance(params[4], str) and params[4].strip() else ""
-            speaker = spk or None
+            face = tuple(params[:2]) if len(params) >= 2 and isinstance(params[0], str) and isinstance(params[1], int) else None
+            speaker = spk or (faces or {}).get(face)
+            start = idx
+        elif code == 105:
+            flush_buf(idx)
+            speaker = None
+            start = idx
         elif code in (401, 405):
             if params and isinstance(params[0], str):
                 buf.append(params[0])
@@ -215,17 +222,16 @@ class RPGMakerAdapter(EngineAdapter):
             )
         return _has_rm_core_js(jdir)
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         _, ddir, jdir = resolve_rm_dirs(game_dir)
         if not os.path.isdir(ddir) or not os.path.isfile(os.path.join(ddir, "System.json")):
             if _has_rm_core_js(jdir):
                 ui_items = []
                 plugin_param_count = _extract_plugins_js(jdir, ui_items)
-                if ui_items:
-                    save_json(proj.glossary_path, [])
-                    save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": []})
-                    save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-                    save_json(proj.audit_path, {"missed_count": 0, "samples": []})
+                save_json(proj.glossary_path, [])
+                save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": []})
+                save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
+                save_json(proj.audit_path, {"missed_count": 1, "samples": ["data/System.json 缺失，主数据可能已封包"]})
                 return {
                     "characters": 0,
                     "scenes": 0,
@@ -243,6 +249,11 @@ class RPGMakerAdapter(EngineAdapter):
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, [])}
         glossary = []
 
+        faces = {}
+        for actor in load_json(os.path.join(ddir, 'Actors.json'), []) or []:
+            if isinstance(actor, dict) and actor.get('faceName') and actor.get('name'):
+                face = (actor['faceName'], actor.get('faceIndex', 0))
+                faces[face] = actor['name'] if face not in faces else None
         # 1. 地图事件、地图显示名、公共事件与战斗事件（保留剧情顺序与说话人上下文）
         for fn in sorted(os.listdir(ddir)):
             if re.fullmatch(r"Map\d+\.json", fn):
@@ -255,7 +266,7 @@ class RPGMakerAdapter(EngineAdapter):
                     for pi, pg in enumerate(ev.get("pages") or []):
                         ents = []
                         sid = f"{fn}::ev{ev.get('id')}_p{pi}"
-                        _extract_event_list(pg.get("list"), sid, ents)
+                        _extract_event_list(pg.get("list"), sid, ents, faces)
                         if ents:
                             scenes.append({"scene_id": sid, "file": fn, "label": f"ev{ev.get('id')}_p{pi}", "count": len(ents), "entries": ents})
 
@@ -272,7 +283,7 @@ class RPGMakerAdapter(EngineAdapter):
                     continue
                 ents = []
                 sid = f"CommonEvents.json::ce{ev.get('id')}"
-                _extract_event_list(ev.get("list"), sid, ents)
+                _extract_event_list(ev.get("list"), sid, ents, faces)
                 if ents:
                     scenes.append({"scene_id": sid, "file": "CommonEvents.json", "label": ev.get("name") or sid, "count": len(ents), "entries": ents})
 
@@ -284,7 +295,7 @@ class RPGMakerAdapter(EngineAdapter):
                 for pi, pg in enumerate(tr.get("pages") or []):
                     ents = []
                     sid = f"Troops.json::tr{tr.get('id')}_p{pi}"
-                    _extract_event_list(pg.get("list"), sid, ents)
+                    _extract_event_list(pg.get("list"), sid, ents, faces)
                     if ents:
                         scenes.append({"scene_id": sid, "file": "Troops.json", "label": tr.get("name") or sid, "count": len(ents), "entries": ents})
 
@@ -341,7 +352,7 @@ class RPGMakerAdapter(EngineAdapter):
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": 0, "samples": []})
+        save_json(proj.audit_path, {"missed_count": None, "samples": []})
         return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items), "plugin_params": plugin_param_count}
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:

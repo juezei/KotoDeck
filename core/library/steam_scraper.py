@@ -66,7 +66,8 @@ def scrape_steam_by_appid(app_id: str, *, get_json_fn, timeout: float = 6.0) -> 
     res_zh = get_json_fn(zh_url, timeout=timeout)
     entry_zh = res_zh.get(aid) if isinstance(res_zh, dict) else None
     data_zh = entry_zh.get("data") if isinstance(entry_zh, dict) and entry_zh.get("success") else None
-    if not isinstance(data_zh, dict):
+    if (not isinstance(data_zh, dict) or data_zh.get('type', 'game') != 'game'
+            or str(data_zh.get('steam_appid', aid)) != aid):
         return []
 
     name_sch = str(data_zh.get("name") or "").strip()
@@ -150,6 +151,8 @@ def fetch_steam_candidates(
     out: list[dict] = []
     for idx, it in enumerate(candidates):
         if not isinstance(it, dict) or not it.get("id"):
+            continue
+        if it.get('type', 'app') not in ('game', 'app'):
             continue
         aid = str(it["id"]).strip()
         name_sch = str(it.get("name") or "").strip()

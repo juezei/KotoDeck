@@ -1,6 +1,8 @@
 """Publish a decoded cover without replacing the file referenced by the current metadata."""
 
 from contextlib import contextmanager
+import hashlib
+import io
 import logging
 import os
 import re
@@ -49,14 +51,38 @@ def _remove_cover_file(project_dir: str, path: str) -> None:
         _LOG.warning("无法清理封面文件 %s：%s", path, exc)
 
 
+def identity_snapshot(meta):
+    return tuple(meta.get(k) for k in ('active_installation_id', 'game_dir', 'engine', 'steam_app_id',
+                                       'rj_code', 'external_ids', 'release_id', 'confirmed_store_ids'))
+
+
+def image_evidence(raw, source, candidate=None):
+    from PIL import Image
+    row = candidate or {}
+    with Image.open(io.BytesIO(raw)) as im:
+        width, height = im.size
+    site = row.get('cover_source') or row.get('source') or source
+    external = (row.get('external_ids') or {}).get(site) or row.get('external_id', '')
+    return dict(source=site, external_id=external, release_id=row.get('release_id', ''),
+                role=row.get('cover_role', '主图'), language=row.get('cover_language', ''),
+                width=width, height=height, sha256=hashlib.sha256(raw).hexdigest(),
+                method='manual' if source == 'manual' else 'auto',
+                reason=row.get('cover_reason') or ('用户选定' if source == 'manual' else '已核验候选'))
+
+
 def publish_project_cover(
     proj, raw: bytes, ext: str, *, source: str, is_icon: bool = False,
     remote_url: str = "", preserve_previous: bool = False, expected_cover: str | None = None,
-    download_token: object | None = None,
+    download_token: object | None = None, evidence=None, expected_identity=None,
 ) -> str:
     """Write normalized bytes, then switch the metadata reference under the project lock."""
     with get_cache_lock(proj.id):
         meta = proj.meta
+        from .id_evidence import conflicts
+        if source != 'manual' and conflicts(meta):
+            raise ValueError('安装编号有冲突，请先核对')
+        if expected_identity is not None and identity_snapshot(meta) != expected_identity:
+            raise ValueError('下载期间安装或发行版编号已改变')
         previous_source = str(meta.get("cover_source") or "").strip().lower()
         old = proj.cover_path()
         if source != "manual" and ((previous_source == "manual" and old) or proj.dir in _manual_downloads):
@@ -80,7 +106,11 @@ def publish_project_cover(
                 tmp.write(raw)
             os.replace(temp_path, dest)
             published = True
-            proj.save_meta(cover=fname, cover_is_icon=is_icon, cover_source=source, cover_url_remote=remote_url)
+            info = evidence or image_evidence(raw, source)
+            if is_icon:
+                info['role'] = '应用图标'
+            proj.save_meta(cover=fname, cover_is_icon=is_icon, cover_source=source, cover_url_remote=remote_url,
+                           cover_evidence=info)
         except Exception:
             if published:
                 _remove_cover_file(project_dir, dest)
@@ -97,6 +127,6 @@ def publish_project_cover(
 def delete_project_cover(proj) -> None:
     with get_cache_lock(proj.id):
         old = proj.cover_path()
-        proj.save_meta(cover="", cover_is_icon=False, cover_source="", cover_url_remote="")
+        proj.save_meta(cover="", cover_is_icon=False, cover_source="", cover_url_remote="", cover_evidence={})
         _manual_downloads.pop(proj.dir, None)
         _remove_cover_file(os.path.abspath(proj.dir), old)

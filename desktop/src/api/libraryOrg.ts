@@ -132,6 +132,7 @@ export interface TranslateTitlesResult {
   skipped: number
   failed: number
   retryable_ids?: string[]
+  outcomes?: Record<string, number>
   dlsite_bg_upgrade_scheduled?: boolean
   items: Array<{ project_id: string; title_zh: string; source: string }>
 }

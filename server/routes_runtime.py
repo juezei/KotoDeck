@@ -157,6 +157,9 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
         if not _verify_runtime_project_access(handler, proj, body=body):
             return True
         cfg = load_settings_fn()
+        if cfg.get('capture_missed', False) and proj.meta.get('engine') in ('rpgmaker', 'tyrano'):
+            from core.library.runtime_sources import record
+            record(proj, texts, proj.meta['engine'], collect=True, directory=proj.meta.get('game_dir'))
         res = translate_runtime_texts(proj, texts, cfg)
         handler._send_json(200, {"ok": True, **res})
         return True

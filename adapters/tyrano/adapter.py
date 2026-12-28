@@ -135,6 +135,7 @@ class TyranoAdapter(EngineAdapter):
             if ml:
                 flush_scene()
                 cur_label = ml.group(1)
+                speaker = None
                 continue
 
             if st.startswith("#"):
@@ -174,7 +175,7 @@ class TyranoAdapter(EngineAdapter):
                     }
                 elif cname in ("glink", "button") and _meaningful(attrs.get("text", "")):
                     ents.append({
-                        "id": f"{rel}:{ln}#glink",
+                        "id": f"{rel}:{ln}#glink{len(ents)}", "line": ln,
                         "type": "choice",
                         "speaker_var": None,
                         "speaker": None,
@@ -204,7 +205,7 @@ class TyranoAdapter(EngineAdapter):
                     }
                 elif tname in ("glink", "button") and _meaningful(attrs.get("text", "")):
                     ents.append({
-                        "id": f"{rel}:{ln}#glink",
+                        "id": f"{rel}:{ln}#glink{len(ents)}", "line": ln,
                         "type": "choice",
                         "speaker_var": None,
                         "speaker": None,
@@ -215,7 +216,7 @@ class TyranoAdapter(EngineAdapter):
             cleaned = RE_INLINE_CTRL.sub("", st).strip()
             if _meaningful(cleaned) and not (cleaned.startswith("[") and cleaned.endswith("]")):
                 ents.append({
-                    "id": f"{rel}:{ln}",
+                    "id": f"{rel}:{ln}", "line": ln,
                     "type": "dialogue" if speaker else "narration",
                     "speaker_var": speaker,
                     "speaker": (chars[speaker]["name"] if speaker in chars else speaker),
@@ -224,20 +225,22 @@ class TyranoAdapter(EngineAdapter):
                 })
         flush_scene()
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = resolve_tyrano_root(game_dir)
         scen_dir = os.path.join(root, "data", "scenario")
         old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
         chars = {}
         scenes, ui_items = [], []
+        failures = []
         ks_files = 0
-        iscript_blocks = 0
+        iscript_blocks = image_commands = 0
         source_kind = "loose"
 
         def _count_iscript(lines_seq):
-            nonlocal iscript_blocks
+            nonlocal iscript_blocks, image_commands
             for raw in lines_seq:
                 low = raw.strip().lower()
+                image_commands += len(re.findall(r'(?:\[|^@)(?:bg|image|chara_show|ptext)\b', low))
                 if low.startswith("[iscript") or low.startswith("@iscript"):
                     iscript_blocks += 1
 
@@ -250,8 +253,12 @@ class TyranoAdapter(EngineAdapter):
                     ks_files += 1
                     fp = os.path.join(r, fn)
                     rel = os.path.relpath(fp, scen_dir).replace("\\", "/")
-                    with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
-                        lines = f.readlines()
+                    try:
+                        with open(fp, "r", encoding="utf-8-sig") as f:
+                            lines = f.readlines()
+                    except (OSError, UnicodeDecodeError) as exc:
+                        failures.append(dict(file=rel, stage='read', reason=str(exc)))
+                        continue
                     _count_iscript(lines)
                     self._parse_ks_lines(lines, rel, old_g, chars, scenes)
         elif asar_is_tyrano(game_dir):
@@ -274,8 +281,9 @@ class TyranoAdapter(EngineAdapter):
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count, "ks_files": ks_files}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": 0, "samples": [], "ks_files": ks_files, "iscript_blocks": iscript_blocks, "source_kind": source_kind})
+        save_json(proj.audit_path, {"missed_count": None, "samples": [], "failed_files": failures, "ks_files": ks_files, "iscript_blocks": iscript_blocks, "image_commands": image_commands, "source_kind": source_kind})
         ret = {
+            "failed_count": len(failures),
             "characters": len(glossary),
             "scenes": len(scenes),
             "ui_items": len(ui_items),

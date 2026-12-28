@@ -253,6 +253,13 @@ def preview_upgrade_diff(proj, new_game_dir: str, *, sample_limit: int = 80) -> 
         ad.extract(sandbox, ndir)
         new_dc = load_json(sandbox.contexts_path, {"scenes": []}) if os.path.isfile(sandbox.contexts_path) else {"scenes": []}
         new_ui = load_json(sandbox.ui_path, {"items": []}) if os.path.isfile(sandbox.ui_path) else {"items": []}
+        from .installations import _make_install_id
+        from .runtime_sources import merge_runtime
+        key = _make_install_id(ndir)
+        suffix = '' if key == meta.get('text_primary_installation', _make_install_id(meta.get('game_dir', ''))) else '.' + key
+        runtime = load_json(os.path.join(tmp_dir if not hasattr(proj, 'dir') else proj.dir, f'runtime_sources{suffix}.json'), {})
+        if runtime.get('installation') == key and runtime.get('version') == 1:
+            merge_runtime(new_dc, new_ui, runtime)
         new_sources = unique_source_texts(new_dc, new_ui)
         new_scene_sigs = _extract_scene_speakers(new_dc)
     finally:

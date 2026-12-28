@@ -16,8 +16,8 @@ META_FIELDS = (
     "title_zh", "original_title", "developer", "rj_code", "steam_app_id", "external_ids", "aliases", "cover",
 )
 _TITLE_FIELDS = ("title_zh", "title_zh_kind", "title_zh_source", "title_zh_evidence")
-_COVER_FIELDS = ("cover", "cover_source", "cover_url_remote", "cover_is_icon")
-_COVER_DEFAULTS = {"cover": "", "cover_source": "", "cover_url_remote": "", "cover_is_icon": False}
+_COVER_FIELDS = ("cover", "cover_source", "cover_url_remote", "cover_is_icon", "cover_evidence")
+_COVER_DEFAULTS = {"cover": "", "cover_source": "", "cover_url_remote": "", "cover_is_icon": False, "cover_evidence": {}}
 _UNDO_LOCK = threading.Lock()
 _active_batches = 0
 _LOG = logging.getLogger(__name__)

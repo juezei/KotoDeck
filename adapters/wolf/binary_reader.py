@@ -227,7 +227,7 @@ def extract_wolf_event_entries(
                                 if is_meaningful_wolf_text(msg):
                                     idx += 1
                                     entries.append({
-                                        "id": f"{scene_id}:{idx}",
+                                        "id": f"{scene_id}:{idx}", "node": pos, "indent": indent,
                                         "type": "narration",
                                         "speaker_var": None,
                                         "speaker": None,
@@ -241,7 +241,7 @@ def extract_wolf_event_entries(
                                     if is_meaningful_wolf_text(ch):
                                         idx += 1
                                         entries.append({
-                                            "id": f"{scene_id}:{idx}#c{ci}",
+                                            "id": f"{scene_id}:{idx}#c{ci}", "node": pos, "indent": indent,
                                             "type": "choice",
                                             "speaker_var": None,
                                             "speaker": None,

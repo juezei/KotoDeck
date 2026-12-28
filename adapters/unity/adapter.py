@@ -111,7 +111,7 @@ def _collect_unity_asset_targets(root: str) -> list[str]:
                     low = sfn.lower()
                     if low.endswith((".bundle", ".ab", ".unity3d", ".assets")):
                         targets.append(os.path.join(r, sfn))
-    return targets[:_UNITY_MAX_ASSET_FILES]
+    return targets
 
 
 def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_module=None) -> dict:
@@ -124,12 +124,16 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
     targets = _collect_unity_asset_targets(root)
     scanned = 0
     added = 0
-    for fp in targets:
+    scan = dict(found=len(targets), read=0, oversized=0, failed=0, skipped=[])
+    for fp in targets[:_UNITY_MAX_ASSET_FILES]:
         if added >= _UNITY_MAX_ITEMS:
             break
         try:
             env = unitypy_module.load(fp)
+            scan['read'] += 1
         except Exception:
+            scan['failed'] += 1
+            scan['skipped'].append(os.path.basename(fp))
             continue
         rel = os.path.relpath(fp, root).replace("\\", "/")
         for obj in getattr(env, "objects", ()):
@@ -148,11 +152,17 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
                     raw = getattr(data, "script", "")
                 if isinstance(raw, (bytes, bytearray)):
                     if len(raw) > _UNITY_MAX_TEXT_BYTES:
+                        scan['oversized'] += 1
+                        if len(scan['skipped']) < 20:
+                            scan['skipped'].append(name)
                         continue
                     text = raw.decode("utf-8", errors="ignore")
                 else:
                     text = str(raw)
                     if len(text.encode("utf-8", errors="ignore")) > _UNITY_MAX_TEXT_BYTES:
+                        scan['oversized'] += 1
+                        if len(scan['skipped']) < 20:
+                            scan['skipped'].append(name)
                         continue
             except Exception:
                 continue
@@ -171,7 +181,9 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
                     "dst": "",
                 })
                 added += 1
-    return {"unitypy_available": True, "text_assets_scanned": scanned, "text_asset_items": added}
+    scan['limited'] = len(targets) - scan['read'] - scan['failed']
+    scan['item_limit'] = added >= _UNITY_MAX_ITEMS
+    return {"scan": scan, "unitypy_available": True, "text_assets_scanned": scanned, "text_asset_items": added}
 
 
 def _esc_xunity(s):
@@ -263,7 +275,7 @@ class UnityAdapter(EngineAdapter):
                     return True
         return False
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = os.path.abspath(game_dir)
         ui_items, seen = [], set()
         cache = proj.load_cache()
@@ -311,7 +323,7 @@ class UnityAdapter(EngineAdapter):
         save_json(proj.contexts_path, {"engine": "Unity", "total_scenes": 0, "stats": {"ui_text": len(ui_items), "text_asset_items": ta_info["text_asset_items"]}, "scenes": []})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
-        save_json(proj.audit_path, {"missed_count": 0, "samples": []})
+        save_json(proj.audit_path, {"missed_count": None, "samples": [], "scan": ta_info})
         _, _, xunity_detected = _resolve_xunity_layout(root)
         unity_env = probe_unity_bepinex_env(root)
         bepinex_detected = unity_env["bepinex_installed"]

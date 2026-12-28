@@ -109,7 +109,7 @@ class TestRenPyCompatAndPrecheck(unittest.TestCase):
         ad.uninstall_hook(proj, str(root))
         ad.extract(proj, str(root))
         summary = proj.stats()
-        self.assertEqual((summary["total_unique"], summary["translated"]), (181, 2))
+        self.assertEqual((summary["total_unique"], summary["translated"]), (323, 2))
         self.assertIn("原版启动", summary["mount_block_reason"])
         with self.assertRaisesRegex(ValueError, "Python 2.5.*OCR"):
             install_hook_with_digest(ad, proj, str(root))

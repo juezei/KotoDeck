@@ -255,7 +255,38 @@ def run_source_tasks(tasks: dict, results: list, errors: dict) -> None:
                 errors[name] = str(e)
 
 
-def urlopen_read_with_retry(
+from concurrent.futures import Future
+from threading import Lock
+
+_inflight = {}
+_inflight_lock = Lock()
+
+
+def urlopen_read_with_retry(req, *, timeout=8.0, retries=2, max_bytes=None):
+    # The request includes region, locale, filters and the POST body. Only raw bytes are shared.
+    key = (req.get_method(), req.full_url, req.data, tuple(sorted(req.header_items())), max_bytes, retries)
+    with _inflight_lock:
+        future = _inflight.get(key)
+        if future is None:
+            future = _inflight[key] = Future()
+            owner = True
+        else:
+            owner = False
+    if not owner:
+        return future.result(timeout=timeout * (retries + 1) + 2)
+    try:
+        data = _request_with_retry(req, timeout=timeout, retries=retries, max_bytes=max_bytes)
+        future.set_result(data)
+        return data
+    except Exception as exc:
+        future.set_exception(exc)
+        raise
+    finally:
+        with _inflight_lock:
+            _inflight.pop(key, None)
+
+
+def _request_with_retry(
     req: urllib.request.Request,
     *,
     timeout: float = 8.0,

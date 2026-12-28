@@ -43,7 +43,16 @@ def _clean_scrape_query(meta: dict) -> tuple[str, str]:
         rj = str(parsed["rj_code"]).upper()
     clean_q = strip_engine_query_prefix((parsed.get("canonical_name") or raw_q).strip())
     stripped = re.sub(r"\s+", " ", _SCRAPE_BRACKET_NOISE_RE.sub(" ", clean_q)).strip()
+    if raw_q and raw_q == meta.get("internal_title"):
+        return raw_q, rj
     return (stripped or clean_q or raw_q), rj
+
+
+def query_variants(meta):
+    primary, _ = _clean_scrape_query(meta)
+    folder, _ = _clean_scrape_query({**meta, 'internal_title': ''})
+    cleaned = parse_release_name(primary).get('canonical_name') or ''
+    return list(dict.fromkeys(filter(None, [primary, cleaned, folder])))[:3]
 
 
 def has_display_title(meta: dict) -> bool:
@@ -83,6 +92,14 @@ def compute_safe_meta_patch(
 ) -> dict:
     """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段；默认不覆盖本地已有封面（权威库自动升级时可显式开启）。"""
     m = proj.meta
+    from .id_evidence import conflicts, pending_sites
+    if not confirmed and pending_sites(m).intersection(collect_external_ids([candidate])):
+        from .scrape_matcher import evaluate_candidate_rows
+        _, accepted = evaluate_candidate_rows(m, [candidate])
+        if not accepted:
+            return {"meta_updates": {}, "cover_url": ""}
+    if conflicts(m) and not confirmed:
+        return {"meta_updates": {}, "cover_url": ""}
     gdir = str(m.get("game_dir") or "").strip()
     upd: dict = {}
     cand_zh = str(candidate.get("title_zh") or "").strip()
@@ -98,6 +115,8 @@ def compute_safe_meta_patch(
     # 在项目锁内重新检查预览后出现的冲突，保留其他来源及历史扩展字段。
     if collect_external_ids([candidate]):
         ids = collect_external_ids([m, candidate])
+        for site in pending_sites(m) - collect_external_ids([candidate]).keys():
+            ids.pop(site, None)
         current = m.get("external_ids") if isinstance(m.get("external_ids"), dict) else {}
         merged = current | ids
         if merged != current:

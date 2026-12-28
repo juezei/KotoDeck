@@ -138,10 +138,10 @@ def _read_pck_entries(pck_path: str, stats: dict | None = None) -> tuple[list[tu
                     if eflags & 1:  # encrypted file
                         failed.append({"file": norm_path, "reason": "encrypted_entry"})
                         continue
-                    if size <= _MAX_ENTRY_BYTES:
+                    if size <= _MAX_ENTRY_BYTES and len(meta_entries) < _MAX_PCK_ENTRIES:
                         meta_entries.append((norm_path, file_base + offset, size))
-                        if len(meta_entries) >= _MAX_PCK_ENTRIES:
-                            break
+                    else:
+                        failed.append(dict(file=norm_path, reason='size_limit' if size > _MAX_ENTRY_BYTES else 'count_limit'))
                 elif stats is not None and low_path.endswith(_COMPILED_BIN_EXTS):
                     stats["compiled_binary_entries"] = stats.get("compiled_binary_entries", 0) + 1
 
@@ -226,10 +226,10 @@ class GodotAdapter(EngineAdapter):
             return False
         return False
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = os.path.abspath(game_dir)
         ui_items: list[dict] = []
-        seen: set[str] = set()
+        scenes = []
         seen_files: set[str] = set()
         failed: list[dict] = []
         pck_files = 0
@@ -237,10 +237,26 @@ class GodotAdapter(EngineAdapter):
         pck_stats: dict = {"total_entries": 0, "compiled_binary_entries": 0, "pack_ver": 0, "godot_version": ""}
 
         def _ingest(rel: str, text: str):
+            if rel.lower().endswith('.dtl'):
+                entries = []
+                for line, raw in enumerate(text.splitlines(), 1):
+                    value = _RE_DTL_ID_TAIL.sub('', raw.strip()).strip()
+                    if not value or value.startswith(('#', '[', 'join ', 'leave ', 'jump ', 'call ', 'set ', 'if ', 'else', 'elif')):
+                        continue
+                    speaker = None
+                    if value.startswith('- '):
+                        kind, value = 'choice', value[2:].strip()
+                    elif ':' in value and not value.startswith('"'):
+                        speaker, value = map(str.strip, value.split(':', 1))
+                        kind = 'dialogue'
+                    else:
+                        kind = 'narration'
+                    if _is_meaningful(value):
+                        entries.append(dict(id=f'{rel}:{line}', line=line, type=kind, text=value, speaker=speaker, dst=''))
+                if entries:
+                    scenes.append(dict(scene_id=rel, file=rel, label=rel, entries=entries, count=len(entries)))
+                return
             for idx, (kind, val) in enumerate(_extract_text_from_content(rel, text), 1):
-                if val in seen:
-                    continue
-                seen.add(val)
                 ui_items.append({
                     "id": f"{rel}:{idx}",
                     "file": rel,
@@ -259,6 +275,7 @@ class GodotAdapter(EngineAdapter):
                 rel = os.path.relpath(fp, root).replace("\\", "/")
                 try:
                     if os.path.getsize(fp) > _MAX_ENTRY_BYTES:
+                        failed.append(dict(file=rel, reason='size_limit'))
                         continue
                     with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
                         content = f.read()
@@ -289,12 +306,12 @@ class GodotAdapter(EngineAdapter):
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
         save_json(proj.contexts_path, {
             "engine": "Godot",
-            "total_scenes": 0,
+            "total_scenes": len(scenes),
             "stats": {"ui_text": len(ui_items), "pck_files": pck_files, "pck_entries_read": pck_entries_read},
-            "scenes": [],
+            "scenes": scenes,
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
+        save_json(proj.audit_path, {"missed_count": len(failed), "failed_files": failed, "samples": failed[:50], "scan": {**pck_stats, "read": len(seen_files), "skipped": len(failed)}})
         ret = {
             "ui_items": len(ui_items),
             "pck_files": pck_files,
@@ -304,7 +321,7 @@ class GodotAdapter(EngineAdapter):
             "godot_version": pck_stats["godot_version"],
             "failed_count": len(failed),
         }
-        if not ui_items:
+        if not ui_items and not scenes:
             if failed:
                 sample_reason = _humanize_godot_reason(failed[0].get("reason", ""))
                 ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{sample_reason}）"

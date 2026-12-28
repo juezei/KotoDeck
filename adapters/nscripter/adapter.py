@@ -25,7 +25,11 @@ class NScripterAdapter(EngineAdapter):
     def detect(self, game_dir: str) -> bool:
         return bool(probe_nscripter_dir(game_dir).get("detected"))
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def preview(self, directory):
+        from .preview import preview
+        return preview(directory)
+
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = os.path.abspath(game_dir)
         info = probe_nscripter_dir(root)
         ui_items: list[dict] = []
@@ -84,7 +88,7 @@ class NScripterAdapter(EngineAdapter):
             marker_txt = f"（{'、'.join(markers)}）" if markers else ""
             reason = (
                 f"检测到 NScripter / ONScripter 引擎文件{marker_txt}，"
-                "当前版本暂不支持 NScripter 静态文本提取与运行期挂载，建议直接使用局内截屏/连续 OCR 伴随窗游玩"
+                "明文 0.txt 可只读预览和导出，暂不支持自动挂载。可导入词典或使用局内 OCR"
             )
         return {
             "scenes": 0,

@@ -97,6 +97,7 @@ class Project(ProjectInstallations, ProjectCache):
         with get_cache_lock(self.id):
             _sm.recover_interrupted_journal(self.dir)
             _sm.migrate_project_meta_file(self.meta_path)
+            self._preserve_unknown_snapshot()
         self._bind_extraction_files(self.meta)
         self.glossary_path = os.path.join(self.dir, "glossary.json")
         self.terms_path = os.path.join(self.dir, "terms.json")
@@ -119,9 +120,11 @@ class Project(ProjectInstallations, ProjectCache):
             m = self.meta
             _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
             # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
-            prefix = EXTRACTION_PREFIX.get(m.get("engine"))
+            prefix = EXTRACTION_PREFIX.get(m.get("engine"), "text")
             if prefix and m.get("game_dir") and "game_dir" in updates:
                 m.setdefault(f"{prefix}_primary_installation", _make_install_id(m["game_dir"]))
+            if prefix == 'text' and not m.get('text_primary_installation') and m.get('game_dir') and 'installations' in updates:
+                m['text_primary_installation'] = _make_install_id(m['game_dir'])
             m.update(updates)
             m.setdefault("id", self.id)
             if not os.path.isfile(self.meta_path):
@@ -149,6 +152,7 @@ class Project(ProjectInstallations, ProjectCache):
 
     def extracted_sources(self) -> tuple[str, ...]:
         """与项目覆盖率共用当前提取结果的去重原文和文件缓存。"""
+        self._bind_extraction_files(self.meta)
         return _load_extracted_summary(self.contexts_path, self.ui_path)[0]
 
     def stats(self):
@@ -198,6 +202,7 @@ class Project(ProjectInstallations, ProjectCache):
             "title_zh_source": m.get("title_zh_source", ""),
             "title_zh_evidence": m.get("title_zh_evidence") or [],
             "search_title_zh": str(m.get("search_title_zh") or ""),
+            "internal_title": m.get("internal_title", ""),
             "original_title": m.get("original_title", ""),
             "developer": m.get("developer", ""),
             "aliases": m.get("aliases") if isinstance(m.get("aliases"), list) else [],
@@ -232,6 +237,10 @@ class Project(ProjectInstallations, ProjectCache):
             "favorite": bool(m.get("favorite", False)),
             "cover": os.path.basename(cov_path) if has_cov else "",
             "cover_is_icon": bool(m.get("cover_is_icon", False)) if has_cov else False,
+            "cover_evidence": m.get("cover_evidence") or {},
+            "cover_contain": bool(m.get("cover_contain")),
+            "release_id": m.get("release_id", ""),
+            "external_ids": m.get("external_ids") or {},
             "cover_source": (
                 str(m.get("cover_source") or "").strip().lower()
                 or ("icon" if m.get("cover_is_icon") else ("remote" if str(m.get("cover_url_remote") or "").strip() else "local"))
@@ -419,13 +428,15 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         init_mode = "official_zh" if zh_det["has_chinese"] else "auto"
         from core.library.local_anchors import extract_local_game_anchors
         anchors = extract_local_game_anchors(norm_dir, engine_name)
-        init_rj = (anchors.get("rj_code") or parsed.get("rj_code") or "").upper()
+        inst.update({k: anchors.get(k) for k in ("id_evidence", "internal_title", "developer")})
+        init_rj = anchors.get("rj_code", "")
         init_steam_id = str(anchors.get("steam_app_id") or "").strip()
         init_dev = str(anchors.get("developer") or "").strip()
         internal_title = str(anchors.get("internal_title") or "").strip()
         if internal_title and internal_title not in aliases and internal_title != canon:
             aliases.append(internal_title)
-        init_title_zh = extract_local_chinese_title(norm_dir, engine_name)
+        from .id_evidence import conflicts
+        init_title_zh = "" if conflicts(anchors) else extract_local_chinese_title(norm_dir, engine_name)
         proj.save_meta(
             name=canon,
             title_zh=init_title_zh,

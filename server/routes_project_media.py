@@ -10,7 +10,7 @@ from core.library.cover_storage import MAX_COVER_BYTES, delete_project_cover, pu
 from core.library.game_inspector import is_real_chinese_title
 from core.library.import_hygiene import normalize_cover_bytes
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
-from core.library.metadata_selection import collect_external_ids, project_steam_id, sync_edited_store_ids
+from core.library.metadata_selection import collect_external_ids, sync_edited_store_ids
 from core.library.project_cache import get_cache_lock
 from core.project import Project
 
@@ -24,16 +24,46 @@ def _save_manual_cover(proj: Project, raw: bytes, ext: str = "") -> str:
 
 def handle_project_media_post(handler, proj: Project, gdir: str, action: str, body) -> bool:
     """处理单项目的元数据查询/应用、资料修改、引擎重识与封面上传/提取动作。"""
+    if action == "edition-options":
+        from core.library.edition_lookup import select_release
+        handler._send_json(200, select_release(proj, body))
+        return True
+    if action == "local-art":
+        from core.library.cover_extractor import local_art
+        from core.library.cover_storage import image_evidence, identity_snapshot
+        meta = proj.meta
+        options = []
+        for candidate in local_art(gdir, meta.get('engine')):
+            image = candidate['raw']
+            evidence = image_evidence(image, 'manual', candidate)
+            raw, ext = normalize_cover_bytes(image, candidate['ext'])
+            if body.get('digest') == evidence['sha256']:
+                publish_project_cover(proj, raw, ext, source='manual', evidence=evidence,
+                                      expected_identity=identity_snapshot(meta))
+                handler._send_json(200, dict(project=proj.stats(), items=[]))
+                return True
+            options.append(dict(**evidence, preview='data:image/' + ext[1:] + ';base64,' + base64.b64encode(raw).decode()))
+        if body.get('digest'):
+            raise ValueError('本地图候选已改变')
+        handler._send_json(200, dict(items=options))
+        return True
+    if action == "review-identity":
+        from core.library.id_evidence import review_identity
+        try:
+            handler._send_json(200, review_identity(proj, body))
+        except ValueError as exc:
+            handler._send_json(409, {"error": str(exc)})
+        return True
     if action == "metadata-search":
         from core.library.batch_scrape import rank_metadata_results_for_project
         from core.library.batch_scrape_helpers import strip_engine_query_prefix
         m = proj.meta
         raw_q = strip_engine_query_prefix(body.get("query"))
-        default_q = strip_engine_query_prefix((m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip())
+        default_q = strip_engine_query_prefix((m.get("internal_title") or m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip())
         q = raw_q or default_q
         rj = str(body.get("rj_code") or m.get("rj_code") or "").strip().upper()
         sources = body.get("sources") if isinstance(body.get("sources"), list) else None
-        use_anchor = bool(project_steam_id(m)) and (not raw_q or raw_q == default_q)
+        use_anchor = not raw_q or raw_q == default_q
         res = search_metadata(
             query=q,
             rj_code=rj,
@@ -87,6 +117,10 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             if selected_ids:
                 previous = proj.meta.get("external_ids")
                 upd["external_ids"] = {**(previous if isinstance(previous, dict) else {}), **selected_ids}
+                upd['confirmed_store_ids'] = {**m.get('confirmed_store_ids', {}), **{
+                    s: k for s, k in selected_ids.items() if s in ('steam', 'dlsite')}}
+                if any(m.get('external_ids', {}).get(s) != k for s, k in selected_ids.items() if s in ('steam', 'dlsite', 'vndb')):
+                    upd['release_id'] = ''
                 if "steam" in selected_ids:
                     upd["steam_app_id"] = selected_ids["steam"]
                 if "dlsite" in selected_ids:
@@ -99,7 +133,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         cover_url = str(body.get("cover_url") or "").strip()
         if bool(body.get("apply_cover", True)) and cover_url:
             try:
-                cover_downloaded = download_cover_to_project(proj, cover_url, cover_source="manual")
+                cover_downloaded = download_cover_to_project(proj, cover_url, cover_source="manual", candidate=body)
             except Exception as e:
                 cover_error = str(e)
 
@@ -161,6 +195,8 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
                     clean.append(ts)
             upd["tags"] = clean
         new_engine = body["engine"] if ("engine" in body and body["engine"] in BY_NAME) else ""
+        if "cover_contain" in body:
+            upd["cover_contain"] = bool(body["cover_contain"])
         if "favorite" in body:
             upd["favorite"] = bool(body["favorite"])
         if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh", "pack_only"):
@@ -179,7 +215,14 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if upd:
             with get_cache_lock(proj.id):
                 if "steam_app_id" in upd or "rj_code" in upd:
+                    if any(field in upd and upd[field] != proj.meta.get(field, '') for field in ('rj_code', 'steam_app_id')):
+                        upd['release_id'] = ''
                     sync_edited_store_ids(proj.meta, upd)
+                    decisions = dict(proj.meta.get("confirmed_store_ids") or {})
+                    for field, site in (("rj_code", "dlsite"), ("steam_app_id", "steam")):
+                        if field in upd:
+                            decisions[site] = upd[field]
+                    upd["confirmed_store_ids"] = decisions
                 proj.save_meta(**upd)
             if any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "steam_app_id", "developer")):
                 try:
@@ -199,7 +242,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             handler._send_json(200, {"result": {"deleted": True}, "project": proj.stats()})
             return True
         if body.get("cover_url"):
-            fname = download_cover_to_project(proj, str(body.get("cover_url")).strip(), cover_source="manual")
+            fname = download_cover_to_project(proj, str(body.get("cover_url")).strip(), cover_source="manual", candidate=body)
             handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         if body.get("data_b64"):

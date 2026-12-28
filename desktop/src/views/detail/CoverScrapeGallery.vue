@@ -7,6 +7,8 @@ import { hasRealChineseTitle, setProjectCoverData } from '@/api/libraryOrg'
 import { useAppStore } from '@/stores/app'
 import { cleanQueryTitle } from '@/utils/metadataQuery'
 import { useToastStore } from '@/stores/toast'
+import CoverImage from '@/components/CoverImage.vue'
+import CoverOptions from './CoverOptions.vue'
 import TitleProvenance from '@/components/TitleProvenance.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
@@ -15,7 +17,7 @@ const emit = defineEmits<{ applied: [project: ProjectSummary] }>()
 const app = useAppStore()
 const toast = useToastStore()
 
-const query = ref(cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || ''))
+const query = ref(props.project.internal_title || cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || ''))
 const rjCode = ref(props.project.rj_code || '')
 const selectedSources = ref<string[]>([
   'ymgal',
@@ -150,7 +152,7 @@ async function handleApplyCoverOnly(item: MetadataCandidate) {
   const key = `cov:${item.source}:${item.external_id}`
   applyingKey.value = key
   try {
-    const local = item.source === 'local' ? { source: item.source, external_id: item.external_id } : {}
+    const local = { source: item.source, external_id: item.external_id, cover_role: item.cover_role }
     const res = await setProjectCoverData(props.project.id, { cover_url: item.cover_url, ...local })
     if (res.project) app.upsertProject(res.project)
     app.bumpCoverRev()
@@ -165,7 +167,7 @@ async function handleApplyCoverOnly(item: MetadataCandidate) {
 watch(
   () => props.project.id,
   () => {
-    query.value = cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || '')
+    query.value = props.project.internal_title || cleanQueryTitle(props.project.original_title || props.project.name || props.project.title_zh || '')
     rjCode.value = props.project.rj_code || ''
     results.value = []
     errors.value = {}
@@ -245,6 +247,7 @@ watch(
       </span>
     </div>
 
+    <CoverOptions :key="project.id + project.active_installation_id" :project="project" @applied="emit('applied', $event)" />
     <div v-if="searching && results.length === 0" class="kt-text-muted flex items-center justify-center gap-2 py-8 text-xs">
       <Loader2 class="h-4 w-4 animate-spin text-[var(--accent)]" />
       <span>正在从多源数据库检索高清封面与作品信息...</span>
@@ -265,13 +268,14 @@ watch(
         class="kt-elevated kt-border flex flex-col overflow-hidden rounded-xl border"
       >
         <div class="kt-surface relative aspect-[4/3] w-full overflow-hidden">
-          <img
-            v-if="item.cover_url"
-            :src="item.cover_url"
-            :alt="item.title_zh || item.original_title"
-            referrerpolicy="no-referrer"
-            class="h-full w-full object-cover"
-          />
+          <div v-if="item.cover_url" class="flex h-full items-center gap-2 px-2 pt-6">
+            <div class="aspect-[16/10] min-w-0 flex-[2] overflow-hidden rounded" title="横卡预览">
+              <CoverImage :src="item.cover_url" :alt="item.original_title || '横卡'" :complete="project.cover_contain" />
+            </div>
+            <div class="aspect-[3/4] min-w-0 flex-1 overflow-hidden rounded" title="竖卡预览">
+              <CoverImage :src="item.cover_url" :alt="item.original_title || '竖卡'" :target-ratio="3 / 4" :complete="project.cover_contain" />
+            </div>
+          </div>
           <div v-else class="flex h-full w-full items-center justify-center text-zinc-400">
             <ImageIcon class="h-7 w-7" />
           </div>
@@ -293,6 +297,10 @@ watch(
             <p class="line-clamp-2 font-medium">
               {{ item.title_zh || item.original_title || item.canonical_title }}
             </p>
+            <p class="kt-text-muted text-[11px]">{{ item.external_id }} · {{ item.matched_query || query }}</p>
+            <button v-if="item.title_zh_kind === 'community' && item.title_zh && item.relation !== 'conflict'"
+              class="text-xs text-[var(--accent)]" :disabled="Boolean(applyingKey)"
+              @click="handleApplyFull({ ...item, cover_url: '', developer: '', original_title: '', canonical_title: '', aliases: [] })">采用社区名</button>
             <TitleProvenance v-if="item.title_zh" :item="item" />
             <p v-if="item.title_zh && item.original_title" class="kt-text-muted line-clamp-1 text-[11px]">
               {{ item.original_title }}
@@ -337,7 +345,7 @@ watch(
                 :disabled="Boolean(applyingKey)"
                 title="使用此样品 CG 作为封面"
                 class="kt-border aspect-video overflow-hidden rounded border hover:border-[var(--accent)] disabled:opacity-50"
-                @click="handleApplyCoverOnly({ ...item, external_id: `${item.external_id}_smp_${si}`, cover_url: su })"
+                @click="handleApplyCoverOnly({ ...item, cover_role: '样品图', cover_url: su })"
               >
                 <img :src="su" :alt="`${item.original_title || item.title_zh} 样品图 ${si + 1}`" referrerpolicy="no-referrer" class="h-full w-full object-cover" />
               </button>

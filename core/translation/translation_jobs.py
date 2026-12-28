@@ -6,6 +6,8 @@ from core.common import TOKEN_RE, load_json
 
 
 def _speaker_label(e):
+    if e.get("role"):
+        return e["role"]
     if e.get("speaker"):
         return e["speaker"]
     return {"narration": "旁白", "centered": "旁白", "choice": "选项", "extend": "（接上句）"}.get(e.get("type"), e.get("type"))
@@ -41,13 +43,15 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
     scope_sources = set(cfg.get("scope_sources") or [])
     in_scope = lambda txt: (not scope_sources) or (txt in scope_sources)
 
-    freq, owner = Counter(), {}
+    freq, owner, contextual = Counter(), {}, set()
     for sc in dc.get("scenes", []):
         sid = sc.get("scene_id") or sc.get("id") or ""
         if scope_scenes and sid not in scope_scenes:
             continue
         for e in sc.get("entries", []):
             if in_scope(e["text"]):
+                if e.get('role'):
+                    contextual.add(e['text'])
                 freq[e["text"]] += 1
                 owner.setdefault(e["text"], e["id"])
     if not scope_scenes:
@@ -55,7 +59,7 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
             if in_scope(x["text"]):
                 owner.setdefault(x["text"], x["id"])
 
-    short_pool = [t for t, c in freq.items() if short_freq > 0 and c >= short_freq and t not in skip_set and _is_short(t)]
+    short_pool = [t for t, c in freq.items() if short_freq > 0 and c >= short_freq and t not in skip_set and t not in contextual and _is_short(t)]
     short_set = set(short_pool)
     need = lambda e: in_scope(e["text"]) and e["text"] not in skip_set and e["text"] not in short_set and owner.get(e["text"]) == e["id"]
     jobs = [{"kind": "short_common", "label": f"short_{k}", "items": short_pool[k:k + ui_bs]}

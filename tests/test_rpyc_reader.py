@@ -133,10 +133,12 @@ def _make_fake_renpy_pickle_bytes() -> bytes:
         }
         stmts = [
             Define("e", 'Character("Eileen")', linenumber=2),
+            Define("alias", "e", linenumber=3),
+            Define("alternate", "alias", linenumber=4),
             Label(
                 "start",
                 [
-                    Say("e", "Good morning, welcome to Scarlet Law.", linenumber=10),
+                    Say("alternate", "Good morning, welcome to Scarlet Law.", linenumber=10),
                     Menu([("Go to the rooftop", "True", [Say("e", "The wind feels great!", linenumber=18)])], linenumber=15),
                     SLDisplayable([PyExpr('"Save Progress"', "script.rpy", 20)], linenumber=20),
                 ],
@@ -156,7 +158,7 @@ class TestRpycReader(unittest.TestCase):
     def test_unpickle_renpy8_pickle5_defaultdict_revertable_and_pyexpr(self):
         raw_rpyc = _make_fake_renpy_pickle_bytes()
         stmts = _unpickle_rpyc_stmts(raw_rpyc)
-        self.assertEqual(len(stmts), 2)
+        self.assertEqual(len(stmts), 4)
 
         with tempfile.TemporaryDirectory() as tmp:
             rpa_path = os.path.join(tmp, "archive.rpa")
@@ -166,6 +168,8 @@ class TestRpycReader(unittest.TestCase):
         self.assertEqual(res["rpyc_files"], 1)
         self.assertEqual(len(res["glossary"]), 1)
         self.assertEqual(res["glossary"][0]["name"], "Eileen")
+        self.assertEqual(res["glossary"][0]["aliases"], ["alias", "alternate"])
+        self.assertEqual(res["contexts"]["scenes"][0]["entries"][0]["speaker"], "Eileen")
 
         all_texts = [e["text"] for s in res["contexts"]["scenes"] for e in s["entries"]]
         self.assertIn("Good morning, welcome to Scarlet Law.", all_texts)

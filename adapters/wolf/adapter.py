@@ -348,7 +348,7 @@ class WolfAdapter(EngineAdapter):
             "stats": {**result, "ui_text": len(ui_items)},
             "scenes": scenes,
         }
-        audit = {"missed_count": len(failed), "samples": failed[:50], "unread_archives": wolf_archives}
+        audit = {"missed_count": len(failed), "failed_files": failed, "samples": failed[:50], "unread_archives": wolf_archives}
         if not os.path.isdir(root):
             raise ValueError("游戏目录已移动或删除，请重新定位游戏目录后再提取")
         excluded = set()

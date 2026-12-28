@@ -23,12 +23,19 @@ class EngineAdapter:
 
     def detect(self, game_dir: str) -> bool:
         raise NotImplementedError
+
     def extract(self, proj, game_dir: str) -> dict:
+        return self.extract_with_progress(proj, game_dir, lambda _: None, None)
+
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         raise NotImplementedError
 
     def extract_with_progress(self, proj, game_dir: str, progress_cb, stop_event) -> dict:
         progress_cb({"message": "正在扫描游戏资源"})
-        return {} if stop_event.is_set() else self.extract(proj, game_dir)
+        from core.library.extraction import extract_snapshot
+        if stop_event and stop_event.is_set():
+            return {}
+        return extract_snapshot(self, proj, game_dir, progress_cb, stop_event)
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         raise NotImplementedError

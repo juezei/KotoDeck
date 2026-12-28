@@ -52,6 +52,34 @@ export interface TitleProvenance {
   title_zh_evidence?: Array<{ source?: string; external_id?: string; locale?: string }>
 }
 
+export interface CoverageSummary {
+  added_characters?: number
+  added_sources?: number
+  dialogue: number
+  narration: number
+  choices: number
+  system: number
+  continuation: number
+  messages: number
+  ui: number
+  unknown_speaker?: number
+  unknown_samples?: {file: string; position: string; name: string}[]
+  missed: number | null
+  actors: Record<string, number>
+  source_counts: Record<string, number>
+  scripts?: number
+  compiled?: number
+  read?: number
+  failed?: number
+  failures?: {file: string; reason: string}[]
+  recovered?: string[]
+  unread?: {file: string; reason: string}[]
+  excluded?: string[]
+  differences?: {file: string; text: string; reason: string}[]
+  samples?: unknown[]
+  scan?: Record<string, unknown>
+}
+
 export interface ProjectSummary extends TitleProvenance {
   id: string
   name: string
@@ -86,6 +114,8 @@ export interface ProjectSummary extends TitleProvenance {
   locked_count?: number
   last_extract_at?: number
   last_extract_reason?: string
+  internal_title?: string
+  coverage_summary?: CoverageSummary
   extraction_summary?: ExtractionSummary
   wolf_summary?: WolfSummary
   total_unique?: number
@@ -95,6 +125,11 @@ export interface ProjectSummary extends TitleProvenance {
   has_cover?: boolean
   cover_is_icon?: boolean
   cover_source?: string
+  release_id?: string
+  external_ids?: Record<string, string>
+  cover_contain?: boolean
+  cover_evidence?: { source: string; external_id: string; release_id: string; role: string; language: string;
+    width: number; height: number; sha256: string; reason: string; method: string }
   auth_cover_checked_at?: number
   updated_at?: number
   favorite?: boolean

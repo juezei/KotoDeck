@@ -83,7 +83,10 @@ class TestGodotAdapter(unittest.TestCase):
             self.assertIn("Options Menu", texts)
             self.assertIn("Play Game", texts)
             self.assertIn("Exit Game", texts)
-            self.assertIn("Welcome back, traveler!", texts)
+            with open(proj.contexts_path, encoding='utf-8') as stream:
+                entry, = json.load(stream)['scenes'][0]['entries']
+            self.assertEqual((entry['speaker'], entry['text'], entry['line']), ('Alice', 'Welcome back, traveler!', 2))
+            self.assertNotIn(entry['text'], texts)
 
     def test_zero_extract_reason_includes_ocr_guidance(self):
         with tempfile.TemporaryDirectory() as td:

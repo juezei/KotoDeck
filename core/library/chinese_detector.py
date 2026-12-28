@@ -179,51 +179,20 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
     norm_dir = os.path.abspath(game_dir)
     eng = (engine or "").lower()
 
-    # 1. RPG Maker MV/MZ System.json gameTitle
-    if eng.startswith("rpgmaker") or not eng:
-        for sys_rel in (
-            os.path.join("www", "data", "System.json"),
-            os.path.join("data", "System.json"),
-            os.path.join("resources", "app", "src", "data", "System.json"),
-            os.path.join("resources", "app", "www", "data", "System.json"),
-        ):
-            sp = os.path.join(norm_dir, sys_rel)
-            if os.path.isfile(sp):
-                try:
-                    with open(sp, "r", encoding="utf-8-sig", errors="ignore") as f:
-                        raw_sys = f.read(65536)
-                    gt = str((json.loads(raw_sys) or {}).get("gameTitle") or "").strip()
-                    gt_clean = str(parse_release_name(gt).get("canonical_name") or gt).strip()
-                    if is_real_chinese_title(gt_clean):
-                        is_zh_sys = (
-                            _has_simplified_only_hanzi(gt_clean)
-                            or _looks_like_chinese_text(raw_sys, min_zh_markers=2)
-                            or not _KANA_RE.search(raw_sys)
-                        )
-                        if is_zh_sys:
-                            return gt_clean
-                except Exception:
-                    pass
-
-    # 2. Ren'Py tl/schinese 或 options.rpy 中的 config.name
-    if eng == "renpy" or not eng:
-        cands = [
-            os.path.join(norm_dir, "game", "tl", "schinese", "options.rpy"),
-            os.path.join(norm_dir, "game", "tl", "chinese", "options.rpy"),
-            os.path.join(norm_dir, "game", "options.rpy"),
-        ]
-        for op in cands:
-            if os.path.isfile(op):
-                try:
-                    with open(op, "r", encoding="utf-8", errors="ignore") as f:
-                        txt = f.read(16384)
-                    for m in re.finditer(r'(?:config\.name\s*=\s*(?:_\()?|new\s+)["\']([^"\']{2,60})["\']', txt):
-                        val = m.group(1).strip()
-                        val_clean = str(parse_release_name(val).get("canonical_name") or val).strip()
-                        if is_real_chinese_title(val_clean) and ("tl" in op or _has_simplified_only_hanzi(val_clean) or _looks_like_chinese_text(txt, 2)):
-                            return val_clean
-                except OSError:
-                    pass
+    from adapters import installation_titles
+    info = installation_titles(norm_dir, eng)
+    title = str(info.get('title') or '').strip()
+    localized = info.get('localized')
+    if localized and is_real_chinese_title(localized):
+        return localized
+    system = info.get('system', {})
+    locale = str(system.get('locale') or '').lower()
+    if locale and not locale.startswith('zh'):
+        return ''
+    messages = json.dumps(system.get('terms'), ensure_ascii=False)
+    if is_real_chinese_title(title) and (locale.startswith('zh') or _has_simplified_only_hanzi(title)
+                                         or _looks_like_chinese_text(messages, 3)):
+        return title
 
     # 3. 仅检查当前游戏目录名；仅当当前目录为 data/www/game 等结构子目录且父目录非多游戏/容器目录时才回溯一层
     cur_name = os.path.basename(norm_dir)
@@ -367,20 +336,12 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
                 pass
 
     if eng.startswith("rpgmaker"):
-        for sys_rel in (os.path.join("www", "data", "System.json"), os.path.join("data", "System.json")):
-            sp = os.path.join(norm_dir, sys_rel)
-            if os.path.isfile(sp):
-                try:
-                    with open(sp, "r", encoding="utf-8-sig", errors="ignore") as f:
-                        data = json.load(f)
-                    blob = json.dumps(
-                        {"t": data.get("gameTitle", ""), "m": (data.get("terms") or {}).get("messages", {})},
-                        ensure_ascii=False,
-                    )
-                    if _looks_like_chinese_text(blob, min_zh_markers=4):
-                        return {"has_chinese": True, "reason": "System.json 界面与系统消息已为中文"}
-                except Exception:
-                    pass
+        from adapters import installation_titles
+        data = installation_titles(norm_dir, eng).get('system', {})
+        locale = str(data.get('locale') or '').lower()
+        blob = json.dumps(data.get('terms'), ensure_ascii=False)
+        if locale.startswith('zh') or (not locale and _looks_like_chinese_text(blob, 4)):
+            return {"has_chinese": True, "reason": "System.json 语种或系统消息为中文"}
 
     if eng == "tyrano":
         sc_dir = os.path.join(norm_dir, "data", "scenario")

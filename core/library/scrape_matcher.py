@@ -29,6 +29,8 @@ _REMAKE_PATTERNS = (
 )
 # 派生外传/试玩版/原声集/画集/后缀强化版（严防 NTRaholic 错配 NTRaholic SS、本篇错配 EX/Demo/OST）
 _EXTRA_EDITION_PATTERNS = (
+    ('reflection_blue', re.compile(r'\breflection[ _-]+blue\b', re.I)),
+    ('mv', re.compile(r'(?<![a-z0-9])mv(?:版)?$', re.I)),
     ("spinoff_ss", re.compile(r"(?:(?<=\s)|(?<=[\-_]))ss(?=$|[\s\-_!！?？])", re.I)),
     ("spinoff_ex", re.compile(r"(?:(?<=\s)|(?<=[\-_])|(?<=[\u3040-\u30ff\u4e00-\u9fff]))ex(?=$|[\s\-_!！?？])", re.I)),
     ("spinoff_sp", re.compile(r"(?:(?<=\s)|(?<=[\-_])|(?<=[\u3040-\u30ff\u4e00-\u9fff]))sp(?=$|[\s\-_!！?？])", re.I)),
@@ -146,6 +148,8 @@ def extract_work_identity(item: dict) -> dict:
     titles_raw = []
     for k in ("internal_title", "original_title", "canonical_title", "name"):
         v = str(item.get(k) or "").strip()
+        if k == 'original_title' and item.get('name') and is_polluted_dir_title(v, str(item.get('game_dir') or '')):
+            continue
         if v and v not in titles_raw:
             titles_raw.append(v)
     primary = parse_work_title(titles_raw[0] if titles_raw else "")
@@ -330,7 +334,11 @@ def evaluate_candidate_rows(target_meta: dict | None, results: list[dict], *, ha
         "local": 8,
         "bing_img": 9,
     }
-    target_id = extract_work_identity(target_meta or {})
+    from .id_evidence import conflicts, pending_sites
+    target_meta = target_meta or {}
+    target_id = extract_work_identity(target_meta)
+    blocked = conflicts(target_meta)
+    pending = pending_sites(target_meta)
     target_gdir = str((target_meta or {}).get("game_dir") or "").strip() if isinstance(target_meta, dict) else ""
 
     evaluated = []
@@ -342,6 +350,23 @@ def evaluate_candidate_rows(target_meta: dict | None, results: list[dict], *, ha
             item_copy["title_zh"] = ""
         cid = extract_work_identity(item_copy)
         rel = classify_work_relation(target_id, cid)
+        same_hint = (("steam" in pending and cid["steam_app_id"] and cid["steam_app_id"] == target_id["steam_app_id"])
+                     or ("dlsite" in pending and cid["rj_code"] and cid["rj_code"] == target_id["rj_code"]))
+        if blocked or (same_hint and not (target_meta.get("internal_title") and _exact_original_and_developer(target_id, cid))):
+            rel = dict(relation="uncertain", score=60, reasons=[blocked or "安装编号未经独立原名与开发商核对"])
+        elif (target_meta.get('internal_title') and rel['score'] == 100 and cid['primary_base']
+              and target_id['primary_base'] != cid['primary_base']):
+            rel = dict(relation='uncertain', score=60, reasons=['商店原名与安装原名不一致'])
+        elif target_meta.get("internal_title") and (target_id["edition"], target_id["sequel"]) != (cid["edition"], cid["sequel"]):
+            rel = dict(relation="conflict", score=0, reasons=["内部标题的版本或续作标识不符"])
+        if (rel['relation'] == 'same' and target_id['developer_norm'] and cid['developer_norm']
+                and target_id['developer_norm'] != cid['developer_norm']):
+            rel = dict(relation='conflict', score=0, reasons=['开发商与本地证据不一致'])
+        if (rel['relation'] == 'same' and target_id['bases'] and cid['bases']
+                and (target_id['edition'], target_id['sequel']) != (cid['edition'], cid['sequel'])):
+            rel = dict(relation='conflict', score=0, reasons=['发行版或续作标识不一致'])
+        if item_copy.get('ineligible'):
+            rel = dict(relation='conflict', score=0, reasons=[item_copy['ineligible']])
         if not target_id["bases"] and not target_id["rj_code"] and not target_id["steam_app_id"]:
             rel = {"relation": "uncertain", "score": 50, "reasons": ["当前项目缺少作品名称和编号"]}
         if item_copy.get("source") in {"local", "bing_img"} and rel["relation"] == "same":
@@ -419,6 +444,7 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         it = r["item"]
         return {
             "source": str(it.get("source") or ""),
+            "matched_query": it.get("matched_query", ""), "release_id": it.get("release_id", ""),
             "external_id": str(it.get("external_id") or ""),
             "steam_app_id": r["identity"]["steam_app_id"],
             "external_ids": it.get("external_ids") or {},

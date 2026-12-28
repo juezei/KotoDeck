@@ -46,6 +46,8 @@ def _load_data_file(path: str):
 
 
 def _extract_event_list(cmds, scene_id: str, entries: list):
+    speaker = None
+    start = 0
     buf: list[str] = []
 
     def flush_buf(idx: int):
@@ -54,9 +56,9 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
             if _meaningful(txt):
                 entries.append({
                     "id": f"{scene_id}:{idx}",
-                    "type": "narration",
-                    "speaker_var": None,
-                    "speaker": None,
+                    "type": "dialogue" if speaker else "narration",
+                    "node": start, "speaker_var": None,
+                    "speaker": speaker,
                     "text": txt,
                     "dst": "",
                 })
@@ -69,6 +71,8 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
         params = cmd.get("@parameters") or []
         if code == 101:
             flush_buf(idx)
+            speaker = to_text(params[4]) if len(params) > 4 else None
+            start = idx
             # XP 的 101 第一行就在 params[0]
             if len(params) == 1:
                 t0 = to_text(params[0])
@@ -118,10 +122,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             return True
         return bool(find_rgss_archive(p))
 
-    def extract(self, proj, game_dir: str) -> dict:
-        return self.extract_with_progress(proj, game_dir, lambda _progress: None, None)
-
-    def extract_with_progress(self, proj, game_dir: str, progress_cb, stop_event) -> dict:
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         progress_cb({"message": "正在定位 RGSS 游戏数据"})
         root = os.path.abspath(game_dir)
         data_dir = os.path.join(root, "Data")
@@ -152,7 +153,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             save_json(proj.glossary_path, load_json(proj.glossary_path, []))
             save_json(proj.contexts_path, {"engine": "RPG Maker RGSS", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": 0}, "scenes": []})
             save_json(proj.ui_path, {"count": 0, "items": []})
-            save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed})
+            save_json(proj.audit_path, {"missed_count": len(failed), "failed_files": failed, "samples": failed})
             reason = (
                 f"无法解析加密归档 {archive_name}（{failed[0]['reason'][:100]}）"
                 if failed
@@ -326,7 +327,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             "scenes": scenes,
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": len(failed), "samples": failed[:50]})
+        save_json(proj.audit_path, {"missed_count": len(failed), "failed_files": failed, "samples": failed[:50]})
         ret = {
             "characters": len(glossary),
             "scenes": len(scenes),

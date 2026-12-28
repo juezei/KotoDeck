@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { textTypes } from './textTypes'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, History, Loader2, Lock, RotateCw } from 'lucide-vue-next'
 import type { DictEntry } from '@/api/workbench'
@@ -216,6 +217,10 @@ onBeforeUnmount(() => {
           >
             <!-- 原文 -->
             <div class="kt-text-sec min-w-0 break-words whitespace-pre-wrap">
+              <div v-if="entry.kind" class="kt-text-muted mb-1 flex flex-wrap gap-x-2 text-[11px]" :title="entry.file">
+                <span>{{ textTypes[entry.kind] }}</span><span v-if="entry.kind === 'dialogue' || entry.origin === 'runtime'">{{ entry.speaker }}</span>
+                <span>{{ entry.scene_label }}</span>
+              </div>
               <template v-for="(seg, idx) in splitTokens(entry.src)" :key="idx">
                 <span
                   v-if="seg.isToken"

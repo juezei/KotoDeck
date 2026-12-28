@@ -19,29 +19,53 @@ def compute_game_fingerprint(game_dir, engine_name):
 
 
 class ProjectInstallations:
+    def _preserve_unknown_snapshot(self):
+        from .storage_migration import backup_file_consistent
+        meta = self.meta
+        if (meta.get('engine') in EXTRACTION_PREFIX or meta.get('text_primary_installation')
+                or len(meta.get('installations') or []) < 2):
+            return
+        backups = []
+        for filename in ('dialogue_contexts.json', 'ui_texts.json', 'extract_audit.json'):
+            path = os.path.join(self.dir, filename)
+            if os.path.isfile(path):
+                backups.append(os.path.basename(backup_file_consistent(path, 'unassigned')))
+        self.save_meta(text_primary_installation='unassigned', unassigned_backups=backups)
+
     def _bind_extraction_files(self, meta):
         # 首次提取沿用历史路径，其他安装各自保留原文，词库仍归作品共享。
-        prefix = EXTRACTION_PREFIX.get(meta.get("engine"))
+        prefix = EXTRACTION_PREFIX.get(meta.get("engine"), "text")
         primary = meta.get(f"{prefix}_primary_installation") if prefix else None
         suffix = ""
+        if prefix == 'text' and not primary and len(meta.get('installations') or []) > 1:
+            primary = 'unassigned'
         if primary and meta.get("game_dir"):
             key = _make_install_id(meta["game_dir"])
             if key != primary:
                 suffix = f".{key}"
         self.contexts_path = os.path.join(self.dir, f"dialogue_contexts{suffix}.json")
         self.ui_path = os.path.join(self.dir, f"ui_texts{suffix}.json")
+        self.runtime_path = os.path.join(self.dir, f"runtime_sources{suffix}.json")
         self.audit_path = os.path.join(self.dir, f"extract_audit{suffix}.json")
 
     def extraction_info(self, meta):
-        prefix = EXTRACTION_PREFIX.get(meta.get("engine"))
+        prefix = EXTRACTION_PREFIX.get(meta.get("engine"), "text")
         if not prefix or not meta.get(f"{prefix}_primary_installation"):
             return {}
         key = _make_install_id(meta.get("game_dir") or "")
         report = meta.get(f"{prefix}_extractions", {}).get(key, {})
+        if prefix == 'text':
+            if not report and meta.get('unassigned_backups'):
+                return dict(last_extract_at=0, last_extract_reason='旧快照归属不明，已备份，请为此版本重新提取')
+            if report.get('stale') or (report and report.get('engine') != meta.get('engine')):
+                return dict(last_extract_at=0, last_extract_reason='安装内容已变化，保留上次快照，请重新提取', snapshot_stale=True)
+            return {"last_extract_at": report.get("at", 0), "last_extract_reason": report.get("reason", "该版本待提取"),
+                    "coverage_summary": report.get('coverage_summary')}
         field = "wolf_summary" if prefix == "wolf" else "extraction_summary"
         return {
             "last_extract_at": report.get("at", 0),
             "last_extract_reason": report.get("reason", ""),
+            "coverage_summary": report.get('coverage_summary'),
             **({field: report} if report else {}),
         }
 
@@ -153,8 +177,8 @@ class ProjectInstallations:
             "installations": insts,
             "aliases": aliases,
         }
-        if parsed.get("rj_code") and not m.get("rj_code"):
-            upd["rj_code"] = parsed["rj_code"]
+        from .id_evidence import active_fields
+        identity = active_fields(m, target)
 
         should_activate = activate or len(insts) == 1
         if should_activate and len(insts) > 1:
@@ -175,6 +199,7 @@ class ProjectInstallations:
                     should_activate = False
 
         if should_activate:
+            upd.update(identity)
             fp = compute_game_fingerprint(norm_dir, eng) or m.get("fingerprint", "")
             csig = compute_content_signature_from_dir(norm_dir, eng)
             upd.update({
@@ -198,13 +223,19 @@ class ProjectInstallations:
         target = next((x for x in insts if x.get("id") == install_id), None)
         if not target:
             raise ValueError(f"未找到指定版本安装记录：{install_id}")
-        self.save_meta(
-            installations=insts,
-            active_installation_id=target["id"],
-            game_dir=target["game_dir"],
-            exe_path=target.get("exe_path", ""),
-            engine=target.get("engine") or self.meta.get("engine", "unknown"),
-        )
+        from .id_evidence import active_fields
+        from .extraction import fingerprint
+        from .project_cache import get_cache_lock
+        with get_cache_lock(self.id):
+            reports = self.meta.get('text_extractions', {})
+            report = reports.get(_make_install_id(target['game_dir']))
+            if report and os.path.isdir(target['game_dir']):
+                report['stale'] = report.get('fingerprint') != fingerprint(target['game_dir'], target.get('engine', ''))
+            self.save_meta(
+                text_extractions=reports, **active_fields(self.meta, target), installations=insts,
+                active_installation_id=target["id"], game_dir=target["game_dir"],
+                exe_path=target.get("exe_path", ""), engine=target.get("engine") or self.meta.get("engine", "unknown"),
+            )
         return target
 
     def rename_installation(self, install_id: str, custom_label: str) -> dict:
@@ -229,7 +260,9 @@ class ProjectInstallations:
         if self.meta.get("active_installation_id") == install_id or not any(
             x.get("id") == self.meta.get("active_installation_id") for x in remaining
         ):
+            from .id_evidence import active_fields
             nxt = remaining[0]
+            upd.update(active_fields(self.meta, nxt))
             upd.update({
                 "active_installation_id": nxt["id"],
                 "game_dir": nxt["game_dir"],

@@ -388,6 +388,7 @@ export async function browsePath(kind: 'folder' | 'exe' | 'image' | 'file'): Pro
 export function updateProjectMeta(
   projectId: string,
   patch: {
+    cover_contain?: boolean
     name?: string
     title_zh?: string
     search_title_zh?: string

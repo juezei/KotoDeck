@@ -5,7 +5,7 @@ import re
 from core.common import validate
 from core.rules import apply_post_rules, apply_pre_rules
 
-from .engine_tokens import ORDERED_TOKEN_RES
+from .engine_tokens import ORDERED_TOKEN_RES, RENPY_RE
 from .translation_protocol import parse_json_array
 
 _MARKER = re.compile(r"__KD(?:\d+|REF)_\d+__")
@@ -35,6 +35,8 @@ def _restore(dst, saved):
 def prepare_line(item, engine, rules):
     src = item["src"]
     rx = ORDERED_TOKEN_RES.get(engine)
+    if engine == 'renpy' and any(t.startswith('%') for t in RENPY_RE.findall(src)):
+        rx = RENPY_RE
     if rx:
         src, item["_engine_tokens"] = _mask(src, rx, item["key"])
     item["_pre_src"], saved_dnt = apply_pre_rules(src, rules, context=item.get("_ctx"))
@@ -84,7 +86,7 @@ def protect_references(payload, engine):
 
 def protect_runtime_call(engine, messages, call):
     """局内与单句重翻的用户消息以一行 JSON 数组结尾。保留原有回调和解析协议。"""
-    rx = ORDERED_TOKEN_RES[engine]
+    rx = RENPY_RE if engine == 'renpy' else ORDERED_TOKEN_RES[engine]
     prefix, delimiter, raw = messages[-1]["content"].rpartition("\n")
     hints, separator, instruction = prefix.rpartition("\n")
     prefix = rx.sub("", hints) + separator + instruction
@@ -113,7 +115,8 @@ def call_with_protection(proj, cfg, messages, fn, kind):
     if kind not in ("runtime", "retranslate", "proofread", "profiles", "extract_terms"):
         return fn(cfg, messages)
     engine = str((getattr(proj, "meta", None) or {}).get("engine") or "").strip().lower()
-    if engine in ORDERED_TOKEN_RES:
+    has_format = engine == 'renpy' and any(t.startswith('%') for t in RENPY_RE.findall(messages[-1]['content']))
+    if engine in ORDERED_TOKEN_RES or has_format:
         content = messages[-1]["content"]
         if kind in ("profiles", "extract_terms"):
             samples = protect_references(json.loads(content), engine)

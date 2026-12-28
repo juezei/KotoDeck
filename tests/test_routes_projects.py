@@ -69,7 +69,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         proj = Project("butterfly")
         proj.save_meta(engine="renpy", game_dir=str(game.parent))
         get_adapter("renpy").extract(proj, str(game.parent))
-        self.assertEqual(proj.stats()["total_unique"], 64)
+        self.assertEqual(proj.stats()["total_unique"], 5140)
         self.assertIn("Yes", proj.load_cache())
         self.check_batch_replace(proj)
 
@@ -470,7 +470,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         zh_rpgm = os.path.join(self.tmp.name, "SummerClover")
         os.makedirs(os.path.join(zh_rpgm, "data"), exist_ok=True)
         with open(os.path.join(zh_rpgm, "data", "System.json"), "w", encoding="utf-8") as f:
-            json.dump({"gameTitle": "夏色四叶草"}, f, ensure_ascii=False)
+            json.dump({"gameTitle": "夏色四叶草", "locale": "zh_CN"}, f, ensure_ascii=False)
         p_local = open_or_create_project(zh_rpgm, "rpgmaker")
         self.assertEqual(p_local.meta.get("title_zh"), "夏色四叶草")
 

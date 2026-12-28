@@ -13,6 +13,9 @@ export interface MetadataCandidate extends TitleProvenance {
   aliases?: string[]
   cover_url?: string
   sample_covers?: string[]
+  release_id?: string
+  matched_query?: string
+  cover_role?: string
   relation?: 'same' | 'uncertain' | 'conflict' | string
   match_score?: number
   reasons?: string[]
@@ -311,4 +314,28 @@ export function describeMountResponse(
   }
   const fallback = String(result?.reason || '').trim()
   return { kind: 'info', message: fallback || '未完成挂载，请检查游戏目录或引擎环境' }
+}
+
+export interface ReleaseChoice {
+  release_id: string
+  languages: string[]
+  site: string
+  external_id: string
+  title: string
+  reason: string
+}
+export type LocalArt = NonNullable<ProjectSummary['cover_evidence']> & { preview: string }
+
+export function fetchReleases(id: string, choice?: ReleaseChoice) {
+  return apiRequest<{ items: ReleaseChoice[]; project?: ProjectSummary }>(
+    '/api/projects/' + encodeURIComponent(id) + '/edition-options',
+    { method: 'POST', body: JSON.stringify({ choice }) },
+  )
+}
+
+export function fetchArt(id: string, digest?: string) {
+  return apiRequest<{ items: LocalArt[]; project?: ProjectSummary }>(
+    '/api/projects/' + encodeURIComponent(id) + '/local-art',
+    { method: 'POST', body: JSON.stringify({ digest }) },
+  )
 }

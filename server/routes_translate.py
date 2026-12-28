@@ -69,14 +69,15 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         file_filter = (params.get("file") or [""])[0].strip()
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(200, max(10, int((params.get("size") or ["40"])[0])))
-        handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter))
+        filters = {k: params[k][0].strip() for k in ('role', 'kind', 'scene') if params.get(k)}
+        handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter, **filters))
         return True
     if sub == "scenes":
         params = urllib.parse.parse_qs(qs)
         q = (params.get("q") or [""])[0].strip()
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(300, max(10, int((params.get("size") or ["100"])[0])))
-        handler._send_json(200, _list_project_scenes(proj, q=q, page=page, size=size))
+        handler._send_json(200, _list_project_scenes(proj, q=q, page=page, size=size, role=(params.get("role") or [""])[0]))
         return True
     if sub == "scene-entries":
         params = urllib.parse.parse_qs(qs)
@@ -124,7 +125,7 @@ def _record_live_override(proj_id: str, src: str, dst: str, live_lock, live_rece
 
 
 def _extraction_response(proj, result):
-    if not result.get("skipped") and "extraction_summary" not in result and "source_language" not in result:
+    if not result.get("skipped") and "coverage_summary" not in result and "extraction_summary" not in result and "source_language" not in result:
         proj.save_meta(last_extract_at=int(time.time()), last_extract_reason=str(result.get("reason") or ""))
     return {"result": result, "project": proj.stats()}
 
@@ -142,6 +143,16 @@ def handle_project_translate_post(
     live_recent,
     live_overrides,
 ) -> bool:
+    if action == 'runtime-observations':
+        from core.library.runtime_sources import review_observations
+        handler._send_json(200, review_observations(proj, body))
+        return True
+    if action == 'preview-script' and ad.name == 'renpy':
+        handler._send_json(200, ad.preview(gdir))
+        return True
+    if action == 'preview-script' and ad.name == 'nscripter':
+        handler._send_json(200, ad.preview(gdir))
+        return True
     if action == "extract":
         options = {}
         if ad.name == "kirikiri":
@@ -227,28 +238,8 @@ def handle_project_translate_post(
         return True
 
     if action == "import-missed":
-        mp = os.path.join(gdir, "nexttrans_missed.json")
-        if not os.path.exists(mp):
-            handler._send_json(200, {"result": {"imported": 0, "note": "未发现 nexttrans_missed.json"}})
-            return True
-        missed = load_json(mp, {})
-        ui = load_json(proj.ui_path, {"count": 0, "items": []})
-        exist = {x["text"] for x in ui["items"]}
-        added = 0
-        for k in missed:
-            if k not in exist:
-                ui["items"].append({
-                    "id": f"runtime:{len(ui['items'])}",
-                    "file": "runtime_missed",
-                    "type": "runtime",
-                    "text": k,
-                    "dst": "",
-                })
-                exist.add(k)
-                added += 1
-        ui["count"] = len(ui["items"])
-        save_json(proj.ui_path, ui)
-        handler._send_json(200, {"result": {"imported": added}, "project": proj.stats()})
+        from core.library.runtime_sources import import_missed
+        handler._send_json(200, {"result": import_missed(proj, gdir), "project": proj.stats()})
         return True
 
     if action == "rules":
@@ -334,8 +325,12 @@ def handle_project_translate_post(
             handler._send_json(400, {"error": "上次提取保留了旧快照，请重新选择来源并提取后再翻译"})
             return True
         if action in ("translate", "auto-pipeline"):
-            needs_text = action == "translate" or proj.meta.get("last_extract_at")
-            if needs_text and not proj.stats()["total_lines"]:
+            stats = proj.stats()
+            if action == 'translate' and stats.get('snapshot_stale'):
+                handler._send_json(409, {"error": stats['last_extract_reason']})
+                return True
+            needs_text = action == "translate" or stats.get("last_extract_at")
+            if needs_text and not stats["total_lines"]:
                 handler._send_json(400, {"error": "当前没有可翻译文本，请确认游戏目录和引擎后提取文本"})
                 return True
         st = load_settings_fn()

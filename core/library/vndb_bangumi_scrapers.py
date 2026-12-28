@@ -34,7 +34,7 @@ def fetch_vndb_candidates(query: str, *, post_json_fn, timeout: float = 8.0, lim
         vid = str(it.get("id") or "").strip()
         title_en = str(it.get("title") or "").strip()
         alt = str(it.get("alttitle") or "").strip()
-        title_zh = ""
+        title_zh = locale = ""
         aliases = []
         for t in it.get("titles") or []:
             if not isinstance(t, dict):
@@ -46,7 +46,7 @@ def fetch_vndb_candidates(query: str, *, post_json_fn, timeout: float = 8.0, lim
             if tt not in aliases:
                 aliases.append(tt)
             if not title_zh and lang in ("zh-hans", "zh", "zh-hant") and is_real_chinese_title(tt):
-                title_zh = tt
+                title_zh, locale = tt, lang
         if title_en and title_en not in aliases:
             aliases.append(title_en)
         if alt and alt not in aliases:
@@ -63,7 +63,7 @@ def fetch_vndb_candidates(query: str, *, post_json_fn, timeout: float = 8.0, lim
                 "external_id": vid,
                 "rj_code": "",
                 "title_zh": title_zh,
-                **({"title_zh_kind": "community"} if title_zh else {}),
+                **({"title_zh_kind": "community", "title_zh_locale": locale} if title_zh else {}),
                 "original_title": alt or title_en,
                 "canonical_title": title_en or alt,
                 "developer": " / ".join(devs[:2]),
@@ -121,7 +121,7 @@ def fetch_bangumi_candidates(
                 "external_id": bid,
                 "rj_code": "",
                 "title_zh": name_cn,
-                **({"title_zh_kind": "community"} if name_cn else {}),
+                **({"title_zh_kind": "community", "title_zh_locale": "zh-CN"} if name_cn else {}),
                 "original_title": name,
                 "canonical_title": name or name_cn,
                 "developer": "",

@@ -144,6 +144,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     return [
         {
             "source": "dlsite",
+            **({"ineligible": "商店返回编号缺失或不一致"} if base_code != code else {}),
             "external_id": code,
             "rj_code": code,
             "title_zh": title_zh,
@@ -348,29 +349,35 @@ def search_metadata(
     tasks = {}
     if "steam" in wanted and (steam_app_id or q):
         tasks["steam"] = (
-            (lambda: scrape_steam_by_appid(steam_app_id, timeout=timeout))
+            (lambda q: scrape_steam_by_appid(steam_app_id, timeout=timeout))
             if steam_app_id
-            else (lambda: scrape_steam(q, timeout=timeout))
+            else (lambda q: scrape_steam(q, timeout=timeout))
         )
     if "dlsite" in wanted and (rj or q):
         dl_to = max(timeout, 8.0)
-        tasks["dlsite"] = (lambda: scrape_dlsite(rj, timeout=dl_to)) if rj else (lambda: search_dlsite_by_keyword(q, timeout=dl_to))
+        tasks["dlsite"] = (lambda q: scrape_dlsite(rj, timeout=dl_to)) if rj else (lambda q: search_dlsite_by_keyword(q, timeout=dl_to))
     if "ymgal" in wanted and q:
-        tasks["ymgal"] = lambda: scrape_ymgal(q, timeout=min(timeout, 6.0))
+        tasks["ymgal"] = lambda q: scrape_ymgal(q, timeout=min(timeout, 6.0))
     if "bangumi" in wanted and q:
-        tasks["bangumi"] = lambda: scrape_bangumi(q, timeout=timeout)
+        tasks["bangumi"] = lambda q: scrape_bangumi(q, timeout=timeout)
     if "vndb" in wanted and q:
-        tasks["vndb"] = lambda: scrape_vndb(q, timeout=timeout)
+        tasks["vndb"] = lambda q: scrape_vndb(q, timeout=timeout)
     if "booth" in wanted and q:
-        tasks["booth"] = lambda: scrape_booth(q, timeout=min(timeout, 6.0))
+        tasks["booth"] = lambda q: scrape_booth(q, timeout=min(timeout, 6.0))
     if "itchio" in wanted and q:
-        tasks["itchio"] = lambda: scrape_itchio(q, timeout=min(timeout, 6.0))
+        tasks["itchio"] = lambda q: scrape_itchio(q, timeout=min(timeout, 6.0))
     if "bing_img" in wanted and q:
-        tasks["bing_img"] = lambda: scrape_bing_images(q, timeout=timeout)
+        tasks["bing_img"] = lambda q: scrape_bing_images(q, timeout=timeout)
 
+    from .metadata_lookup import enrich, lookup
+    from functools import partial
+    tasks = {site: partial(lookup, fn, q, target_meta or {},
+                           bool((site == 'steam' and steam_app_id) or (site == 'dlsite' and rj)))
+             for site, fn in tasks.items()}
     if tasks and tiered:
         t1 = {"steam", "ymgal", "bangumi"} | ({"dlsite"} if rj else set())
         run_source_tasks({k: v for k, v in tasks.items() if k in t1}, results, errors)
+        results = enrich(results, target_meta or {}, errors, timeout)
         from core.library.scrape_matcher import evaluate_scrape_candidates
         ev = evaluate_scrape_candidates(target_meta or {"name": q, "rj_code": rj}, results, has_rj=bool(rj))
         best = ev.get("best") if ev.get("status") == "matched" else None
@@ -385,13 +392,14 @@ def search_metadata(
                 run_source_tasks({"dlsite": tasks["dlsite"]}, results, errors)
     elif tasks:
         run_source_tasks(tasks, results, errors)
+        results = enrich(results, target_meta or {}, errors, timeout)
 
     return {"results": results, "errors": errors, "query": q, "rj_code": rj}
 
 
 def download_cover_to_project(
     proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False,
-    cover_source: str = "", preserve_previous: bool = False, expected_cover: str | None = None,
+    cover_source: str = "", preserve_previous: bool = False, expected_cover: str | None = None, candidate=None,
 ) -> str:
     """下载并发布唯一命名的封面，可为批量撤销保留被替换的图标文件。"""
     from core.library.cover_storage import pending_cover_download, publish_project_cover
@@ -401,18 +409,30 @@ def download_cover_to_project(
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
     source = str(cover_source).strip().lower() or "remote"
+    from .cover_storage import identity_snapshot, image_evidence
+    from .import_hygiene import normalize_cover_bytes
+    snapshot = proj.meta
     with pending_cover_download(proj, source) as token:
         if expected_cover is None:
-            expected_cover = proj.meta.get("cover") or ""
+            expected_cover = snapshot.get("cover") or ""
         raw, ext, final_url = _download_cover_bytes(url, timeout, reject_low_quality)
+        row = dict(candidate or {})
+        row.setdefault('release_id', snapshot.get('release_id', ''))
+        row.setdefault('external_ids', snapshot.get('external_ids') or {})
+        if app := re.search(r'/apps/(\d+)/', final_url):
+            row.setdefault('external_id', app[1])
+        normalized, ext = normalize_cover_bytes(raw, ext)
+        evidence = image_evidence(raw, source, row)
+        raw = normalized
         return publish_project_cover(
             proj, raw, ext, source=source, remote_url=final_url, preserve_previous=preserve_previous,
-            expected_cover=expected_cover, download_token=token,
+            expected_cover=expected_cover, download_token=token, evidence=evidence,
+            expected_identity=identity_snapshot(snapshot),
         )
 
 
 def _download_cover_bytes(url: str, timeout: float, reject_low_quality: bool) -> tuple[bytes, str, str]:
-    from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
+    from core.library.import_hygiene import inspect_cover_quality
 
     m_tiny = re.search(r"/steam/apps/(\d+)/[^?]*capsule_(?:231x87|sm_120)", url, re.I)
     if m_tiny:
@@ -462,5 +482,4 @@ def _download_cover_bytes(url: str, timeout: float, reject_low_quality: bool) ->
         q = inspect_cover_quality(raw)
         if not q.get("usable", True) or q.get("is_icon"):
             raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
-    raw, ext = normalize_cover_bytes(raw, ext)
     return raw, ext, url

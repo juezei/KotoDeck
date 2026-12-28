@@ -115,7 +115,13 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 })
 
     # L0.5: 先比较安装内编号，再尝试指纹或别名。
-    anchors = extract_local_game_anchors(abs_dir, engine_name) if projects else {}
+    anchors = extract_local_game_anchors(abs_dir, engine_name)
+    from .id_evidence import conflicts
+    conflict = conflicts(anchors)
+    if conflict:
+        return {"matched": True, "match_type": "ambiguous_ids", "confidence": 0.0, "project": None,
+                "reason": conflict, "fingerprint": hard_fp, "parsed": parsed, "content_sig": dir_sig,
+                "auto_merge": False, "needs_confirm": True, "id_evidence": anchors["id_evidence"]}
     rj = anchors.get("rj_code") or parsed.get("rj_code") or ""
     app_id = anchors.get("steam_app_id") or ""
     if rj or app_id:

@@ -352,6 +352,9 @@ class GameCatalog:
     def record_from_project(self, proj) -> dict | None:
         """从已有 Project 沉淀作品名称/译名/别名/RJ 号到本地名称库。"""
         m = proj.meta
+        from .id_evidence import conflicts, pending_sites
+        if conflicts(m) or pending_sites(m):
+            return None
         original = str(m.get("original_title") or "").strip()
         name = str(m.get("name") or "").strip()
         tzh = (m.get("title_zh") or "").strip()

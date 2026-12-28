@@ -15,6 +15,7 @@ import {
 import { hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
 import { cancelTask, startBatchScrape, type TaskItem } from '@/api/projects'
 import { subscribeTaskStream } from '@/api/workbench'
+import { pendingMetadata, clearPendingMetadata } from '@/stores/appAutoMetadata'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -131,6 +132,7 @@ async function handleApplyPreview() {
     app.bumpCoverRev()
     await refreshHistory()
     preview.value = null
+    if (!res.result.failed) clearPendingMetadata(list.map(item => item.project_id))
     if (res.result.failed) {
       const failed = res.result.details?.find((item) => item.status === 'failed')
       toast.error(`已应用 ${res.result.updated} 款，失败 ${res.result.failed} 款。${failed?.reason || '请重新预览'}`)
@@ -275,6 +277,11 @@ function onEscKey(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  const items = pendingMetadata(app.projects)
+  if (items.length) {
+    preview.value = { total: items.length, ready: 0, needs_confirm: items.length, skipped: 0, failed: 0, cancelled: false, items }
+    pickedCandidates.value = Object.fromEntries(items.map(row => [row.project_id, null]))
+  }
   window.addEventListener('keydown', onEscKey)
   void refreshHistory()
 })

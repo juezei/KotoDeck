@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
+import CoverImage from '@/components/CoverImage.vue'
 import CoverScrapeGallery from '@/views/detail/CoverScrapeGallery.vue'
 import DetailOverviewTab from '@/views/detail/DetailOverviewTab.vue'
 import type { ProjectSummary } from '@/api/client'
@@ -129,7 +130,7 @@ test('CoverScrapeGallery 展示 DLsite 官方样品 CG 并支持一键设为封�
   await smpBtn.trigger('click')
   await flushPromises()
 
-  expect(setCovSpy).toHaveBeenCalledWith('dl_smp', { cover_url: smpUrl })
+  expect(setCovSpy).toHaveBeenCalledWith('dl_smp', { cover_url: smpUrl, source: 'dlsite', external_id: 'RJ258362', cover_role: '样品图' })
   w.unmount()
 })
 
@@ -184,4 +185,20 @@ test('DetailOverviewTab 展示封面来源徽标、支持框选截屏设封面�
   await flushPromises()
   expect(updateSpy.mock.calls.at(-1)?.[1]).toHaveProperty('search_title_zh', '')
   w.unmount()
+})
+
+
+test('横卡阈值 1.25，竖卡保留 1.42，完整显示优先', async () => {
+  for (const [width, height, targetRatio, expected] of [
+    [460, 215, 1.6, true], [616, 353, 1.6, false], [400, 200, 1.6, false], [300, 300, .75, false],
+  ] as const) {
+    const wrapper = mount(CoverImage, { props: { src: 'cover.jpg', alt: '封面', targetRatio } })
+    const foreground = wrapper.get('img[alt="封面"]')
+    Object.defineProperties(foreground.element, { naturalWidth: { value: width }, naturalHeight: { value: height } })
+    await foreground.trigger('load')
+    expect(foreground.classes().includes('object-contain')).toBe(expected)
+    await wrapper.setProps({ complete: true })
+    expect(wrapper.get('img[alt="封面"]').classes()).toContain('object-contain')
+    wrapper.unmount()
+  }
 })

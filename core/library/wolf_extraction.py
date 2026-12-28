@@ -120,6 +120,8 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
             result["reason"] += "；已保留上次成功的原文，请重新选择来源并提取后再翻译"
             if _can_confirm_empty(result):
                 result["empty_confirmation"] = secrets.token_hex(16)
+        from .text_structure import annotate
+        result['coverage_summary'] = annotate(contexts, ui, audit, game_dir)
         audit.update(result)
         contexts["installation_id"] = key
         contexts["stats"].update(result)

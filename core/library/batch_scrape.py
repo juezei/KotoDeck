@@ -36,6 +36,9 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
             return False
         from core.library.dlsite_cover_upgrader import cover_upgrade_flags
         from core.library.title_translator import _download_best_cover, fill_hidden_search_title_zh
+        from .id_evidence import conflicts
+        if conflicts(proj.meta):
+            return False
         need_auth_cover, is_local_cover, _ = cover_upgrade_flags(proj)
         has_real_zh = has_display_title(proj.meta)
         if not need_auth_cover and has_real_zh:
@@ -213,7 +216,7 @@ def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirme
                 added_cover = download_cover_to_project(
                     proj, url, timeout=timeout, reject_low_quality=True,
                     cover_source=source if source and source != "manual" else "online",
-                    preserve_previous=True, expected_cover=str(before.get("cover") or ""),
+                    preserve_previous=True, candidate=candidate, expected_cover=str(before.get("cover") or ""),
                 )
         except Exception:
             # 封面失败时仍需为已保存的文字和编号提供撤销记录。

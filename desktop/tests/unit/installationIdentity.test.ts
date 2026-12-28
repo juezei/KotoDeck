@@ -64,7 +64,7 @@ test('从扫盘到提交重新检查编号归属，批量和单开均须显式�
     const button = (text: string) => scan.findAll('button').find(b => b.text().includes(text))!
     await scan.get('input[type="text"]').setValue(dirname(pending))
     await button('开始扫描').trigger('click')
-    await vi.waitFor(() => expect(scan.text()).toContain('同作品新版本'))
+    await vi.waitFor(() => expect(scan.text()).toContain('疑似关联（需确认）'))
     const second = await openProject({ game_dir: installation(root, 'B'), force_new: true })
     await button('入库选中').trigger('click')
     await vi.waitFor(() => expect(scan.findAll('input[type="radio"]')).toHaveLength(2))
@@ -95,6 +95,9 @@ test('从扫盘到提交重新检查编号归属，批量和单开均须显式�
     const { apiRequest } = await import('@/api/client')
     await apiRequest('/api/projects/' + first.project!.id + '/update-meta', {
       method: 'POST', body: JSON.stringify({ developer: 'Circle A' }),
+    })
+    await apiRequest('/api/projects/' + first.project!.id + '/update-meta', {
+      method: 'POST', body: JSON.stringify({ rj_code: 'RJ100001' }),
     })
     const { default: gallery } = await import('@/views/detail/CoverScrapeGallery.vue')
     const { default: lookup } = await import('@/components/ProjectMetadataLookup.vue')

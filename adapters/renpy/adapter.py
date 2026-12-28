@@ -8,8 +8,7 @@ from pathlib import Path
 from adapters.base import EngineAdapter
 from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
 from adapters.renpy.compat import inspect_renpy_runtime, resolve_runtime_dirs, validate_renpy_loader_code
-from adapters.renpy.extractor import SKIP_DIRS, extract_renpy_game
-from adapters.renpy.rpyc_reader import extract_from_rpyc_and_rpa
+from .script_index import extract_scripts
 from core.common import TOKEN_RE, load_json, save_json, unique_source_texts, validate
 from core.library.import_hygiene import find_best_game_exe
 
@@ -89,22 +88,22 @@ class RenPyAdapter(EngineAdapter):
         exe = find_best_game_exe(root, self.name)
         return bool(exe) and os.path.normcase(os.path.dirname(exe)) == os.path.normcase(root)
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def preview(self, game_dir):
+        from .script_index import script_index
+        from .extractor import extract_renpy_game
+        _, root = resolve_renpy_game_dir(game_dir)
+        sources, _, issues = script_index(root)
+        rows = []
+        for name, lines in sorted(sources.items()):
+            rows.append(dict(file=name, lines=len(lines), sample=''.join(lines[:12])[:600]))
+        return dict(files=rows[:200], total=len(rows), failures=issues[:50],
+                    characters=len(extract_renpy_game(root, sources=sources)['glossary']))
+
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         _, gdir = resolve_renpy_game_dir(game_dir)
         existing_glossary = load_json(proj.glossary_path, [])
-        res = extract_renpy_game(gdir, existing_glossary)
-
-        # 收集磁盘上已解析的 .rpy 相对路径前缀，避免与同名 .rpyc 重复提取
-        rpy_stems = set()
-        for root, dirs, files in os.walk(gdir):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-            for fn in files:
-                if fn.lower().endswith(".rpy") and not fn.startswith("00_nexttrans"):
-                    rel = os.path.relpath(os.path.join(root, fn), gdir).replace("\\", "/")
-                    rpy_stems.add(rel[:-4].lower())
-
-        rpyc_res = extract_from_rpyc_and_rpa(gdir, res["glossary"], skip_stems=rpy_stems)
-        rpyc_files = rpyc_res.get("rpyc_files", 0)
+        res, rpyc_res = extract_scripts(gdir, existing_glossary)
+        rpyc_files = res["audit"]["rpyc_files"]
         if rpyc_files > 0:
             # 合并角色表
             by_var = {c.get("var", ""): c for c in res["glossary"] if isinstance(c, dict)}
@@ -131,11 +130,18 @@ class RenPyAdapter(EngineAdapter):
                 res["ui"]["items"].extend(rpyc_res["ui"]["items"])
                 res["ui"]["count"] = len(res["ui"]["items"])
             res["audit"]["rpyc_files"] = rpyc_files
-        rpyc_failed = (rpyc_res.get("audit") or {}).get("failed_files") or []
-        if rpyc_failed:
-            res["audit"]["rpyc_failed"] = rpyc_failed
-            res["audit"]["rpyc_failed_count"] = len(rpyc_failed)
-
+        cast = {c['var']: c for c in res['glossary']}
+        for char in res['glossary']:
+            for alias in char['aliases']:
+                cast[alias] = char
+        for scene in res['contexts']['scenes']:
+            for entry in scene['entries']:
+                raw = entry.get('speaker_raw') or entry.get('speaker_var')
+                if raw and raw in cast and not entry.get('speaker_raw'):
+                    char = cast[raw]
+                    entry.update(speaker_raw=raw, speaker_var=char['var'], speaker=char['name'])
+        from core.library.text_structure import annotate
+        summary = annotate(res["contexts"], res["ui"], res["audit"], game_dir)
         save_json(proj.glossary_path, res["glossary"])
         save_json(proj.contexts_path, res["contexts"])
         save_json(proj.ui_path, res["ui"])
@@ -177,7 +183,7 @@ class RenPyAdapter(EngineAdapter):
                                         mn = new_re.match(line)
                                         if mn:
                                             dst = mn.group(1).replace('\\"', '"').replace("\\n", "\n")
-                                            if dst.strip() and dst != pending_old and not validate(pending_old, dst):
+                                            if dst.strip() and dst != pending_old and not validate(pending_old, dst, engine="renpy"):
                                                 if not str(cache.get(pending_old) or "").strip():
                                                     cache[pending_old] = dst
                                                     tl_imported += 1
@@ -193,6 +199,8 @@ class RenPyAdapter(EngineAdapter):
             "scenes": res["contexts"]["total_scenes"],
             "stats": res["contexts"]["stats"],
             "audit_missed": res["audit"]["missed_count"],
+            "coverage_summary": summary,
+            "rpyc_failed_count": res["audit"]["rpyc_failed_count"],
             "builtin_added": added_builtin,
             "tl_imported": tl_imported,
             "rpyc_files": rpyc_files,

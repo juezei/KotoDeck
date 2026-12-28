@@ -123,7 +123,7 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         games = [official, soup, house]
         self.assertEqual(compute_library_analytics(games)["overview"]["translated_games"], 2)
         house.update_cache(soup.load_cache(), source="imported")
-        for game, expected in ((soup, (64, 2, 17)), (house, (967, 0, 17))):
+        for game, expected in ((soup, (5140, 2, 17)), (house, (967, 0, 17))):
             stats = game.stats()
             self.assertEqual((stats["total_unique"], stats["translated"], stats["cache_size"]), expected)
         overview = compute_library_analytics(games)["overview"]

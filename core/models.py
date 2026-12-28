@@ -19,6 +19,12 @@ class ExtractedText:
     speaker: Optional[str] = None
     text_type: str = "dialogue"  # dialogue | narration | choice | ui | plugin | note
 
+    speaker_id: Optional[str] = None
+    kind: str = 'unknown'
+    origin: str = 'static'
+    order: int = 0
+    order_in_scene: int = 0
+
     previous_text: Optional[str] = None
     next_text: Optional[str] = None
 
@@ -34,6 +40,9 @@ class ExtractedText:
             raise ValueError("ExtractedText data must be a dict")
         return cls(
             id=str(data.get("id") or ""),
+            speaker_id=data.get('speaker_id'), kind=data.get('kind', 'unknown'),
+            order=data.get('order', 0), order_in_scene=data.get('order_in_scene', 0),
+            origin=data.get('origin', 'static'),
             engine=str(data.get("engine") or ""),
             text=str(data.get("text") or ""),
             file_path=str(data.get("file_path") or data.get("file") or ""),

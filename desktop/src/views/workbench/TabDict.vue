@@ -20,6 +20,7 @@ import MemoryHistoryPanel from '@/views/workbench/MemoryHistoryPanel.vue'
 import QualityQueue from './QualityQueue.vue'
 import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
 import SceneProofreader from '@/views/workbench/SceneProofreader.vue'
+import TextFilters from './TextFilters.vue'
 import VirtualDictTable from '@/views/workbench/VirtualDictTable.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -50,6 +51,8 @@ const showBatchReplace = ref(false)
 const searchQuery = ref(initState?.searchQuery || '')
 const filterKey = ref(initState?.filterKey || 'all')
 const fileFilter = ref(initState?.fileFilter || '')
+const textFilters = ref({ role: '', kind: '', scene: '' })
+const roles = ref<string[]>([])
 const availableFiles = ref<string[]>([])
 const startPage = ref(1)
 const loadedEndPage = ref(1)
@@ -101,6 +104,7 @@ async function loadEntries(targetStartPage = 1) {
     const res = await fetchEntries(props.project.id, {
       q: searchQuery.value.trim(),
       filter: filterKey.value,
+      ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
       file: fileFilter.value || undefined,
       page: startPage.value,
       size: pageSize.value,
@@ -113,6 +117,7 @@ async function loadEntries(targetStartPage = 1) {
       startPage.value = maxP
       loadedEndPage.value = maxP
     }
+    roles.value = res.roles || []
     if (Array.isArray(res.files)) availableFiles.value = res.files
     tableRef.value?.resetScrollTop()
   } catch (err) {
@@ -131,6 +136,7 @@ async function handleLoadMore() {
     const res = await fetchEntries(props.project.id, {
       q: searchQuery.value.trim(),
       filter: filterKey.value,
+      ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
       file: fileFilter.value || undefined,
       page: nextPage,
       size: pageSize.value,
@@ -239,7 +245,7 @@ async function handleImportCsv() {
   }
 }
 
-watch([filterKey, fileFilter, pageSize], () => {
+watch([filterKey, fileFilter, textFilters, pageSize], () => {
   persistFilterState()
   void loadEntries(1)
 })
@@ -249,8 +255,9 @@ watch(searchQuery, () => {
 })
 
 watch(
-  () => props.project.id,
-  (pid) => {
+  () => [props.project.id, props.project.active_installation_id, props.project.last_extract_at] as const,
+  ([pid]) => {
+    textFilters.value = { role: '', kind: '', scene: '' }
     switchMode('dict')
     const saved = savedFilterByProject.get(pid)
     filterKey.value = saved?.filterKey || 'all'
@@ -329,6 +336,7 @@ onMounted(() => {
         </button>
       </div>
 
+      <TextFilters v-if="viewMode === 'dict' && !target && roles.length" v-model="textFilters" :roles="roles" />
       <select
         v-if="viewMode === 'dict' && !target && availableFiles.length > 0"
         v-model="fileFilter"

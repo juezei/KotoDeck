@@ -63,10 +63,22 @@ def run_auto_pipeline(
         return _cancelled_return()
 
     # 1. 静态提取
-    need_extract = force_extract or not os.path.isfile(proj.contexts_path)
+    from core.library.extraction import fingerprint
+    from core.library.installations import _make_install_id
+    reports = proj.meta.get('text_extractions', {})
+    report = reports.get(_make_install_id(gdir))
+    stale = report and report['fingerprint'] != fingerprint(gdir, ad.name)
+    need_extract = force_extract or stale or not os.path.isfile(proj.contexts_path)
     if need_extract:
         emit("extract", 0, 5)
-        summary["stages"]["extract"] = ad.extract(proj, gdir)
+        if stop_event and hasattr(ad, 'extract_with_progress'):
+            result = ad.extract_with_progress(proj, gdir, lambda _: None, stop_event)
+        else:
+            result = ad.extract(proj, gdir)
+        summary["stages"]["extract"] = result
+        if result.get('review_budget'):
+            summary.update(partial_failure=True, paused_by_budget=True, pause_reason='新增原文较多，请核对更新后的预算再继续翻译')
+            return summary
     if stop_event and stop_event.is_set():
         return _cancelled_return()
 
@@ -222,7 +234,10 @@ def upgrade_project_version(
             migrated_saves = {"error": str(e)[:160]}
 
     # 先提取新版文本并计算可复用/新增/变更/失效/冲突差异
-    extract_res = ad.extract(proj, ndir)
+    if stop_event and hasattr(ad, 'extract_with_progress'):
+        extract_res = ad.extract_with_progress(proj, ndir, lambda _: None, stop_event)
+    else:
+        extract_res = ad.extract(proj, ndir)
     upgrade_diff = None
     if has_real_storage:
         new_dc = load_json(proj.contexts_path, {"scenes": []}) if os.path.isfile(proj.contexts_path) else {"scenes": []}
@@ -234,7 +249,7 @@ def upgrade_project_version(
         )
 
     pipe_res = {}
-    if auto_translate:
+    if auto_translate and not extract_res.get("review_budget"):
         run_cfg = dict(cfg or {})
         if translate_only_added and upgrade_diff is not None:
             run_cfg["scope_sources"] = upgrade_diff["added_sources"]
@@ -255,7 +270,9 @@ def upgrade_project_version(
         pipe_res.setdefault("stages", {})["extract"] = extract_res
     else:
         pipe_res["stages"] = {"extract": extract_res}
-        if auto_mount and not (stop_event and stop_event.is_set()):
+        if extract_res.get('review_budget'):
+            pipe_res.update(partial_failure=True, paused_by_budget=True, pause_reason='请核对新增原文预算')
+        elif auto_mount and not (stop_event and stop_event.is_set()):
             try:
                 pipe_res["stages"]["mount"] = _mount_adapter(
                     ad, proj, ndir, capture_missed=capture_missed, auto_font=auto_font

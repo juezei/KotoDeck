@@ -1,6 +1,5 @@
 """Ren'Py .rpy 结构化源码提取器（支持立绘属性对话、Character 变体、三引号、局部 label、Python AST 补抓、漏抓自检）。"""
 import ast
-import os
 import re
 import textwrap
 from collections import defaultdict
@@ -123,24 +122,31 @@ def is_meaningful(text):
     return bool(c) and not re.fullmatch(r"[\d\s\W_]+", c)
 
 
-def collect_characters(game_dir):
+def collect_characters(sources):
     chars, aliases = {}, {}
-    for root, dirs, files in os.walk(game_dir):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-        for fn in sorted(f for f in files if f.endswith(".rpy")):
-            p = os.path.join(root, fn)
-            with open(p, "r", encoding="utf-8", errors="replace") as f:
-                for ln, line in enumerate(f, 1):
-                    m = RE_CHAR_DEF.match(line)
-                    if m:
-                        var, _, name, _, note = m.groups()
-                        chars[var] = {"var": var, "name": unescape_renpy(name or ""), "aliases": [],
-                                      "note": (note or "").strip(), "defined_at": f"{os.path.relpath(p, game_dir)}:{ln}"}
-                        continue
-                    m2 = RE_ALIAS_DEF.match(line)
-                    if m2:
-                        aliases[m2.group(1)] = m2.group(2)
+    for rel, lines in sources.items():
+        for ln, line in enumerate(lines, 1):
+            m = RE_CHAR_DEF.match(line)
+            if m:
+                var, _, name, _, note = m.groups()
+                chars[var] = {"var": var, "name": unescape_renpy(name or ""), "aliases": [],
+                              "note": (note or "").strip(), "defined_at": f"{rel}:{ln}"}
+            elif alias := RE_ALIAS_DEF.match(line):
+                aliases[alias.group(1)] = alias.group(2)
+    # Link DynamicCharacter("aliceName"), thought variants and chat handles only
+    # when a matching primary declaration exists. Preserve the raw variable too.
+    by_var = {key.casefold(): key for key in chars}
     v2c = dict(chars)
+    for var, entry in chars.items():
+        dynamic = re.fullmatch(r'(\w+?)(?:Chat)?Name(\d*)', entry['name'])
+        if not dynamic:
+            continue
+        key = dynamic[1] + ('' if 'ChatName' in entry['name'] else dynamic[2])
+        primary = by_var.get(key.casefold())
+        if primary and re.fullmatch(re.escape(key.rstrip('0123456789')) + r'Name\d*', chars[primary]['name'], re.I):
+            entry['canonical'] = primary
+            if primary != var:
+                chars[primary]['aliases'].append(var)
     for av, tv in aliases.items():
         cur, vis = tv, set()
         while cur in aliases and cur not in vis:
@@ -152,8 +158,63 @@ def collect_characters(game_dir):
     return chars, v2c
 
 
-def extract_renpy_game(game_dir, old_glossary=None):
-    chars, v2c = collect_characters(game_dir)
+def _display_functions(sources):
+    # Parse only the definition, never import the script or evaluate its expressions.
+    found = set()
+    for lines in sources.values():
+        for i, line in enumerate(lines):
+            if not re.match(r'^\s*def (last_message|message)\s*\(', line):
+                continue
+            indent = len(line) - len(line.lstrip())
+            end = i + 1
+            while end < len(lines) and end <= i + 200:
+                raw = lines[end]
+                if raw.strip() and len(raw) - len(raw.lstrip()) <= indent:
+                    break
+                end += 1
+            try:
+                fn = ast.parse(textwrap.dedent(''.join(lines[i:end]))).body[0]
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            if not isinstance(fn, ast.FunctionDef) or not fn.args.args:
+                continue
+            param = fn.args.args[0].arg
+            for statement in fn.body:
+                if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                    continue
+                call = statement.value
+                if (isinstance(call.func, ast.Attribute) and call.func.attr == 'text'
+                        and isinstance(call.func.value, ast.Name) and call.func.value.id == 'ui'
+                        and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id == param):
+                    found.add(fn.name)
+    return found
+
+
+def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()):
+    if sources is None:
+        from .script_index import script_index
+        sources = script_index(game_dir)[0]
+    chars, v2c = collect_characters(sources)
+    for char in compiled:
+        chars.setdefault(char['var'], char)
+    by_name = {}
+    for var, char in chars.items():
+        name = char.get('name', '')
+        if name and name not in ('?', '???', 'None') and 'canonical' not in char:
+            primary = by_name.setdefault(name, var)
+            if var != primary:
+                chars[primary]['aliases'].append(var)
+        v2c.setdefault(var, char)
+        for alias in char['aliases']:
+            v2c[alias] = char
+    for old in old_glossary or ():
+        if old.get('var') in chars:
+            char = chars[old['var']]
+            for alias in old.get('aliases') or ():
+                if alias not in char['aliases']:
+                    char['aliases'].append(alias)
+                v2c[alias] = char
+    display_functions = _display_functions(sources)
     contexts, ui_items, audit_missed = [], [], []
     stats, ui_cnt = defaultdict(int), defaultdict(int)
 
@@ -163,9 +224,7 @@ def extract_renpy_game(game_dir, old_glossary=None):
         ui_cnt[key] += 1
         ui_items.append({"id": key if n == 0 else f"{key}#{n}", "file": rel, "line": ln, "type": kind, "text": txt, "dst": ""})
         stats["ui_text"] += 1
-    def _extract_file(fp: str, rel: str):
-        with open(fp, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
+    def _extract_file(lines, rel):
         cur_lbl = parent_lbl = None
         cur_ents, bstack, skip_until = [], [], -1
         py_buf, py_start_ln = [], 0
@@ -259,6 +318,18 @@ def extract_renpy_game(game_dir, old_glossary=None):
                             add_ui(rel, ln, "ui_i18n", t)
                 continue
             if not cur_lbl:
+                if ind or not (st.startswith(('"', "'")) or st.split()[0] in v2c):
+                    continue
+                cur_lbl = 'pre_label'
+            command = st.split(None, 1)
+            if command[0] in display_functions and len(command) == 2:
+                literal = parse_quoted_prefix(command[1])
+                if literal and not literal[1].strip() and is_meaningful(literal[0]):
+                    add_ent(ln, 'message', literal[0])
+                    cur_ents[-1]['command'] = command[0]
+                else:
+                    stats['audit_missed'] += 1
+                    audit_missed.append(f'{rel}:{ln}: 动态消息，需复核')
                 continue
             if in_menu and st[0] in ('"', "'"):
                 p = parse_quoted_prefix(st)
@@ -275,7 +346,10 @@ def extract_renpy_game(game_dir, old_glossary=None):
                 else:
                     p = parse_quoted_prefix(tail)
                 if p and is_meaningful(p[0]):
-                    add_ent(ln, "dialogue", p[0], sv, v2c[sv]["name"])
+                    char = v2c[sv]
+                    actor = char.get('canonical')
+                    add_ent(ln, "dialogue", p[0], actor or char['var'], actor or char['name'])
+                    cur_ents[-1]['speaker_raw'] = sv
                 continue
             msp = re.match(r"^(centered|extend)\s+(['\"].*)$", st)
             if msp:
@@ -300,6 +374,12 @@ def extract_renpy_game(game_dir, old_glossary=None):
                     if not rs.endswith(":") and is_meaningful(p[0]):
                         add_ent(ln, "narration", p[0])
                     continue
+            if ms and ms[1] not in RENPY_KEYWORDS and ms[1] not in ('message', 'last_message'):
+                literal = parse_quoted_prefix(ms[2])
+                if (literal and not literal[1].strip() and is_meaningful(literal[0])
+                        and not re.fullmatch(r'#[a-fA-F0-9]{3,8}', literal[0]) and not ms[1].startswith(('hover_', 'idle_', 'selected_'))):
+                    add_ent(ln, 'dialogue', literal[0], ms[1])
+                    cur_ents[-1].update(speaker_raw=ms[1], speaker_known=False)
             if st.split(None, 1)[0].rstrip(":") not in RENPY_KEYWORDS and RE_QUOTED_ALPHA.search(st):
                 stats["audit_missed"] += 1
                 if len(audit_missed) < 100:
@@ -307,21 +387,15 @@ def extract_renpy_game(game_dir, old_glossary=None):
         flush_py()
         flush()
 
-    for root, dirs, files in os.walk(game_dir):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-        for fn in sorted(f for f in files if f.endswith(".rpy")):
-            if fn == "00_nexttrans_loader.rpy":
-                continue
-            fp = os.path.join(root, fn)
-            rel = os.path.relpath(fp, game_dir).replace("\\", "/")
-            _extract_file(fp, rel)
+    for rel, lines in sorted(sources.items()):
+        _extract_file(lines, rel)
     old_g = {g.get("var"): g for g in (old_glossary or [])}
     glossary = [{
         "var": c["var"], "name": c["name"],
         "zh": old_g.get(c["var"], {}).get("zh", ""),
         "style": old_g.get(c["var"], {}).get("style", ""),
         "relations": old_g.get(c["var"], {}).get("relations", ""),
-        "aliases": c["aliases"], "note": c["note"], "defined_at": c["defined_at"],
+        "aliases": c["aliases"], "note": old_g.get(c["var"], {}).get("note") or c["note"], "defined_at": c["defined_at"],
     } for c in chars.values()]
     return {
         "glossary": glossary,

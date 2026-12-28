@@ -8,9 +8,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core.translation.engine_tokens import KAG_RE, ORDERED_TOKEN_RES, validate_kag_scope
+from core.translation.engine_tokens import KAG_RE, RENPY_RE, ORDERED_TOKEN_RES, validate_kag_scope
 
-APP_VERSION = "0.20.21"
+APP_VERSION = "0.20.22"
 DEFAULT_UPDATE_REPO = "juezei/KotoDeck"
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR
@@ -19,7 +19,7 @@ PROJECTS_DIR = os.path.abspath(_ENV_PROJECTS_DIR) if _ENV_PROJECTS_DIR else os.p
 TOKEN_RE = re.compile(r"\[\[|\{\{|\[[^\[\]]*\]|\{[^{}]*\}")
 ENGINE_TOKEN_RES = {
     **ORDERED_TOKEN_RES,
-    "renpy": TOKEN_RE,
+    "renpy": RENPY_RE,
     "rpgmaker": re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\\{}]|%\d+|\[[^\[\]]*\]|\{[^{}]*\}"),
     "tyrano": re.compile(r"\[[^\[\]]+\]|&[A-Za-z_][\w.]*;?|\{[^{}]*\}"),
     "unity": re.compile(r"</?[A-Za-z][^>]*>|\{[^{}]*\}|%\d*\$?[sdif]|\[[^\[\]]*\]"),

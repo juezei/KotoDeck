@@ -26,9 +26,21 @@ def select_cover_priority(meta: dict) -> dict[str, int]:
 
 def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
     priority = select_cover_priority(meta)
+    release = meta.get('release_id')
+    def eligible(row):
+        if not row.get('cover_url') or row.get('source') not in priority:
+            return False
+        if row.get('cover_role', '主图') not in ('主图', '商店横幅', '商店竖图'):
+            return False
+        if release and row.get('release_id') != release:
+            source = row.get('source')
+            if row.get('release_id') or source not in ('steam', 'dlsite'):
+                return False
+            return bool(row.get('external_id') and (meta.get('external_ids') or {}).get(source) == row['external_id'])
+        return True
     return sorted(
-        (row for row in rows if row.get("cover_url") and row.get("source") in priority),
-        key=lambda row: priority[row["source"]],
+        filter(eligible, rows),
+        key=lambda row: (row['source'] not in ('steam', 'dlsite'), priority[row['source']]),
     )
 
 

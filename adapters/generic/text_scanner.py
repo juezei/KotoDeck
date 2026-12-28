@@ -233,6 +233,7 @@ def scan_generic_game_texts(game_dir: str) -> dict:
     ui_items: list[dict] = []
     pre_translations: dict[str, str] = {}
     scanned_files = 0
+    counts, skipped = {}, []
     total_count = 0
     supported_exts = {".json", ".csv", ".tsv", ".po", ".ini", ".yaml", ".yml", ".xml", ".txt"}
 
@@ -250,8 +251,6 @@ def scan_generic_game_texts(game_dir: str) -> dict:
         in_text_dir = bool(dir_parts & _TXT_ALLOW_DIR_HINTS)
 
         for fn in sorted(files):
-            if scanned_files >= MAX_SCAN_FILES or total_count >= MAX_TOTAL_ITEMS:
-                break
             ext = os.path.splitext(fn)[1].lower()
             if ext not in supported_exts:
                 continue
@@ -261,11 +260,27 @@ def scan_generic_game_texts(game_dir: str) -> dict:
                 continue
             if ext == ".txt" and not in_text_dir:
                 continue
-            scanned_files += 1
-            file_texts, file_tr = _extract_from_file(fp, rel, ext, in_text_dir=in_text_dir)
-            if file_tr:
-                pre_translations.update(file_tr)
-            if not file_texts:
+            group = counts.setdefault(ext, dict(found=0, read=0, oversized=0, limited=0, failed=0))
+            group['found'] += 1
+            file_texts = None
+            try:
+                if scanned_files >= MAX_SCAN_FILES or total_count >= MAX_TOTAL_ITEMS:
+                    group['limited'] += 1
+                elif os.path.getsize(fp) > MAX_FILE_BYTES:
+                    group['oversized'] += 1
+                else:
+                    group['read'] += 1
+                    scanned_files += 1
+                    file_texts, file_tr = _extract_from_file(fp, rel, ext, in_text_dir=in_text_dir)
+                    if file_tr:
+                        pre_translations.update(file_tr)
+                    if not file_texts:
+                        continue
+            except OSError:
+                group['failed'] += 1
+            if file_texts is None:
+                if len(skipped) < 20:
+                    skipped.append(rel)
                 continue
             seen_local: set[str] = set()
             entries = []
@@ -292,12 +307,10 @@ def scan_generic_game_texts(game_dir: str) -> dict:
                     "count": len(entries),
                     "entries": entries,
                 })
-        if scanned_files >= MAX_SCAN_FILES or total_count >= MAX_TOTAL_ITEMS:
-            break
 
     return {
         "scenes": scenes,
         "ui_items": ui_items,
         "pre_translations": pre_translations,
-        "scanned_files": scanned_files,
+        "scanned_files": scanned_files, "scan": {"types": counts, "skipped": skipped},
     }

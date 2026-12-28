@@ -38,3 +38,5 @@ def get_adapter(name: str):
     if name not in BY_NAME:
         raise ValueError(f"未知引擎插件：{name}（可用：{list(BY_NAME)}）")
     return BY_NAME[name]
+
+from .titles import installation_titles as installation_titles

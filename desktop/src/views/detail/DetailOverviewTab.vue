@@ -19,6 +19,7 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import CoverScrapeGallery from './CoverScrapeGallery.vue'
 import DetailHeroBanner from './DetailHeroBanner.vue'
+import IdentityReviewPanel from '@/components/IdentityReviewPanel.vue'
 import TitleProvenance from '@/components/TitleProvenance.vue'
 
 const props = defineProps<{ project: ProjectSummary }>()
@@ -111,7 +112,7 @@ async function handleSaveMeta() {
       }),
       original_title: originalTitleInput.value.trim(),
       developer: developerInput.value.trim(),
-      rj_code: rjCodeInput.value.trim().toUpperCase(),
+      ...(rjCodeInput.value !== (props.project.rj_code || '') && { rj_code: rjCodeInput.value.trim().toUpperCase() }),
       aliases,
       note: noteInput.value,
       engine: engineInput.value,
@@ -332,6 +333,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
               </button>
             </div>
             <input v-model="titleZhInput" type="text" placeholder="例如：冬日狂想曲" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
+            <IdentityReviewPanel :id="project.id" :installation="project.active_installation_id" />
             <TitleProvenance v-if="project.title_zh && titleZhInput === project.title_zh" :item="project" />
           </div>
           <div>

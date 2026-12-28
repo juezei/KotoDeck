@@ -1,8 +1,11 @@
 """本地游戏封面自动提取器（裸图扫描 + Ren'Py .rpa 只读提取 + RPG Maker 加密标题图解密）。"""
 import hashlib
 import os
-import pickle
-import zlib
+import io
+import re
+from pathlib import Path
+
+from .cover_storage import identity_snapshot, image_evidence
 
 from core.library.cover_storage import MAX_COVER_BYTES, is_sample_image, publish_project_cover
 from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
@@ -162,15 +165,16 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
             ):
                 add(os.path.join(gdir, rel), 4)
     elif eng == "tyrano":
+        from adapters import resolve_tyrano_root
+        root = resolve_tyrano_root(gdir)
         for sub, prio in (("bgimage", 1), ("image", 2)):
-            tdir = os.path.join(gdir, "data", sub)
+            tdir = os.path.join(root, "data", sub)
             if os.path.isdir(tdir):
                 for fn in sorted(os.listdir(tdir)):
                     low = fn.lower()
                     if any(k in low for k in ("title", "cover", "top", "menu", "logo")):
                         add(os.path.join(tdir, fn), prio)
-                    elif sub == "bgimage":
-                        add(os.path.join(tdir, fn), 3)
+
     elif eng == "unity":
         try:
             for fn in os.listdir(gdir):
@@ -199,6 +203,8 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
         return ""
     cands.sort()
     for _prio, _nsz, cand_path in cands:
+        if eng == 'tyrano' and hashlib.sha256(Path(cand_path).read_bytes()).hexdigest() == TYRANO_TEMPLATE:
+            continue
         if inspect_cover_quality(cand_path)["usable"]:
             return cand_path
     return ""
@@ -219,70 +225,65 @@ def _score_rpa_image_name(name: str) -> int | None:
     return None
 
 
-def extract_renpy_rpa_cover(gdir: str) -> tuple[bytes, str] | None:
-    """只读扫描 game/*.rpa 索引并提取单张最高优先级封面图字节，不修改原文件。"""
-    game_dir = os.path.join(gdir, "game")
-    if not os.path.isdir(game_dir):
+TYRANO_TEMPLATE = '94849f744185c8ba58db37646d345f77c71b5cda3992e78a1e830b9b38b4445a'
+
+
+def _local_art(raw, name, language='', reference=False):
+    from PIL import Image
+    quality = inspect_cover_quality(raw)
+    if not quality['usable'] or quality['is_icon']:
         return None
     try:
-        rpa_files = sorted(
-            os.path.join(game_dir, fn)
-            for fn in os.listdir(game_dir)
-            if fn.lower().endswith(".rpa") and os.path.isfile(os.path.join(game_dir, fn))
-        )
-    except OSError:
+        normalize_cover_bytes(raw)
+        with Image.open(io.BytesIO(raw)) as im:
+            alpha = im.convert('RGBA').getchannel('A').histogram()
+            transparent = alpha[0] / (im.width * im.height)
+            small = im.convert('RGBA').convert('L').resize((9, 8))
+            dhash = sum((small.getpixel((x, y)) > small.getpixel((x + 1, y))) << (8 * y + x)
+                        for y in range(8) for x in range(8))
+    except ValueError:
         return None
+    role = '标题层' if transparent > .2 else '主图'
+    reason = '主菜单引用' if reference else '安装内候选'
+    if hashlib.sha256(raw).hexdigest() == TYRANO_TEMPLATE:
+        role = '通用模板'
+    elif (dhash ^ 0xa18e0e0749c181c1).bit_count() <= 4:
+        reason = '与通用模板相似，请核对'
+    return dict(source='local', external_id=name, cover_role=role, cover_language=language,
+                cover_reason=reason, raw=raw, ext=Path(name).suffix.lower())
 
-    best: tuple[int, int, str, int, int, bytes, str] | None = None
-    for rpa_path in rpa_files:
-        try:
-            with open(rpa_path, "rb") as f:
-                header = f.readline().decode("utf-8", errors="ignore").strip()
-                parts = header.split()
-                if len(parts) >= 3 and parts[0] == "RPA-3.0":
-                    offset = int(parts[1], 16)
-                    key = int(parts[2], 16)
-                elif len(parts) >= 2 and parts[0] == "RPA-2.0":
-                    offset = int(parts[1], 16)
-                    key = 0
-                else:
-                    continue
-                f.seek(offset)
-                index = pickle.loads(zlib.decompress(f.read()))
-                if not isinstance(index, dict):
-                    continue
-                for name, entries in index.items():
-                    if not isinstance(name, str) or not entries:
-                        continue
-                    prio = _score_rpa_image_name(name)
-                    if prio is None:
-                        continue
-                    entry = entries[0]
-                    if not isinstance(entry, (tuple, list)) or len(entry) < 2:
-                        continue
-                    e_off = int(entry[0]) ^ key
-                    e_len = int(entry[1]) ^ key
-                    prefix = entry[2] if len(entry) >= 3 and isinstance(entry[2], bytes) else b""
-                    if e_len < 1024 or e_len > MAX_EMBEDDED_COVER_BYTES:
-                        continue
-                    ext = os.path.splitext(name)[1].lower() or ".png"
-                    cand = (prio, -e_len, rpa_path, e_off, e_len, prefix, ext)
-                    if best is None or (cand[0], cand[1]) < (best[0], best[1]):
-                        best = cand
-        except Exception:
-            continue
 
-    if best is None:
-        return None
-    _, _, rpa_path, e_off, e_len, prefix, ext = best
-    try:
-        with open(rpa_path, "rb") as f:
-            f.seek(e_off)
-            raw = prefix + f.read(max(0, e_len - len(prefix)))
-        if len(raw) >= 1024:
-            return raw, ext
-    except OSError:
-        return None
+def local_art(directory, engine):
+    from adapters import list_rpa_images, read_rpa_member, resolve_tyrano_root
+    if engine == 'tyrano':
+        base = Path(resolve_tyrano_root(directory))
+        for folder in ('bgimage', 'image'):
+            for path in sorted((base / 'data' / folder).glob('title.*')):
+                if path.suffix.lower() in IMG_EXTS and path.stat().st_size <= MAX_COVER_BYTES:
+                    if candidate := _local_art(path.read_bytes(), path.relative_to(base).as_posix()):
+                        yield candidate
+    if engine != 'renpy':
+        return
+    options = []
+    for path in sorted(Path(directory, 'game').glob('*.rpa')):
+        screens = read_rpa_member(path, 'screens.rpy', limit=2 << 20) or b''
+        for name, size in list_rpa_images(path, with_sizes=True):
+            score = _score_rpa_image_name(name)
+            if score is None or score == 5 or not 1024 <= size <= MAX_COVER_BYTES:
+                continue
+            language = re.search(r'(?:^|[/_-])(ja|jp|japanese|zh|en|schinese)(?:[/_.-]|$)', name, re.I)
+            ref = name.encode() in screens
+            options.append((bool(language), score, not ref, -size, path, name, language[1] if language else ''))
+    for _, _, unreferenced, _, path, name, lang in sorted(options)[:6]:
+        raw = read_rpa_member(path, name, limit=MAX_COVER_BYTES)
+        if raw and (candidate := _local_art(raw, f'{path.name}/{name}', lang, not unreferenced)):
+            yield candidate
+
+
+def extract_renpy_rpa_cover(gdir):
+    for candidate in local_art(gdir, 'renpy'):
+        if candidate['cover_role'] == '主图' and not candidate['cover_language']:
+            return candidate['raw'], candidate['ext']
     return None
 
 
@@ -335,16 +336,17 @@ def extract_and_save_auto_cover(
         return ""
     eng = (meta.get("engine") or "").lower()
 
-    def _publish_candidate(raw: bytes, ext: str, *, is_icon: bool) -> str:
+    def _publish_candidate(raw: bytes, ext: str, *, is_icon: bool, detail=None) -> str:
         if len(raw) > MAX_COVER_BYTES:
             return ""
         try:
+            info = image_evidence(raw, "local", detail)
             raw, ext = normalize_cover_bytes(raw, ext)
         except ValueError:
             return ""
         return publish_project_cover(
             proj, raw, ext, source="icon" if is_icon else "local", is_icon=is_icon,
-            expected_cover=expected_cover,
+            expected_cover=expected_cover, evidence=info, expected_identity=identity_snapshot(meta),
         )
 
     # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 或纯色占位图抢占封面）
@@ -356,14 +358,16 @@ def extract_and_save_auto_cover(
             with open(found_real, "rb") as rf:
                 raw = rf.read(MAX_COVER_BYTES + 1)
             is_ic = bool(q["is_icon"] or is_rpgmaker_default_icon(found_real))
-            fname = _publish_candidate(raw, ext, is_icon=is_ic)
+            fname = _publish_candidate(raw, ext, is_icon=is_ic, detail=dict(external_id=os.path.relpath(found_real, gdir)))
             if fname:
                 return fname
 
     # 2. 解包 Ren'Py .rpa / Tyrano app.asar 或免密钥还原 RPG Maker 加密标题图（.rpgmvp / .png_）
     extracted = None
     if eng == "renpy":
-        extracted = extract_renpy_rpa_cover(gdir)
+        for candidate in local_art(gdir, eng):
+            if candidate['cover_role'] == '主图' and not candidate['cover_language']:
+                return _publish_candidate(candidate['raw'], candidate['ext'], is_icon=False, detail=candidate)
     elif eng == "tyrano":
         from core.library.asar_probe import extract_asar_tyrano_cover
         extracted = extract_asar_tyrano_cover(gdir)

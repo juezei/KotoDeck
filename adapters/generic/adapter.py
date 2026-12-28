@@ -20,7 +20,7 @@ class GenericAdapter(EngineAdapter):
         # 仅在用户显式导入 .exe / 未命中特定引擎兜底时选用，不在递归扫盘时误判普通文件夹
         return False
 
-    def extract(self, proj, game_dir: str) -> dict:
+    def _extract(self, proj, game_dir, progress_cb, stop_event):
         scan = scan_generic_game_texts(game_dir)
         scenes = scan["scenes"]
         ui_items = scan["ui_items"]
@@ -38,7 +38,7 @@ class GenericAdapter(EngineAdapter):
             },
         )
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": 0, "samples": [], "scanned_files": scanned_files})
+        save_json(proj.audit_path, {"missed_count": None, "samples": [], "scan": scan.get("scan", {}), "scanned_files": scanned_files})
 
         pre_tr = scan.get("pre_translations") or {}
         if pre_tr:

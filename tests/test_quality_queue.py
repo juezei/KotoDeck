@@ -208,6 +208,8 @@ class QualityQueueTests(unittest.TestCase):
         installs.append({"id": "other", "game_dir": str(self.root / "offline"), "engine": "godot"})
         p.save_meta(installations=installs)
         p.activate_installation("other")
+        self.assertEqual(self.queue()['total'], 0)
+        save_json(p.ui_path, {'items': [{'text': 'Other installation'}]})
         self.queue(change=change(self.queue()["items"][0], "ignored"))
         p.activate_installation(active)
         other = digest([p.id, "other", "godot"])
@@ -256,6 +258,9 @@ class QualityQueueTests(unittest.TestCase):
         p.save_meta(installations=installs)
         for key in ("offline", "removed", active):
             p.activate_installation(key)
+            if key != active:
+                self.assertEqual(self.queue()['total'], 0)
+                save_json(p.ui_path, {'items': [{'text': key}]})
             self.assertEqual(self.queue()["states"]["done"], 0)
             self.queue(change=change(self.queue()["items"][0]))
         original = json.loads(self.path.read_bytes())["marks"]

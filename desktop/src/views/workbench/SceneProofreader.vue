@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { textTypes } from './textTypes'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   AlertTriangle,
@@ -30,6 +31,10 @@ const props = defineProps<{ project: ProjectSummary }>()
 const toast = useToastStore()
 const retranslationBlock = computed(() => wolfModelActionBlock(props.project))
 
+const role = ref('')
+const roles = ref<Record<string, number>>({})
+let sceneRequest = 0
+let entryRequest = 0
 const scenes = ref<SceneSummary[]>([])
 const sceneSearch = ref('')
 const loadingScenes = ref(false)
@@ -56,10 +61,20 @@ function splitTokens(text: string): { text: string; isToken: boolean }[] {
 }
 
 async function loadScenes() {
+  const request = ++sceneRequest
+  entryRequest++
+  entries.value = []
   loadingScenes.value = true
   try {
-    const res = await fetchProjectScenes(props.project.id, sceneSearch.value.trim())
-    scenes.value = res.scenes || []
+    const all: SceneSummary[] = []
+    for (let page = 1; ; page++) {
+      const res = await fetchProjectScenes(props.project.id, sceneSearch.value.trim(), page, 300, role.value)
+      if (request !== sceneRequest) return
+      roles.value = res.roles || {}
+      all.push(...res.scenes)
+      if (!res.scenes.length || all.length >= res.total) break
+    }
+    scenes.value = all
     if (scenes.value.length > 0) {
       const exists = scenes.value.some((s) => s.index === activeSceneIndex.value)
       if (!exists) {
@@ -76,11 +91,12 @@ async function loadScenes() {
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '加载场景列表失败')
   } finally {
-    loadingScenes.value = false
+    if (request === sceneRequest) loadingScenes.value = false
   }
 }
 
 async function loadEntries(idx: number) {
+  const request = ++entryRequest
   loadingEntries.value = true
   editingIndex.value = null
   try {
@@ -88,12 +104,13 @@ async function loadEntries(idx: number) {
       q: entrySearch.value.trim(),
       only_issues: onlyIssues.value,
     })
+    if (request !== entryRequest) return
     activeScene.value = res.scene
-    entries.value = res.items || []
+    entries.value = (res.items || []).filter(row => !role.value || (row.speaker || '未标注') === role.value)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '加载场景上下文失败')
   } finally {
-    loadingEntries.value = false
+    if (request === entryRequest) loadingEntries.value = false
   }
 }
 
@@ -184,7 +201,10 @@ watch(onlyIssues, () => {
   if (activeSceneIndex.value !== null) loadEntries(activeSceneIndex.value)
 })
 
-watch(() => props.project.id, () => {
+watch(() => [props.project.id, props.project.active_installation_id, props.project.last_extract_at], () => {
+  role.value = ''
+  scenes.value = []
+  activeScene.value = null
   activeSceneIndex.value = null
   loadScenes()
 })
@@ -212,6 +232,10 @@ onMounted(loadScenes)
           {{ activeScene ? `${activeScene.label}（${entries.length} 句）` : '请选择左侧剧情场景' }}
         </span>
 
+        <select v-model="role" aria-label="按人物或类型筛选" class="kt-elevated kt-border max-w-44 rounded border p-1 text-xs" @change="loadScenes">
+          <option value="">全部人物与类型</option>
+          <option v-for="(count, name) in roles" :key="name" :value="name">{{ name }} · {{ count }}</option>
+        </select>
         <form class="relative ml-auto min-w-[160px]" @submit.prevent="activeSceneIndex !== null && loadEntries(activeSceneIndex)">
           <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
           <input
@@ -243,7 +267,7 @@ onMounted(loadScenes)
           :key="row.index"
           class="grid grid-cols-[44px_92px_1fr_1fr_72px] items-start gap-2.5 px-3 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
         >
-          <span class="font-mono text-[11px] text-zinc-400">#{{ row.index + 1 }}</span>
+          <span class="font-mono text-[11px] text-zinc-400">#{{ row.sequence || row.index + 1 }}</span>
 
           <div class="min-w-0">
             <span
@@ -253,11 +277,13 @@ onMounted(loadScenes)
             >
               {{ row.speaker }}
             </span>
-            <span v-else class="text-[11px] text-zinc-400">旁白</span>
+            <span v-else class="text-[11px] text-zinc-400">未标注</span>
           </div>
 
           <!-- 原文 -->
           <div class="min-w-0 break-words whitespace-pre-wrap kt-text-sec">
+            <div class="kt-text-muted mb-1 break-all text-[11px]">{{ textTypes[row.kind || 'unknown'] }} · {{ row.file || activeScene?.file }} · {{ row.position || row.id }} {{ row.speaker_raw }} {{ row.branch }}</div>
+            <p v-if="row.prev_src" class="kt-text-muted line-clamp-2" :title="row.prev_src">上句 · {{ row.prev_src }}</p>
             <template v-for="(seg, idx) in splitTokens(row.src)" :key="idx">
               <span
                 v-if="seg.isToken"
@@ -267,6 +293,7 @@ onMounted(loadScenes)
               </span>
               <span v-else>{{ seg.text }}</span>
             </template>
+            <p v-if="row.next_src" class="kt-text-muted line-clamp-2" :title="row.next_src">下句 · {{ row.next_src }}</p>
             <div v-if="row.qa_detail" class="mt-1 flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
               <AlertTriangle class="h-3 w-3 shrink-0" />
               <span>{{ row.qa_detail }}</span>

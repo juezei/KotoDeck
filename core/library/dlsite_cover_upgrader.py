@@ -105,7 +105,7 @@ def upgrade_jp_covers_from_dlsite(
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             continue
         try:
-            download_cover_to_project(proj, str(best_dl["cover_url"]), timeout=timeout, reject_low_quality=True, cover_source="dlsite")
+            download_cover_to_project(proj, str(best_dl["cover_url"]), timeout=timeout, reject_low_quality=True, cover_source="dlsite", candidate=best_dl)
             apply_safe_meta_patch(proj, best_dl, apply_cover=False)
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             catalog.record_from_project(proj)

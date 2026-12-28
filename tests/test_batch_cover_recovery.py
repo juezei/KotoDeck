@@ -117,6 +117,7 @@ class BatchCoverRecoveryTests(unittest.TestCase):
         return self.request(_BATCH + "/undo", {"batch_id": batch_id})["result"]
 
     def test_legacy_http_task_manual_clear_during_download_survives_undo_and_refill(self):
+        self.proj.save_meta(confirmed_store_ids={'dlsite': _DLSITE_CODE})
         self.replay_dlsite("/slow.jpg")
         task_id = self.request(_BATCH, {"sources": ["dlsite"]})["task_id"]
         self.assertTrue(self.started.wait(4))
@@ -194,7 +195,9 @@ class BatchCoverRecoveryTests(unittest.TestCase):
         self.assertEqual(self.icon.read_bytes(), self.icon_bytes)
         self.icon.unlink()
         self.replay_dlsite("/main.jpg")
-        self.assertEqual(upgrade_jp_covers_from_dlsite([self.proj])["upgraded"], 1)
+        self.assertEqual(upgrade_jp_covers_from_dlsite([self.proj])["upgraded"], 0)
+        self.proj.save_meta(confirmed_store_ids={'dlsite': _DLSITE_CODE})
+        self.assertEqual(upgrade_jp_covers_from_dlsite([self.proj], force=True)["upgraded"], 1)
         self.assertEqual(self.proj.meta["cover_source"], "dlsite")
         self.assertEqual(Path(self.proj.cover_path()).read_bytes(), self.picture)
         self.assertEqual(cover_upgrade_flags(self.proj), (False, False, False))

@@ -1,0 +1,166 @@
+"""Stage adapter output away from live files and publish an installation snapshot."""
+from contextlib import contextmanager
+import hashlib
+import logging
+import os
+from pathlib import Path
+import tempfile
+import time
+
+from core.common import load_json, save_json, unique_source_texts
+from .installations import _make_install_id
+from .recovery import importing
+from .storage_migration import CrossMediaJournal
+from .text_structure import annotate
+
+
+def fingerprint(directory, engine):
+    """Hash the ordered input inventory, excluding volatile saves and loader products."""
+    extensions = {
+        'renpy': ('.rpy', '.rpyc', '.rpa'), 'rpgmaker': ('.json', '.js'),
+        'rpgmaker_rgss': ('.rgssad', '.rgss2a', '.rgss3a', '.rvdata', '.rvdata2', '.rxdata'),
+        'tyrano': ('.ks', '.asar', '.nw'), 'unity': ('.assets', '.bundle', '.unity3d', '.txt'),
+        'godot': ('.pck', '.tscn', '.gd', '.csv', '.po', '.tres', '.dtl'),
+    }.get(engine, ('.json', '.csv', '.txt', '.xml', '.po', '.ini', '.yaml', '.tsv'))
+    h = hashlib.sha256(engine.encode())
+    for folder, dirs, files in os.walk(directory):
+        dirs[:] = sorted(d for d in dirs if d.lower() not in ('cache', 'saves', 'save', 'logs', '__pycache__'))
+        for name in sorted(files):
+            low = name.lower()
+            if not low.endswith(extensions) or low.startswith(('nexttrans', '00_nexttrans')):
+                continue
+            path = os.path.join(folder, name)
+            try:
+                stat = os.stat(path)
+                h.update(f'{os.path.relpath(path, directory)}:{stat.st_size}:{stat.st_mtime_ns}'.encode('utf-8', 'replace'))
+                if low.endswith(('.rpy', '.rpa', '.ks', '.rgss2a', '.rvdata2', '.json', '.txt')):
+                    with open(path, 'rb') as source:
+                        h.update(source.read(4096))
+                        if stat.st_size > 4096:
+                            source.seek(-4096, 2)
+                            h.update(source.read())
+            except OSError:
+                h.update(b'missing')
+    return h.hexdigest()
+
+
+@contextmanager
+def transaction(proj, paths):
+    journal = CrossMediaJournal(proj.dir, 'extract_snapshot').begin(paths)
+    try:
+        yield
+        journal.commit()
+    except Exception:
+        journal.rollback()
+        raise
+    finally:
+        if not os.path.exists(journal.journal_path):
+            for file in filter(None, journal.backups.values()):
+                try:
+                    Path(file).unlink(missing_ok=True)
+                except OSError:
+                    logging.getLogger(__name__).warning('提取备份清理失败 %s', file)
+
+
+class _Stage:
+    def __init__(self, directory, meta, proj):
+        self.project = proj
+        self.dir = directory
+        self.meta = meta
+        self.additions = {}
+        for kind in ('contexts', 'ui', 'audit', 'glossary'):
+            setattr(self, kind + '_path', os.path.join(directory, kind + '.json'))
+
+    def load_cache(self):
+        return self.project.load_cache()
+
+    def save_cache(self, mapping):
+        self.additions.update(mapping)
+
+    def update_cache(self, mapping, **kwargs):
+        self.additions.update(mapping)
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def extract_snapshot(adapter, proj, directory, progress, stop):
+    if not hasattr(proj, 'cache_db_path'):
+        return adapter._extract(proj, directory, progress, stop)
+    meta = proj.meta
+    key = _make_install_id(directory)
+    signature = fingerprint(directory, adapter.name)
+    try:
+        with tempfile.TemporaryDirectory(prefix='kd-extract-') as folder:
+            stage = _Stage(folder, meta, proj)
+            glossary = load_json(proj.glossary_path, [])
+            save_json(stage.glossary_path, glossary)
+            result = adapter._extract(stage, directory, progress, stop)
+            if stop and stop.is_set():
+                return {}
+            if result.get('skipped') or not os.path.isfile(stage.contexts_path):
+                return result
+            contexts = load_json(stage.contexts_path)
+            ui = load_json(stage.ui_path)
+            audit = load_json(stage.audit_path)
+            coverage = result.get('coverage_summary') or annotate(contexts, ui, audit, directory)
+            result['coverage_summary'] = coverage
+            with importing(proj):
+                current = proj.meta
+                if (current.get('game_dir') != meta.get('game_dir') or current.get('engine') != meta.get('engine')
+                        or (current.get('game_dir') and _make_install_id(current['game_dir']) != key)
+                        or fingerprint(directory, adapter.name) != signature):
+                    raise ValueError('提取期间安装、引擎或源文件改变，请重新提取')
+                proj._bind_extraction_files(current)
+                if load_json(proj.glossary_path, []) != glossary:
+                    raise ValueError('提取期间人设已修改，请重新提取')
+                if stop and stop.is_set():
+                    return {}
+                from .runtime_sources import merge_runtime, read_runtime
+                runtime = read_runtime(proj)
+                old = set(proj.extracted_sources())
+                static = unique_source_texts(contexts, ui)
+                previous_static = old.difference(runtime['texts'])
+                if previous_static and (not static or ((coverage.get('unread') or result.get('failed_count')) and previous_static.difference(static))):
+                    raise ValueError('部分脚本未读或结果为空，已保留上次成功快照')
+                for item in ui.get('items', []):
+                    if item.get('type') == 'unity_txt':
+                        runtime['texts'][item['text']] = item['file']
+                merge_runtime(contexts, ui, runtime)
+                new = set(unique_source_texts(contexts, ui)) - old
+                coverage['added_characters'] = sum(map(len, new))
+                coverage['added_sources'] = len(new)
+                result['review_budget'] = len(new) >= 500 and len(new) > len(old)
+                reports = dict(current.get('text_extractions', {}))
+                now = int(time.time())
+                reports[key] = dict(at=now, engine=adapter.name, fingerprint=signature,
+                                    coverage_summary=coverage, reason=result.get('reason', ''))
+                paths = [proj.contexts_path, proj.ui_path, proj.audit_path, proj.glossary_path, proj.meta_path]
+                if runtime['texts']:
+                    paths.append(proj.runtime_path)
+                cached = proj.get_cached_many(stage.additions)
+                additions = {s: d for s, d in stage.additions.items() if not cached.get(s)}
+                if additions:
+                    paths.append(proj.cache_db_path)
+                with transaction(proj, paths):
+                    save_json(proj.contexts_path, contexts, indent=None)
+                    save_json(proj.ui_path, ui, indent=None)
+                    if runtime['texts']:
+                        save_json(proj.runtime_path, runtime)
+                    save_json(proj.audit_path, audit)
+                    chars = load_json(stage.glossary_path, [])
+                    found = {c.get('var') for c in chars}
+                    save_json(proj.glossary_path, chars + [c for c in glossary if c.get('var') not in found])
+                    if additions:
+                        proj.update_cache(additions, source='imported', respect_locked=True, return_dict=False)
+                    proj.save_meta(text_extractions=reports, last_extract_at=now,
+                                   last_extract_reason=reports[key]['reason'],
+                                   text_primary_installation=current.get('text_primary_installation') or key)
+                    if stop and stop.is_set():
+                        raise _Cancelled()
+                return result
+    except _Cancelled:
+        return {}
+    except Exception as exc:
+        raise ValueError(f'安装 {key} 提取失败：{exc}') from exc

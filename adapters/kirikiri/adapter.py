@@ -57,12 +57,15 @@ class KirikiriAdapter(EngineAdapter):
             "summary": summary, "resources": resources, "scripts": details, "unknown_tags": unknown,
             "missed_count": len(issues), "samples": issues[:100], "stats": stats,
         }
+        from core.library.text_structure import annotate
+        coverage = annotate(contexts, {"items": items}, audit, game_dir)
+        summary['coverage_summary'] = coverage
         imported = publish(proj, root, contexts, items, audit, translations, stop_event)
         if imported is None:
             return {}
         return {
             "scenes": len(scenes), "ui_items": len(items), "imported_existing": imported,
-            "skipped": summary["retained"],
+            "skipped": summary["retained"], "coverage_summary": coverage,
             "xp3_files": resources["xp3_files"], "embedded_xp3_exes": resources["embedded_xp3_exes"],
             "extraction_summary": summary, "reason": summary["reason"],
         }

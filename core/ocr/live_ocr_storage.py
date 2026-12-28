@@ -135,6 +135,9 @@ def append_ocr_history(
     source: str,
     cache_source: str = "",
 ) -> dict[str, Any]:
+    from core.library.runtime_sources import record
+    if source != 'manual' and hasattr(proj, 'runtime_path'):
+        record(proj, [src], 'ocr', region=region_id)
     p = history_path(proj)
     raw = load_json(p, {"items": []}) if os.path.isfile(p) else {"items": []}
     items = [x for x in (raw.get("items") or []) if isinstance(x, dict)]

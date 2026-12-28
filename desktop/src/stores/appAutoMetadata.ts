@@ -1,6 +1,6 @@
 import type { Ref } from 'vue'
 import type { ProjectSummary } from '@/api/client'
-import { hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
+import { hasRealChineseTitle, translateLibraryTitles, type TranslateTitlesResult } from '@/api/libraryOrg'
 import type { ThemePresetKey } from '@/stores/app'
 
 const PROJECTS_SNAPSHOT_KEY = 'kotodeck_projects_snapshot_v1'
@@ -77,6 +77,18 @@ export function mergeProjectsInPlace(
     if (!existingIds.has(p.id)) merged.push(p)
   }
   return merged
+}
+
+type Pending = NonNullable<TranslateTitlesResult['needs_confirm_items']>[number]
+const pendingById = new Map<string, Pending>()
+
+export function pendingMetadata(projects: ProjectSummary[]) {
+  const current = new Set(projects.map(row => row.id))
+  return Array.from(pendingById.values()).filter(row => current.has(row.project_id))
+}
+
+export function clearPendingMetadata(ids: string[]) {
+  for (const id of ids) pendingById.delete(id)
 }
 
 export function createAutoTitleResolver(deps: {
@@ -157,8 +169,10 @@ export function createAutoTitleResolver(deps: {
               use_online_db: true,
               bing_cover_fallback: useBing,
             })
+            clearPendingMetadata(batch)
+            for (const row of r?.result?.needs_confirm_items || []) pendingById.set(row.project_id, row)
             if (Array.isArray(r?.projects)) {
-              deps.setProjects(mergeProjectsInPlace(deps.projects.value, r.projects))
+              deps.setProjects(mergeProjectsInPlace(deps.projects.value, r.projects.filter(p => batch.includes(p.id))))
               if ((r.result?.covers_updated || 0) > 0) deps.bumpCoverRev()
             }
             if (r?.result?.dlsite_bg_upgrade_scheduled) {
