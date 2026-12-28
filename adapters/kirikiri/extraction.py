@@ -8,8 +8,10 @@ from collections import Counter
 from pathlib import Path
 
 from core.common import load_json, save_json, validate
-from core.library.installations import _make_install_id
+from core.library.extraction import fingerprint
+from core.library.installations import _make_install_id, _primary_installation
 from core.library.recovery import importing
+from core.library.runtime_sources import merge_snapshot_runtime, read_runtime
 from core.library.storage_migration import CrossMediaJournal
 from .kag import decode_script, parse_script
 
@@ -28,7 +30,7 @@ def collect_scenes(scripts, issues, encoding, progress_cb, stop_event, *, ui_ite
         try:
             text, codec = decode_script(script["data"], encoding)
         except ValueError as exc:
-            issues.append({"file": f"{source}/{path}", "reason": str(exc)})
+            issues.append({"file": f"{source}/{path}", "stage": "decode", "reason": str(exc)})
             continue
         hints = []
         parsed, counts = parse_script(text, path, ui_items=hints)
@@ -122,17 +124,20 @@ def summarize(stats, details, issues, keys):
             "choices": choices, "dictionary": keys, "ui": hints, "reason": "；".join(reasons)}
 
 
-def publish(proj, root, contexts, items, audit, translations, stop_event):
+def publish(proj, root, contexts, ui, audit, translations, stop_event, signature):
     """在项目锁内复查安装与现有译文，失败时成组回滚。"""
     with importing(proj):
         meta = proj.meta
-        if meta.get("game_dir") and Path(meta["game_dir"]).absolute() != root:
-            raise ValueError("提取期间已切换安装，请重新提取")
+        key = _make_install_id(str(root))
+        if ((meta.get("game_dir") and Path(meta["game_dir"]).absolute() != root)
+                or fingerprint(root, "kirikiri") != signature):
+            raise ValueError(f"提取期间切换安装或源文件已变化（{key}），请重新提取")
         if stop_event and stop_event.is_set():
             return None
         summary = audit["summary"]
-        key = _make_install_id(str(root))
-        contexts["installation_id"] = key
+        items = ui['items']
+        for snapshot in (contexts, ui, audit):
+            snapshot['fingerprint'] = signature
         previous = meta.get("kag_extractions", {})
         preserve = False
         if not contexts["scenes"] or audit["missed_count"]:
@@ -151,24 +156,27 @@ def publish(proj, root, contexts, items, audit, translations, stop_event):
         if preserve:
             summary["reason"] += "；本次未替换上次成功的原文与场景"
             translations = {}
+        elif hasattr(proj, 'cache_db_path'):
+            merge_snapshot_runtime(contexts, ui, audit['coverage'], read_runtime(proj))
         existing = proj.get_cached_many(translations) if translations and hasattr(proj, "cache_db_path") else {}
         additions = {src: dst for src, dst in translations.items() if src not in existing}
-        targets = [proj.audit_path, proj.meta_path]
+        targets = [proj.meta_path]
         if not preserve:
-            targets.extend([proj.contexts_path, proj.ui_path])
+            targets.extend([proj.contexts_path, proj.ui_path, proj.audit_path])
         if additions and hasattr(proj, "cache_db_path"):
             targets.append(proj.cache_db_path)
         journal = CrossMediaJournal(proj.dir, "extract_kag").begin(targets)
         try:
             if not preserve:
                 save_json(proj.contexts_path, contexts, indent=None)
-                save_json(proj.ui_path, {"count": len(items), "items": items})
+                save_json(proj.ui_path, ui)
+                save_json(proj.audit_path, audit)
             if additions:
                 proj.update_cache(additions, source="mtool", respect_locked=True, return_dict=False)
-            save_json(proj.audit_path, audit)
             now = int(time.time())
-            report = {**summary, "at": now}
-            proj.save_meta(kag_primary_installation=meta.get("kag_primary_installation") or key,
+            snapshot_stamp = load_json(proj.contexts_path, {}).get('fingerprint') if preserve else signature
+            report = {**summary, "at": now, "fingerprint": snapshot_stamp, "installation_id": key}
+            proj.save_meta(kag_primary_installation=_primary_installation(meta) or key,
                            kag_extractions={**previous, key: report},
                            last_extract_at=now, last_extract_reason=summary["reason"])
             if stop_event and stop_event.is_set():

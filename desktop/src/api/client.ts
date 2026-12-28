@@ -53,6 +53,10 @@ export interface TitleProvenance {
 }
 
 export interface CoverageSummary {
+  total_positions?: number
+  audit_missed?: number
+  audit_note?: string
+  gaps?: { kind: string; file?: string; reason?: string; count?: number; line?: number; sample?: string }[]
   added_characters?: number
   added_sources?: number
   dialogue: number
@@ -66,6 +70,8 @@ export interface CoverageSummary {
   unknown_samples?: {file: string; position: string; name: string}[]
   missed: number | null
   actors: Record<string, number>
+  by_speaker?: Record<string, number>
+  speaker_names?: Record<string, string>
   source_counts: Record<string, number>
   scripts?: number
   compiled?: number

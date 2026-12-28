@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import TabDict from '@/views/workbench/TabDict.vue'
+import TextCoverage from '@/views/workbench/TextCoverage.vue'
 import type { DictEntry } from '@/api/workbench'
 
 const mocks = vi.hoisted(() => ({
@@ -39,6 +40,22 @@ beforeEach(() => {
   mocks.fetchQaReport.mockResolvedValue({ summary: null, counts: {}, issues: [] })
 })
 
+test.each([142, 0])('覆盖提示按可翻译位置判断（消息 %i 条）', (messages) => {
+  const wrapper = mount(TextCoverage, {
+    props: {
+      project: {
+        id: 'digital', name: 'Digital', engine: 'renpy', game_dir: 'game',
+        coverage_summary: {
+          dialogue: 0, narration: 0, choices: 0, system: 0, continuation: 0, messages, ui: 0,
+          total_positions: messages, actors: {}, source_counts: {}, missed: 0,
+        },
+      },
+    },
+  })
+  expect(wrapper.text()).toContain('消息 ' + messages)
+  expect(wrapper.text().includes('未提取到可翻译文本')).toBe(messages === 0)
+})
+
 test('TabDict 虚拟滚动仅挂载有界 DOM 行，支持触底流式续载、控制符高亮与双击保存锁定', async () => {
   mocks.fetchEntries
     .mockResolvedValueOnce({ total: 250, page: 1, size: 100, items: makeBatch(0, 100) })
@@ -67,7 +84,7 @@ test('TabDict 虚拟滚动仅挂载有界 DOM 行，支持触底流式续载、�
   expect(rows1[0].text()).toContain('[mc]')
 
   // 双击首行译文进入 textarea 编辑并按 Ctrl+Enter 保存锁定
-  await rows1[0].findAll('div')[1].trigger('dblclick')
+  await rows1[0].get('[data-test="dict-translation"]').trigger('dblclick')
   const ta = w.get('textarea')
   await ta.setValue('人工校对第 0 句')
   await ta.trigger('keydown', { key: 'Enter', ctrlKey: true })

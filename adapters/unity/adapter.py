@@ -48,19 +48,23 @@ def _is_meaningful_unity_text(s: str) -> bool:
     return bool(_RE_UNITY_WORDS.search(t) or _RE_UNITY_CJK_KANA.search(t))
 
 
-def _iter_json_strings(obj, out: list):
+def _iter_json_strings(obj, out: list, path=(), speaker=None):
     if isinstance(obj, str):
         if _is_meaningful_unity_text(obj):
-            out.append(obj.strip())
+            key = next((part.casefold() for part in reversed(path) if isinstance(part, str)), '')
+            kind = {'dialogue': 'dialogue', 'narration': 'narration', 'choice': 'choice', 'choices': 'choice',
+                    'ui': 'ui', 'system': 'system'}.get(key, 'dialogue' if speaker and key in ('line', 'text') else 'unknown')
+            out.append(dict(text=obj.strip(), node=path, kind=kind, speaker=speaker if kind == 'dialogue' else None))
     elif isinstance(obj, dict):
-        for v in obj.values():
-            _iter_json_strings(v, out)
+        name = obj.get('speaker')
+        for key, value in obj.items():
+            _iter_json_strings(value, out, (*path, key), name.strip() if isinstance(name, str) else None)
     elif isinstance(obj, list):
-        for it in obj:
-            _iter_json_strings(it, out)
+        for index, it in enumerate(obj):
+            _iter_json_strings(it, out, (*path, index), speaker)
 
 
-def _extract_strings_from_text_asset(raw_text: str) -> list[str]:
+def _extract_strings_from_text_asset(raw_text: str) -> list[dict]:
     if not raw_text:
         return []
     stripped = raw_text.lstrip()
@@ -73,12 +77,12 @@ def _extract_strings_from_text_asset(raw_text: str) -> list[str]:
         except Exception:
             pass
     found = []
-    for line in raw_text.splitlines():
+    for line_no, line in enumerate(raw_text.splitlines(), 1):
         s = line.strip()
         if not s or s.startswith(("//", "#", ";", "/*", "*/")):
             continue
         if _is_meaningful_unity_text(s):
-            found.append(s)
+            found.append(dict(text=s, line=line_no, kind='unknown'))
     return found
 
 
@@ -124,18 +128,19 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
     targets = _collect_unity_asset_targets(root)
     scanned = 0
     added = 0
-    scan = dict(found=len(targets), read=0, oversized=0, failed=0, skipped=[])
+    scan = dict(found=len(targets), read=0, oversized=0, failed=0, skipped=[], failed_files=[])
     for fp in targets[:_UNITY_MAX_ASSET_FILES]:
         if added >= _UNITY_MAX_ITEMS:
             break
+        rel = os.path.relpath(fp, root).replace(os.sep, '/')
         try:
             env = unitypy_module.load(fp)
             scan['read'] += 1
-        except Exception:
+        except Exception as exc:
             scan['failed'] += 1
             scan['skipped'].append(os.path.basename(fp))
+            scan['failed_files'].append(dict(file=rel, reason=str(exc)))
             continue
-        rel = os.path.relpath(fp, root).replace("\\", "/")
         for obj in getattr(env, "objects", ()):
             if added >= _UNITY_MAX_ITEMS:
                 break
@@ -164,20 +169,20 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
                         if len(scan['skipped']) < 20:
                             scan['skipped'].append(name)
                         continue
-            except Exception:
+            except Exception as exc:
+                scan['failed_files'].append(dict(file=rel, stage='TextAsset', reason=str(exc)))
                 continue
             scanned += 1
-            for idx, s in enumerate(_extract_strings_from_text_asset(text), 1):
+            for idx, row in enumerate(_extract_strings_from_text_asset(text), 1):
                 if added >= _UNITY_MAX_ITEMS:
                     break
-                if s in seen:
-                    continue
-                seen.add(s)
+                seen.add(row['text'])
                 ui_items.append({
                     "id": f"{rel}::{name}:{idx}",
-                    "file": f"{rel}::{name}",
+                    "file": rel,
+                    "asset": name,
                     "type": "unity_text_asset",
-                    "text": s,
+                    **row,
                     "dst": "",
                 })
                 added += 1
@@ -323,7 +328,9 @@ class UnityAdapter(EngineAdapter):
         save_json(proj.contexts_path, {"engine": "Unity", "total_scenes": 0, "stats": {"ui_text": len(ui_items), "text_asset_items": ta_info["text_asset_items"]}, "scenes": []})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
-        save_json(proj.audit_path, {"missed_count": None, "samples": [], "scan": ta_info})
+        asset_scan = ta_info.get('scan', {})
+        save_json(proj.audit_path, {"missed_count": None, "samples": [], "scan": ta_info,
+                                    "failed_files": asset_scan.get('failed_files', [])})
         _, _, xunity_detected = _resolve_xunity_layout(root)
         unity_env = probe_unity_bepinex_env(root)
         bepinex_detected = unity_env["bepinex_installed"]

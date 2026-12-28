@@ -7,6 +7,7 @@ from pathlib import Path
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.archive_probes import probe_kirikiri_dir
+from core.library.extraction import fingerprint
 
 from .extraction import collect_scenes, publish, read_dictionaries, summarize
 from .resources import read_scripts
@@ -34,6 +35,7 @@ class KirikiriAdapter(EngineAdapter):
         if stop_event and stop_event.is_set():
             return {}
         root = Path(game_dir).absolute()
+        signature = fingerprint(root, self.name)
         if progress_cb:
             progress_cb({"message": "检查 XP3 索引与 KAG 散件"})
         scripts, issues, resources = read_scripts(str(root))
@@ -56,11 +58,15 @@ class KirikiriAdapter(EngineAdapter):
         audit = {
             "summary": summary, "resources": resources, "scripts": details, "unknown_tags": unknown,
             "missed_count": len(issues), "samples": issues[:100], "stats": stats,
+            "failed_files": [issue for issue in issues if issue.get('stage') == 'decode'
+                             or '无法读取' in issue['reason'] or '不可读' in issue['reason']],
+            "audit_note": "疑似漏抓按扫描提示计数，可能含归档覆盖提示及外部译文校验问题",
         }
         from core.library.text_structure import annotate
-        coverage = annotate(contexts, {"items": items}, audit, game_dir)
+        ui = {"count": len(items), "items": items}
+        coverage = annotate(contexts, ui, audit, game_dir)
         summary['coverage_summary'] = coverage
-        imported = publish(proj, root, contexts, items, audit, translations, stop_event)
+        imported = publish(proj, root, contexts, ui, audit, translations, stop_event, signature)
         if imported is None:
             return {}
         return {

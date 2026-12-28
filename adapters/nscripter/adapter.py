@@ -76,11 +76,12 @@ class NScripterAdapter(EngineAdapter):
             "scenes": [],
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        audit_samples = [
-            {"file": f, "reason": "nscripter_extract_not_yet_supported"}
-            for f in (info["scripts"] + info["archives"])[:20]
-        ]
-        save_json(proj.audit_path, {"missed_count": len(audit_samples), "samples": audit_samples})
+        gaps = [dict(file=f, kind="unparsed_segment", reason="脚本仅支持只读预览", count=1)
+                for f in info["scripts"]]
+        save_json(proj.audit_path, {
+            "missed_count": None, "samples": [], "gaps": gaps, "unread_archives": info["archives"],
+            "audit_note": "脚本和封包的漏句数无法核定，明文 0.txt 可单独只读预览",
+        })
 
         reason = ""
         if not ui_items:

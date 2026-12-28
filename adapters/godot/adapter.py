@@ -311,7 +311,14 @@ class GodotAdapter(EngineAdapter):
             "scenes": scenes,
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": len(failed), "failed_files": failed, "samples": failed[:50], "scan": {**pck_stats, "read": len(seen_files), "skipped": len(failed)}})
+        binary_count = pck_stats["compiled_binary_entries"]
+        save_json(proj.audit_path, {
+            "missed_count": None, "failed_files": failed, "samples": failed[:50],
+            "audit_note": "只检查可读取的明文资源，无法核定未提取句数",
+            "gaps": ([dict(kind="unparsed_segment", reason="二进制编译资源未解析", count=binary_count)]
+                     if binary_count else []),
+            "scan": {**pck_stats, "read": len(seen_files), "skipped": len(failed)},
+        })
         ret = {
             "ui_items": len(ui_items),
             "pck_files": pck_files,

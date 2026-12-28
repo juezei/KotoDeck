@@ -130,16 +130,8 @@ class RenPyAdapter(EngineAdapter):
                 res["ui"]["items"].extend(rpyc_res["ui"]["items"])
                 res["ui"]["count"] = len(res["ui"]["items"])
             res["audit"]["rpyc_files"] = rpyc_files
-        cast = {c['var']: c for c in res['glossary']}
-        for char in res['glossary']:
-            for alias in char['aliases']:
-                cast[alias] = char
-        for scene in res['contexts']['scenes']:
-            for entry in scene['entries']:
-                raw = entry.get('speaker_raw') or entry.get('speaker_var')
-                if raw and raw in cast and not entry.get('speaker_raw'):
-                    char = cast[raw]
-                    entry.update(speaker_raw=raw, speaker_var=char['var'], speaker=char['name'])
+        from .cast import normalize_cast
+        res['glossary'] = normalize_cast(res['contexts']['scenes'], res['glossary'], existing_glossary)
         from core.library.text_structure import annotate
         summary = annotate(res["contexts"], res["ui"], res["audit"], game_dir)
         save_json(proj.glossary_path, res["glossary"])
@@ -198,7 +190,7 @@ class RenPyAdapter(EngineAdapter):
             "characters": len(res["glossary"]),
             "scenes": res["contexts"]["total_scenes"],
             "stats": res["contexts"]["stats"],
-            "audit_missed": res["audit"]["missed_count"],
+            "audit_missed": res["audit"]["audit_missed"],
             "coverage_summary": summary,
             "rpyc_failed_count": res["audit"]["rpyc_failed_count"],
             "builtin_added": added_builtin,

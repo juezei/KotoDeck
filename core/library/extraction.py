@@ -8,7 +8,7 @@ import tempfile
 import time
 
 from core.common import load_json, save_json, unique_source_texts
-from .installations import _make_install_id
+from .installations import _make_install_id, _primary_installation
 from .recovery import importing
 from .storage_migration import CrossMediaJournal
 from .text_structure import annotate
@@ -20,7 +20,10 @@ def fingerprint(directory, engine):
         'renpy': ('.rpy', '.rpyc', '.rpa'), 'rpgmaker': ('.json', '.js'),
         'rpgmaker_rgss': ('.rgssad', '.rgss2a', '.rgss3a', '.rvdata', '.rvdata2', '.rxdata'),
         'tyrano': ('.ks', '.asar', '.nw'), 'unity': ('.assets', '.bundle', '.unity3d', '.txt'),
-        'godot': ('.pck', '.tscn', '.gd', '.csv', '.po', '.tres', '.dtl'),
+        'godot': ('.exe', '.pck', '.tscn', '.gd', '.csv', '.po', '.tres', '.dtl'),
+        'nscripter': ('.txt', '.dat', '.nsa', '.ns2', '.ns3', '.sar', '.json'),
+        'kirikiri': ('.ks', '.xp3', '.scn', '.exe', '.json'),
+        'wolf': ('.wolf', '.mps', '.dat', '.txt', '.json', '.csv'),
     }.get(engine, ('.json', '.csv', '.txt', '.xml', '.po', '.ini', '.yaml', '.tsv'))
     h = hashlib.sha256(engine.encode())
     for folder, dirs, files in os.walk(directory):
@@ -33,12 +36,11 @@ def fingerprint(directory, engine):
             try:
                 stat = os.stat(path)
                 h.update(f'{os.path.relpath(path, directory)}:{stat.st_size}:{stat.st_mtime_ns}'.encode('utf-8', 'replace'))
-                if low.endswith(('.rpy', '.rpa', '.ks', '.rgss2a', '.rvdata2', '.json', '.txt')):
-                    with open(path, 'rb') as source:
-                        h.update(source.read(4096))
-                        if stat.st_size > 4096:
-                            source.seek(-4096, 2)
-                            h.update(source.read())
+                with open(path, 'rb') as source:
+                    h.update(source.read(4096))
+                    if stat.st_size > 4096:
+                        source.seek(-4096, 2)
+                        h.update(source.read())
             except OSError:
                 h.update(b'missing')
     return h.hexdigest()
@@ -105,6 +107,8 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
             ui = load_json(stage.ui_path)
             audit = load_json(stage.audit_path)
             coverage = result.get('coverage_summary') or annotate(contexts, ui, audit, directory)
+            for snapshot in (contexts, ui, audit):
+                snapshot['fingerprint'] = signature
             result['coverage_summary'] = coverage
             with importing(proj):
                 current = proj.meta
@@ -117,7 +121,7 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
                     raise ValueError('提取期间人设已修改，请重新提取')
                 if stop and stop.is_set():
                     return {}
-                from .runtime_sources import merge_runtime, read_runtime
+                from .runtime_sources import merge_snapshot_runtime, read_runtime
                 runtime = read_runtime(proj)
                 old = set(proj.extracted_sources())
                 static = unique_source_texts(contexts, ui)
@@ -127,7 +131,8 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
                 for item in ui.get('items', []):
                     if item.get('type') == 'unity_txt':
                         runtime['texts'][item['text']] = item['file']
-                merge_runtime(contexts, ui, runtime)
+                merge_snapshot_runtime(contexts, ui, coverage, runtime)
+                audit['coverage'] = audit['coverage_summary'] = coverage
                 new = set(unique_source_texts(contexts, ui)) - old
                 coverage['added_characters'] = sum(map(len, new))
                 coverage['added_sources'] = len(new)
@@ -150,13 +155,15 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
                         save_json(proj.runtime_path, runtime)
                     save_json(proj.audit_path, audit)
                     chars = load_json(stage.glossary_path, [])
-                    found = {c.get('var') for c in chars}
-                    save_json(proj.glossary_path, chars + [c for c in glossary if c.get('var') not in found])
+                    if adapter.name != 'renpy':
+                        found = {c.get('var') for c in chars}
+                        chars += [c for c in glossary if c.get('var') not in found]
+                    save_json(proj.glossary_path, chars)
                     if additions:
                         proj.update_cache(additions, source='imported', respect_locked=True, return_dict=False)
                     proj.save_meta(text_extractions=reports, last_extract_at=now,
                                    last_extract_reason=reports[key]['reason'],
-                                   text_primary_installation=current.get('text_primary_installation') or key)
+                                   text_primary_installation=_primary_installation(current) or key)
                     if stop and stop.is_set():
                         raise _Cancelled()
                 return result

@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { useAppStore } from '@/stores/app'
-import { readObservations, readRenpyScripts, type Observation } from '@/api/textReview'
+import { previewScript, readObservations, readRenpyScripts, type Observation, type ScriptPreview } from '@/api/textReview'
 import { computed, ref } from 'vue'
-import { previewScript, type ScriptPreview } from '@/api/workbench'
 import type { ProjectSummary } from '@/api/client'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
 const report = computed(() => props.project.coverage_summary)
+const totalPositions = computed(() => {
+  const data = report.value
+  return data?.total_positions ?? Object.values(data?.source_counts ?? {}).reduce((total, n) => total + n, 0)
+})
 const preview = ref<ScriptPreview>()
 const loading = ref(false)
 const toast = useToastStore()
@@ -56,20 +59,22 @@ function download() {
       <p class="tabular-nums">对白 {{ report.dialogue }} · 旁白 {{ report.narration }} · 选项 {{ report.choices }} · 系统 {{ report.system }} · 续句 {{ report.continuation }} · 消息 {{ report.messages }} · 界面 {{ report.ui }}</p>
       <p v-if="report.added_sources">本次新增 {{ report.added_sources }} 条 · {{ report.added_characters }} 字符</p>
       <p v-if="project.last_extract_reason">{{ project.last_extract_reason }}</p>
-      <p v-if="report.compiled">编译脚本已读 {{ report.read }}/{{ report.compiled }} · 失败 {{ report.failed }} · 源码补回 {{ report.recovered?.length }} · 仍未读 {{ report.unread?.length }}</p>
-      <p v-if="!report.dialogue && !report.narration" class="text-[var(--amber)]">未识别到常规对白或旁白，请核对来源后再翻译。</p>
-      <details v-if="report.failed || report.unknown_speaker || report.missed !== 0 || report.excluded?.length || report.differences?.length" class="break-all">
+      <p v-if="report.compiled != null">编译脚本总数 {{ report.compiled }} · 成功 {{ report.read }} · 失败 {{ report.failed }} · 源码补回 {{ report.recovered?.length }} · 仍未读 {{ report.unread?.length }} · 疑似漏句 {{ report.missed ?? '未审计' }}</p>
+      <p v-if="!totalPositions && !project.total_unique" class="text-[var(--amber)]">未提取到可翻译文本，请核对来源。</p>
+      <details v-if="report.failed || report.unknown_speaker || report.missed !== 0 || report.gaps?.length || report.excluded?.length || report.differences?.length" class="break-all">
         <summary class="cursor-pointer text-[var(--amber)]">失败脚本 {{ report.failed || 0 }} · 疑似漏抓 {{ report.missed ?? '未独立审计' }} · 未知人物 {{ report.unknown_speaker || 0 }} · 预览来源差异</summary>
         <p v-for="(row, i) in report.unknown_samples" :key="'who' + i">未判定 · {{ row.file }} · {{ row.position }} {{ row.name }}</p>
         <p v-for="item in report.failures" :key="item.file">{{ item.file }} · {{ report.recovered?.includes(item.file) ? '源码补回' : item.reason }}</p>
         <p v-for="file in report.excluded" :key="file">单独排除 · {{ file }}</p>
         <p v-for="(item, i) in report.samples" :key="i">{{ item }}</p>
+        <p v-if="report.audit_note">{{ report.audit_note }}</p>
+        <p v-for="(gap, i) in report.gaps" :key="'gap' + i">{{ gap.kind === 'truncated' ? '截断' : '未解析段' }} · {{ gap.file }} {{ gap.line }} {{ gap.reason }} {{ gap.count }} {{ gap.sample }}</p>
         <p v-for="(item, i) in report.differences" :key="'diff' + i">{{ item.file }} · {{ item.reason }}（未送翻）· {{ item.text }}</p>
       </details>
       <details class="break-all">
         <summary class="cursor-pointer text-[var(--accent)]">按人物和文件查看位置数</summary>
         <div class="max-h-52 overflow-auto">
-          <span v-for="(n, name) in report.actors" :key="name" class="mr-3 inline-block">{{ name }} · {{ n }}</span>
+          <span v-for="(n, id) in report.by_speaker || report.actors" :key="id" class="mr-3 inline-block">{{ report.speaker_names?.[id] || id }} · {{ n }}</span>
           <p v-for="(n, file) in report.source_counts" :key="file">{{ file }} · {{ n }}</p>
           <p v-for="(value, key) in report.scan" :key="key">{{ key }} · {{ value }}</p>
         </div>
@@ -100,6 +105,7 @@ function download() {
     <button v-if="project.engine === 'nscripter'" class="text-[var(--accent)]" :disabled="loading" @click="read">只读预览 0.txt</button>
     <template v-if="preview">
       <p>明文 {{ preview.rows.length }} 行 · 去重 {{ preview.unique }} · 续行合并后 {{ preview.segments?.length }} 段 · 姓名标签 {{ preview.labels }} · 未读封包 {{ preview.archives.join('、') }}</p>
+      <p v-if="preview.associated_labels != null">姓名标签已关联 {{ preview.associated_labels }} 处 · 留空 {{ preview.unassociated_labels }} 处</p>
       <details><summary>解码失败 {{ preview.failed_lines.length }} 行 · 命令及表达式 {{ preview.command_lines.length }} 行</summary>{{ preview.failed_lines.join('、') }}</details>
       <div class="flex flex-wrap gap-3">
         <select v-model="role" aria-label="预览人物" @change="page = 0">

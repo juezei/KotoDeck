@@ -6,8 +6,10 @@ import time
 from contextlib import nullcontext
 
 from core.common import load_json, save_json, unique_source_texts, validate
-from core.library.installations import _make_install_id
+from core.library.extraction import fingerprint
+from core.library.installations import _make_install_id, _primary_installation
 from core.library.recovery import importing
+from core.library.runtime_sources import merge_snapshot_runtime, read_runtime
 from core.library.storage_migration import CrossMediaJournal
 
 
@@ -88,7 +90,7 @@ def _retain_previous(proj, contexts, ui_items, result, excluded):
     return False
 
 
-def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=None,
+def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, signature, cancel_event=None,
                  *, excluded=None, confirm_empty=None):
     """扫描在锁外完成，在锁内复核安装、缓存和取消状态。升级预览只写临时 JSON。"""
     persistent = hasattr(proj, "cache_db_path")
@@ -97,8 +99,9 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
             return {}
         key = _make_install_id(game_dir)
         meta = proj.meta if persistent else {}
-        if meta.get("game_dir") and (_make_install_id(meta["game_dir"]) != key or meta.get("engine") != "wolf"):
-            raise ValueError("提取期间安装或引擎已切换，请重新提取")
+        if ((meta.get("game_dir") and (_make_install_id(meta["game_dir"]) != key or meta.get("engine") != "wolf"))
+                or fingerprint(game_dir, 'wolf') != signature):
+            raise ValueError(f"安装 {key} 的目录、引擎或源文件已变化，请重新提取")
         if persistent:
             proj._bind_extraction_files(meta)
         ui = {"count": len(ui_items), "items": ui_items}
@@ -122,13 +125,17 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
                 result["empty_confirmation"] = secrets.token_hex(16)
         from .text_structure import annotate
         result['coverage_summary'] = annotate(contexts, ui, audit, game_dir)
-        audit.update(result)
-        contexts["installation_id"] = key
+        if persistent and not retained:
+            merge_snapshot_runtime(contexts, ui, result['coverage_summary'], read_runtime(proj))
+        audit.update({field: value for field, value in result.items() if field != 'coverage'})
+        audit['wolf_coverage'] = result['coverage']
+        for snapshot in (contexts, ui, audit):
+            snapshot['fingerprint'] = signature
         contexts["stats"].update(result)
         # 只有真实作品需要事务。临时预览没有持久词库和元数据。
-        targets = [proj.audit_path]
+        targets = []
         if not retained:
-            targets.extend([proj.contexts_path, proj.ui_path])
+            targets.extend([proj.contexts_path, proj.ui_path, proj.audit_path])
         if persistent:
             targets.append(proj.meta_path)
             if additions:
@@ -138,7 +145,7 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
             if not retained:
                 save_json(proj.contexts_path, contexts, indent=None)
                 save_json(proj.ui_path, ui)
-            save_json(proj.audit_path, audit)
+                save_json(proj.audit_path, audit)
             if additions:
                 if persistent:
                     proj.update_cache(additions, source="mtool", respect_locked=True, return_dict=False)
@@ -146,8 +153,10 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
                     proj.save_cache(cache | additions)
             if persistent:
                 now = int(time.time())
-                reports = {**meta.get("wolf_extractions", {}), key: {**result, "at": now}}
-                proj.save_meta(wolf_primary_installation=meta.get("wolf_primary_installation") or key,
+                reports = dict(meta.get("wolf_extractions", {}))
+                snapshot_stamp = load_json(proj.contexts_path, {}).get('fingerprint') if retained else signature
+                reports[key] = {**result, "at": now, "fingerprint": snapshot_stamp, "installation_id": key}
+                proj.save_meta(wolf_primary_installation=_primary_installation(meta) or key,
                                wolf_extractions=reports, last_extract_at=now, last_extract_reason=result["reason"])
             if not cancel_event or not cancel_event.is_set():
                 journal.commit()

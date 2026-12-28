@@ -21,6 +21,9 @@ import QualityQueue from './QualityQueue.vue'
 import QaScoreCard from '@/views/workbench/QaScoreCard.vue'
 import SceneProofreader from '@/views/workbench/SceneProofreader.vue'
 import TextFilters from './TextFilters.vue'
+import TextCoverage from './TextCoverage.vue'
+import DictPagination from './DictPagination.vue'
+import type { SpeakerOption } from '@/api/workbench'
 import VirtualDictTable from '@/views/workbench/VirtualDictTable.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -38,10 +41,13 @@ const viewMode = ref<ViewMode>('dict')
 const queueRevision = ref(0)
 const memorySrc = ref('')
 const target = ref<DictEntry>()
+const sceneTarget = ref<{ scene: number; entry: number }>()
+const positions = ref(false)
 let requestId = 0
 
 function switchMode(mode: ViewMode) {
   target.value = undefined
+  sceneTarget.value = undefined
   memorySrc.value = historyInspectSrc.value = ''
   viewMode.value = mode
   if (mode === 'dict') void loadEntries()
@@ -51,13 +57,12 @@ const showBatchReplace = ref(false)
 const searchQuery = ref(initState?.searchQuery || '')
 const filterKey = ref(initState?.filterKey || 'all')
 const fileFilter = ref(initState?.fileFilter || '')
-const textFilters = ref({ role: '', kind: '', scene: '' })
-const roles = ref<string[]>([])
+const textFilters = ref({ speaker_id: '', kind: '', scene: '' })
+const speakers = ref<SpeakerOption[]>([])
 const availableFiles = ref<string[]>([])
 const startPage = ref(1)
 const loadedEndPage = ref(1)
 const pageSize = ref(100)
-const jumpPageInput = ref('')
 const total = ref(0)
 const items = ref<DictEntry[]>([])
 const loading = ref(false)
@@ -87,14 +92,6 @@ function persistFilterState() {
   })
 }
 
-function handleJumpPage() {
-  const n = Number.parseInt(jumpPageInput.value, 10)
-  if (!Number.isFinite(n)) return
-  const clamped = Math.min(totalPages.value, Math.max(1, n))
-  jumpPageInput.value = ''
-  void loadEntries(clamped)
-}
-
 async function loadEntries(targetStartPage = 1) {
   const request = ++requestId
   loading.value = true
@@ -105,8 +102,9 @@ async function loadEntries(targetStartPage = 1) {
       q: searchQuery.value.trim(),
       filter: filterKey.value,
       ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
-      file: fileFilter.value || undefined,
+      ...(fileFilter.value ? { file: fileFilter.value } : {}),
       page: startPage.value,
+      ...(positions.value ? { positions: true } : {}),
       size: pageSize.value,
     })
     if (request !== requestId) return
@@ -117,7 +115,7 @@ async function loadEntries(targetStartPage = 1) {
       startPage.value = maxP
       loadedEndPage.value = maxP
     }
-    roles.value = res.roles || []
+    speakers.value = res.speakers || []
     if (Array.isArray(res.files)) availableFiles.value = res.files
     tableRef.value?.resetScrollTop()
   } catch (err) {
@@ -137,15 +135,16 @@ async function handleLoadMore() {
       q: searchQuery.value.trim(),
       filter: filterKey.value,
       ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
-      file: fileFilter.value || undefined,
+      ...(fileFilter.value ? { file: fileFilter.value } : {}),
       page: nextPage,
+      ...(positions.value ? { positions: true } : {}),
       size: pageSize.value,
     })
     if (request !== requestId) return
     const incoming = res.items || []
     if (incoming.length > 0) {
-      const seen = new Set(items.value.map((x) => x.src))
-      const appended = incoming.filter((x) => !seen.has(x.src))
+      const seen = new Set(items.value.map((x) => x.position_id ?? x.src))
+      const appended = incoming.filter((x) => !seen.has(x.position_id ?? x.src))
       items.value = [...items.value, ...appended]
       loadedEndPage.value = nextPage
     }
@@ -161,8 +160,10 @@ async function commitEdit(entry: DictEntry, nextDst: string) {
   savingSrc.value = entry.src
   try {
     const res = await saveOverrideEntry(props.project.id, entry.src, nextDst)
-    entry.dst = res.dst
-    entry.locked = res.locked
+    for (const row of new Set([entry, ...items.value.filter(row => row.src === entry.src)])) {
+      row.dst = res.dst
+      row.locked = res.locked
+    }
     if (res.project) app.upsertProject(res.project)
     void loadQaSummary()
     toast.success('已保存并锁定译文')
@@ -179,7 +180,7 @@ async function handleRetranslate(entry: DictEntry) {
   try {
     if (entry.locked) return
     const res = await retranslateSingleLine(props.project.id, entry.src, entry.dst || '')
-    entry.dst = res.dst
+    for (const row of new Set([entry, ...items.value.filter(row => row.src === entry.src)])) row.dst = res.dst
     if (res.project) app.upsertProject(res.project)
     void loadQaSummary()
     toast.success('定向重翻完成')
@@ -245,7 +246,7 @@ async function handleImportCsv() {
   }
 }
 
-watch([filterKey, fileFilter, textFilters, pageSize], () => {
+watch([filterKey, fileFilter, textFilters, pageSize, positions], () => {
   persistFilterState()
   void loadEntries(1)
 })
@@ -257,7 +258,7 @@ watch(searchQuery, () => {
 watch(
   () => [props.project.id, props.project.active_installation_id, props.project.last_extract_at] as const,
   ([pid]) => {
-    textFilters.value = { role: '', kind: '', scene: '' }
+    textFilters.value = { speaker_id: '', kind: '', scene: '' }
     switchMode('dict')
     const saved = savedFilterByProject.get(pid)
     filterKey.value = saved?.filterKey || 'all'
@@ -336,7 +337,10 @@ onMounted(() => {
         </button>
       </div>
 
-      <TextFilters v-if="viewMode === 'dict' && !target && roles.length" v-model="textFilters" :roles="roles" />
+      <TextFilters v-if="viewMode === 'dict' && !target && speakers.length" v-model="textFilters" :speakers="speakers" />
+      <label v-if="viewMode === 'dict' && !target" class="flex items-center gap-1 text-xs">
+        <input v-model="positions" type="checkbox" /> 全部出现位置
+      </label>
       <select
         v-if="viewMode === 'dict' && !target && availableFiles.length > 0"
         v-model="fileFilter"
@@ -397,6 +401,11 @@ onMounted(() => {
       </div>
     </div>
 
+    <details v-if="project.coverage_summary" class="kt-border rounded-lg border p-2 text-xs">
+      <summary class="cursor-pointer">提取缺口与来源检查</summary>
+      <TextCoverage :key="project.id + project.active_installation_id" :project="project" />
+    </details>
+    <p v-else-if="project.last_extract_reason && !project.last_extract_at" class="kt-text-muted text-xs">{{ project.last_extract_reason }}</p>
     <DictBatchReplaceBar
       v-if="viewMode === 'dict' && !target && showBatchReplace"
       :project-id="project.id"
@@ -411,7 +420,7 @@ onMounted(() => {
     />
     <button v-if="target || memorySrc" class="text-xs text-[var(--accent)]" @click="switchMode('queue')">返回行动队列</button>
     <!-- 场景上下文校对器 -->
-    <SceneProofreader v-if="viewMode === 'scene'" :project="project" />
+    <SceneProofreader v-if="viewMode === 'scene'" :project="project" :target="sceneTarget" />
 
     <!-- 翻译记忆与版本历史 -->
     <MemoryHistoryPanel
@@ -438,60 +447,20 @@ onMounted(() => {
       @retranslate="handleRetranslate"
       @inspect-history="(src) => { historyInspectSrc = src; viewMode = 'history' }"
       @load-more="handleLoadMore"
+      @locate="(scene, entry) => { switchMode('scene'); sceneTarget = { scene, entry } }"
     />
 
-    <!-- 虚拟流式进度与批次快跳栏 -->
-    <div v-if="viewMode === 'dict' && !target" class="kt-text-sec flex flex-wrap items-center justify-between gap-2 text-xs">
-      <span class="font-mono tabular-nums">
-        虚拟列表已缓冲 {{ items.length.toLocaleString() }} 条 · 共 {{ total.toLocaleString() }} 条
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
-        <select
-          v-model.number="pageSize"
-          aria-label="每页条数"
-          class="kt-elevated kt-border rounded-lg border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
-        >
-          <option :value="50">50 条/批</option>
-          <option :value="100">100 条/批</option>
-          <option :value="200">200 条/批</option>
-        </select>
-        <button
-          type="button"
-          :disabled="startPage <= 1 || loading"
-          class="kt-border rounded-lg border px-2.5 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-40"
-          @click="loadEntries(startPage - 1)"
-        >
-          上一批
-        </button>
-        <span class="font-mono tabular-nums">
-          批次 {{ startPage }}<template v-if="loadedEndPage > startPage">–{{ loadedEndPage }}</template> / {{ totalPages }}
-        </span>
-        <button
-          type="button"
-          :disabled="!hasMoreAfter || loading"
-          class="kt-border rounded-lg border px-2.5 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-40"
-          @click="loadEntries(loadedEndPage + 1)"
-        >
-          下一批
-        </button>
-        <form class="flex items-center gap-1" @submit.prevent="handleJumpPage">
-          <input
-            v-model="jumpPageInput"
-            type="number"
-            :min="1"
-            :max="totalPages"
-            placeholder="页码"
-            class="kt-elevated kt-border w-16 rounded-lg border px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
-          />
-          <button
-            type="submit"
-            :disabled="loading || !jumpPageInput"
-            class="kt-border rounded-lg border px-2 py-1 hover:bg-[var(--bg-hover)] disabled:opacity-40"
-          >
-            跳转
-          </button>
-        </form>
-      </div>
-    </div>
+    <DictPagination
+      v-if="viewMode === 'dict' && !target"
+      v-model="pageSize"
+      :buffered="items.length"
+      :total="total"
+      :start-page="startPage"
+      :loaded-end-page="loadedEndPage"
+      :total-pages="totalPages"
+      :has-more-after="hasMoreAfter"
+      :loading="loading"
+      @page="loadEntries"
+    />
   </div>
 </template>

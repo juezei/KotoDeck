@@ -228,7 +228,7 @@ def extract_wolf_event_entries(
                                     idx += 1
                                     entries.append({
                                         "id": f"{scene_id}:{idx}", "node": pos, "indent": indent,
-                                        "type": "narration",
+                                        "type": "dialogue", "raw_type": "wolf_101",
                                         "speaker_var": None,
                                         "speaker": None,
                                         "text": msg,

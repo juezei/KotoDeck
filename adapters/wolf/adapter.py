@@ -21,6 +21,7 @@ from adapters.wolf.report import (
     select_language,
 )
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.extraction import fingerprint
 from core.library.wolf_extraction import publish_wolf
 
 _MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -129,6 +130,7 @@ class WolfAdapter(EngineAdapter):
         if progress_cb:
             progress_cb({"message": "正在检查 Wolf 词典与语言目录"})
         root = os.path.abspath(game_dir)
+        signature = fingerprint(root, self.name)
         scenes: list[dict] = []
         ui_items: list[dict] = []
         seen: set[str] = set()
@@ -348,13 +350,14 @@ class WolfAdapter(EngineAdapter):
             "stats": {**result, "ui_text": len(ui_items)},
             "scenes": scenes,
         }
-        audit = {"missed_count": len(failed), "failed_files": failed, "samples": failed[:50], "unread_archives": wolf_archives}
+        audit = {"missed_count": None, "failed_files": failed, "samples": failed[:50], "unread_archives": wolf_archives,
+                 "audit_note": "可统计未读来源，尚无法核定漏句数"}
         if not os.path.isdir(root):
             raise ValueError("游戏目录已移动或删除，请重新定位游戏目录后再提取")
         excluded = set()
         if source_language == "unlocalized" and not report["unique_sources"]:
             excluded = {f"{folder}/{name}" for folder, code, names in folders if code for name in names}
-        return publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, cancel_event=stop_event,
+        return publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, signature, cancel_event=stop_event,
                             excluded=excluded, confirm_empty=confirm_empty)
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:

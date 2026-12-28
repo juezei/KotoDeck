@@ -90,7 +90,9 @@ class TestWolfAdapter(unittest.TestCase):
             self.assertEqual(res["failed_count"], 1)
             with open(proj.audit_path, "r", encoding="utf-8") as f:
                 audit = json.load(f)
-            self.assertEqual(audit["missed_count"], 1)
+            self.assertIsNone(audit["missed_count"])
+            self.assertTrue(audit["audit_note"])
+            self.assertEqual(len(audit["failed_files"]), 1)
             self.assertEqual(audit["samples"][0]["reason"], "unread_wolf_archive")
             self.assertTrue(ad.export_mtool(proj)["skipped"])
 
@@ -259,7 +261,8 @@ class TestWolfCoverage(unittest.TestCase):
             self.assertIn(hint, result["reason"])
         audit = json.loads(Path(self.proj.audit_path).read_text(encoding="utf-8"))
         self.assertEqual(audit["unread_archives"], ["Data/MapData.wolf"])
-        self.assertEqual(audit["coverage"], result["coverage"])
+        self.assertEqual(audit["coverage"], result["coverage_summary"])
+        self.assertEqual(audit["wolf_coverage"], result["coverage"])
         ui = json.loads(Path(self.proj.ui_path).read_text(encoding="utf-8"))
         self.assertEqual([(i["language"], i["text"]) for i in ui["items"]], [("ja", "おかえり")])
         self.assertEqual(self.extract(), result)

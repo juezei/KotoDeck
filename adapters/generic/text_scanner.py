@@ -107,7 +107,7 @@ def _read_text_file(path: str) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def _extract_json_texts(obj, out: list[str], *, parent_key: str = "") -> None:
+def _extract_json_texts(obj, out: list, *, parent_key: str = "", path=()) -> None:
     if len(out) >= MAX_TOTAL_ITEMS:
         return
     if isinstance(obj, dict):
@@ -116,40 +116,40 @@ def _extract_json_texts(obj, out: list[str], *, parent_key: str = "") -> None:
         params = obj.get("parameters")
         if code in (401, 405) and isinstance(params, list) and params and isinstance(params[0], str):
             if is_meaningful_generic_text(params[0]):
-                out.append(params[0].strip())
+                out.append((params[0].strip(), 'dialogue', (*path, 'parameters', 0), code))
         elif code == 102 and isinstance(params, list) and params and isinstance(params[0], list):
-            for ch in params[0]:
+            for index, ch in enumerate(params[0]):
                 if isinstance(ch, str) and is_meaningful_generic_text(ch):
-                    out.append(ch.strip())
+                    out.append((ch.strip(), 'choice', (*path, 'parameters', 0, index), code))
         for k, v in obj.items():
             kl = str(k or "").strip().lower()
             if isinstance(v, str):
                 if kl in _JSON_TEXT_KEYS and is_meaningful_generic_text(v):
-                    out.append(v.strip())
+                    out.append((v.strip(), 'unknown', (*path, k), None))
             elif isinstance(v, (dict, list)):
-                _extract_json_texts(v, out, parent_key=kl)
+                _extract_json_texts(v, out, parent_key=kl, path=(*path, k))
     elif isinstance(obj, list):
-        for it in obj:
+        for index, it in enumerate(obj):
             if isinstance(it, str):
                 if parent_key in _JSON_TEXT_KEYS and is_meaningful_generic_text(it):
-                    out.append(it.strip())
+                    out.append((it.strip(), 'unknown', (*path, index), None))
             elif isinstance(it, (dict, list)):
-                _extract_json_texts(it, out, parent_key=parent_key)
+                _extract_json_texts(it, out, parent_key=parent_key, path=(*path, index))
 
 
-def _extract_from_file(fp: str, rel: str, ext: str, *, in_text_dir: bool) -> tuple[list[str], dict[str, str]]:
+def _extract_from_file(fp: str, rel: str, ext: str, *, in_text_dir: bool) -> tuple[list, dict[str, str]]:
     raw = _read_text_file(fp)
     if not raw.strip():
         return [], {}
-    texts: list[str] = []
+    texts: list = []
     pre_tr: dict[str, str] = {}
     low_name = os.path.basename(fp).lower()
 
     if ext == ".json":
         try:
             data = json.loads(raw)
-        except Exception:
-            return [], {}
+        except json.JSONDecodeError as exc:
+            raise ValueError(f'JSON 第 {exc.lineno} 行无法解析') from exc
         if low_name.startswith("manualtransfile") and isinstance(data, dict):
             for k, v in data.items():
                 if not isinstance(k, str) or k.startswith("MTool_Meta_DO_NOT_REMOVE"):
@@ -233,7 +233,7 @@ def scan_generic_game_texts(game_dir: str) -> dict:
     ui_items: list[dict] = []
     pre_translations: dict[str, str] = {}
     scanned_files = 0
-    counts, skipped = {}, []
+    counts, skipped, failures = {}, [], []
     total_count = 0
     supported_exts = {".json", ".csv", ".tsv", ".po", ".ini", ".yaml", ".yml", ".xml", ".txt"}
 
@@ -269,31 +269,33 @@ def scan_generic_game_texts(game_dir: str) -> dict:
                 elif os.path.getsize(fp) > MAX_FILE_BYTES:
                     group['oversized'] += 1
                 else:
-                    group['read'] += 1
                     scanned_files += 1
                     file_texts, file_tr = _extract_from_file(fp, rel, ext, in_text_dir=in_text_dir)
+                    group['read'] += 1
                     if file_tr:
                         pre_translations.update(file_tr)
                     if not file_texts:
                         continue
-            except OSError:
+            except (OSError, ValueError) as exc:
                 group['failed'] += 1
+                failures.append(dict(file=rel, reason=str(exc)))
             if file_texts is None:
                 if len(skipped) < 20:
                     skipped.append(rel)
                 continue
-            seen_local: set[str] = set()
             entries = []
-            for idx, txt in enumerate(file_texts, 1):
-                if txt in seen_local:
-                    continue
-                seen_local.add(txt)
+            for idx, row in enumerate(file_texts, 1):
                 if total_count >= MAX_TOTAL_ITEMS:
+                    group['limited'] += 1
                     break
+                txt, kind, node, code = row if isinstance(row, tuple) else (row, 'unknown', None, None)
                 total_count += 1
                 entries.append({
                     "id": f"{rel}:{idx}",
                     "type": "generic_text",
+                    "kind": kind,
+                    "node": node,
+                    "raw_type": f'generic_{code}' if code else 'generic_text',
                     "speaker_var": None,
                     "speaker": None,
                     "text": txt,
@@ -312,5 +314,5 @@ def scan_generic_game_texts(game_dir: str) -> dict:
         "scenes": scenes,
         "ui_items": ui_items,
         "pre_translations": pre_translations,
-        "scanned_files": scanned_files, "scan": {"types": counts, "skipped": skipped},
+        "scanned_files": scanned_files, "failed_files": failures, "scan": {"types": counts, "skipped": skipped},
     }

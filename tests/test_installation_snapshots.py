@@ -27,6 +27,14 @@ class SnapshotTests(unittest.TestCase):
 
     def test_version_and_runtime(self):
         p = self.p
+        def stamp():
+            docs = [load_json(path) for path in (p.contexts_path, p.ui_path, p.audit_path)]
+            identities = {(data['installation_id'], data['fingerprint']) for data in docs}
+            self.assertEqual(len(identities), 1)
+            return identities.pop()
+
+        identity_a = stamp()
+        self.assertEqual(identity_a[0], self.key)
         save_json(self.a / 'nexttrans_missed.json', {'A0': '', 'New': '', 'Known': ''})
         p.update_cache({'Known': '已知'}, source='manual', status='locked')
         self.assertEqual(import_missed(p, self.a), dict(imported=1, known_positions=1, translated=1, repeated=0))
@@ -34,13 +42,16 @@ class SnapshotTests(unittest.TestCase):
         self.adapter.extract(p, str(self.a))
         self.assertEqual(set(p.extracted_sources()), {'A0', 'A1', 'New', 'Known'})
         self.assertEqual(p.stats()['missing'], 3)
-        p.add_or_update_installation(str(self.b), engine='renpy')
+        key_b = p.add_or_update_installation(str(self.b), engine='renpy')['id']
         self.assertEqual(p.stats()['total_unique'], 0)
         self.assertEqual(list_project_scenes(p)['total'], 0)
         self.assertIn('待提取', p.stats()['last_extract_reason'])
         self.adapter.extract(p, str(self.b))
         self.assertEqual(p.extracted_sources(), ('B0', 'B1', 'B2'))
+        self.assertEqual(stamp()[0], key_b)
+        self.assertNotEqual(stamp()[1], identity_a[1])
         p.activate_installation(self.key)
+        self.assertEqual(stamp(), identity_a)
         self.assertEqual(set(p.extracted_sources()), {'A0', 'A1', 'New', 'Known'})
         self.assertEqual(p.get_cached('Known'), '已知')
         self.assertEqual(p.stats()['coverage_summary']['narration'], 2)

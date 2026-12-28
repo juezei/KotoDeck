@@ -121,7 +121,8 @@ class TestRPGMakerRGSSAdapter(unittest.TestCase):
             self.assertEqual(res["failed_count"], 1)
             with open(proj.audit_path, "r", encoding="utf-8") as f:
                 audit = json.load(f)
-            self.assertEqual(audit["missed_count"], 1)
+            self.assertIsNone(audit["missed_count"])
+            self.assertEqual(len(audit["failed_files"]), 1)
 
     def test_extract_from_encrypted_rgss3a_v3(self):
         import struct

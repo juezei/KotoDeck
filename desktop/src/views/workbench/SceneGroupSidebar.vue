@@ -42,7 +42,7 @@ interface FileGroup {
 const fileGroups = computed<FileGroup[]>(() => {
   const byFile = new Map<string, SceneSummary[]>()
   for (const sc of props.scenes) {
-    const fn = sc.file || '未分组'
+    const fn = sc.chapter ? '第' + sc.chapter + '章' : sc.file || '未分组'
     const list = byFile.get(fn) || []
     list.push(sc)
     byFile.set(fn, list)
@@ -140,6 +140,7 @@ function toggleTiny(key: string) {
         <input v-model="mergeTiny" type="checkbox" class="accent-[var(--accent)]" />
         <span>合并相邻 1–2 句碎场景（按文件分组）</span>
       </label>
+      <slot />
     </div>
 
     <div v-if="loading" class="flex items-center justify-center py-10 text-xs text-zinc-500">

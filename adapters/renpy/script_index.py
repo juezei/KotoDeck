@@ -84,6 +84,6 @@ def extract_scripts(game_dir, glossary):
     count = other['rpyc_files'] + shadow['rpyc_files']
     audit.update(rpyc_files=count, rpyc_failed=all_failures, rpyc_failed_count=len(all_failures),
                  sources=sorted(story), excluded=excluded, recovered=recovered, unread=unread + issues,
-                 differences=differences, compiled=len(compiled))
-    audit['missed_count'] += len(unread) + len(issues)
+                 differences=differences, compiled=len(compiled),
+                 audit_missed=audit['missed_count'] + len(all_failures))
     return result, other

@@ -12,6 +12,9 @@ export interface DictEntry {
   scene_label?: string
   origin?: string
   file?: string
+  scene_index?: number
+  entry_index?: number
+  position_id?: string
   qa_issues?: string[]
   [key: string]: unknown
 }
@@ -22,12 +25,20 @@ export interface EntriesPage {
   page: number
   size: number
   roles?: string[]
+  speakers?: SpeakerOption[]
   files?: string[]
   [key: string]: unknown
 }
 
+export interface SpeakerOption { id: string; label: string; count: number }
+
 export interface GlossaryItem {
   var?: string
+  speaker_id?: string
+  aliases?: string[]
+  manual_aliases?: string[]
+  manual_name?: boolean
+  previous_edits?: Partial<GlossaryItem>[]
   name: string
   zh: string
   style?: string
@@ -162,6 +173,7 @@ export function saveRules(projectId: string, rules: ProjectRules) {
 }
 
 export interface SceneSummary {
+  chapter?: string | null
   index: number
   id: string
   file: string
@@ -172,6 +184,8 @@ export interface SceneSummary {
 }
 
 export interface SceneEntry {
+  actor_filter?: string
+  origin?: string
   position?: number | string
   sequence?: number
   file?: string
@@ -194,11 +208,11 @@ export interface SceneEntry {
   qa_detail: string
 }
 
-export function fetchProjectScenes(projectId: string, q = '', page = 1, size = 150, role = '') {
+export function fetchProjectScenes(projectId: string, q = '', page = 1, size = 100, speakerId = '') {
   const qs = new URLSearchParams({ page: String(page), size: String(size) })
   if (q) qs.set('q', q)
-  if (role) qs.set('role', role)
-  return apiRequest<{ total: number; page: number; size: number; roles?: Record<string, number>; scenes: SceneSummary[] }>(
+  if (speakerId) qs.set('speaker_id', speakerId)
+  return apiRequest<{ total: number; page: number; size: number; roles?: Record<string, number>; speakers?: SpeakerOption[]; scenes: SceneSummary[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/scenes?${qs.toString()}`
   )
 }
@@ -244,15 +258,17 @@ export function deleteContextOverride(projectId: string, contextHash: string) {
 
 export function fetchEntries(
   projectId: string,
-  params: { q?: string; filter?: string; file?: string; role?: string; kind?: string; scene?: string; page?: number; size?: number }
+  params: { q?: string; filter?: string; file?: string; role?: string; speaker_id?: string; kind?: string; scene?: string; positions?: boolean; page?: number; size?: number }
 ) {
   const qs = new URLSearchParams()
   if (params.q) qs.set('q', params.q)
   if (params.filter) qs.set('filter', params.filter)
   if (params.file) qs.set('file', params.file)
   if (params.role) qs.set('role', params.role)
+  if (params.speaker_id) qs.set('speaker_id', params.speaker_id)
   if (params.kind) qs.set('kind', params.kind)
   if (params.scene) qs.set('scene', params.scene)
+  if (params.positions) qs.set('positions', '1')
   qs.set('page', String(params.page || 1))
   qs.set('size', String(params.size || 50))
   return apiRequest<EntriesPage>(
@@ -466,19 +482,4 @@ export function subscribeTaskStream(
     es.close()
   }
   return () => es.close()
-}
-
-export interface ScriptPreview {
-  segments?: unknown[]
-  rows: {sequence: number; label: string; line: number; role: string; text: string; boundary: string}[]
-  actors: Record<string, number>
-  labels: number
-  unique: number
-  archives: string[]
-  failed_lines: number[]
-  command_lines: number[]
-}
-
-export function previewScript(id: string) {
-  return apiRequest<ScriptPreview>('/api/projects/' + encodeURIComponent(id) + '/preview-script', { method: 'POST', body: '{}' })
 }

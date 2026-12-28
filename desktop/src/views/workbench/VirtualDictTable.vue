@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { textTypes } from './textTypes'
+import { textOrigins, textTypes } from './textTypes'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, History, Loader2, Lock, RotateCw } from 'lucide-vue-next'
 import type { DictEntry } from '@/api/workbench'
@@ -23,7 +23,10 @@ const emit = defineEmits<{
   retranslate: [entry: DictEntry]
   inspectHistory: [src: string]
   loadMore: []
+  locate: [scene: number, entry: number]
 }>()
+
+const rowKey = (entry: DictEntry) => entry.position_id ?? entry.src
 
 const EST_ROW_HEIGHT = 52
 const OVERSCAN = 8
@@ -78,7 +81,7 @@ const offsets = computed(() => {
   const arr = new Array<number>(list.length + 1)
   arr[0] = 0
   for (let i = 0; i < list.length; i++) {
-    arr[i + 1] = arr[i] + (measuredHeights.get(list[i].src) || EST_ROW_HEIGHT)
+    arr[i + 1] = arr[i] + (measuredHeights.get(rowKey(list[i])) || EST_ROW_HEIGHT)
   }
   return arr
 })
@@ -128,7 +131,7 @@ function handleScroll(ev: Event) {
 }
 
 function startEdit(entry: DictEntry) {
-  editingSrc.value = entry.src
+  editingSrc.value = rowKey(entry)
   editingDst.value = entry.dst || ''
   heightRev.value += 1
   void nextTick(() => {
@@ -139,7 +142,7 @@ function startEdit(entry: DictEntry) {
 }
 
 function submitEdit(entry: DictEntry) {
-  if (editingSrc.value !== entry.src) return
+  if (editingSrc.value !== rowKey(entry)) return
   emit('commit', entry, editingDst.value)
   editingSrc.value = null
   heightRev.value += 1
@@ -210,16 +213,19 @@ onBeforeUnmount(() => {
         >
           <div
             v-for="entry in visibleWindow.rows"
-            :key="entry.src"
-            :ref="(el) => measureRow(entry.src, el)"
+            :key="rowKey(entry)"
+            :ref="(el) => measureRow(rowKey(entry), el)"
             data-test="dict-virtual-row"
             class="grid grid-cols-[1fr_1fr_110px] items-start gap-3 px-4 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
           >
             <!-- 原文 -->
             <div class="kt-text-sec min-w-0 break-words whitespace-pre-wrap">
-              <div v-if="entry.kind" class="kt-text-muted mb-1 flex flex-wrap gap-x-2 text-[11px]" :title="entry.file">
-                <span>{{ textTypes[entry.kind] }}</span><span v-if="entry.kind === 'dialogue' || entry.origin === 'runtime'">{{ entry.speaker }}</span>
+              <div class="kt-text-muted mb-1 flex flex-wrap gap-x-2 text-[11px]" :title="entry.file">
+                <span>{{ textTypes[entry.kind || 'unlabeled'] }}</span><span>{{ entry.speaker || '未标注' }}</span>
                 <span>{{ entry.scene_label }}</span>
+                <button v-if="entry.scene_index != null && entry.entry_index != null" class="text-[var(--accent)]"
+                  @click="emit('locate', entry.scene_index, entry.entry_index)">定位 {{ entry.position }}</button>
+                <span v-if="entry.origin">{{ textOrigins[entry.origin] }}</span>
               </div>
               <template v-for="(seg, idx) in splitTokens(entry.src)" :key="idx">
                 <span
@@ -233,8 +239,8 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 译文（双击编辑） -->
-            <div class="min-w-0" @dblclick="startEdit(entry)">
-              <div v-if="editingSrc === entry.src" class="space-y-1">
+            <div class="min-w-0" data-test="dict-translation" @dblclick="startEdit(entry)">
+              <div v-if="editingSrc === rowKey(entry)" class="space-y-1">
                 <div class="flex items-start gap-1.5">
                   <textarea
                     ref="editTextareaRef"

@@ -24,6 +24,7 @@ const termRows = ref<{ src: string; dst: string }[]>([])
 const loading = ref(false)
 const savingGlossary = ref(false)
 const savingTerms = ref(false)
+let loadedNames = new Map<string, string>()
 
 async function loadData() {
   loading.value = true
@@ -33,6 +34,7 @@ async function loadData() {
       fetchTerms(props.project.id),
     ])
     glossary.value = g.glossary || []
+    loadedNames = new Map(glossary.value.map(item => [item.speaker_id || item.var || item.name, item.name]))
     termRows.value = Object.entries(t.terms || {}).map(([src, dst]) => ({ src, dst }))
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '加载人设与术语失败')
@@ -52,9 +54,13 @@ function removeGlossaryRow(idx: number) {
 async function handleSaveGlossary() {
   savingGlossary.value = true
   try {
-    const clean = glossary.value.filter((x) => x.name.trim() || x.zh.trim())
+    const clean = glossary.value.filter((x) => x.name.trim() || x.zh.trim()).map(item => {
+      const previous = loadedNames.get(item.speaker_id || item.var || item.name)
+      return previous !== undefined && item.name !== previous ? { ...item, manual_name: true } : item
+    })
     await saveGlossary(props.project.id, clean)
     glossary.value = clean
+    loadedNames = new Map(clean.map(item => [item.speaker_id || item.var || item.name, item.name]))
     toast.success(`已保存 ${clean.length} 条角色人设`)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '保存角色人设失败')
@@ -108,7 +114,7 @@ async function handleAutoTerms() {
   }
 }
 
-watch(() => props.project.id, loadData)
+watch(() => [props.project.id, props.project.last_extract_at], loadData)
 onMounted(loadData)
 </script>
 
@@ -184,6 +190,15 @@ onMounted(loadData)
             placeholder="说话语气 / 称谓关系 / 人设备注"
             class="kt-elevated kt-border w-full rounded-lg border px-2.5 py-1 text-xs kt-text-sec outline-none focus:border-[var(--accent)]"
           />
+          <label v-if="project.engine === 'renpy' && item.var" class="kt-text-muted block text-xs">
+            合并其他角色变量（保存后重提）
+            <input :value="item.manual_aliases?.join(', ')" placeholder="以逗号分隔" class="kt-elevated kt-border ml-2 rounded border px-2 py-1"
+              @change="item.manual_aliases = ($event.target as HTMLInputElement).value.split(/[,，]/).map(value => value.trim()).filter(Boolean)" />
+          </label>
+          <details v-if="item.previous_edits?.length" class="kt-text-muted text-xs">
+            <summary class="cursor-pointer">合并前的其他人设编辑</summary>
+            <p v-for="(edit, i) in item.previous_edits" :key="i" class="select-text">{{ Object.values(edit).join(' · ') }}</p>
+          </details>
         </div>
       </div>
     </section>

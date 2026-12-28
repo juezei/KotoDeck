@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { textTypes } from './textTypes'
-import { computed, onMounted, ref, watch } from 'vue'
+import { textOrigins, textTypes } from './textTypes'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   AlertTriangle,
   BookOpen,
@@ -23,22 +23,26 @@ import {
   saveOverrideEntry,
   type SceneEntry,
   type SceneSummary,
+  type SpeakerOption,
 } from '@/api/workbench'
 import SceneGroupSidebar from '@/views/workbench/SceneGroupSidebar.vue'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ project: ProjectSummary }>()
+const props = defineProps<{ project: ProjectSummary; target?: { scene: number; entry: number } }>()
 const toast = useToastStore()
 const retranslationBlock = computed(() => wolfModelActionBlock(props.project))
 
 const role = ref('')
-const roles = ref<Record<string, number>>({})
+const speakers = ref<SpeakerOption[]>([])
+const directoryPage = ref(1)
+const directoryTotal = ref(0)
+const directorySize = 100
 let sceneRequest = 0
 let entryRequest = 0
 const scenes = ref<SceneSummary[]>([])
 const sceneSearch = ref('')
 const loadingScenes = ref(false)
-const activeSceneIndex = ref<number | null>(null)
+const activeSceneIndex = ref<number | null>(props.target?.scene ?? null)
 const activeScene = ref<SceneSummary | null>(null)
 
 const entries = ref<SceneEntry[]>([])
@@ -60,21 +64,18 @@ function splitTokens(text: string): { text: string; isToken: boolean }[] {
   }))
 }
 
-async function loadScenes() {
+async function loadScenes(page = directoryPage.value) {
   const request = ++sceneRequest
   entryRequest++
   entries.value = []
   loadingScenes.value = true
   try {
-    const all: SceneSummary[] = []
-    for (let page = 1; ; page++) {
-      const res = await fetchProjectScenes(props.project.id, sceneSearch.value.trim(), page, 300, role.value)
-      if (request !== sceneRequest) return
-      roles.value = res.roles || {}
-      all.push(...res.scenes)
-      if (!res.scenes.length || all.length >= res.total) break
-    }
-    scenes.value = all
+    const res = await fetchProjectScenes(props.project.id, sceneSearch.value.trim(), page, directorySize, role.value)
+    if (request !== sceneRequest) return
+    speakers.value = res.speakers || []
+    directoryPage.value = res.page
+    directoryTotal.value = res.total
+    scenes.value = res.scenes
     if (scenes.value.length > 0) {
       const exists = scenes.value.some((s) => s.index === activeSceneIndex.value)
       if (!exists) {
@@ -106,7 +107,7 @@ async function loadEntries(idx: number) {
     })
     if (request !== entryRequest) return
     activeScene.value = res.scene
-    entries.value = (res.items || []).filter(row => !role.value || (row.speaker || '未标注') === role.value)
+    entries.value = (res.items || []).filter(row => !role.value || row.actor_filter === role.value)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '加载场景上下文失败')
   } finally {
@@ -206,10 +207,17 @@ watch(() => [props.project.id, props.project.active_installation_id, props.proje
   scenes.value = []
   activeScene.value = null
   activeSceneIndex.value = null
-  loadScenes()
+  loadScenes(1)
 })
 
-onMounted(loadScenes)
+onMounted(async () => {
+  const target = props.target
+  await loadScenes(target ? Math.floor(target.scene / directorySize) + 1 : 1)
+  if (target) {
+    await nextTick()
+    document.getElementById('scene-entry-' + target.entry)?.scrollIntoView?.({ block: 'center' })
+  }
+})
 </script>
 
 <template>
@@ -220,9 +228,15 @@ onMounted(loadScenes)
       :scenes="scenes"
       :loading="loadingScenes"
       :active-scene-index="activeSceneIndex"
-      @search="loadScenes"
+      @search="loadScenes(1)"
       @select="selectScene"
-    />
+    >
+      <div v-if="directoryTotal > directorySize" class="flex items-center justify-between gap-2 px-2 text-xs">
+        <button :disabled="loadingScenes || directoryPage <= 1" @click="loadScenes(directoryPage - 1)">上一页</button>
+        <span>{{ directoryPage }}/{{ Math.ceil(directoryTotal / directorySize) }}</span>
+        <button :disabled="loadingScenes || directoryPage * directorySize >= directoryTotal" @click="loadScenes(directoryPage + 1)">下一页</button>
+      </div>
+    </SceneGroupSidebar>
 
     <!-- 右侧按剧情顺序的上下文校对表 -->
     <section class="kt-surface kt-border flex flex-col overflow-hidden rounded-xl border">
@@ -232,9 +246,9 @@ onMounted(loadScenes)
           {{ activeScene ? `${activeScene.label}（${entries.length} 句）` : '请选择左侧剧情场景' }}
         </span>
 
-        <select v-model="role" aria-label="按人物或类型筛选" class="kt-elevated kt-border max-w-44 rounded border p-1 text-xs" @change="loadScenes">
+        <select v-model="role" aria-label="按人物或类型筛选" class="kt-elevated kt-border max-w-44 rounded border p-1 text-xs" @change="loadScenes(1)">
           <option value="">全部人物与类型</option>
-          <option v-for="(count, name) in roles" :key="name" :value="name">{{ name }} · {{ count }}</option>
+          <option v-for="actor in speakers" :key="actor.id" :value="actor.id">{{ actor.label }} · {{ actor.count }}</option>
         </select>
         <form class="relative ml-auto min-w-[160px]" @submit.prevent="activeSceneIndex !== null && loadEntries(activeSceneIndex)">
           <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
@@ -264,6 +278,7 @@ onMounted(loadScenes)
       <div v-else class="max-h-[580px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
         <div
           v-for="row in entries"
+          :id="'scene-entry-' + row.index"
           :key="row.index"
           class="grid grid-cols-[44px_92px_1fr_1fr_72px] items-start gap-2.5 px-3 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
         >
@@ -282,7 +297,7 @@ onMounted(loadScenes)
 
           <!-- 原文 -->
           <div class="min-w-0 break-words whitespace-pre-wrap kt-text-sec">
-            <div class="kt-text-muted mb-1 break-all text-[11px]">{{ textTypes[row.kind || 'unknown'] }} · {{ row.file || activeScene?.file }} · {{ row.position || row.id }} {{ row.speaker_raw }} {{ row.branch }}</div>
+            <div class="kt-text-muted mb-1 break-all text-[11px]">{{ textTypes[row.kind || 'unlabeled'] }} · {{ row.file || activeScene?.file }} · {{ row.position || row.id }} {{ row.speaker_raw }} {{ row.branch }} {{ textOrigins[row.origin || ''] }}</div>
             <p v-if="row.prev_src" class="kt-text-muted line-clamp-2" :title="row.prev_src">上句 · {{ row.prev_src }}</p>
             <template v-for="(seg, idx) in splitTokens(row.src)" :key="idx">
               <span

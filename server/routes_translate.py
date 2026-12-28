@@ -69,15 +69,18 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         file_filter = (params.get("file") or [""])[0].strip()
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(200, max(10, int((params.get("size") or ["40"])[0])))
-        filters = {k: params[k][0].strip() for k in ('role', 'kind', 'scene') if params.get(k)}
-        handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter, **filters))
+        filters = {k: params[k][0].strip() for k in ('role', 'kind', 'scene', 'speaker_id') if params.get(k)}
+        positions = (params.get('positions') or [''])[0] == '1'
+        handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter,
+                                                positions=positions, **filters))
         return True
     if sub == "scenes":
         params = urllib.parse.parse_qs(qs)
         q = (params.get("q") or [""])[0].strip()
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(300, max(10, int((params.get("size") or ["100"])[0])))
-        handler._send_json(200, _list_project_scenes(proj, q=q, page=page, size=size, role=(params.get("role") or [""])[0]))
+        filters = {k: params[k][0] for k in ('role', 'speaker_id') if params.get(k)}
+        handler._send_json(200, _list_project_scenes(proj, q=q, page=page, size=size, **filters))
         return True
     if sub == "scene-entries":
         params = urllib.parse.parse_qs(qs)

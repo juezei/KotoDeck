@@ -29,12 +29,26 @@ def merge_runtime(contexts, ui, data):
         if src not in seen:
             number = len(items) + 1
             items.append(dict(id=f'runtime:{number}', file=origin, type='runtime', role='运行期',
-                              sequence=number, position=number, scene_id='UI:' + origin, label='运行期', text=src, dst=''))
+                              sequence=number, position=number, scene_id=origin + '::UI', label='运行期', text=src, dst=''))
             position(items[-1], data['installation'], contexts.get('engine', ''), items[-1],
                      base + number, number, ui=True)
             if origin == 'ocr':
                 items[-1]['origin'] = 'ocr'
     ui['count'] = len(items)
+    if contexts.get('schema_version') == 2:
+        ui.update(schema_version=2, installation_id=data['installation'])
+
+
+def merge_snapshot_runtime(contexts, ui, coverage, data):
+    before = len(ui.get('items', []))
+    merge_runtime(contexts, ui, data)
+    appended = ui['items'][before:]
+    coverage['total_positions'] += len(appended)
+    for row in appended:
+        for field, key in (('by_kind', row['kind']), ('source_counts', row['file'])):
+            counts = coverage[field]
+            counts[key] = counts.get(key, 0) + 1
+    contexts['stats']['by_kind'] = coverage['by_kind']
 
 
 def record(proj, texts, source, *, region='', collect=False, directory=None):
@@ -67,7 +81,7 @@ def record(proj, texts, source, *, region='', collect=False, directory=None):
             else:
                 status = 'ocr_review' if source == 'ocr' else 'missing_static'
             entry.update(last=now, count=entry['count'] + 1, status=status)
-            if collect:
+            if collect and text not in originals:
                 data['texts'].setdefault(text, source)
         if collect and any(t not in originals for t in texts):
             ui = load_json(proj.ui_path, {'items': []})

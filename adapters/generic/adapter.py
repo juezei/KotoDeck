@@ -38,7 +38,8 @@ class GenericAdapter(EngineAdapter):
             },
         )
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": None, "samples": [], "scan": scan.get("scan", {}), "scanned_files": scanned_files})
+        save_json(proj.audit_path, {"missed_count": None, "samples": [], "failed_files": scan.get("failed_files", []),
+                                    "scan": scan.get("scan", {}), "scanned_files": scanned_files})
 
         pre_tr = scan.get("pre_translations") or {}
         if pre_tr:

@@ -8,6 +8,11 @@ from core.library.name_parser import parse_release_name
 EXTRACTION_PREFIX = {"kirikiri": "kag", "wolf": "wolf"}
 
 
+def _primary_installation(meta):
+    return next((meta[key] for key in ('text_primary_installation', 'kag_primary_installation',
+                                      'wolf_primary_installation') if meta.get(key)), None)
+
+
 def _make_install_id(game_dir: str) -> str:
     norm = os.path.normcase(os.path.abspath(game_dir))
     return "inst_" + hashlib.sha1(norm.encode("utf-8")).hexdigest()[:8]
@@ -22,23 +27,20 @@ class ProjectInstallations:
     def _preserve_unknown_snapshot(self):
         from .storage_migration import backup_file_consistent
         meta = self.meta
-        if (meta.get('engine') in EXTRACTION_PREFIX or meta.get('text_primary_installation')
-                or len(meta.get('installations') or []) < 2):
+        if _primary_installation(meta) or len(meta.get('installations') or []) < 2:
             return
         backups = []
         for filename in ('dialogue_contexts.json', 'ui_texts.json', 'extract_audit.json'):
             path = os.path.join(self.dir, filename)
             if os.path.isfile(path):
                 backups.append(os.path.basename(backup_file_consistent(path, 'unassigned')))
-        self.save_meta(text_primary_installation='unassigned', unassigned_backups=backups)
+        if backups:
+            self.save_meta(text_primary_installation='unassigned', unassigned_backups=backups)
 
     def _bind_extraction_files(self, meta):
         # 首次提取沿用历史路径，其他安装各自保留原文，词库仍归作品共享。
-        prefix = EXTRACTION_PREFIX.get(meta.get("engine"), "text")
-        primary = meta.get(f"{prefix}_primary_installation") if prefix else None
+        primary = _primary_installation(meta)
         suffix = ""
-        if prefix == 'text' and not primary and len(meta.get('installations') or []) > 1:
-            primary = 'unassigned'
         if primary and meta.get("game_dir"):
             key = _make_install_id(meta["game_dir"])
             if key != primary:
@@ -50,23 +52,28 @@ class ProjectInstallations:
 
     def extraction_info(self, meta):
         prefix = EXTRACTION_PREFIX.get(meta.get("engine"), "text")
-        if not prefix or not meta.get(f"{prefix}_primary_installation"):
+        if not _primary_installation(meta):
             return {}
         key = _make_install_id(meta.get("game_dir") or "")
         report = meta.get(f"{prefix}_extractions", {}).get(key, {})
+        field = {'wolf': 'wolf_summary', 'kag': 'extraction_summary'}.get(prefix)
+        details = {field: report} if field and report else {}
+        if report.get('stale') or (prefix == 'text' and report and report.get('engine') != meta.get('engine')):
+            reason = f'安装 {key} 的内容已变化，已保留上次快照，请重新提取'
+            if report.get('retained') and report.get('reason'):
+                reason += '。' + report['reason']
+            return dict(last_extract_at=0, last_extract_reason=reason, snapshot_stale=True,
+                        coverage_summary=report.get('coverage_summary'), **details)
         if prefix == 'text':
             if not report and meta.get('unassigned_backups'):
                 return dict(last_extract_at=0, last_extract_reason='旧快照归属不明，已备份，请为此版本重新提取')
-            if report.get('stale') or (report and report.get('engine') != meta.get('engine')):
-                return dict(last_extract_at=0, last_extract_reason='安装内容已变化，保留上次快照，请重新提取', snapshot_stale=True)
             return {"last_extract_at": report.get("at", 0), "last_extract_reason": report.get("reason", "该版本待提取"),
                     "coverage_summary": report.get('coverage_summary')}
-        field = "wolf_summary" if prefix == "wolf" else "extraction_summary"
         return {
             "last_extract_at": report.get("at", 0),
-            "last_extract_reason": report.get("reason", ""),
+            "last_extract_reason": report.get("reason", "该版本待提取"),
             "coverage_summary": report.get('coverage_summary'),
-            **({field: report} if report else {}),
+            **details,
         }
 
     def get_installations(self) -> list[dict]:
@@ -227,12 +234,14 @@ class ProjectInstallations:
         from .extraction import fingerprint
         from .project_cache import get_cache_lock
         with get_cache_lock(self.id):
-            reports = self.meta.get('text_extractions', {})
+            engine = target.get('engine') or self.meta.get('engine', 'unknown')
+            field = EXTRACTION_PREFIX.get(engine, 'text') + '_extractions'
+            reports = self.meta.get(field, {})
             report = reports.get(_make_install_id(target['game_dir']))
-            if report and os.path.isdir(target['game_dir']):
-                report['stale'] = report.get('fingerprint') != fingerprint(target['game_dir'], target.get('engine', ''))
+            if report and report.get('fingerprint') and os.path.isdir(target['game_dir']):
+                report['stale'] = report['fingerprint'] != fingerprint(target['game_dir'], engine)
             self.save_meta(
-                text_extractions=reports, **active_fields(self.meta, target), installations=insts,
+                **{field: reports}, **active_fields(self.meta, target), installations=insts,
                 active_installation_id=target["id"], game_dir=target["game_dir"],
                 exe_path=target.get("exe_path", ""), engine=target.get("engine") or self.meta.get("engine", "unknown"),
             )

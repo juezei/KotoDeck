@@ -48,37 +48,44 @@ def _load_data_file(path: str):
 def _extract_event_list(cmds, scene_id: str, entries: list):
     speaker = None
     start = 0
+    header = None
     buf: list[str] = []
 
     def flush_buf(idx: int):
+        nonlocal header, speaker
         if buf:
             txt = "\n".join(buf)
             if _meaningful(txt):
                 entries.append({
                     "id": f"{scene_id}:{idx}",
-                    "type": "dialogue" if speaker else "narration",
+                    "type": "dialogue" if header == 101 else "narration",
+                    "raw_type": str(header or 401),
                     "node": start, "speaker_var": None,
                     "speaker": speaker,
                     "text": txt,
                     "dst": "",
                 })
             buf.clear()
+        header = speaker = None
 
     for idx, cmd in enumerate(cmds or []):
         if not isinstance(cmd, RubyObject):
             continue
         code = cmd.get("@code")
         params = cmd.get("@parameters") or []
-        if code == 101:
+        if code in (101, 105):
             flush_buf(idx)
-            speaker = to_text(params[4]) if len(params) > 4 else None
+            header = code
+            speaker = to_text(params[4]) if code == 101 and len(params) > 4 else None
             start = idx
             # XP 的 101 第一行就在 params[0]
-            if len(params) == 1:
+            if code == 101 and len(params) == 1:
                 t0 = to_text(params[0])
                 if t0:
                     buf.append(t0)
         elif code in (401, 405):
+            if header is None:
+                start, header = idx, code
             if params:
                 t0 = to_text(params[0])
                 if t0:
@@ -92,6 +99,8 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
                         entries.append({
                             "id": f"{scene_id}:{idx}#c{ci}",
                             "type": "choice",
+                            "node": idx,
+                            "branch": ci,
                             "speaker_var": None,
                             "speaker": None,
                             "text": ct,
@@ -153,7 +162,8 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             save_json(proj.glossary_path, load_json(proj.glossary_path, []))
             save_json(proj.contexts_path, {"engine": "RPG Maker RGSS", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": 0}, "scenes": []})
             save_json(proj.ui_path, {"count": 0, "items": []})
-            save_json(proj.audit_path, {"missed_count": len(failed), "failed_files": failed, "samples": failed})
+            save_json(proj.audit_path, {"missed_count": None, "failed_files": failed, "samples": failed,
+                                        "audit_note": "无可读 RGSS 数据，无法核定漏句数"})
             reason = (
                 f"无法解析加密归档 {archive_name}（{failed[0]['reason'][:100]}）"
                 if failed
@@ -327,7 +337,8 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             "scenes": scenes,
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": len(failed), "failed_files": failed, "samples": failed[:50]})
+        save_json(proj.audit_path, {"missed_count": None, "failed_files": failed, "samples": failed[:50],
+                                    "audit_note": "已统计读取失败，尚无独立漏句审计"})
         ret = {
             "characters": len(glossary),
             "scenes": len(scenes),

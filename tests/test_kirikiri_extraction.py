@@ -132,7 +132,8 @@ class KirikiriExtractionTests(unittest.TestCase):
         self.assertEqual((result["scenes"], result["ui_items"], result["imported_existing"]), (0, 1, 1))
         self.assertEqual(result["extraction_summary"]["state"], "script")
         item, = load_json(self.proj.ui_path)["items"]
-        self.assertEqual((item["type"], item["source"], item["line"]), ("kirikiri_button_hint", "data.xp3", 1))
+        self.assertEqual((item["type"], item["raw_source"], item["line"]), ("kirikiri_button_hint", "data.xp3", 1))
+        self.assertEqual((item["source"]["file"], item["source"]["line"]), ("menu.ks", 1))
         self.assertEqual(load_json(self.adapter.export_mtool(self.proj)["out"]), {"Go back.": "返回"})
         self.pack.write_bytes(xp3({"menu.ks": b"\xff\xfeA", "first.ks": b"Hello[p]"}))
         self.assertTrue(self.extract()["skipped"])
@@ -198,11 +199,14 @@ class KirikiriExtractionTests(unittest.TestCase):
     def test_partial_loss_and_cancellation_during_publish_retain_snapshot(self):
         self.pack.write_bytes(xp3({"a.ks": b"A[p]", "b.ks": b"B[p]"}))
         self.extract()
+        snapshots = [Path(p) for p in (self.proj.contexts_path, self.proj.ui_path, self.proj.audit_path)]
+        files_before = [p.read_bytes() for p in snapshots]
         self.pack.write_bytes(xp3({"a.ks": b"A[p]", "b.ks": b"\xff\xfeA"}))
         result = self.extract()
         self.assertTrue(result["skipped"])
         self.assertEqual(result["extraction_summary"]["state"], "partial")
         self.assertEqual(self.proj.extracted_sources(), ("A", "B"))
+        self.assertEqual(files_before, [p.read_bytes() for p in snapshots])
         before = self.proj.meta
         self.pack.write_bytes(xp3({"a.ks": b"C[p]"}))
         event = threading.Event()
@@ -254,7 +258,7 @@ class KirikiriExtractionTests(unittest.TestCase):
         })
         self.assertEqual(len({e["id"] for e in ui}), 37)
         self.assertEqual(len({e["text"] for e in ui}), 11)
-        self.assertTrue(all(e["type"] == "kirikiri_button_hint" and e["source"] == "true.exe" for e in ui))
+        self.assertTrue(all(e["type"] == "kirikiri_button_hint" and e["source"]["archive"] == "true.exe" for e in ui))
         self.assertEqual(self.proj.stats()["total_unique"], 5157)
         digest = file_hash(self.proj.contexts_path)
         ui_digest = file_hash(self.proj.ui_path)
