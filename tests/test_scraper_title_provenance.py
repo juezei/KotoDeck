@@ -123,6 +123,41 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
         self.assert_no_chinese_title(candidate)
         self.assertEqual(candidate["original_title"], "東方紅輝心")
 
+    def test_dlsite_strips_verified_edition_labels_in_chinese_responses(self):
+        # Replay the B-1 work_name variants on the recorded product.json response.
+        original = [{"workno": _DLSITE_CODE, "work_name": _DLSITE_NAMES[""], "image_main": {"url": _DLSITE_COVER}}]
+        for label in ("【英文版】", "【DLsite版】"):
+            for locale in ("zh_CN", "zh_TW"):
+                with self.subTest(label=label, locale=locale):
+                    title = _DLSITE_NAMES[locale].removeprefix("【日文版】")
+                    localized = [{"workno": _DLSITE_CODE, "work_name": label + title}]
+                    wrong_work = [{"workno": "RJ01069883", "work_name": "【英文版】退货兔子4"}]
+                    responses = [original, localized] if locale == "zh_CN" else [original, wrong_work, localized]
+                    with patch.object(metadata_scraper, "_http_get_json", side_effect=responses):
+                        candidate, = metadata_scraper.scrape_dlsite(_DLSITE_CODE)
+                    self.assertEqual(candidate["title_zh"], title)
+                    self.assertEqual(candidate["title_zh_locale"], locale.replace("_", "-"))
+                    self.assertEqual(candidate["title_zh_kind"], "official")
+                    self.assertEqual(candidate["original_title"], _DLSITE_NAMES[""])
+                    self.assertEqual(candidate["rj_code"], _DLSITE_CODE)
+                    self.assertEqual(candidate["cover_url"], "https:" + _DLSITE_COVER)
+
+    def test_dlsite_preserves_title_brackets_and_rejects_english_fallback(self):
+        original = [{"workno": _DLSITE_CODE, "work_name": _DLSITE_NAMES[""]}]
+        cases = (
+            ("【完全版】退货兔子4-我要成为咪管博主了！？", "【完全版】退货兔子4-我要成为咪管博主了！？"),
+            ("退货兔子4【DLsite版】", "退货兔子4【DLsite版】"),
+            ("【英文版】Return Rabbit 4", ""),
+        )
+        for work_name, expected_title in cases:
+            with self.subTest(title=work_name):
+                localized = [{"workno": _DLSITE_CODE, "work_name": work_name}]
+                with patch.object(metadata_scraper, "_http_get_json", side_effect=[original, localized, localized]):
+                    candidate, = metadata_scraper.scrape_dlsite(_DLSITE_CODE)
+                self.assertEqual(candidate["title_zh"], expected_title)
+                if not expected_title:
+                    self.assert_no_chinese_title(candidate)
+
     def test_dlsite_requires_verifiable_localized_work_number(self):
         original = [{"workno": _DLSITE_CODE, "work_name": _DLSITE_NAMES[""], "image_main": {"url": _DLSITE_COVER}}]
         missing_id = [{"work_name": _DLSITE_NAMES["zh_CN"]}]

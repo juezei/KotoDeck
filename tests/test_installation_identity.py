@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+from adapters import detect_adapter
 from core import common
 from core.library import project
 from core.library.batch_scrape import rank_metadata_results_for_project
@@ -57,6 +58,47 @@ class InstallationIdentityTests(unittest.TestCase):
 
     def batch(self, game, **kwargs):
         return self.post("library/batch-open", items=[{"game_dir": game, **kwargs}])
+
+    def digital_sample(self):
+        samples = Path(os.environ.get("KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"))
+        sample = samples / "renpy-old-digital"
+        if not sample.is_dir():
+            self.skipTest("需要 Digital: A Love Story 的授权样本")
+        return sample
+
+    def test_digital_outer_launcher_scans_opens_and_extracts_as_renpy(self):
+        game = self.root / "renpy-old-digital"
+        inner = game / "game"
+        shutil.copytree(self.digital_sample() / "game", inner)
+        # C-1: the launcher is at the scan root, with the original scripts one level down.
+        (inner / "Digital.exe").rename(game / "Digital.exe")
+        [scanned] = self.post("projects/scan", root_dir=str(game))["games"]
+        path = scanned["game_dir"]
+        self.assertEqual((path, scanned["engine"]), (str(game), "renpy"))
+        identified = self.post("projects/identify", game_dir=path)
+        self.assertEqual(identified["engine"], "renpy")
+        self.assertEqual(detect_adapter(path).name, "renpy")
+
+        batch = self.batch(path)
+        self.assertEqual((batch["imported"], batch["failed"]), (1, 0), batch)
+        [project_id] = batch["touched_ids"]
+        opened = self.open(path)["project"]
+        self.assertEqual((opened["id"], opened["game_dir"], opened["engine"]), (project_id, path, "renpy"))
+        extracted = self.post(f"projects/{project_id}/extract")["project"]
+        self.assertEqual((extracted["engine"], extracted["total_unique"], extracted["translated"]), ("renpy", 301, 8))
+
+    def test_digital_sample_with_inner_launcher_keeps_its_game_root(self):
+        sample = self.digital_sample()
+        [scanned] = self.post("projects/scan", root_dir=str(sample))["games"]
+        path = scanned["game_dir"]
+        self.assertEqual((path, scanned["engine"]), (str(sample / "game"), "renpy"))
+        self.assertEqual(self.post("projects/identify", game_dir=path)["engine"], "renpy")
+        opened = self.open(path)["project"]
+        self.assertEqual((opened["game_dir"], opened["engine"]), (path, "renpy"))
+        identified = self.post("projects/identify", game_dir=str(sample))
+        self.assertEqual((identified["match_type"], identified["matched_project"]["id"]), ("exact_dir", opened["id"]))
+        extracted = self.post(f"projects/{opened['id']}/extract")["project"]
+        self.assertEqual((extracted["total_unique"], extracted["translated"]), (181, 2))
 
     def assert_pending(self, game, kind):
         def snapshot():

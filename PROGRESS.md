@@ -7,8 +7,9 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.19（桌面测试报告 #132–#156）
+- **当前基线版本**：v0.20.20（桌面回归测试报告 #157–#158）
 - **当前阶段**：
+  - [x] **v0.20.19 报告复修**：修复旧 Ren’Py 扫盘入库与 DLsite 官译前缀。见[回归测试报告](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md#新问题157-起)。
   - [x] **v0.20.17 与 v0.20.18 报告复修**：25 项均完成代码修复和回归。逐项证据见 [#132–#144](测试/KotoDeck-v0.20.17-全面测试报告-2026-12-27.md) 与 [#145–#156](测试/KotoDeck-v0.20.18-全面测试报告-2026-12-28.md)。
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
@@ -52,6 +53,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-28；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-28 · `v0.20.20` 桌面回归测试报告 #157–#158
+
+- 统一旧 Ren’Py 布局的扫盘、识别与入库，授权 Digital 副本从扫盘到提取核对 301 句、已翻 8 句。DLsite 同号简繁官译剥离英文版和 DLsite 版标签。
+- `scripts/check.ps1 -Full -SkipNpmCi` 复跑全过。Python 516/516、Vitest 33 文件 131/131、Playwright 2/2、Vue 构建 1,768 模块、Rust `cargo check --locked` 通过。首次运行的 Windows 回环连接中止在沙箱外复跑通过。
 
 ### 2026-12-28 · `v0.20.19` 桌面测试报告 #132–#156
 

@@ -1,7 +1,7 @@
 """项目管理、扫盘识别、多版本安装、启动器与目录操作路由模块（从 server/app.py 解耦）。"""
 import os
 
-from adapters import BY_NAME, detect_adapter, get_adapter
+from adapters import detect_adapter
 from core.identity import match_existing_project, scan_games_root
 from core.library.cloud_storage import WebDAVError
 from core.process_manager import GAME_PROCESSES
@@ -56,13 +56,12 @@ def _directory_argument(body: dict, key: str) -> str:
 def handle_projects_collection_post(handler, path, body, *, save_settings_fn) -> bool:
     if path == "/api/projects/identify":
         raw = _directory_argument(body, "game_dir")
-        gdir = os.path.dirname(os.path.abspath(raw)) if os.path.isfile(raw) else raw
+        forced_eng = (body.get("engine") or "").strip()
+        gdir, _, ad, _ = _resolve_game_open_target(raw, forced_eng, allow_generic=False)
         if not gdir or not os.path.isdir(gdir):
             handler._send_json(400, {"error": f"目录不存在：{gdir}"})
             return True
-        forced_eng = (body.get("engine") or "").strip()
-        ad = get_adapter(forced_eng) if forced_eng in BY_NAME else detect_adapter(gdir)
-        if not ad:
+        if not ad or (ad.name == "generic" and forced_eng != "generic"):
             handler._send_json(400, {"error": "未识别出支持的游戏引擎"})
             return True
         m = match_existing_project(gdir, ad.name, list_project_objects())

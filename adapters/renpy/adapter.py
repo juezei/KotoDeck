@@ -10,6 +10,7 @@ from adapters.renpy.compat import inspect_renpy_runtime, validate_renpy_loader_c
 from adapters.renpy.extractor import SKIP_DIRS, extract_renpy_game
 from adapters.renpy.rpyc_reader import extract_from_rpyc_and_rpa
 from core.common import TOKEN_RE, load_json, save_json, unique_source_texts, validate
+from core.library.import_hygiene import find_best_game_exe
 
 LOADER_NAME = "00_nexttrans_loader.rpy"
 DICT_NAME = "nexttrans_dict.zlib"
@@ -28,6 +29,13 @@ def resolve_renpy_game_dir(path):
     return p, p
 
 
+def _has_renpy_scripts(directory: str) -> bool:
+    if not os.path.isdir(directory):
+        return False
+    with os.scandir(directory) as entries:
+        return any(e.name.lower().endswith((".rpy", ".rpyc", ".rpa")) and e.is_file() for e in entries)
+
+
 class RenPyAdapter(EngineAdapter):
     name = "renpy"
     display_name = "Ren'Py"
@@ -44,11 +52,16 @@ class RenPyAdapter(EngineAdapter):
         root, gdir = resolve_renpy_game_dir(game_dir)
         if os.path.isdir(os.path.join(root, "renpy")):
             return True
-        if os.path.isdir(gdir):
-            for fn in os.listdir(gdir):
-                if fn.endswith((".rpy", ".rpyc", ".rpa")):
-                    return True
-        return False
+        if _has_renpy_scripts(gdir):
+            return True
+        # Older repacks can place both the common library and the story under game/.
+        # A launcher at this root distinguishes them from a wrapper around a complete game.
+        if root == gdir or not _has_renpy_scripts(os.path.join(gdir, "common")):
+            return False
+        if not _has_renpy_scripts(os.path.join(gdir, "game")):
+            return False
+        exe = find_best_game_exe(root, self.name)
+        return bool(exe) and os.path.normcase(os.path.dirname(exe)) == os.path.normcase(root)
 
     def extract(self, proj, game_dir: str) -> dict:
         _, gdir = resolve_renpy_game_dir(game_dir)

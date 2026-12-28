@@ -21,6 +21,10 @@ _REPO_URL = urllib.parse.urlunsplit(("https", "github.com", "/juezei/KotoDeck", 
 USER_AGENT = f"juezei/KotoDeck/{APP_VERSION} ({_REPO_URL})"
 MAX_COVER_BYTES = 10 * 1024 * 1024
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
+_DLSITE_EDITION_PREFIX = re.compile(
+    r"^【(?:日文|日[语語]|日本語|简体中文|簡[体體]中文|繁[体體]中文|中文|英文|英[语語]|DLsite)版】",
+    re.I,
+)
 _DLSITE_GEO_BLOCKED_UNTIL = 0.0
 _DLSITE_FSR_LOCK = threading.Lock()
 _DLSITE_LAST_FSR_TS = 0.0
@@ -102,8 +106,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     # product.json 会在没有中文标题时回退到原名。
     base_code = data.get("workno") or data.get("product_id")
     if work_name and base_code == code:
-        edition_prefix = re.compile(r"^【(?:日文|日[语語]|日本語|简体中文|簡[体體]中文|繁[体體]中文|中文)版】")
-        original_key = normalize_title_key(edition_prefix.sub("", work_name))
+        original_key = normalize_title_key(_DLSITE_EDITION_PREFIX.sub("", work_name))
         for locale in ("zh_CN", "zh_TW"):
             try:
                 loc_url = (
@@ -116,7 +119,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
                     if (localized.get("workno") or localized.get("product_id")) != code:
                         continue
                     cand_zh = str(localized.get("work_name") or "").strip()
-                    cand_title = edition_prefix.sub("", cand_zh).strip()
+                    cand_title = _DLSITE_EDITION_PREFIX.sub("", cand_zh).strip()
                     if is_real_chinese_title(cand_title) and normalize_title_key(cand_title) != original_key:
                         title_zh = cand_title
                         title_locale = locale.replace("_", "-")
