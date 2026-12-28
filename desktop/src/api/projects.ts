@@ -264,6 +264,10 @@ export function scanGamesRoot(rootDir: string, maxDepth = 5) {
   )
 }
 
+export function launchMessage(result: { mount_block_reason?: string } | undefined, message: string) {
+  return result?.mount_block_reason ? '已原版启动。' + result.mount_block_reason : message
+}
+
 export function launchProject(
   projectId: string,
   installIdOrOpts: string | { install_id?: string; vanilla?: boolean; launch_args?: string; backup_on_exit?: boolean } = ''
@@ -272,7 +276,7 @@ export function launchProject(
     ? (installIdOrOpts ? { install_id: installIdOrOpts } : {})
     : installIdOrOpts
   return apiRequest<{
-    result: { launched: string; pid: number; auto_mounted: boolean; vanilla?: boolean; args?: string[] }
+    result: { launched: string; pid: number; auto_mounted: boolean; vanilla?: boolean; args?: string[]; mount_block_reason?: string }
     project: ProjectSummary
   }>(`/api/projects/${encodeURIComponent(projectId)}/launch`, {
     method: 'POST',

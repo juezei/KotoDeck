@@ -7,10 +7,14 @@ import shutil
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import core.common as common_mod
 import core.project as project_mod
+from core.library.packaging import export_standalone_patch
+from core.runtime.launch_service import launch_game_project
+from core.runtime.mount_sync import compute_project_mount_digest, install_hook_with_digest
 from adapters.renpy.adapter import DICT_NAME, LOADER_NAME, RenPyAdapter
 from adapters.renpy.compat import (
     extract_renpy_python_blocks,
@@ -78,6 +82,76 @@ class TestRenPyCompatAndPrecheck(unittest.TestCase):
         self.assertEqual(info6["renpy_major"], 6)
         self.assertEqual(info6["python_major"], 2)
         self.assertTrue(info6["warnings"])
+        self.assertIn("仅支持原版启动", info6["mount_block_reason"])
+        with open(os.path.join(g6, "renpy", "vc_version.py"), "w", encoding="utf-8") as f:
+            f.write("version = '6.99.14.3'\n")
+        self.assertTrue(RenPyAdapter().get_capabilities(g6)["runtime_translate"])
+
+    def _digital_copy(self):
+        samples = Path(os.environ.get("KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"))
+        sample = samples / "renpy-old-digital"
+        if not sample.is_dir():
+            self.skipTest("需要 Digital: A Love Story 的授权样本")
+        root = Path(self._tmp, sample.name, "game")
+        shutil.copytree(sample / "game", root)
+        self.assertTrue((root / "python25.dll").is_file())
+        proj = project_mod.Project("digital_159")
+        proj.save_meta(game_dir=str(root), exe_path=str(root / "Digital.exe"), engine="renpy")
+        return root, proj
+
+    def test_digital_rejects_loader_before_any_writes(self):
+        root, proj = self._digital_copy()
+        ad = RenPyAdapter()
+        for directory in (root.parent, root, root / "game"):
+            info = inspect_renpy_runtime(str(directory))
+            self.assertEqual((info["renpy_version"], info["python_major"], info["python_minor"]), ("6.10.2e", 2, 5))
+            self.assertFalse(ad.get_capabilities(str(directory))["runtime_translate"])
+        ad.uninstall_hook(proj, str(root))
+        ad.extract(proj, str(root))
+        summary = proj.stats()
+        self.assertEqual((summary["total_unique"], summary["translated"]), (181, 2))
+        self.assertIn("原版启动", summary["mount_block_reason"])
+        with self.assertRaisesRegex(ValueError, "Python 2.5.*OCR"):
+            install_hook_with_digest(ad, proj, str(root))
+        with self.assertRaisesRegex(ValueError, "Python 2.5.*OCR"):
+            export_standalone_patch(proj)
+        self.assertNotIn("runtime_token", proj.meta)
+        self.assertFalse(list((root / "game").glob("*nexttrans*")))
+        self.assertFalse(list(Path(proj.dir).glob("*.zip")))
+        # 仅保留一种版本证据时也必须拦截。
+        (root / "python25.dll").rename(root / "python25.dll.bak")
+        self.assertIn("6.10.2e", proj.stats()["mount_block_reason"])
+        (root / "python25.dll.bak").rename(root / "python25.dll")
+        (root / "renpy/__init__.py").rename(root / "renpy/__init__.py.bak")
+        self.assertIn("Python 2.5", proj.stats()["mount_block_reason"])
+
+    def test_digital_launch_removes_stale_loader_even_with_current_digest(self):
+        root, proj = self._digital_copy()
+        RenPyAdapter().extract(proj, str(root))
+        loader = root / "game" / LOADER_NAME
+        template = Path(__file__).resolve().parents[1] / "adapters/renpy/loader_template.rpy"
+        manager = Mock()
+        manager.launch.return_value = {"pid": 1}
+        for installed, vanilla in ((True, False), (False, False), (True, True)):
+            if not loader.exists():
+                shutil.copyfile(template, loader)
+            proj.save_meta(hook_installed=installed, mounted_cache_digest=compute_project_mount_digest(proj))
+            result = launch_game_project(proj, settings={"auto_mount_on_launch": True},
+                                         body={"vanilla": vanilla}, process_manager=manager)
+            self.assertTrue(result["vanilla"])
+            self.assertIn("OCR", result["mount_block_reason"])
+            self.assertFalse(result["temporarily_unmounted"] or result["auto_mounted"] or result["mount_refreshed"])
+            self.assertFalse(loader.exists())
+            manager.launch.call_args.kwargs["on_exit"](proj, 1)
+            self.assertFalse(list((root / "game").glob("*nexttrans*")))
+            self.assertFalse(proj.meta["hook_installed"])
+            self.assertEqual(proj.meta["mounted_cache_digest"], "")
+
+        shutil.copyfile(template, loader)
+        manager.reset_mock()
+        with patch.object(Path, "unlink", side_effect=PermissionError), self.assertRaisesRegex(ValueError, "清理失败"):
+            launch_game_project(proj, settings={}, process_manager=manager)
+        manager.launch.assert_not_called()
 
     def test_validate_renpy_loader_blocks_py3_only_constructs(self):
         bad_code = (

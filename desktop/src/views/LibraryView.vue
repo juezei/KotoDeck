@@ -11,7 +11,8 @@ import {
   browsePath,
   deleteProject,
   getProjectDisplayTitle,
-  isEngineMountSupported,
+  getProjectCapabilities,
+  launchMessage,
   launchProject,
   openProject,
 } from '@/api/projects'
@@ -114,7 +115,7 @@ const filteredProjects = computed(() => {
       if (normalizePlayStatus(p.play_status) !== selectedStatus.value) return false
     }
     if (selectedMount.value === 'official' && p.translation_mode !== 'official_zh') return false
-    const mounted = p.hook_installed && isEngineMountSupported(p.engine)
+    const mounted = p.hook_installed && getProjectCapabilities(p).canMount
     if (selectedMount.value === 'mounted' && !mounted) return false
     if (
       selectedMount.value === 'unmounted' &&
@@ -253,7 +254,7 @@ async function handleLaunch(p: ProjectSummary) {
   try {
     const res = await launchProject(p.id)
     if (res.project) app.upsertProject(res.project)
-    toast.success(`已启动：${getProjectDisplayTitle(p)}`)
+    toast.success(launchMessage(res.result, `已启动：${getProjectDisplayTitle(p)}`))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '启动游戏失败')

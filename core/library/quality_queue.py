@@ -97,7 +97,7 @@ def _memory_candidates(proj, missing, meta):
 def _summary(proj, meta, sources, covered, counts, report):
     engine = str(meta.get("engine") or "").strip().lower()
     adapter = BY_NAME.get(engine)
-    runtime = bool(adapter and adapter.get_capabilities().get("runtime_translate"))
+    runtime = bool(adapter and adapter.get_capabilities(meta.get("game_dir")).get("runtime_translate"))
     ready = bool(runtime and os.path.isdir(meta.get("game_dir") or "") and covered
                  and proj.cache_store.has_mount_translation(covered))
     checked_at = report.get("checked_at")

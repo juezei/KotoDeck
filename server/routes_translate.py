@@ -324,9 +324,12 @@ def handle_project_translate_post(
         return True
 
     if action in ("translate", "retranslate", "profiles", "extract-terms", "auto-pipeline", "upgrade-version"):
-        if action == "auto-pipeline" and not ad.get_capabilities().get("runtime_translate"):
-            handler._send_json(400, {"error": "当前引擎不支持运行期挂载，无法执行全自动流水线"})
-            return True
+        if action == "auto-pipeline":
+            caps = ad.get_capabilities(gdir)
+            if not caps.get("runtime_translate"):
+                reason = caps.get("mount_block_reason") or "当前引擎不支持运行期挂载，无法执行全自动流水线"
+                handler._send_json(400, {"error": reason})
+                return True
         if action != "upgrade-version" and ad.name == "wolf" and retained_extraction(proj):
             handler._send_json(400, {"error": "上次提取保留了旧快照，请重新选择来源并提取后再翻译"})
             return True

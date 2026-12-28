@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { FileArchive, FileCode2, FileJson, FolderOpen, Loader2, Package, Upload } from 'lucide-vue-next'
 import { getProjectTotalLines, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
-import { browsePath, getEngineCapabilities } from '@/api/projects'
+import { browsePath, getProjectCapabilities } from '@/api/projects'
 import {
   exportMtool,
   exportNtpack,
@@ -23,7 +23,7 @@ const app = useAppStore()
 const toast = useToastStore()
 const busyKey = ref<string | null>(null)
 
-const caps = computed(() => getEngineCapabilities(props.project.engine))
+const caps = computed(() => getProjectCapabilities(props.project))
 const totalLines = computed(() => getProjectTotalLines(props.project))
 const translatedLines = computed(() => getProjectTranslatedLines(props.project))
 const cacheSize = computed(() => Number(props.project.cache_size ?? translatedLines.value ?? 0))

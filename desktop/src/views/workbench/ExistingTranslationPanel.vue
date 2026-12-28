@@ -17,8 +17,9 @@ import {
   browsePath,
   describeMountResponse,
   formatInstallLabel,
-  getEngineCapabilities,
+  getProjectCapabilities,
   getProjectDisplayTitle,
+  launchMessage,
   launchProject,
   mountProject,
   unmountProject,
@@ -48,7 +49,7 @@ const mountError = ref('')
 const isDragging = ref(false)
 const busyAction = ref<string | null>(null)
 
-const caps = computed(() => getEngineCapabilities(props.project.engine))
+const caps = computed(() => getProjectCapabilities(props.project))
 const isUnity = computed(() => props.project.engine === 'unity')
 
 const activeVersionLabel = computed(() => {
@@ -270,7 +271,7 @@ async function handleLaunch() {
   try {
     const res = await launchProject(props.project.id)
     if (res.project) app.upsertProject(res.project)
-    toast.success(`已启动：${getProjectDisplayTitle(props.project)}`)
+    toast.success(launchMessage(res.result, `已启动：${getProjectDisplayTitle(props.project)}`))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '启动游戏失败')

@@ -28,7 +28,7 @@ import {
   getTaskProgressDetail,
   getTaskStatusLabel,
   isTaskPartialFailure,
-  isEngineMountSupported,
+  getProjectCapabilities,
   mountProject,
   type TaskItem,
 } from '@/api/projects'
@@ -63,7 +63,7 @@ const runningTasks = computed(() =>
 )
 
 const historyTasks = computed(() => {
-  const mountable = new Set(app.projects.filter(p => isEngineMountSupported(p.engine)).map(p => p.id))
+  const mountable = new Set(app.projects.filter(p => getProjectCapabilities(p).canMount).map(p => p.id))
   return app.tasks.filter(t => t.status !== 'running').map(t => {
     const report = buildTaskCompletionReport(t)
     if (!t.project_id || !mountable.has(t.project_id)) report.canContinueMount = false

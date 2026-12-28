@@ -3,10 +3,11 @@ import json
 import os
 import re
 import zlib
+from pathlib import Path
 
 from adapters.base import EngineAdapter
 from adapters.renpy.builtin_ui import RENPY_BUILTIN_ZH
-from adapters.renpy.compat import inspect_renpy_runtime, validate_renpy_loader_code
+from adapters.renpy.compat import inspect_renpy_runtime, resolve_runtime_dirs, validate_renpy_loader_code
 from adapters.renpy.extractor import SKIP_DIRS, extract_renpy_game
 from adapters.renpy.rpyc_reader import extract_from_rpyc_and_rpa
 from core.common import TOKEN_RE, load_json, save_json, unique_source_texts, validate
@@ -47,6 +48,31 @@ class RenPyAdapter(EngineAdapter):
         "font_config": True,
         "tl_export": True,
     }
+
+    def get_capabilities(self, game_dir: str = "") -> dict:
+        caps = super().get_capabilities(game_dir)
+        if game_dir:
+            reason = inspect_renpy_runtime(game_dir)["mount_block_reason"]
+            if reason:
+                caps.update(runtime_translate=False, live_override=False, standalone_patch=False,
+                            font_config=False, mount_block_reason=reason)
+        return caps
+
+    def remove_incompatible_loader(self, game_dir: str) -> None:
+        """旧版可能留下源文件或编译缓存，即使项目已标记为未挂载。"""
+        directories = {resolve_renpy_game_dir(game_dir)[1], resolve_runtime_dirs(game_dir)[1]}
+        for directory in directories:
+            loader = Path(directory, LOADER_NAME)
+            try:
+                if loader.is_file():
+                    with loader.open("rb") as source:
+                        if not source.read(64).startswith(b"# NextTrans "):
+                            raise ValueError(f"{loader} 并非可识别的 KotoDeck 补丁，请检查文件后再原版启动")
+                loader.unlink(missing_ok=True)
+                Path(directory, LOADER_NAME + "c").unlink(missing_ok=True)
+                Path(directory, DICT_NAME).unlink(missing_ok=True)
+            except OSError as exc:
+                raise ValueError(f"旧版 Ren'Py 补丁清理失败，请关闭游戏并检查目录权限后再原版启动：{exc}") from exc
 
     def detect(self, game_dir: str) -> bool:
         root, gdir = resolve_renpy_game_dir(game_dir)
@@ -173,6 +199,9 @@ class RenPyAdapter(EngineAdapter):
         }
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, auto_font: bool = True) -> dict:
+        rt_info = inspect_renpy_runtime(game_dir)
+        if rt_info["mount_block_reason"]:
+            raise ValueError(rt_info["mount_block_reason"])
         _, gdir = resolve_renpy_game_dir(game_dir)
         cache = proj.load_cache(exclude_sources=("ocr",))
         merged = dict(RENPY_BUILTIN_ZH)
@@ -215,7 +244,6 @@ class RenPyAdapter(EngineAdapter):
                 if ks and vs and 2 <= len(ks) <= 80 and "[" not in ks and "{" not in ks and ks not in merged:
                     merged[ks] = vs
 
-        rt_info = inspect_renpy_runtime(game_dir)
         tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loader_template.rpy")
         live_url = os.environ.get("NEXTTRANS_SERVER_URL", "http://127.0.0.1:8765")
         with open(tpl_path, "r", encoding="utf-8") as tf:

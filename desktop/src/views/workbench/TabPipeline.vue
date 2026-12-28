@@ -379,7 +379,7 @@ async function handleCancelActive() {
 
       <PipelineAutoCard
         v-model:mount-on-partial-failure="mountOnPartialFailure"
-        :engine="project.engine"
+        :caps="caps"
         :total-lines="totalLines"
         :last-extract-at="project.last_extract_at"
         :busy-step="busyStep"

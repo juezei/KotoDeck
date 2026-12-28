@@ -17,7 +17,8 @@ import {
   formatInstallLabel,
   getProjectDisplayTitle,
   getProjectSubtitle,
-  isEngineMountSupported,
+  getProjectCapabilities,
+  launchMessage,
   launchProject,
   manageProjectInstallations,
   mountProject,
@@ -69,6 +70,7 @@ const updatingStatus = ref(false)
 const togglingMount = ref(false)
 
 const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
+const caps = computed(() => getProjectCapabilities(props.project))
 
 const flattenedTabs = computed<{ key: WorkbenchTabKey; label: string; badge?: string }[]>(() => {
   if (isOfficialZh.value) {
@@ -146,7 +148,7 @@ async function handleLaunch(vanilla = false) {
     const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
     const title = getProjectDisplayTitle(props.project)
-    toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
+    toast.success(launchMessage(res.result, vanilla ? `已原版启动：${title}` : `已启动：${title}`))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '启动游戏失败')
@@ -265,7 +267,7 @@ async function handleToggleMount() {
         </button>
 
         <button
-          v-if="isEngineMountSupported(project.engine) && !isOfficialZh"
+          v-if="caps.canMount && !isOfficialZh"
           type="button"
           :disabled="togglingMount"
           class="kt-elevated inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50"
@@ -289,10 +291,10 @@ async function handleToggleMount() {
         </span>
 
         <button
-          v-if="!isOfficialZh"
+          v-if="!isOfficialZh && !project.mount_block_reason"
           type="button"
           :disabled="launching"
-          :title="isEngineMountSupported(project.engine) ? '临时卸载启动原版游戏，退出后自动恢复原挂载状态' : '启动原版游戏'"
+          :title="caps.canMount ? '临时卸载启动原版游戏，退出后自动恢复原挂载状态' : '启动原版游戏'"
           class="kt-elevated kt-border hover:kt-border-strong h-8 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50"
           @click="handleLaunch(true)"
         >
@@ -307,7 +309,7 @@ async function handleToggleMount() {
         >
           <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />
           <Play v-else class="h-3.5 w-3.5 fill-current" />
-          <span>开始游戏</span>
+          <span :title="project.mount_block_reason">{{ project.mount_block_reason ? '原版启动' : '开始游戏' }}</span>
         </button>
       </div>
     </div>

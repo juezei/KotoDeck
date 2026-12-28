@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { FolderSync, Loader2, Play, Save, Terminal } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { migrateProjectDir } from '@/api/libraryOrg'
-import { browsePath, launchProject, updateProjectMeta } from '@/api/projects'
+import { browsePath, launchMessage, launchProject, updateProjectMeta } from '@/api/projects'
 import { reportLaunchFailure } from '@/api/launchHelper'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -43,7 +43,7 @@ async function handleVanillaLaunch() {
   try {
     const res = await launchProject(props.project.id, { vanilla: true })
     if (res.project) app.upsertProject(res.project)
-    toast.success('已以原版模式启动（若原本已挂载，退出后将自动恢复）')
+    toast.success(launchMessage(res.result, '已以原版模式启动（若原本已挂载，退出后将自动恢复）'))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '原版启动失败')

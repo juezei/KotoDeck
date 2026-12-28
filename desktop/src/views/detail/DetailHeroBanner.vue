@@ -26,7 +26,7 @@ import {
   getEngineDisplayName,
   getProjectDisplayTitle,
   getProjectSubtitle,
-  isEngineMountSupported,
+  launchMessage,
   launchProject,
   manageProjectInstallations,
   mountProject,
@@ -71,7 +71,7 @@ const activeInstallLabel = computed(() => {
 })
 const currentPlayStatus = computed<PlayStatusKey>(() => normalizePlayStatus(props.project.play_status))
 const canMount = computed(() => {
-  return props.project.translation_mode !== 'official_zh' && isEngineMountSupported(props.project.engine)
+  return props.project.translation_mode !== 'official_zh' && getProjectCapabilities(props.project).canMount
 })
 
 const progressLabel = computed(() => {
@@ -106,7 +106,7 @@ async function handleLaunch(vanilla = false) {
     const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
     const title = getProjectDisplayTitle(props.project)
-    toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
+    toast.success(launchMessage(res.result, vanilla ? `已原版启动：${title}` : `已启动：${title}`))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '启动游戏失败', props.project.id)
@@ -311,6 +311,7 @@ async function handleRedetectEngine() {
             </span>
           </div>
 
+          <p v-if="project.mount_block_reason" class="kt-text-sec text-xs">{{ project.mount_block_reason }}</p>
           <p v-if="project.note" class="kt-text-sec line-clamp-2 text-xs">
             {{ project.note }}
           </p>
@@ -326,7 +327,7 @@ async function handleRedetectEngine() {
           >
             <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />
             <Play v-else class="h-3.5 w-3.5 fill-current" />
-            <span>{{ launching ? '启动中...' : '开始游戏' }}</span>
+            <span>{{ launching ? '启动中...' : project.mount_block_reason ? '原版启动' : '开始游戏' }}</span>
           </button>
 
           <button

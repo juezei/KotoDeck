@@ -5,6 +5,7 @@ import os
 import shlex
 
 from adapters import get_adapter
+from core.library.project_cache import get_cache_lock
 from core.process_manager import GAME_PROCESSES
 from core.runtime.mount_sync import (
     install_hook_with_digest,
@@ -80,12 +81,21 @@ def launch_game_project(
     mount_refreshed = False
     temporarily_unmounted = False
 
-    if vanilla:
+    caps = target_ad.get_capabilities(target_gdir)
+    block_reason = caps.get("mount_block_reason", "")
+    if block_reason:
+        # 在词库指纹快路径之前处理旧版遗留，原版退出时也不能恢复不兼容的脚本。
+        vanilla = True
+        with get_cache_lock(proj.id):
+            target_ad.remove_incompatible_loader(target_gdir)
+            if not install_id or os.path.normcase(target_gdir) == os.path.normcase(meta.get("game_dir") or ""):
+                proj.save_meta(hook_installed=False, mounted_cache_digest="")
+    elif vanilla:
         if not install_id and meta.get("hook_installed") and target_ad.name != "generic":
             result = uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
             temporarily_unmounted = not result.get("skipped")
     else:
-        is_no_tr = (meta.get("translation_mode") == "official_zh") or not target_ad.get_capabilities().get("runtime_translate")
+        is_no_tr = (meta.get("translation_mode") == "official_zh") or not caps.get("runtime_translate")
         auto_mount = False if is_no_tr else b.get("auto_mount", st.get("auto_mount_on_launch", True))
         if auto_mount and not install_id and not meta.get("hook_installed") and proj.load_cache():
             result = install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
@@ -179,6 +189,7 @@ def launch_game_project(
         "pid": launch_info["pid"],
         "log_path": launch_info.get("log_path", ""),
         "vanilla": vanilla,
+        "mount_block_reason": block_reason,
         "temporarily_unmounted": temporarily_unmounted,
         "auto_mounted": mounted_now,
         "mount_refreshed": mount_refreshed,

@@ -6,7 +6,7 @@ import uuid
 import zipfile
 import zlib
 
-from adapters import RENPY_BUILTIN_ZH
+from adapters import RENPY_BUILTIN_ZH, get_adapter
 from core.common import APP_VERSION, RESOURCE_DIR, load_json, save_json, validate
 from core.library.export_counts import export_counts
 from core.library.storage_migration import (
@@ -71,6 +71,9 @@ def export_standalone_patch(proj, out_zip=None):
         raise ValueError(
             f"当前引擎（{eng}）暂不支持运行期挂载与独立补丁 ZIP 导出（请使用词库导出或局内 OCR）"
         )
+    caps = get_adapter(eng).get_capabilities(proj.meta.get("game_dir"))
+    if caps.get("mount_block_reason"):
+        raise ValueError(caps["mount_block_reason"])
     out_path = out_zip or os.path.join(proj.dir, f"{proj.id}_patch.zip")
     cache = proj.load_cache(exclude_sources=("ocr",))
     if eng == "unity":

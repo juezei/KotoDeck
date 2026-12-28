@@ -5,6 +5,7 @@ import type { InstallationItem, ProjectSummary } from '@/api/client'
 import {
   browsePath,
   formatInstallLabel,
+  launchMessage,
   launchProject,
   manageProjectInstallations,
 } from '@/api/projects'
@@ -94,7 +95,7 @@ async function handleLaunchInstall(inst: InstallationItem) {
   try {
     const res = await launchProject(props.project.id, inst.id)
     if (res.project) app.upsertProject(res.project)
-    toast.success(`已启动版本：${formatInstallLabel(inst)}`)
+    toast.success(launchMessage(res.result, `已启动版本：${formatInstallLabel(inst)}`))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '启动该版本失败')

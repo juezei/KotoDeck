@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { ArrowUpCircle, FolderOpen, Loader2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { browsePath, getEngineCapabilities, upgradeProjectVersion } from '@/api/projects'
+import { browsePath, getProjectCapabilities, upgradeProjectVersion } from '@/api/projects'
 import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
@@ -10,7 +10,7 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
-const caps = computed(() => getEngineCapabilities(props.project.engine))
+const caps = computed(() => getProjectCapabilities(props.project))
 const manualTranslation = computed(() => ['kirikiri', 'wolf'].includes(caps.value.engine))
 
 const app = useAppStore()

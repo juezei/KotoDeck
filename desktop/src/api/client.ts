@@ -71,6 +71,7 @@ export interface ProjectSummary extends TitleProvenance {
   translated_lines?: number
   play_seconds?: number
   hook_installed?: boolean
+  mount_block_reason?: string
   play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
   translation_mode?: 'auto' | 'official_zh' | 'pack_only' | string
   chinese_detect_reason?: string

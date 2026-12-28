@@ -13,8 +13,13 @@ class EngineAdapter:
         "tl_export": False,
     }
 
-    def get_capabilities(self) -> dict:
+    def get_capabilities(self, game_dir: str = "") -> dict:
+        """传入安装目录时，适配器可按本地运行时收窄引擎能力。"""
         return dict(self.capabilities)
+
+    def remove_incompatible_loader(self, game_dir: str) -> None:
+        """返回 mount_block_reason 的适配器需在启动前清理历史挂载。"""
+        raise NotImplementedError
 
     def detect(self, game_dir: str) -> bool:
         raise NotImplementedError

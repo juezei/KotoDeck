@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AlertTriangle, CheckCircle2, Info, Sparkles } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { getEngineCapabilities, getProjectDisplayTitle } from '@/api/projects'
+import { getProjectCapabilities, getProjectDisplayTitle } from '@/api/projects'
 
 defineProps<{
   project: ProjectSummary
@@ -92,7 +92,7 @@ const emit = defineEmits<{
     >
       <Info class="h-4 w-4 shrink-0" />
       <span v-if="project.engine === 'generic'">当前为 Generic 通用模式：支持游戏库管理、游玩计时、存档备份与局内 OCR，不支持自动挂载译文文件。</span>
-      <span v-else>{{ getEngineCapabilities(project.engine).drawerNotice }}</span>
+      <span v-else>{{ getProjectCapabilities(project).drawerNotice }}</span>
     </div>
     <div
       v-else-if="isUnity"

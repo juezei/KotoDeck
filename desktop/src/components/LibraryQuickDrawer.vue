@@ -21,7 +21,7 @@ import {
   getMountUnsupportedReason,
   getProjectDisplayTitle,
   getProjectSubtitle,
-  isEngineMountSupported,
+  launchMessage,
   launchProject,
   mountProject,
   unmountProject,
@@ -97,7 +97,7 @@ async function handleLaunch(vanilla = false) {
     const res = await launchProject(props.project.id, vanilla ? { vanilla: true } : {})
     if (res.project) app.upsertProject(res.project)
     const title = getProjectDisplayTitle(props.project)
-    toast.success(vanilla ? `已原版启动：${title}` : `已启动：${title}`)
+    toast.success(launchMessage(res.result, vanilla ? `已原版启动：${title}` : `已启动：${title}`))
     app.refreshStatus()
   } catch (err) {
     reportLaunchFailure(err, toast, app, '启动游戏失败', props.project.id)
@@ -112,8 +112,8 @@ const canMount = computed(
 
 async function handleToggleMount() {
   if (isOfficialZh.value) return
-  if (!isEngineMountSupported(props.project.engine)) {
-    toast.info(getMountUnsupportedReason(props.project.engine))
+  if (!canMount.value) {
+    toast.info(engineCaps.value.drawerNotice)
     return
   }
   const wasInstalled = Boolean(props.project.hook_installed)
@@ -227,11 +227,11 @@ function jumpTab(tab: WorkbenchTabKey) {
         >
           <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />
           <Play v-else class="h-3.5 w-3.5 fill-current" />
-          <span>{{ isOfficialZh ? '开始游戏（官方中文）' : '开始游戏' }}</span>
+          <span>{{ project.mount_block_reason ? '原版启动' : isOfficialZh ? '开始游戏（官方中文）' : '开始游戏' }}</span>
         </button>
 
         <button
-          v-if="!isOfficialZh"
+          v-if="!isOfficialZh && !project.mount_block_reason"
           type="button"
           :disabled="launching"
           title="临时卸载补丁启动原版，退出后自动恢复"

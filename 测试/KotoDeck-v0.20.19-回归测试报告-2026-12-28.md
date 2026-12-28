@@ -254,3 +254,22 @@
 
 - 隔离后端 18791 已停（握手无响应确认）；隔离数据/探针在 /tmp/kd-v2019-c*、/tmp/kd_c_*.py，可整目录删除。
 - worktree git status 干净（package-lock 已还原）；未动用户真实数据与 Windows 电脑。
+
+## 阶段三 真机样本补测（2026-12-28，v0.20.20 真机）
+
+- 真机一键升级：设置「通用与更新」检查更新发现 v0.20.20（KotoDeck_0.20.20_x64-setup.exe），一键下载并静默升级、自动重启；后端版本 v0.20.20，设置保留（暖纸白 Paper、突出中文译名+原名副标题、Microsoft YaHei、OCR 快捷键 Alt+Q、启动自动挂载词库均与升级前一致），游戏库仍为空、未动真实数据。
+- 样本入库：批量扫盘 `D:\download\KotoDeck测试` 发现 15 款、全部勾选入库成功（已入库 15 款）。卡片封面/图标与标题显示正常（Butterfly Soup、The Charlies Trial 有封面图，3 D魔方rmmv 显示官中，其余多为图标+未翻译）；renpy-old-digital 卡片无封面（手柄占位图）、标题 renpy old digital、引擎 renpy。
+- 提取：renpy-old-digital 翻译流水线提取文本完成，共 181 句（内层启动器布局，与 157 修复记录数字一致），进度 1%（2/181 已翻）。
+- OCR 伴随窗：悬浮窗可打开（单次截屏/连续 OCR/局内修译，Alt+Q 框选）；框选游戏像素字体蓝底标题未识别到文字并给出明确提示（缺日语语言包、未配置大模型）；框选清晰界面文字识别成功（STEP 1→步骤1 等），引擎 winocr 正常，像素字体未识别属字体/环境限制，不计新问题。
+- 局内启动：原版启动正常进入游戏（Digital: A Love Story 标题画面，状态栏显示正在运行）；开始游戏（自动挂载）崩溃，见新问题 159。
+
+### 新问题 159【中】旧 Ren'Py（2010 年版）挂载 loader 语法不兼容，开始游戏即崩溃
+- 复现：renpy-old-digital（构建 2010-03-01）点「开始游戏」自动挂载非侵入式补丁后启动，游戏弹出 traceback：`Syntax error on line 78 of ...\renpy-old-digital\game\game\00_nexttrans_loader.rpy`；点「原版启动」则正常进入游戏，且原版启动会卸载补丁。
+- 证据：loader 文件头自称兼容 Ren'Py 6.99/7 Python 2.7 与 Ren'Py 8 Python 3；第 78 行为 `return b""`，bytes 字面量为 Python 2.6+ 语法，该游戏自带 Python 2.5 时代运行时无法解析，整份 loader 编译失败。157 修复后旧布局能正确入库提取，但挂载启动仍崩。
+- 影响：老 Ren'Py 游戏（6.99 之前）点开始游戏必崩，用户只能原版启动、无汉化挂载，且崩溃以 traceback.txt 形式呈现、无中文提示。建议：挂载前按引擎/运行时版本判断，旧版生成兼容 loader（去掉 b"" 等新语法）或禁用挂载并明确提示只能原版启动/OCR。
+
+- 修复记录 [已修复 · 2026-12-28] — v0.20.21 采用禁用旧运行时挂载方案。
+  - `adapters/base.py`、`adapters/renpy/{compat,adapter}.py` 识别旧式引擎版本串和启动器、lib 目录下的 Python DLL。检测到 Ren’Py 早于 6.99 或 Python 2 早于 2.7 时，在写入 Loader 和词典前拒绝挂载。`core/runtime/launch_service.py` 在检查词库指纹前清理旧补丁及编译缓存，清理失败则停止启动。正常启动和原版启动都走原版，退出后不恢复旧补丁。
+  - `core/library/{project,quality_queue,packaging}.py`、`server/routes_translate.py` 和 `desktop/src/` 下的 API、快启抽屉、工作台、版本与导出等入口按当前安装判断能力。禁用挂载、全自动挂载流水线和独立补丁 ZIP，提示仅原版启动、可用局内 OCR。离线提取仍可用。
+  - `tests/test_adapter_renpy_compat.py` 用授权 Digital 实样副本验证内外层路径、引擎与 DLL 单独判定、挂载前零写入、残留及清理失败拦截。`desktop/tests/unit/p2UxSemantics.test.ts` 验证提示与挂载开关。全量 `scripts/check.ps1 -Full -SkipNpmCi` 通过，Python 518/518、Vitest 33 文件 132/132、Playwright 2/2、Vue 构建 1,768 模块、Rust cargo check --locked 通过。
+  - 真机复验使用 `renpy-old-digital` 临时副本和隔离 APPDATA，确认 Ren’Py 6.10.2e / Python 2.5，提取 181 句、已翻 2 句。手动挂载被拦截。开启自动挂载，通过 `launch_game_project` 分别从 v0.20.20 遗留补丁且词库指纹一致、干净目录启动真实 `Digital.exe`。两次都以原版启动，探活后第 4、8 秒检查到可响应的 1024×640「Digital: A Love Story」窗口，未生成 traceback.txt，退出后无 Loader、词典或挂载指纹。

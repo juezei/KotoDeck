@@ -181,11 +181,15 @@ class Project(ProjectInstallations, ProjectCache):
         created = int(m.get("created_at") or upd or 0)
         first_l = int(m.get("first_launched_at") or 0)
         last_l = int(m.get("last_launched_at") or 0)
+        from adapters import BY_NAME
         from core.library.game_inspector import disambiguate_installations
         from core.library.import_hygiene import detect_external_translation_hint
         insts = disambiguate_installations(self.get_installations(), m.get("engine", ""))
         active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
         ext_tr_hint = detect_external_translation_hint(m.get("game_dir", ""), m.get("engine", ""))
+        adapter = BY_NAME.get(m.get("engine"))
+        caps = adapter.get_capabilities(m.get("game_dir")) if adapter else {}
+        block_reason = caps.get("mount_block_reason", "")
         return {
             "id": self.id,
             "name": m.get("name", self.id),
@@ -206,7 +210,8 @@ class Project(ProjectInstallations, ProjectCache):
             "exe_path": m.get("exe_path", ""),
             "engine": m.get("engine", "unknown"),
             "fingerprint": m.get("fingerprint", ""),
-            "hook_installed": m.get("hook_installed", False) and m.get("engine") not in ("kirikiri", "wolf"),
+            "mount_block_reason": block_reason,
+            "hook_installed": m.get("hook_installed", False) and not block_reason and m.get("engine") not in ("kirikiri", "wolf"),
             "total_unique": len(srcs),
             "total_lines": len(srcs),
             "translated": covered,

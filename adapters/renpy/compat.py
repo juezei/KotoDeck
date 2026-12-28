@@ -9,6 +9,8 @@ import textwrap
 _INIT_PY_HDR_RE = re.compile(r"^(?P<indent>[ \t]*)(?:init(?:\s+-?\d+)?\s+)?python(?:\s+early)?\s*:\s*(?:#.*)?$")
 _VC_VERSION_RE = re.compile(r"""^\s*version\s*=\s*['"](\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?['"]""", re.M)
 _VER_TUPLE_RE = re.compile(r"version_tuple\s*=\s*(?:VersionTuple)?\(\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?")
+_OLD_VERSION_RE = re.compile(r"""^\s*version\s*=\s*['"]Ren'Py\s+(\d+)\.(\d+)(?:\.(\d+[a-z]*))?['"]""", re.M)
+_PY2_DLL_RE = re.compile(r"python2([0-7])\.dll", re.I)
 _BYTECODE_PY3_RE = re.compile(r"^bytecode-3\d+\.rpyb$", re.I)
 _BYTECODE_PY2_RE = re.compile(r"^bytecode(?:-2\d+)?\.rpyb$", re.I)
 _PY3_DLL_RE = re.compile(r"^python3\d*\.dll$", re.I)
@@ -22,9 +24,12 @@ def _read_text_head(path: str, max_bytes: int = 32768) -> str:
         return ""
 
 
-def _resolve_root_and_game(path: str) -> tuple[str, str]:
+def resolve_runtime_dirs(path: str) -> tuple[str, str]:
     p = os.path.abspath(path)
     sub = os.path.join(p, "game")
+    # 旧发行包可能把运行库和脚本一起放在启动器下一层。
+    if not os.path.isdir(os.path.join(p, "renpy")) and os.path.isdir(os.path.join(sub, "renpy")):
+        return sub, os.path.join(sub, "game")
     if os.path.isdir(sub):
         return p, sub
     if os.path.basename(p).lower() == "game":
@@ -32,13 +37,26 @@ def _resolve_root_and_game(path: str) -> tuple[str, str]:
     return p, p
 
 
+def _python_dll_version(directory: str) -> tuple[int, int | None]:
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                match = _PY2_DLL_RE.fullmatch(entry.name)
+                if match and entry.is_file():
+                    return 2, int(match[1])
+                if _PY3_DLL_RE.fullmatch(entry.name) and entry.is_file():
+                    return 3, None
+    except OSError:
+        pass
+    return 0, None
+
+
 def inspect_renpy_runtime(game_dir: str) -> dict:
-    """只读探测 Ren'Py 游戏的引擎主版本与 Python 主版本（2/3），输出兼容性提醒。"""
-    root, gdir = _resolve_root_and_game(game_dir)
+    """只读探测引擎版本与随游戏分发的 Python，判断能否使用当前 Loader。"""
+    root, gdir = resolve_runtime_dirs(game_dir)
     renpy_major = 0
     renpy_minor = 0
     renpy_version = ""
-    python_major = 0
 
     # 1. 读取 renpy/vc_version.py 或 renpy/__init__.py
     vc_path = os.path.join(root, "renpy", "vc_version.py")
@@ -52,39 +70,35 @@ def inspect_renpy_runtime(game_dir: str) -> dict:
     if not renpy_major:
         init_path = os.path.join(root, "renpy", "__init__.py")
         if os.path.isfile(init_path):
-            m = _VER_TUPLE_RE.search(_read_text_head(init_path, 32768))
+            source = _read_text_head(init_path)
+            m = _VER_TUPLE_RE.search(source) or _OLD_VERSION_RE.search(source)
             if m:
                 renpy_major, renpy_minor = int(m.group(1)), int(m.group(2))
                 parts = [p for p in m.groups() if p is not None]
                 renpy_version = ".".join(parts)
 
-    # 2. 探测 lib/ 目录与 python DLL
+    # 2. Python 2.5 时代的 Windows 发行包将 DLL 直接放在启动器旁边。
+    python_major, python_minor = _python_dll_version(root)
     lib_dir = os.path.join(root, "lib")
-    if os.path.isdir(lib_dir):
+    if not python_major and os.path.isdir(lib_dir):
         try:
             entries = os.listdir(lib_dir)
         except OSError:
             entries = []
-        low_entries = [e.lower() for e in entries]
-        if any(e.startswith("py3-") for e in low_entries):
-            python_major = 3
-        elif any(e.startswith("py2-") for e in low_entries):
-            python_major = 2
+        python_major, python_minor = _python_dll_version(lib_dir)
         if not python_major:
             for e in entries:
                 sub = os.path.join(lib_dir, e)
                 if not os.path.isdir(sub):
                     continue
-                try:
-                    sub_files = os.listdir(sub)
-                except OSError:
-                    continue
-                if any(_PY3_DLL_RE.match(fn) for fn in sub_files):
-                    python_major = 3
+                python_major, python_minor = _python_dll_version(sub)
+                if python_major:
                     break
-                if any(fn.lower() == "python27.dll" for fn in sub_files):
-                    python_major = 2
-                    break
+        if not python_major:
+            if any(e.lower().startswith("py3-") for e in entries):
+                python_major = 3
+            elif any(e.lower().startswith("py2-") for e in entries):
+                python_major = 2
 
     # 3. 探测 game/cache/bytecode*.rpyb
     if not python_major:
@@ -103,19 +117,24 @@ def inspect_renpy_runtime(game_dir: str) -> dict:
     if not python_major and renpy_major:
         python_major = 3 if renpy_major >= 8 else 2
 
-    warnings: list[str] = []
-    if 0 < renpy_major < 6 or (renpy_major == 6 and renpy_minor < 99):
-        warnings.append(
-            f"检测到极早期 Ren'Py {renpy_version or renpy_major}，部分钩子接口可能受限；如局内未生效建议改用局内 OCR"
-        )
+    reason = ""
+    old_engine = renpy_major > 0 and (renpy_major, renpy_minor) < (6, 99)
+    old_python = python_major == 2 and python_minor is not None and python_minor < 7
+    if old_engine or old_python:
+        runtime = f"Ren'Py {renpy_version}" if renpy_version else "Ren'Py"
+        if python_minor is not None:
+            runtime += f"（Python 2.{python_minor}）"
+        reason = f"{runtime}版本过旧，无法挂载汉化补丁。仅支持原版启动，可使用局内 OCR 翻译。"
 
     return {
         "renpy_version": renpy_version,
         "renpy_major": renpy_major,
         "renpy_minor": renpy_minor,
         "python_major": python_major,
+        "python_minor": python_minor,
         "is_legacy_py2": python_major == 2 or (0 < renpy_major <= 7),
-        "warnings": warnings,
+        "mount_block_reason": reason,
+        "warnings": [reason] if reason else [],
     }
 
 

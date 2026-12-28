@@ -177,6 +177,16 @@ const extractionLabels = {
 
 export function getProjectCapabilities(project?: ProjectSummary | null) {
   const caps = getEngineCapabilities(project?.engine)
+  const reason = project?.mount_block_reason
+  if (reason) {
+    caps.canMount = false
+    caps.canExportPatch = false
+    caps.tier = 'extract_only'
+    caps.tierLabel = '离线提取'
+    caps.tierTitle = reason
+    caps.drawerNotice = reason
+    caps.pipelineStep4Text = reason
+  }
   // 旧版的时间、句数和原因可能来自另一安装，只有当前安装的摘要能说明脚本覆盖范围。
   const kirikiri = caps.engine === 'kirikiri'
   const summary = kirikiri ? project?.extraction_summary : undefined

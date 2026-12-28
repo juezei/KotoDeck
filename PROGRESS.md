@@ -7,8 +7,9 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.20（桌面回归测试报告 #157–#158）
+- **当前基线版本**：v0.20.21（桌面回归测试报告 #159）
 - **当前阶段**：
+  - [x] **v0.20.20 真机样本补测**：修复 Digital 旧版 Ren’Py 自动挂载后启动崩溃。见[回归测试报告 #159](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md)。
   - [x] **v0.20.19 报告复修**：修复旧 Ren’Py 扫盘入库与 DLsite 官译前缀。见[回归测试报告](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md#新问题157-起)。
   - [x] **v0.20.17 与 v0.20.18 报告复修**：25 项均完成代码修复和回归。逐项证据见 [#132–#144](测试/KotoDeck-v0.20.17-全面测试报告-2026-12-27.md) 与 [#145–#156](测试/KotoDeck-v0.20.18-全面测试报告-2026-12-28.md)。
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
@@ -18,6 +19,7 @@
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
 - **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，覆盖 Python、Vitest、Playwright、Ruff、文件体积与架构边界、Vue 构建和 `cargo check --locked`）。本轮实测结果见下方迭代日志。
 - **当前已知约束 / 注意事项**：
+  - 检测到 Ren’Py 早于 6.99 或 Python 2 早于 2.7 时，仅支持原版启动，可离线提取或使用局内 OCR。启动前清理旧 Loader，退出后不恢复。
   - 名称库首次打开迁移至 v2，旧版回退需配套恢复升级前备份。多义编号交人工核对。K2 本轮采用同构 Hxv4 跳过样本，未复跑原包。
   - `server/app.py` 保持 ~11.8KB 纯网关，业务路由位于 `server/routes_*.py`；`core/` 按 `translation/`、`ocr/`、`library/`、`runtime/` 划分子包并在根目录保留 `sys.modules` 兼容薄壳。
   - 单文件体积硬红线：`400` 行预警、`500` 行阻断（当前 0 历史豁免）。
@@ -53,6 +55,11 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-28；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-28 · `v0.20.21` 真机样本补测 #159
+
+- `adapters/renpy/`、`core/runtime/launch_service.py` 与桌面挂载入口按运行时禁用不兼容的补丁。Digital 6.10.2e / Python 2.5 真机副本带旧补丁与干净启动各一次，窗口响应正常，均未生成 traceback.txt。
+- `scripts/check.ps1 -Full -SkipNpmCi` 全过。Python 518/518、Vitest 33 文件 132/132、Playwright 2/2、Vue 构建 1,768 模块、Rust `cargo check --locked` 通过。
 
 ### 2026-12-28 · `v0.20.20` 桌面回归测试报告 #157–#158
 

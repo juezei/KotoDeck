@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
-import { getEngineCapabilities, getTaskPercent, getTaskProgressDetail, type TaskItem } from '@/api/projects'
+import { getTaskPercent, getTaskProgressDetail, type EngineCapabilities, type TaskItem } from '@/api/projects'
 import type { TaskCompletionReport } from '@/api/taskReport'
 import TaskReportSummary from '@/components/TaskReportSummary.vue'
 
 const props = defineProps<{
-  engine?: string
+  caps: EngineCapabilities
   totalLines?: number
   lastExtractAt?: number
   mountOnPartialFailure: boolean
@@ -18,14 +18,13 @@ const props = defineProps<{
   logs: string[]
 }>()
 
-const caps = computed(() => getEngineCapabilities(props.engine))
 const autoDisabledReason = computed(() => {
-  if (!caps.value.canMount) return '当前引擎暂不支持运行期挂载，无法执行全自动流水线'
+  if (!props.caps.canMount) return '当前引擎暂不支持运行期挂载，无法执行全自动流水线'
   if (props.lastExtractAt && !props.totalLines) return '上次提取结果为 0 句，请确认游戏目录和引擎后重新提取'
   return ''
 })
 const canRunAutoPipeline = computed(() => !autoDisabledReason.value)
-const canPreserveRetranslate = computed(() => !props.retranslationBlock && caps.value.canStaticExtract && Number(props.totalLines ?? 0) > 0)
+const canPreserveRetranslate = computed(() => !props.retranslationBlock && props.caps.canStaticExtract && Number(props.totalLines ?? 0) > 0)
 
 const emit = defineEmits<{
   'update:mountOnPartialFailure': [val: boolean]

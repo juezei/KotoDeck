@@ -9,11 +9,33 @@ import ProjectSavesCard from '@/views/detail/ProjectSavesCard.vue'
 import DetailHeroBanner from '@/views/detail/DetailHeroBanner.vue'
 import { matchesProjectSearch } from '@/utils/projectSearch'
 import type { ProjectSummary } from '@/api/client'
+import { getProjectCapabilities, launchMessage } from '@/api/projects'
 import * as systemApi from '@/api/system'
 
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.restoreAllMocks()
+})
+
+test('Digital 旧运行时显示原版启动和 OCR，切换兼容安装后恢复挂载', async () => {
+  const reason = "Ren'Py 6.10.2e（Python 2.5）版本过旧，无法挂载汉化补丁。仅支持原版启动，可使用局内 OCR 翻译。"
+  const project = {
+    id: 'digital', name: 'Digital: A Love Story', engine: 'renpy', game_dir: 'D:/renpy-old-digital/game',
+    total_lines: 181, translated_lines: 2, hook_installed: true, mount_block_reason: reason,
+  }
+  expect(getProjectCapabilities(project)).toMatchObject({ canStaticExtract: true, canMount: false, canExportPatch: false })
+  expect(launchMessage({ mount_block_reason: reason }, '已启动')).toContain('已原版启动。' + reason)
+  const drawer = mount(LibraryQuickDrawer, { props: { project } })
+  const hero = mount(DetailHeroBanner, { props: { project, favorite: false } })
+  for (const view of [drawer, hero]) {
+    expect(view.text()).toContain(reason)
+    expect(view.text()).not.toMatch(/已挂载|卸载补丁|Loader 生效/)
+    expect(view.find('button[role="switch"]').exists()).toBe(false)
+  }
+  await drawer.setProps({ project: { ...project, mount_block_reason: '', hook_installed: false } })
+  expect(drawer.find('button[role="switch"]').exists()).toBe(true)
+  drawer.unmount()
+  hero.unmount()
 })
 
 test('True Remembrance 旧库残留句数和挂载标记时，卡片、抽屉与详情统一提示实验性离线提取', async () => {
