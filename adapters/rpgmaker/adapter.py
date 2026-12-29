@@ -5,6 +5,7 @@ import re
 import shutil
 
 from adapters.base import EngineAdapter
+from .speakers import EventSpeakers
 from core.common import load_json, save_json, unique_source_texts, validate
 
 PLUGIN_NAME = "NextTransLoader"
@@ -118,7 +119,7 @@ def _walk_plugin_args(obj, out):
             _walk_plugin_args(it, out)
 
 
-def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None):
+def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None, speakers=None):
     start = 0
     speaker = None
     face = None
@@ -137,6 +138,8 @@ def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None):
                     entry['raw_type'] = '405'
                 if face and face[0]:
                     entry['face'] = list(face)
+                if speakers:
+                    speakers.annotate(entry, speaker, scroll)
                 entries.append(entry)
             buf = []
 
@@ -282,6 +285,7 @@ class RPGMakerAdapter(EngineAdapter):
 
         faces = {}
         actors_data = read_data('Actors.json', [])
+        speakers = EventSpeakers(actors_data)
         for actor in actors_data:
             if isinstance(actor, dict) and actor.get('faceName') and actor.get('name'):
                 face = (actor['faceName'], actor.get('faceIndex', 0))
@@ -298,7 +302,7 @@ class RPGMakerAdapter(EngineAdapter):
                     for pi, pg in enumerate(ev.get("pages") or []):
                         ents = []
                         sid = f"{fn}::ev{ev.get('id')}_p{pi}"
-                        _extract_event_list(pg.get("list"), sid, ents, faces, gaps)
+                        _extract_event_list(pg.get("list"), sid, ents, faces, gaps, speakers)
                         if ents:
                             scenes.append({"scene_id": sid, "file": fn, "label": f"ev{ev.get('id')}_p{pi}", "count": len(ents), "entries": ents})
 
@@ -315,7 +319,7 @@ class RPGMakerAdapter(EngineAdapter):
                     continue
                 ents = []
                 sid = f"CommonEvents.json::ce{ev.get('id')}"
-                _extract_event_list(ev.get("list"), sid, ents, faces, gaps)
+                _extract_event_list(ev.get("list"), sid, ents, faces, gaps, speakers)
                 if ents:
                     scenes.append({"scene_id": sid, "file": "CommonEvents.json", "label": ev.get("name") or sid, "count": len(ents), "entries": ents})
 
@@ -327,7 +331,7 @@ class RPGMakerAdapter(EngineAdapter):
                 for pi, pg in enumerate(tr.get("pages") or []):
                     ents = []
                     sid = f"Troops.json::tr{tr.get('id')}_p{pi}"
-                    _extract_event_list(pg.get("list"), sid, ents, faces, gaps)
+                    _extract_event_list(pg.get("list"), sid, ents, faces, gaps, speakers)
                     if ents:
                         scenes.append({"scene_id": sid, "file": "Troops.json", "label": tr.get("name") or sid, "count": len(ents), "entries": ents})
 
@@ -346,7 +350,7 @@ class RPGMakerAdapter(EngineAdapter):
                     var = f"actor_{iid}"
                     old = old_g.get(var, {})
                     glossary.append({
-                        "var": var, "name": it["name"], "zh": old.get("zh", ""),
+                        "var": var, "speaker_id": var, "name": it["name"], "zh": old.get("zh", ""),
                         "style": old.get("style", ""), "relations": old.get("relations", ""),
                         "aliases": [], "note": it.get("profile", "")[:80], "defined_at": f"Actors.json:{iid}",
                     })
@@ -381,6 +385,7 @@ class RPGMakerAdapter(EngineAdapter):
 
         plugin_param_count = _extract_plugins_js(jdir, ui_items)
 
+        glossary.extend(speakers.extra_cards(old_g))
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})

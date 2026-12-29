@@ -155,7 +155,7 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
                         save_json(proj.runtime_path, runtime)
                     save_json(proj.audit_path, audit)
                     chars = load_json(stage.glossary_path, [])
-                    if adapter.name != 'renpy':
+                    if adapter.name not in ('renpy', 'tyrano'):
                         found = {c.get('var') for c in chars}
                         chars += [c for c in glossary if c.get('var') not in found]
                     save_json(proj.glossary_path, chars)

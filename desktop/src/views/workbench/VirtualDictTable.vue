@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
             class="grid grid-cols-[1fr_1fr_110px] items-start gap-3 px-4 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
           >
             <!-- 原文 -->
-            <div class="kt-text-sec min-w-0 break-words whitespace-pre-wrap">
+            <div class="kt-text-sec min-w-0 break-words whitespace-pre-wrap" :title="entry.dialogue_text ? entry.src : undefined">
               <div class="kt-text-muted mb-1 flex flex-wrap gap-x-2 text-[11px]" :title="entry.file">
                 <span>{{ textTypes[entry.kind || 'unlabeled'] }}</span><span>{{ entry.speaker || '未标注' }}</span>
                 <span>{{ entry.scene_label }}</span>
@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
                   @click="emit('locate', entry.scene_index, entry.entry_index)">定位 {{ entry.position }}</button>
                 <span v-if="entry.origin">{{ textOrigins[entry.origin] }}</span>
               </div>
-              <template v-for="(seg, idx) in splitTokens(entry.src)" :key="idx">
+              <template v-for="(seg, idx) in splitTokens(entry.dialogue_text ?? entry.src)" :key="idx">
                 <span
                   v-if="seg.isToken"
                   class="mx-0.5 inline-block rounded bg-[var(--amber)]/15 px-1 font-mono text-[11px] text-[var(--amber)]"

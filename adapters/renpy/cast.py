@@ -13,7 +13,14 @@ def _display_name(card):
     if var and (match := re.fullmatch(r'(\w+?)(?:Chat)?Name(\d*)', name)):
         stem = match[1] + match[2]
         return var if name_key(var) == name_key(stem) else stem[0].upper() + stem[1:]
-    return name
+    return 'Charlotte' if name == 'C harlotte' else name
+
+
+def _non_cast_role(name):
+    key = name_key(name)
+    if re.fullmatch(r'\?+', key):
+        return 'dialogue', '未揭名'
+    return {'thinking': ('narration', '内心独白'), 'ncrow': ('author_note', '作者提示')}.get(key)
 
 
 def _merge_edits(card, old):
@@ -38,6 +45,7 @@ def normalize_cast(scenes, declarations, saved):
     primary = {}
     cards = {}
     names = {}
+    non_cast = {}
     entries = [entry for scene in scenes for entry in scene['entries'] if entry['type'] == 'dialogue']
     used = {entry.get('speaker_var') for entry in entries if entry.get('speaker')}
     # Prefer the definition already used by the extractor over thought/chat variants.
@@ -45,6 +53,10 @@ def normalize_cast(scenes, declarations, saved):
         var = declaration['var']
         name = _display_name(declaration)
         if not name:
+            continue
+        if role := _non_cast_role(name):
+            for alias in (var, *declaration.get('aliases', [])):
+                non_cast[alias] = role
             continue
         actor = primary.get(var) or names.get(name_key(name)) or var
         card = cards.setdefault(actor, {**declaration, 'speaker_id': actor, 'name': name, 'aliases': []})
@@ -64,7 +76,9 @@ def normalize_cast(scenes, declarations, saved):
         edits = any(old.get(f) for f in ('zh', 'style', 'relations', 'tone', 'pronoun', 'catchphrase', 'previous_edits'))
         edits = edits or bool(old.get('note') and old['note'] != generated_notes.get(var))
         actor = primary.get(var) or names.get(name_key(name))
-        if not actor and (name and not var or edits):
+        if not actor and (name and not var or edits or old.get('manual_name') or old.get('manual_aliases')):
+            if _non_cast_role(name) and not (edits or old.get('manual_name') or old.get('manual_aliases')):
+                continue
             name = name or old.get('zh') or var
             if not name:
                 continue
@@ -98,6 +112,16 @@ def normalize_cast(scenes, declarations, saved):
         var = entry.get('speaker_raw') or entry.get('speaker_var')
         original = entry.get('speaker')
         actor = primary.get(var) or primary.get(entry.get('speaker_var'))
+        special = non_cast.get(var) or (_non_cast_role(original) if original else None)
+        if special:
+            kind, name = special
+            entry.setdefault('context_speaker', original or '未知人物')
+            entry.update(type=kind, speaker=name if kind == 'dialogue' else None, speaker_raw=var)
+            if kind == 'dialogue':
+                entry.update(speaker_id='@anonymous', speaker_known=True)
+            elif kind == 'narration':
+                entry['role_override'] = name
+            continue
         if not var and original:
             actor = names.get(name_key(original)) or 'name:' + original
             cards.setdefault(actor, dict(speaker_id=actor, var='', name=original, aliases=[]))
@@ -105,7 +129,7 @@ def normalize_cast(scenes, declarations, saved):
         if actor:
             name = cards[actor]['name']
             if original != name:
-                entry['context_speaker'] = original or '未知人物'
+                entry.setdefault('context_speaker', original or '未知人物')
             entry.update(speaker=name, speaker_id=actor, speaker_known=True)
         elif var and not original:
             entry.update(speaker=var, speaker_known=False, context_speaker='未知人物')

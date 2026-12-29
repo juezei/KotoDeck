@@ -57,6 +57,7 @@ function download() {
   <section class="kt-surface kt-border space-y-2 rounded-xl border p-3 text-xs" aria-label="原文覆盖情况">
     <template v-if="report">
       <p class="tabular-nums">对白 {{ report.dialogue }} · 旁白 {{ report.narration }} · 选项 {{ report.choices }} · 系统 {{ report.system }} · 续句 {{ report.continuation }} · 消息 {{ report.messages }} · 界面 {{ report.ui }}</p>
+      <p v-if="report.unity_text">Unity 原文去重 {{ report.unity_text.unique }} 条 · XUnity 运行期词典 {{ report.unity_text.xunity }} · MTool 词典 {{ report.unity_text.mtool }} · TextAsset 位置 {{ report.unity_text.text_asset }}</p>
       <p v-if="report.added_sources">本次新增 {{ report.added_sources }} 条 · {{ report.added_characters }} 字符</p>
       <p v-if="project.last_extract_reason">{{ project.last_extract_reason }}</p>
       <p v-if="report.compiled != null">编译脚本总数 {{ report.compiled }} · 成功 {{ report.read }} · 失败 {{ report.failed }} · 源码补回 {{ report.recovered?.length }} · 仍未读 {{ report.unread?.length }} · 疑似漏句 {{ report.missed ?? '未审计' }}</p>

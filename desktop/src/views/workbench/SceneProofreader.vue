@@ -299,7 +299,7 @@ onMounted(async () => {
           <div class="min-w-0 break-words whitespace-pre-wrap kt-text-sec">
             <div class="kt-text-muted mb-1 break-all text-[11px]">{{ textTypes[row.kind || 'unlabeled'] }} · {{ row.file || activeScene?.file }} · {{ row.position || row.id }} {{ row.speaker_raw }} {{ row.branch }} {{ textOrigins[row.origin || ''] }}</div>
             <p v-if="row.prev_src" class="kt-text-muted line-clamp-2" :title="row.prev_src">上句 · {{ row.prev_src }}</p>
-            <template v-for="(seg, idx) in splitTokens(row.src)" :key="idx">
+            <template v-for="(seg, idx) in splitTokens(row.dialogue_text ?? row.src)" :key="idx">
               <span
                 v-if="seg.isToken"
                 class="mx-0.5 inline-block rounded bg-amber-500/15 px-1 font-mono text-[11px] text-amber-700 dark:text-amber-300"

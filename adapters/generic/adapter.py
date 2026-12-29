@@ -2,6 +2,7 @@
 from adapters.base import EngineAdapter
 from adapters.generic.text_scanner import scan_generic_game_texts
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.import_hygiene import detect_generic_game_signature, get_generic_signature_label, unreal_signature_paths
 
 
 class GenericAdapter(EngineAdapter):
@@ -57,10 +58,15 @@ class GenericAdapter(EngineAdapter):
             "generic_scan": True,
         }
         if total_lines == 0:
+            signature = detect_generic_game_signature(game_dir)
+            markers = unreal_signature_paths(game_dir) if signature == 'unreal' else []
+            evidence = f"目录特征 · {'、'.join(markers[:6])}。" if markers else ''
+            engine_hint = f'识别到 {get_generic_signature_label(signature)} 特征。' if signature else ''
             out["reason"] = (
-                "通用文本扫描未发现可读明文对白或界面文本（游戏资源可能为专用封包或加密格式）。"
-                "若本作实际属于 RPG Maker / Ren'Py / Unity / Tyrano / Godot / Wolf 等引擎，"
-                "可在「概览与启动」或步骤 1 点击「重新识别」或手动切换引擎后重试，或直接使用局内截屏/连续 OCR"
+                "通用文本扫描未发现可读明文对白或界面文本。"
+                + engine_hint + evidence
+                + ("当前可使用局内截屏或连续 OCR。" if signature == 'unreal' else
+                   "可在「概览与启动」重新识别或手动切换已知引擎，也可使用局内截屏或连续 OCR。")
             )
         return out
 

@@ -209,6 +209,8 @@ def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", s
         if positions:
             details.update({key: row[key] for key in ('scene_index', 'entry_index', 'position_id')})
         details['position'] = details['position'] or row.get('line') or row.get('id')
+        if row.get('dialogue_text'):
+            details['dialogue_text'] = row['dialogue_text']
         items.append({**details, "speaker": row.get('role') or row.get('speaker'), "src": s, "dst": d, "tag": tag, "note": note, "locked": is_locked})
     return {"total": total, "page": page, "size": size, "items": items, "roles": sorted(roles),
             "speakers": _speaker_options(actors), "files": list(files)}
@@ -307,8 +309,8 @@ def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = F
             src,
             speaker=e.get('context_speaker', speaker),
             scene_id=sc.get('context_scene_id', sid),
-            prev_src=prev_src,
-            next_src=next_src,
+            prev_src=e.get('context_prev_src', prev_src),
+            next_src=e.get('context_next_src', next_src),
             engine=engine,
         )
         prepared.append((i, e, src, speaker, etype, prev_src, next_src, chash, qa_detail))
@@ -341,6 +343,7 @@ def get_scene_entries(proj, scene_index: int, q: str = "", only_issues: bool = F
             "sequence": e.get('sequence', i + 1),
             "branch": e.get('branch', ''),
             "speaker_raw": e.get('speaker_raw', ''),
+            "dialogue_text": e.get('dialogue_text'),
             "src": src,
             "prev_src": prev_src,
             "next_src": next_src,

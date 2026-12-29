@@ -172,6 +172,13 @@ def _looks_like_chinese_text(text: str, min_zh_markers: int = 4) -> bool:
     return zh_marker_cnt >= min_zh_markers
 
 
+def normalize_local_chinese_title(title: str) -> str:
+    match = re.fullmatch(r'(?:猩红|绯红)法则(?:\s*[vV]?\s*(\d+(?:\.\d+)+))?', title.strip())
+    if not match:
+        return title
+    return '猩红法则' + (f' v{match[1]}' if match[1] else '')
+
+
 def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
     """从游戏内部配置（System.json / options.rpy）或目录名提取现成的中文游戏标题。"""
     if not game_dir or not os.path.isdir(game_dir):
@@ -184,7 +191,7 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
     title = str(info.get('title') or '').strip()
     localized = info.get('localized')
     if localized and is_real_chinese_title(localized):
-        return localized
+        return normalize_local_chinese_title(localized)
     system = info.get('system', {})
     locale = str(system.get('locale') or '').lower()
     if locale and not locale.startswith('zh'):
@@ -192,7 +199,7 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
     messages = json.dumps(system.get('terms'), ensure_ascii=False)
     if is_real_chinese_title(title) and (locale.startswith('zh') or _has_simplified_only_hanzi(title)
                                          or _looks_like_chinese_text(messages, 3)):
-        return title
+        return normalize_local_chinese_title(title)
 
     # 3. 仅检查当前游戏目录名；仅当当前目录为 data/www/game 等结构子目录且父目录非多游戏/容器目录时才回溯一层
     cur_name = os.path.basename(norm_dir)
@@ -219,7 +226,7 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
             and not is_container_or_noise_dir_name(parsed)
             and (has_zh_tag or _has_simplified_only_hanzi(parsed) or _looks_like_chinese_text(parsed, 1))
         ):
-            return parsed
+            return normalize_local_chinese_title(parsed)
 
     return ""
 

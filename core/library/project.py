@@ -8,11 +8,11 @@ import time
 from core.cache_store import CacheStore
 from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
 from core.library import storage_migration as _sm
+from core.library.chinese_detector import normalize_local_chinese_title
 from core.library.name_parser import parse_release_name
 from core.library.quality_files import read_quality_map
 from .installations import EXTRACTION_PREFIX, ProjectInstallations, _make_install_id, compute_game_fingerprint
 from .project_cache import ProjectCache, get_cache_lock
-
 
 _EXTRACTED_SRCS_CACHE: dict[
     str, tuple[tuple[tuple[int, int], tuple[int, int]], tuple[str, ...], int, int]
@@ -197,7 +197,8 @@ class Project(ProjectInstallations, ProjectCache):
         return {
             "id": self.id,
             "name": m.get("name", self.id),
-            "title_zh": m.get("title_zh", ""),
+            "title_zh": normalize_local_chinese_title(m.get("title_zh") or "")
+            if m.get("title_zh_kind") == "local" else m.get("title_zh", ""),
             "title_zh_kind": m.get("title_zh_kind", ""),
             "title_zh_source": m.get("title_zh_source", ""),
             "title_zh_evidence": m.get("title_zh_evidence") or [],

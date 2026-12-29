@@ -7,10 +7,12 @@ from .installations import _make_install_id
 
 ROLES = {'narration': '旁白', 'choice': '选项', 'menu_choice': '选项', 'centered': '系统',
          'extend': '续句', 'message': '消息', 'dialogue': '未知人物', 'runtime': '运行期',
-         'generic_text': '未判定'}
+         'generic_text': '未判定', 'author_note': '作者提示'}
 
 
 def role_of(entry, ui=False):
+    if entry.get('role_override'):
+        return entry['role_override']
     raw = entry.get('type')
     if raw == 'dialogue':
         return entry.get('speaker') if entry.get('speaker_known', bool(entry.get('speaker'))) else '未知人物'
@@ -26,9 +28,14 @@ def position(entry, key, engine, scene, sequence, ordinal, *, ui=False, previous
         kind = 'ui' if role == '界面' else 'system'
     if raw == 'extend' and previous:
         role = previous
-    if raw.startswith(('unity_', 'godot_', 'mtool')):
+    if raw.startswith('unity_'):
+        kind, role = 'ui', '界面'
+        if entry.get('kind') in (None, 'unknown'):
+            entry.setdefault('context_speaker', '未判定')
+    elif raw.startswith(('godot_', 'mtool')):
         kind, role = 'unknown', '未判定'
-    if entry.get('kind') in ('dialogue', 'narration', 'choice', 'ui', 'system', 'unknown'):
+    if entry.get('kind') in ('dialogue', 'narration', 'choice', 'ui', 'system', 'unknown') and not (
+            raw.startswith('unity_') and entry['kind'] == 'unknown'):
         kind = entry['kind']
         role = role_of({**entry, 'type': kind}, kind == 'ui') if kind != 'unknown' else '未判定'
     file = (entry.get('file') or scene.get('file') or 'UI').replace(chr(92), '/')
@@ -37,7 +44,8 @@ def position(entry, key, engine, scene, sequence, ordinal, *, ui=False, previous
     node = entry.get('node')
     known = kind == 'dialogue' and bool(entry.get('speaker')) and entry.get('speaker_known', True)
     actor = entry.get('speaker_id') or 'name:' + role
-    origin = {'runtime': 'runtime', 'unity_txt': 'runtime', 'mtool': 'imported'}.get(raw, 'static')
+    origin = {'runtime': 'runtime', 'unity_txt': 'runtime', 'unity_mtool': 'imported',
+              'mtool': 'imported'}.get(raw, 'static')
     identifier = node if node is not None else entry.get('line') or entry.get('id') or ordinal
     record = ExtractedText(id=f'{key}:{sid}:{identifier}:{ordinal}', engine=engine, text=entry['text'],
                            file_path=file, scene_id=sid, line=entry.get('line'), speaker=entry.get('speaker'),
@@ -100,6 +108,7 @@ def annotate(contexts, ui, audit, directory):
     seen, previous_ids = Counter(), Counter()
     scene_ids = set()
     unknown, speaker_names = [], {}
+    unity_sources = set()
 
     def count(entry):
         files[entry['file']] += 1
@@ -148,6 +157,8 @@ def annotate(contexts, ui, audit, directory):
         sequence += 1
         position(entry, key, engine, dict(scene_id=scene_id, label=label), sequence, per_file[scene_id], ui=True)
         count(entry)
+        if entry['raw_type'].startswith('unity_'):
+            unity_sources.add(entry['text'])
     failures = [dict(item, stage=item.get('stage') or 'read', recovered=item['file'] in audit.get('recovered', []))
                 if isinstance(item, dict) else dict(file=str(item), stage='read', reason='读取失败')
                 for item in audit.get('failed_files', audit.get('rpyc_failed', []))]
@@ -158,7 +169,8 @@ def annotate(contexts, ui, audit, directory):
         audit.setdefault('audit_note', '尚无独立脚本漏句审计，详见来源统计')
     gaps = audit_gaps(audit, failures)
     audit['gaps'] = gaps
-    result = dict(dialogue=kinds['dialogue'], narration=counts['narration'], choices=kinds['choice'],
+    narration = kinds['narration'] - counts['centered'] - counts['extend']
+    result = dict(dialogue=kinds['dialogue'], narration=narration, choices=kinds['choice'],
                   messages=counts['message'], system=kinds['system'] - counts['message'], continuation=counts['extend'],
                   ui=kinds['ui'], actors=dict(actors), source_counts=dict(files), by_kind=dict(kinds),
                   unknown_speaker=kinds['dialogue'] - people.total(), unknown_samples=unknown,
@@ -166,6 +178,9 @@ def annotate(contexts, ui, audit, directory):
                   total_positions=sequence, by_speaker=dict(people), speaker_names=speaker_names,
                   gaps=gaps[:100], audit_note=audit.get('audit_note'))
     result['scan'] = audit.get('scan') or {k: audit[k] for k in ('ks_files', 'iscript_blocks', 'image_commands', 'scanned_files') if k in audit}
+    if unity_sources:
+        result['unity_text'] = dict(unique=len(unity_sources), xunity=counts['unity_txt'],
+                                    mtool=counts['unity_mtool'], text_asset=counts['unity_text_asset'])
     if 'compiled' in audit:
         result.update(scripts=len(audit['sources']), compiled=audit['compiled'], read=audit['rpyc_files'],
                       recovered=audit['recovered'], unread=audit['unread'], excluded=audit['excluded'],

@@ -4,6 +4,7 @@ import type { WolfLanguage } from './wolf'
 
 export interface DictEntry {
   src: string
+  dialogue_text?: string
   dst: string
   locked?: boolean
   source?: string
@@ -184,6 +185,7 @@ export interface SceneSummary {
 }
 
 export interface SceneEntry {
+  dialogue_text?: string | null
   actor_filter?: string
   origin?: string
   position?: number | string

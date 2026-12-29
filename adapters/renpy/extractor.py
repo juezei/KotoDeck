@@ -20,8 +20,12 @@ RENPY_KEYWORDS = {
 }
 
 RE_CHAR_DEF = re.compile(
-    r'^\s*(?:define\s+)?([A-Za-z_]\w*)\s*=\s*(?:Dynamic)?Character\s*\(\s*(?:(?:_\(\s*)?([\'"])(.*?)\2\s*\)?|None)(.*)\)\s*(?:#\s*(.*))?$'
+    r'^\s*(?:define\s+)?([A-Za-z_]\w*)\s*=\s*(Dynamic)?Character\s*\(\s*'
+    r'(?:(?:_\(\s*)?([\'"])((?:\\.|(?!\3).)*)\3\s*\)?|([A-Za-z_]\w*))'
+    r'\s*(?:,.*?)?\)\s*(?:#\s*(.*))?$'
 )
+RE_NAME_DEFAULT = re.compile(r'^\s*(?:default|define)\s+([A-Za-z_]\w*)\s*=\s*(.*)$')
+RE_NAME_INTERPOLATION = re.compile(r'\[([A-Za-z_]\w*)(?:!t)?\]')
 RE_ALIAS_DEF = re.compile(r'^\s*define\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*(?:#.*)?$')
 RE_LABEL = re.compile(r'^\s*label\s+(\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\s*(?:\([^)]*\))?\s*:')
 RE_MENU = re.compile(r'^\s*menu(?:\s+[A-Za-z_]\w*)?\s*:')
@@ -124,13 +128,30 @@ def is_meaningful(text):
 
 def collect_characters(sources):
     chars, aliases = {}, {}
+    defaults = defaultdict(set)
     for rel, lines in sources.items():
         for ln, line in enumerate(lines, 1):
+            if assignment := RE_NAME_DEFAULT.match(line):
+                literal = parse_quoted_prefix(assignment[2])
+                if literal and (not literal[1].strip() or literal[1].lstrip().startswith('#')):
+                    defaults[assignment[1]].add(literal[0])
             m = RE_CHAR_DEF.match(line)
             if m:
-                var, _, name, _, note = m.groups()
+                var, dynamic, _, name, reference, note = m.groups()
+                if reference == 'None':
+                    reference = None
+                if name and (interpolation := RE_NAME_INTERPOLATION.fullmatch(name)):
+                    reference = interpolation[1]
+                elif dynamic and name and name.isidentifier():
+                    reference = name
+                bare_reference = bool(reference and name is None)
+                name = name or reference or ''
                 chars[var] = {"var": var, "name": unescape_renpy(name or ""), "aliases": [],
                               "note": (note or "").strip(), "defined_at": f"{rel}:{ln}"}
+                if reference:
+                    chars[var]['name_reference'] = reference
+                    if bare_reference:
+                        chars[var]['bare_name_reference'] = True
             elif alias := RE_ALIAS_DEF.match(line):
                 aliases[alias.group(1)] = alias.group(2)
     # Link DynamicCharacter("aliceName"), thought variants and chat handles only
@@ -155,6 +176,15 @@ def collect_characters(sources):
         if cur in chars:
             chars[cur]["aliases"].append(av)
             v2c[av] = chars[cur]
+    for var, entry in chars.items():
+        reference = entry.get('name_reference')
+        if not reference:
+            continue
+        values = defaults[reference] - {''}
+        if len(values) == 1:
+            entry['name'] = next(iter(values))
+        elif var.casefold() == 'mc':
+            entry['name'] = '主角'
     return chars, v2c
 
 
@@ -239,6 +269,11 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
         def flush():
             nonlocal cur_ents, cur_lbl
             if cur_lbl and cur_ents:
+                if any(e.get('new_dynamic_position') for e in cur_ents):
+                    old_entries = [e for e in cur_ents if not e.pop('new_dynamic_position', False)]
+                    for i, entry in enumerate(old_entries):
+                        entry.update(context_prev_src=old_entries[i - 1]['text'] if i else '',
+                                     context_next_src=old_entries[i + 1]['text'] if i + 1 < len(old_entries) else '')
                 contexts.append({"scene_id": f"{rel}::{cur_lbl}", "file": rel, "label": cur_lbl, "count": len(cur_ents), "entries": cur_ents})
             cur_ents = []
 
@@ -350,6 +385,10 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     actor = char.get('canonical')
                     add_ent(ln, "dialogue", p[0], actor or char['var'], actor or char['name'])
                     cur_ents[-1]['speaker_raw'] = sv
+                    if char.get('bare_name_reference'):
+                        cur_ents[-1]['context_speaker'] = '未知人物'
+                        if p[1].strip() or tail.startswith(('"""', "'''")):
+                            cur_ents[-1]['new_dynamic_position'] = True
                 continue
             msp = re.match(r"^(centered|extend)\s+(['\"].*)$", st)
             if msp:

@@ -53,6 +53,7 @@ export interface TitleProvenance {
 }
 
 export interface CoverageSummary {
+  unity_text?: { unique: number; xunity: number; mtool: number; text_asset: number }
   total_positions?: number
   audit_missed?: number
   audit_note?: string

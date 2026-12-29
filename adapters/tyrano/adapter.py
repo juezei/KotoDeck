@@ -22,6 +22,9 @@ RE_LABEL = re.compile(r"^\*([A-Za-z0-9_\-]+)")
 RE_ATTR = re.compile(r'([A-Za-z_]\w*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s\]]+))')
 RE_TAG = re.compile(r"\[([^\[\]]+)\]")
 RE_INLINE_CTRL = re.compile(r"\[(?:p|l|r|lr|cm|ct|er|resetfont|endlink|wait[^\]]*)\]", re.I)
+RE_LEADING_TAG = re.compile(r'^(?:\[[A-Za-z_]\w*(?:\s+[^\[\]]*)?\]\s*)+')
+RE_QUOTED_SPEECH = re.compile(r'^(?:\[([^\[\]]+)\]|([^「『\[\]]+?))\s*([「『].*)$')
+RE_JAPANESE_NAME = re.compile(r'[ぁ-ゖァ-ヺ一-龯々ー・]{1,12}')
 
 
 def resolve_tyrano_root(game_dir):
@@ -46,6 +49,46 @@ def _meaningful(s):
         return False
     plain = RE_TAG.sub("", s).strip()
     return bool(plain) and not re.fullmatch(r"[\d\s\W_]+", plain)
+
+
+def _attribute_speech(scenes, chars, saved):
+    by_name = {card['name']: var for var, card in chars.items()}
+    active = set()
+    for scene in scenes:
+        for entry in scene['entries']:
+            if entry['type'] not in ('dialogue', 'narration'):
+                continue
+            previous = entry['speaker']
+            speaker = entry['speaker_var']
+            line = entry['text']
+            match = RE_QUOTED_SPEECH.match(line) or RE_QUOTED_SPEECH.match(RE_LEADING_TAG.sub('', line))
+            if match:
+                name = (match[1] or match[2]).strip()
+                if name in by_name or name in chars or (RE_JAPANESE_NAME.fullmatch(name)
+                                                        and match[3].rstrip().endswith(('」', '』'))):
+                    speaker = name if name in chars else by_name.get(name, name)
+                    entry.update(speaker_raw=name, dialogue_text=match[3])
+            if not speaker:
+                continue
+            card = chars.setdefault(speaker, {'var': speaker, 'name': speaker, 'aliases': [],
+                                               'defined_at': entry['id']})
+            if previous != card['name']:
+                entry['context_speaker'] = previous or '旁白'
+            entry.update(type='dialogue', speaker=card['name'], speaker_var=speaker, speaker_id='name:' + card['name'])
+            active.add(speaker)
+
+    manual_fields = ('zh', 'style', 'relations', 'note', 'manual_name', 'manual_aliases', 'previous_edits')
+    result = []
+    for var in dict.fromkeys([*chars, *saved]):
+        old = saved.get(var, {})
+        if var not in active and not any(old.get(key) for key in manual_fields):
+            continue
+        card = {**old, **chars.get(var, {})}
+        if old.get('manual_name'):
+            card['name'] = old['name']
+        card['speaker_id'] = 'name:' + (chars.get(var) or card)['name']
+        result.append(card)
+    return result
 
 
 RE_LANGS_ENTRY = re.compile(r'["\']([A-Za-z0-9_.\-]+)["\']\s*:\s*(["\'])((?:\\.|(?!\2).)+)\2')
@@ -277,7 +320,7 @@ class TyranoAdapter(EngineAdapter):
                 self._parse_ks_lines(lines, rel, old_g, chars, scenes)
 
         lang_items_count = _extract_tyrano_langs_js(root, ui_items)
-        glossary = list(chars.values())
+        glossary = _attribute_speech(scenes, chars, old_g)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count, "ks_files": ks_files}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})

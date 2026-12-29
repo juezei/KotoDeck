@@ -165,6 +165,23 @@ def find_best_game_exe(game_dir: str, engine: str = "") -> str:
     return ""
 
 
+def unreal_signature_paths(root: str) -> list[str]:
+    if not os.path.isdir(os.path.join(root, 'Engine')):
+        return []
+    markers = []
+    for name in sorted(_list_dir_safe(root)):
+        if name.lower() == 'engine':
+            continue
+        paks = os.path.join(root, name, 'Content', 'Paks')
+        if os.path.isdir(paks):
+            packs = [fn for fn in sorted(_list_dir_safe(paks)) if fn.lower().endswith(('.pak', '.utoc', '.ucas'))]
+            markers.extend(f'{name}/Content/Paks/{fn}' for fn in packs[:3] or [''])
+        win64 = os.path.join(root, name, 'Binaries', 'Win64')
+        markers.extend(f'{name}/Binaries/Win64/{fn}' for fn in sorted(_list_dir_safe(win64))
+                       if fn.lower().endswith('-shipping.exe'))
+    return ['Engine/', *markers] if markers else []
+
+
 def detect_generic_game_signature(cur_dir: str) -> str:
     """基于明确的引擎资产文件探测非四引擎单机游戏（严格排除普通软件工具目录）。"""
     if not cur_dir or not os.path.isdir(cur_dir):
@@ -206,18 +223,8 @@ def detect_generic_game_signature(cur_dir: str) -> str:
         return "godot"
 
     # 5. Unreal Engine 4/5（必须同时含 Engine/ 及任意子目录 Content/Paks 或 Binaries/Win64/*-Shipping.exe）
-    if "engine" in lower_set and os.path.isdir(os.path.join(cur_dir, "Engine")):
-        for fn in entries:
-            if fn.lower() == "engine":
-                continue
-            sub = os.path.join(cur_dir, fn)
-            if not os.path.isdir(sub):
-                continue
-            if os.path.isdir(os.path.join(sub, "Content", "Paks")):
-                return "unreal"
-            win64 = os.path.join(sub, "Binaries", "Win64")
-            if os.path.isdir(win64) and any(x.lower().endswith("-shipping.exe") for x in _list_dir_safe(win64)):
-                return "unreal"
+    if 'engine' in lower_set and unreal_signature_paths(cur_dir):
+        return 'unreal'
 
     # 6. Enigma Virtual Box 封包的 RPG Maker MV/MZ
     if "package.json" in lower_set:
