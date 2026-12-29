@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectChineseLocalization from '@/components/ProjectChineseLocalization.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Camera, ClipboardPaste, Image as ImageIcon, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
@@ -37,7 +38,6 @@ const aliasesInput = ref('')
 const noteInput = ref('')
 const playStatus = ref<PlayStatusKey>('unplayed')
 const engineInput = ref('generic')
-const translationMode = ref<'auto' | 'official_zh'>('auto')
 const favorite = ref(false)
 const redetectingEngine = ref(false)
 
@@ -90,7 +90,6 @@ function syncFromProject(p: ProjectSummary) {
   noteInput.value = p.note || ''
   playStatus.value = normalizePlayStatus(p.play_status)
   engineInput.value = p.engine || 'generic'
-  translationMode.value = p.translation_mode === 'official_zh' ? 'official_zh' : 'auto'
   favorite.value = Boolean(p.favorite)
 }
 
@@ -117,7 +116,6 @@ async function handleSaveMeta() {
       note: noteInput.value,
       engine: engineInput.value,
       play_status: playStatus.value,
-      translation_mode: translationMode.value,
       favorite: favorite.value,
     })
     if (res.project) app.upsertProject(res.project)
@@ -302,6 +300,8 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
       @open-cover="coverPanelOpen = true"
     />
 
+    <ProjectChineseLocalization :project="project" />
+
     <!-- 折叠区 1：作品资料与标签编辑 -->
     <details
       :open="metaOpen"
@@ -374,13 +374,6 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             <label class="kt-text-sec mb-1 block text-xs">游玩状态</label>
             <select v-model="playStatus" class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]">
               <option v-for="s in PLAY_STATUS_LIST" :key="s.key" :value="s.key">{{ s.label }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="kt-text-sec mb-1 block text-xs">语言 / 汉化定位</label>
-            <select v-model="translationMode" class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]">
-              <option value="auto">需要汉化 / 使用译文包</option>
-              <option value="official_zh">自带官方中文（仅管理与启动）</option>
             </select>
           </div>
         </div>

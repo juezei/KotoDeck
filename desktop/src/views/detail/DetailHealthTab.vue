@@ -78,9 +78,8 @@ async function handleRemoveFromLibrary() {
       </div>
     </section>
 
-    <!-- 3. 运行期漏句回收（自带官中模式下自动隐藏） -->
+    <!-- 3. 运行期漏句回收 -->
     <section
-      v-if="project.translation_mode !== 'official_zh'"
       class="kt-surface kt-border flex flex-col justify-between gap-3 rounded-xl border p-5"
     >
       <div class="space-y-1">

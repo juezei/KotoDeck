@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Trash2,
 } from 'lucide-vue-next'
 import type { SmartCollectionItem } from '@/api/libraryOrg'
 import { PLAY_STATUS_LIST, type PlayStatusKey } from '@/constants/playStatus'
@@ -54,6 +55,8 @@ const emit = defineEmits<{
   openGuide: []
   openBatchScrape: []
   openStats: []
+  openTrash: []
+  openChineseMigration: []
   refreshTitles: []
 }>()
 
@@ -83,7 +86,7 @@ const statusFilters: { key: StatusFilterKey; label: string }[] = [
 const mountFilters: { key: MountFilterKey; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'mounted', label: '已挂载' },
-  { key: 'official', label: '自带官中' },
+  { key: 'official', label: '已核验官中' },
   { key: 'unmounted', label: '未挂载' },
 ]
 
@@ -357,12 +360,30 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
           </button>
           <button
             type="button"
+            :disabled="!app.backendReady || !app.projects.length"
+            class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45"
+            @click="openPop = null; emit('openChineseMigration')"
+          >
+            <Languages class="h-3.5 w-3.5 text-[var(--accent)]" />
+            <span>中文来源复核</span>
+          </button>
+          <button
+            type="button"
             :disabled="!app.backendReady"
             class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45"
             @click="openPop = null; emit('openStats')"
           >
             <BarChart3 class="h-3.5 w-3.5" />
             <span>游玩统计与热力图</span>
+          </button>
+          <button
+            type="button"
+            :disabled="!app.backendReady"
+            class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-45"
+            @click="openPop = null; emit('openTrash')"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+            <span>回收站</span>
           </button>
         </div>
       </div>

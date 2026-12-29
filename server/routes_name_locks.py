@@ -133,6 +133,7 @@ def handle_project_name_locks_post(handler, proj: Project, action: str, body: di
                 ),
                 task_type="translate",
                 project_id=proj.id,
+                project=proj,
                 title=f"保留旧人名重译全文 · {pname}",
                 exclusive=True,
             )

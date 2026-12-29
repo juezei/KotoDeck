@@ -188,9 +188,11 @@ test('DetailOverviewTab 展示封面来源徽标、支持框选截屏设封面�
 })
 
 
-test('横卡阈值 1.25，竖卡保留 1.42，完整显示优先', async () => {
+test('横竖卡使用同一裁切阈值，完整显示优先', async () => {
   for (const [width, height, targetRatio, expected] of [
-    [460, 215, 1.6, true], [616, 353, 1.6, false], [400, 200, 1.6, false], [300, 300, .75, false],
+    [460, 215, 1.6, true], [616, 353, 1.6, false], // KARLSON 的实测横封保留铺满
+    [560, 420, 1.6, true], [300, 300, .75, true],
+    [600, 800, .75, false],
   ] as const) {
     const wrapper = mount(CoverImage, { props: { src: 'cover.jpg', alt: '封面', targetRatio } })
     const foreground = wrapper.get('img[alt="封面"]')

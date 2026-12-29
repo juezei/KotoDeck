@@ -78,7 +78,6 @@ test('Ren’Py 卸载后重开保留曾成功挂载，安装切换后失效', as
 
 test.each([
   ['nscripter', 'auto', '仅 OCR · 原版启动'],
-  ['renpy', 'official_zh', '自带官中 · 直接启动'],
   ['godot', 'auto', '提取到 0 句'],
 ])('%s 可直接完成向导，关闭后重开应用保持关闭', async (engine, translation_mode, heading) => {
   const guide = showGuide({ engine, translation_mode, total_unique: 0, last_extract_reason: '资源无明文' })
@@ -86,7 +85,7 @@ test.each([
   expect(guide.findComponent(Compass).exists()).toBe(true)
   expect(guide.text()).not.toMatch(/已导出|已挂载|跳过向导|游戏运行中/)
   if (engine === 'godot') expect(guide.text()).toContain('资源无明文')
-  if (translation_mode !== 'official_zh') expect(guide.text()).toContain('局内 OCR 伴随窗')
+  expect(guide.text()).toContain('局内 OCR 伴随窗')
   await guide.findAll('button').find(b => b.text() === '完成向导')!.trigger('click')
   expect(useFirstGuide().active).toBe(false)
   reload()

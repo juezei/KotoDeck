@@ -1,6 +1,7 @@
 import { apiRequest, type ProjectSummary } from './client'
 import type { ScrapeCandidate } from './batchScrape'
 import type { SaveBackupItem } from './system'
+import type { TrashMatch } from './projectTrash'
 
 export interface SmartCollectionItem {
   id: string
@@ -164,7 +165,8 @@ export interface BatchOpenResult {
   merged: number
   skipped?: number
   failed: number
-  errors: Array<{ game_dir: string; error: string }>
+  errors: Array<{ game_dir: string; error: string; trashed_project_id?: string }>
+  trash_hints?: Array<TrashMatch & { game_dir: string }>
   pending_confirmations?: PendingMergeConfirmation[]
   touched_ids?: string[]
   projects: ProjectSummary[]

@@ -1,6 +1,13 @@
 """引擎适配器抽象基类。每接入一个新引擎，只需继承并实现这 5 个方法。"""
 
 
+CHINESE_LANGUAGE_KEYS = frozenset({
+    "chinese", "schinese", "tchinese", "zh", "chs", "cht", "cn",
+    "zh-cn", "zh_cn", "zh-tw", "zh_tw", "zh-hans", "zh-hant", "zh_hans", "zh_hant",
+    "simplified_chinese", "traditional_chinese",
+})
+
+
 class EngineAdapter:
     name = "base"
     display_name = "Base Engine"
@@ -23,6 +30,9 @@ class EngineAdapter:
 
     def detect(self, game_dir: str) -> bool:
         raise NotImplementedError
+
+    def localization_preview(self, game_dir: str, *, offset=0, limit=50) -> dict:
+        return {"rows": [], "has_more": False, "reason": "此引擎暂无可安全配对的内置译文预览"}
 
     def extract(self, proj, game_dir: str) -> dict:
         return self.extract_with_progress(proj, game_dir, lambda _: None, None)

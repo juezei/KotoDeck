@@ -95,12 +95,14 @@ def launch_game_project(
             result = uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
             temporarily_unmounted = not result.get("skipped")
     else:
-        is_no_tr = (meta.get("translation_mode") == "official_zh") or not caps.get("runtime_translate")
-        auto_mount = False if is_no_tr else b.get("auto_mount", st.get("auto_mount_on_launch", True))
+        from core.library.chinese_localization import active_localization, verified_official
+        mount_supported = caps.get("runtime_translate", False)
+        default_mount = st.get("auto_mount_on_launch", True) and not verified_official(active_localization(meta))
+        auto_mount = mount_supported and b.get("auto_mount", default_mount)
         if auto_mount and not install_id and not meta.get("hook_installed") and proj.load_cache():
             result = install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)
             mounted_now = not result.get("skipped")
-        elif not is_no_tr and not install_id and meta.get("hook_installed"):
+        elif mount_supported and not install_id and meta.get("hook_installed"):
             sync_res = sync_mounted_hook(
                 proj,
                 settings=st,

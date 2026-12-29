@@ -5,6 +5,7 @@ import {
   type ProjectSummary,
   type TitleDisplayMode,
 } from './client'
+import type { TrashMatch } from './projectTrash'
 
 export function getProjectDisplayTitle(p: ProjectSummary, mode?: TitleDisplayMode): string {
   const m = mode || getActiveTitleDisplayMode()
@@ -46,13 +47,13 @@ export function formatProjectIdentity(project: ProjectSummary): string {
   return [project.developer, project.rj_code, steam].filter(Boolean).join(' · ')
 }
 
-export interface ScannedGameItem {
+export interface ScannedGameItem extends TrashMatch {
   game_dir: string
   name: string
   engine: string
   engine_display?: string
   matched?: boolean
-  status?: 'new' | 'installed' | 'upgrade_candidate' | string
+  status?: 'new' | 'installed' | 'upgrade_candidate' | 'trashed' | string
   match_type?: string
   confidence?: number
   title_similarity?: number
@@ -228,7 +229,7 @@ export function openProject(payload: {
   attach_to_project_id?: string
   auto_scrape?: boolean
 }) {
-  return apiRequest<{
+  return apiRequest<TrashMatch & {
     project?: ProjectSummary
     attached?: boolean
     relocated?: boolean
@@ -401,7 +402,7 @@ export function updateProjectMeta(
     tags?: string[]
     engine?: string
     favorite?: boolean
-    translation_mode?: 'auto' | 'official_zh' | 'pack_only'
+    translation_mode?: 'auto' | 'pack_only'
     display_verified?: boolean
     launch_args?: string
     backup_on_exit?: boolean | null
@@ -470,6 +471,7 @@ export function upgradeProjectVersion(
     new_game_dir: string
     migrate_saves?: boolean
     auto_translate?: boolean
+    auto_extract?: boolean
     auto_mount?: boolean
   }
 ) {

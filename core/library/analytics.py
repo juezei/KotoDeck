@@ -61,6 +61,8 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
     total_games = len(projects)
     total_play_seconds = 0
     total_launches = 0
+    from .chinese_localization import active_localization, verified_official
+
     official_zh_games = 0
     mounted_games = 0
     dict_translated_games = 0
@@ -86,7 +88,7 @@ def compute_library_analytics(projects, year: int | None = None) -> dict:
         if not (m.get("title_zh") or "").strip() or not has_cov:
             missing_meta_games += 1
 
-        if m.get("translation_mode") == "official_zh":
+        if verified_official(active_localization(m)):
             official_zh_games += 1
         elif m.get("hook_installed"):
             mounted_games += 1

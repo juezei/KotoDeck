@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, computed, watch } from 'vue'
 import {
   ArrowUpCircle,
   FilePlus2,
@@ -26,6 +26,7 @@ import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSectio
 import ProjectMetadataLookup from '@/components/ProjectMetadataLookup.vue'
 import TitleProvenance from '@/components/TitleProvenance.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
+import { upgradeInstallation, verifiedOfficial } from '@/api/chineseLocalization'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
@@ -50,15 +51,19 @@ const originalTitleInput = ref(props.project.original_title || '')
 const aliasesInput = ref((props.project.aliases || []).join(', '))
 const noteInput = ref(props.project.note || '')
 const playStatus = ref<PlayStatusKey>(normalizePlayStatus(props.project.play_status))
-const translationMode = ref<'auto' | 'official_zh'>(
-  props.project.translation_mode === 'official_zh' ? 'official_zh' : 'auto'
-)
 const favorite = ref(Boolean(props.project.favorite))
 
 const newGameDir = ref('')
 const migrateSaves = ref(true)
+const officialTarget = computed(() => verifiedOfficial(
+  upgradeInstallation(props.project, newGameDir.value)?.chinese_localization,
+))
+const autoExtract = ref(true)
 const autoTranslate = ref(true)
 const autoMount = ref(true)
+watch(officialTarget, (official) => {
+  autoExtract.value = autoTranslate.value = autoMount.value = !official
+}, { immediate: true })
 
 const savingMeta = ref(false)
 const coverBusy = ref(false)
@@ -94,7 +99,6 @@ async function handleSaveMeta() {
       aliases,
       note: noteInput.value,
       play_status: playStatus.value,
-      translation_mode: translationMode.value,
       favorite: favorite.value,
     })
     if (res.project) app.upsertProject(res.project)
@@ -182,8 +186,9 @@ async function handleUpgradeVersion() {
     const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
-      auto_translate: props.project.engine !== 'wolf' && autoTranslate.value,
-      auto_mount: props.project.engine !== 'wolf' && autoMount.value,
+      auto_extract: autoExtract.value,
+      auto_translate: props.project.engine !== 'wolf' && autoExtract.value && autoTranslate.value,
+      auto_mount: props.project.engine !== 'wolf' && autoExtract.value && autoMount.value,
     })
     if (res?.warning) {
       toast.info(res.warning)
@@ -304,17 +309,6 @@ async function handleImportMissed() {
                 <option v-for="st in PLAY_STATUS_LIST" :key="st.key" :value="st.key">
                   {{ st.label }}
                 </option>
-              </select>
-            </label>
-
-            <label class="space-y-1 text-xs">
-              <span class="text-zinc-500">汉化模式</span>
-              <select
-                v-model="translationMode"
-                class="kt-elevated kt-border w-full rounded-lg border px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]"
-              >
-                <option value="auto">需要汉化（默认）</option>
-                <option value="official_zh">自带官中（免翻译/免挂载）</option>
               </select>
             </label>
 
@@ -451,13 +445,17 @@ async function handleImportMissed() {
                 <input v-model="migrateSaves" type="checkbox" class="accent-[var(--accent)]" />
                 <span>迁移存档</span>
               </label>
+              <label class="inline-flex items-center gap-1.5">
+                <input v-model="autoExtract" type="checkbox" class="accent-[var(--accent)]" />
+                <span>自动提取新版原文</span>
+              </label>
               <span v-if="project.engine === 'wolf'">升级后请在翻译流水线选择源语言并重新提取。</span>
               <label v-else class="flex cursor-pointer items-center gap-1.5">
-                <input v-model="autoTranslate" type="checkbox" class="accent-[var(--accent)]" />
+                <input v-model="autoTranslate" :disabled="!autoExtract" type="checkbox" class="accent-[var(--accent)]" />
                 <span>增量翻译新增文本</span>
               </label>
               <label v-if="project.engine !== 'wolf'" class="flex cursor-pointer items-center gap-1.5">
-                <input v-model="autoMount" type="checkbox" class="accent-[var(--accent)]" />
+                <input v-model="autoMount" :disabled="!autoExtract" type="checkbox" class="accent-[var(--accent)]" />
                 <span>升级后自动挂载</span>
               </label>
             </div>

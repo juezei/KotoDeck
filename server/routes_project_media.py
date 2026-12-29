@@ -2,6 +2,7 @@
 import base64
 import binascii
 import os
+import sqlite3
 
 from adapters import BY_NAME
 from core.library.catalog import get_default_catalog
@@ -24,6 +25,24 @@ def _save_manual_cover(proj: Project, raw: bytes, ext: str = "") -> str:
 
 def handle_project_media_post(handler, proj: Project, gdir: str, action: str, body) -> bool:
     """处理单项目的元数据查询/应用、资料修改、引擎重识与封面上传/提取动作。"""
+    if action == "chinese-localization":
+        from core.library.chinese_localization import preview_translations, review_installation
+        try:
+            install_id = str(body.get("installation_id") or "")
+            if body.get("action", "preview") == "review":
+                result = review_installation(
+                    proj, install_id, source=body.get("source"), has_chinese=body.get("has_chinese"),
+                    evidence=body.get("evidence"), expected_game_dir=str(body.get("expected_game_dir") or ""),
+                )
+                handler._send_json(200, {"localization": result, "project": proj.stats()})
+            elif body.get("action", "preview") == "preview":
+                offset = max(0, int(body.get("offset") or 0))
+                handler._send_json(200, preview_translations(proj, install_id, offset=offset))
+            else:
+                raise ValueError("未知的中文来源操作")
+        except (OSError, sqlite3.Error, TypeError, ValueError) as exc:
+            handler._send_json(400, {"error": str(exc)})
+        return True
     if action == "edition-options":
         from core.library.edition_lookup import select_release
         handler._send_json(200, select_release(proj, body))
@@ -199,7 +218,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             upd["cover_contain"] = bool(body["cover_contain"])
         if "favorite" in body:
             upd["favorite"] = bool(body["favorite"])
-        if "translation_mode" in body and body["translation_mode"] in ("auto", "official_zh", "pack_only"):
+        if "translation_mode" in body and body["translation_mode"] in ("auto", "pack_only"):
             upd["translation_mode"] = body["translation_mode"]
         if "display_verified" in body:
             upd["display_verified"] = bool(body["display_verified"])

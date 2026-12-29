@@ -1,5 +1,6 @@
 """Unity 适配器回归测试：覆盖 BepInEx 与 ReiPatcher 独立 AutoTranslator 词库提取、挂载与零残留卸载。"""
 import os
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,6 +22,24 @@ class UnityAdapterReiPatcherTests(unittest.TestCase):
         self.patcher.stop()
         self.tmp.cleanup()
 
+    def test_sex_secrets_used_tech_extracts_without_invalid_unicode(self):
+        gdir = Path(os.environ.get(
+            'KOTODECK_UNITY_USED_TECH_DIR',
+            'D:/Mygame/ending/Sex, Secrets & Used Tech/Sex, Secrets & Used Tech',
+        ))
+        if not (gdir / 'ElectronicsThriftStore_Data').is_dir():
+            self.skipTest('需要 Sex, Secrets & Used Tech 的只读样本')
+        if importlib.util.find_spec('UnityPy') is None:
+            self.skipTest('需要 UnityPy 读取样本 TextAsset')
+
+        proj = Project('used_tech')
+        proj.save_meta(engine='unity', game_dir=str(gdir))
+        result = UnityAdapter().extract(proj, str(gdir))
+        self.assertGreater(result['text_asset_items'], 0)
+        self.assertGreater(proj.stats()['total_unique'], 0)
+        with open(proj.ui_path, encoding='utf-8') as stream:
+            self.assertTrue(stream.read())
+
     def test_extract_and_hook_standalone_autotranslator_layout(self):
         gdir = self.root / "kamiiro_game"
         txt_dir = gdir / "AutoTranslator" / "Translation" / "zh" / "Text"
@@ -40,9 +59,13 @@ class UnityAdapterReiPatcherTests(unittest.TestCase):
         proj = Project("kamiiro_test")
         ext = ad.extract(proj, str(gdir))
         self.assertEqual(ext["ui_items"], 2)
-        self.assertEqual(ext["imported_existing"], 2)
+        self.assertEqual(ext["imported_existing"], 0)
         self.assertTrue(ext["xunity_detected"])
-        self.assertEqual(proj.load_cache().get("こんにちは"), "你好")
+        self.assertNotIn("こんにちは", proj.load_cache())
+        reference = ad.localization_preview(str(gdir))
+        self.assertEqual(reference["rows"][0]["dst"], "你好")
+        self.assertTrue(reference["rows"][0]["machine"])
+        proj.update_cache({"こんにちは": "您好"}, source="manual")
 
         hook = ad.install_hook(proj, str(gdir))
         self.assertTrue(hook["custom_endpoint_configured"])

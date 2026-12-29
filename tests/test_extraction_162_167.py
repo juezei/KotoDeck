@@ -87,7 +87,11 @@ define nc = Character("NCrow")
         page = search_entries(project, '', 'all', 1, 10, kind='ui')
         self.assertEqual(page['total'], 3)
         by_source = {row['src']: (row['origin'], row['dst']) for row in page['items']}
-        self.assertEqual(by_source['Open the door'], ('runtime', '打开门'))
+        self.assertEqual(by_source['Open the door'], ('runtime', ''))
+        from core.library.chinese_localization import preview_translations
+        [reference] = preview_translations(project)["rows"]
+        self.assertEqual((reference["src"], reference["dst"], reference["cached"]),
+                         ("Open the door", "打开门", ""))
         self.assertEqual(by_source['Talk to the guard'], ('imported', '跟守卫说话'))
         self.assertEqual(by_source['Where are we?'], ('static', ''))
         self.assertEqual(load_json(project.glossary_path), [])

@@ -11,11 +11,10 @@ defineEmits<{ scan: []; add: [] }>()
 const guide = useFirstGuide()
 const app = useAppStore()
 const caps = computed(() => getProjectCapabilities(props.project))
-const official = computed(() => props.project?.translation_mode === 'official_zh')
 
 function continueGuide() {
   if (!props.project) return
-  const tab = official.value || !caps.value.canStaticExtract ? 'overview' : 'pipeline'
+  const tab = !caps.value.canStaticExtract ? 'overview' : 'pipeline'
   app.openWorkbench(props.project.id, tab)
 }
 </script>
@@ -34,8 +33,8 @@ function continueGuide() {
       <template v-if="project">
         <p class="truncate font-medium" :title="getProjectDisplayTitle(project)">{{ getProjectDisplayTitle(project) }}</p>
         <p class="kt-text-sec break-all">
-          {{ getEngineDisplayName(project.engine) }} · {{ official ? '自带官中' : caps.tierLabel }}
-          <template v-if="!official && caps.extractionLabel"> · {{ caps.extractionLabel }}</template>
+          {{ getEngineDisplayName(project.engine) }} · {{ caps.tierLabel }}
+          <template v-if="caps.extractionLabel"> · {{ caps.extractionLabel }}</template>
         </p>
       </template>
       <p v-else class="kt-text-sec leading-relaxed">

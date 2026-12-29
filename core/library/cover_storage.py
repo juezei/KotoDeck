@@ -77,6 +77,7 @@ def publish_project_cover(
 ) -> str:
     """Write normalized bytes, then switch the metadata reference under the project lock."""
     with get_cache_lock(proj.id):
+        proj.assert_active()
         meta = proj.meta
         from .id_evidence import conflicts
         if source != 'manual' and conflicts(meta):

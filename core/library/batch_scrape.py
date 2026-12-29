@@ -201,6 +201,7 @@ def preview_batch_scrape(
 def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirmed: bool, timeout: float, download_fn=None):
     """两个批量入口共用写入和撤销快照，网络等待不占用项目锁。"""
     with get_cache_lock(proj.id):
+        proj.assert_active()
         patch, before = apply_safe_meta_patch(proj, candidate, apply_cover=apply_cover, confirmed=confirmed)
         applied_at_ns = time.time_ns()
         had_cover = bool(proj.cover_path())

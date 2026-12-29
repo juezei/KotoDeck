@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 
+from core.library.project_lifecycle import project_write_activity
 from core.storage_paths import get_logs_dir
 
 _LOG = logging.getLogger("kotodeck.runtime.process")
@@ -98,11 +99,9 @@ def _read_log_snippet(log_path: str, max_chars: int = 360) -> str:
     return tail[:max_chars] + ("..." if len(tail) > max_chars else "")
 
 
-def _has_surviving_related_process(parent_pid: int, exe_path: str) -> bool:
-    """在 Windows 下快速检查是否存在由启动器拉起的子进程或同主程序仍在运行（约 1ms）。"""
-    if sys.platform != "win32" or not parent_pid:
-        return False
-    target_name = os.path.basename(exe_path or "").lower()
+def _windows_processes():
+    if sys.platform != "win32":
+        return
 
     class _PROCESSENTRY32W(ctypes.Structure):
         _fields_ = [
@@ -121,24 +120,62 @@ def _has_surviving_related_process(parent_pid: int, exe_path: str) -> bool:
     TH32CS_SNAPPROCESS = 0x00000002
     INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
     kernel32 = ctypes.windll.kernel32
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
     if snap == INVALID_HANDLE_VALUE or not snap:
-        return False
+        return
     try:
         entry = _PROCESSENTRY32W()
         entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
         ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
         while ok:
-            pid = int(entry.th32ProcessID)
-            ppid = int(entry.th32ParentProcessID)
-            name = str(entry.szExeFile or "").lower()
-            if pid != parent_pid and (ppid == parent_pid or (target_name and name == target_name)):
-                return True
+            yield int(entry.th32ProcessID), int(entry.th32ParentProcessID), str(entry.szExeFile or "").lower()
             ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
-    except Exception:
-        return False
     finally:
         kernel32.CloseHandle(snap)
+
+
+def _has_surviving_related_process(parent_pid: int, exe_path: str) -> bool:
+    target_name = os.path.basename(exe_path or "").lower()
+    return bool(parent_pid) and any(pid != parent_pid and (ppid == parent_pid or (target_name and name == target_name))
+                                    for pid, ppid, name in _windows_processes())
+
+
+def has_running_installation(meta):
+    """Detect externally launched copies by full executable path on Windows."""
+    if sys.platform != "win32":
+        return False
+    from core.library.project_lifecycle import canonical_path, installation_paths
+
+    instal_dirs = installation_paths(meta)
+    entries = [meta, *(m for m in meta.get("installations") or [] if isinstance(m, dict))]
+    exes = {canonical_path(m["exe_path"]) for m in entries if isinstance(m.get("exe_path"), str) and m["exe_path"]}
+    names = {os.path.basename(exe).lower() for exe in exes}
+    if not instal_dirs and not names:
+        return False
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+    for pid, _ppid, name in _windows_processes():
+        if not instal_dirs and name not in names:
+            continue
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        try:
+            buf = ctypes.create_unicode_buffer(32768)
+            length = wintypes.DWORD(len(buf))
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(length)):
+                image = canonical_path(buf.value)
+                if image in exes or os.path.dirname(image) in instal_dirs:
+                    return True
+        finally:
+            kernel32.CloseHandle(handle)
     return False
 
 
@@ -218,6 +255,10 @@ class GameProcessManager:
         *,
         startup_probe_sec: float | None = None,
     ) -> dict:
+        with project_write_activity(proj):
+            return self._launch(proj, exe_path, args, cwd, on_exit, popen_fn, startup_probe_sec)
+
+    def _launch(self, proj, exe_path, args, cwd, on_exit, popen_fn, startup_probe_sec):
         if not exe_path or not os.path.isfile(exe_path):
             raise ValueError(f"未找到可执行文件：{exe_path}")
         cmd = [exe_path] + (list(args) if args else [])
@@ -389,15 +430,15 @@ class GameProcessManager:
                     proj.save_meta(play_seconds=prev_sec + elapsed, last_played_at=int(time.time()))
                 except Exception:
                     pass
-        with self._lock:
-            if self._running.get(project_id) is rec:
-                del self._running[project_id]
         cb = rec.get("_on_exit")
         if callable(cb):
             try:
                 cb(proj, elapsed)
             except Exception:
                 pass
+        with self._lock:
+            if self._running.get(project_id) is rec:
+                del self._running[project_id]
 
     def is_running(self, project_id: str) -> bool:
         with self._lock:

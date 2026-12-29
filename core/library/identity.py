@@ -17,6 +17,7 @@ from core.library.import_hygiene import (
 )
 from core.library.local_anchors import extract_local_game_anchors
 from core.library.name_parser import normalize_title_key, parse_release_name
+from .project_lifecycle import TrashInstallations, canonical_path
 from .fingerprints import (
     CONTENT_SIG_LIMIT as CONTENT_SIG_LIMIT,
     _hash_sample_text as _hash_sample_text,
@@ -303,6 +304,7 @@ def scan_games_root(
     *,
     include_generic: bool = True,
     skipped: list[dict] | None = None,
+    trash: TrashInstallations | None = None,
 ) -> list[dict]:
     """递归扫描本地游戏根目录，自动发现四引擎与常见通用引擎游戏并标注新游戏/已在库/疑似版本升级。"""
     root = os.path.abspath(root_dir)
@@ -331,11 +333,24 @@ def scan_games_root(
 
     def _emit_game(cur_dir: str, eng_name: str, eng_display: str):
         from core.library.path_normalizer import normalize_game_root_dir
-        cur_dir = normalize_game_root_dir(cur_dir, eng_name)
-        norm = os.path.normcase(os.path.abspath(cur_dir))
+        hints = trash.match(cur_dir, exact_only=True) if trash else {}
+        if not hints:
+            cur_dir = normalize_game_root_dir(cur_dir, eng_name)
+            hints = trash.match(cur_dir, eng_name) if trash else {}
+        norm = canonical_path(cur_dir)
         if norm in seen_dirs:
             return
         seen_dirs.add(norm)
+        if hints.get("trash_match") == "exact":
+            record = hints["trash_projects"][0]
+            results.append({
+                "game_dir": cur_dir, "name": resolve_meaningful_dir_name(cur_dir), "engine": eng_name,
+                "engine_display": eng_display, "matched": True, "status": "trashed", "match_type": "exact_dir",
+                "confidence": 1.0, "auto_merge": False, "needs_confirm": False, "candidate_projects": [],
+                "reason": "该安装已在回收站，请先恢复原项目", "matched_project_id": record["id"],
+                "matched_project_name": record["title_zh"] or record["title"], "fingerprint": "", **hints,
+            })
+            return
         m = match_existing_project(cur_dir, eng_name, existing_projects)
         matched_p = m["project"]
         status = "new"
@@ -358,10 +373,11 @@ def scan_games_root(
             "matched_project_id": matched_p.id if matched_p else "",
             "matched_project_name": (_safe_project_meta(matched_p).get("name", matched_p.id) if matched_p else ""),
             "fingerprint": m["fingerprint"],
+            **hints,
         })
 
     def _walk(cur_dir: str, depth: int):
-        norm = os.path.normcase(os.path.abspath(cur_dir))
+        norm = canonical_path(cur_dir)
         if norm in seen_dirs:
             return
         try:
@@ -373,6 +389,9 @@ def scan_games_root(
         if ad is not None:
             _emit_game(cur_dir, ad.name, ad.display_name)
             return  # 已命中游戏根目录，不再下钻其内部子目录
+        if trash and norm in trash.by_path:
+            _emit_game(cur_dir, "unknown", "未识别")
+            return
         if include_generic:
             gsig = detect_generic_game_signature(cur_dir)
             if gsig:

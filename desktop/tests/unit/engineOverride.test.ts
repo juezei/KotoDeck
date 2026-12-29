@@ -89,7 +89,7 @@ test.each(['kirikiri', 'wolf'])('%s 升级版本禁用自动翻译和挂载', as
   await wrapper.get('input[type="text"]').setValue('D:/New')
   await wrapper.findAll('button').find(b => b.text() === '升级版本')!.trigger('click')
   expect(upgrade).toHaveBeenCalledWith(project.id, {
-    new_game_dir: 'D:/New', migrate_saves: true, auto_mount: false, auto_translate: false,
+    new_game_dir: 'D:/New', migrate_saves: true, auto_mount: false, auto_extract: true, auto_translate: false,
   })
   wrapper.unmount()
 })

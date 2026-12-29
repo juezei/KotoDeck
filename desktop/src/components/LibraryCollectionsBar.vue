@@ -26,6 +26,7 @@ const emit = defineEmits<{
   (e: 'toggleBatchMode'): void
   (e: 'clearSelection'): void
   (e: 'setSelection', ids: string[]): void
+  (e: 'openTrash'): void
 }>()
 
 const app = useAppStore()
@@ -168,27 +169,36 @@ function handleInvertVisible() {
 }
 
 async function handleBatchDelete() {
-  if (props.selectedIds.length === 0) return
+  if (props.selectedIds.length === 0 || busy.value) return
+  const selected = [...props.selectedIds]
   const ok = await toast.confirm({
     title: '批量移出游戏库',
-    message: `确定从 KotoDeck 中移出选中的 ${props.selectedIds.length} 款游戏吗？\n（仅删除 KotoDeck 记录与词库，不会删除磁盘上的游戏本体文件）`,
+    message: `将选中的 ${selected.length} 款游戏移入回收站？\n项目记录和词库可恢复，游戏原文件保持原样。`,
     confirmText: '确认移出',
     danger: true,
   })
   if (!ok) return
   busy.value = true
-  let removed = 0
+  const failures: { id: string; message: string }[] = []
   try {
-    for (const pid of [...props.selectedIds]) {
-      await deleteProject(pid)
-      app.removeProject(pid)
-      removed += 1
+    for (const pid of selected) {
+      try {
+        await deleteProject(pid)
+        app.removeProject(pid)
+      } catch (err) {
+        failures.push({ id: pid, message: err instanceof Error ? err.message : '移出失败' })
+      }
     }
-    emit('clearSelection')
+    emit('setSelection', failures.map(({ id }) => id))
     await loadCollections()
-    toast.success(`已从游戏库移出 ${removed} 款游戏`)
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '批量移出失败')
+    const removed = selected.length - failures.length
+    if (removed) {
+      toast.info(`已移入回收站 ${removed} 款游戏`, {
+        durationMs: 9000,
+        action: { label: '打开回收站', onClick: () => emit('openTrash') },
+      })
+    }
+    if (failures.length) toast.error(`${failures.length} 款移出失败。${failures[0].message}`)
   } finally {
     busy.value = false
   }

@@ -19,6 +19,7 @@ import shutil
 
 from adapters.base import EngineAdapter
 from adapters.unity.bepinex_probe import probe_unity_bepinex_env
+from .localization import _parse_xunity_txt, _xunity_dictionaries, preview
 from core.common import load_json, save_json, unique_source_texts, validate
 
 OUT_REL = os.path.join("BepInEx", "Translation", "zh-CN", "Text", "NextTrans.txt")
@@ -31,10 +32,11 @@ _RE_UNITY_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
 _RE_UNITY_EXT = re.compile(r"\.(?:png|jpg|jpeg|webp|ogg|mp3|wav|mp4|webm|shader|cginc|hlsl|dll|exe|prefab|mat|asset)$", re.I)
 _RE_UNITY_WORDS = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
 _RE_UNITY_CJK_KANA = re.compile(r"[\u3040-\u30ff\uac00-\ud7af\u4e00-\u9fff]")
+_RE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 def _is_meaningful_unity_text(s: str) -> bool:
-    if not isinstance(s, str):
+    if not isinstance(s, str) or _RE_SURROGATE.search(s):
         return False
     t = s.strip()
     if len(t) < 2 or len(t) > 500:
@@ -57,8 +59,10 @@ def _iter_json_strings(obj, out: list, path=(), speaker=None):
             out.append(dict(text=obj.strip(), node=path, kind=kind, speaker=speaker if kind == 'dialogue' else None))
     elif isinstance(obj, dict):
         name = obj.get('speaker')
+        speaker = name.strip() if isinstance(name, str) and not _RE_SURROGATE.search(name) else None
         for key, value in obj.items():
-            _iter_json_strings(value, out, (*path, key), name.strip() if isinstance(name, str) else None)
+            if not _RE_SURROGATE.search(key):
+                _iter_json_strings(value, out, (*path, key), speaker)
     elif isinstance(obj, list):
         for index, it in enumerate(obj):
             _iter_json_strings(it, out, (*path, index), speaker)
@@ -150,6 +154,8 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
             try:
                 data = obj.read()
                 name = str(getattr(data, "m_Name", None) or getattr(data, "name", None) or "TextAsset")
+                if _RE_SURROGATE.search(name):
+                    name = f"TextAsset {getattr(obj, 'path_id', scanned)}"
                 if name.strip().lower().startswith(_UNITY_SKIP_ASSET_PREFIXES):
                     continue
                 raw = getattr(data, "m_Script", None)
@@ -161,10 +167,10 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
                         if len(scan['skipped']) < 20:
                             scan['skipped'].append(name)
                         continue
-                    text = raw.decode("utf-8", errors="ignore")
+                    text = raw.decode("utf-8-sig", errors="surrogateescape")
                 else:
                     text = str(raw)
-                    if len(text.encode("utf-8", errors="ignore")) > _UNITY_MAX_TEXT_BYTES:
+                    if len(text.encode("utf-8", errors="surrogatepass")) > _UNITY_MAX_TEXT_BYTES:
                         scan['oversized'] += 1
                         if len(scan['skipped']) < 20:
                             scan['skipped'].append(name)
@@ -193,36 +199,6 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
 
 def _esc_xunity(s):
     return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "").replace("=", "\\=")
-
-
-def _unesc_xunity(s):
-    return s.replace("\\=", "=").replace("\\n", "\n").replace("\\\\", "\\")
-
-
-def _parse_xunity_txt(path):
-    items = []
-    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
-        for raw in f:
-            line = raw.rstrip("\r\n")
-            if not line or line.startswith("//") or "=" not in line:
-                continue
-            # 找第一个未转义的 =
-            idx = -1
-            i = 0
-            while i < len(line):
-                if line[i] == "\\":
-                    i += 2
-                    continue
-                if line[i] == "=":
-                    idx = i
-                    break
-                i += 1
-            if idx > 0:
-                src = _unesc_xunity(line[:idx])
-                dst = _unesc_xunity(line[idx + 1:])
-                if src.strip():
-                    items.append((src, dst))
-    return items
 
 
 def _resolve_xunity_layout(root: str) -> tuple[str, str, bool]:
@@ -280,31 +256,21 @@ class UnityAdapter(EngineAdapter):
                     return True
         return False
 
+    def localization_preview(self, game_dir: str, *, offset=0, limit=50) -> dict:
+        return preview(game_dir, offset=offset, limit=limit)
+
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = os.path.abspath(game_dir)
         ui_items, seen = [], set()
         cache = proj.load_cache()
         imported_existing = 0
 
-        # 1. 扫描 BepInEx/Translation 与独立 AutoTranslator/Translation（ReiPatcher）下的捕获词库
-        for tr_root in (
-            os.path.join(root, "BepInEx", "Translation"),
-            os.path.join(root, "AutoTranslator", "Translation"),
-        ):
-            if not os.path.isdir(tr_root):
-                continue
-            for r, _, files in os.walk(tr_root):
-                for fn in sorted(files):
-                    if fn.lower().endswith(".txt") and fn.lower() != "nexttrans.txt":
-                        fp = os.path.join(r, fn)
-                        rel = os.path.relpath(fp, root).replace("\\", "/")
-                        for idx, (src, dst) in enumerate(_parse_xunity_txt(fp), 1):
-                            if src not in seen:
-                                seen.add(src)
-                                ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "unity_txt", "text": src, "dst": ""})
-                            if dst and dst != src and src not in cache and not validate(src, dst, engine="unity"):
-                                cache[src] = dst
-                                imported_existing += 1
+        # 外部捕获词典提供原文。现有译文在定位到安装后单独预览。
+        for fp, rel in _xunity_dictionaries(root):
+            for idx, (src, _dst) in enumerate(_parse_xunity_txt(fp), 1):
+                if src not in seen:
+                    seen.add(src)
+                    ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "unity_txt", "text": src, "dst": ""})
 
         # 2. 扫描根目录的 ManualTransFile*.json（兼容 MTool 导出的 Unity 文本）
         for fn in sorted(os.listdir(root)):

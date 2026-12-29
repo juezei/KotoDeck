@@ -50,6 +50,14 @@
 - `GET /api/library/catalog/conflicts` 返回 `conflicts`，按作品列出冲突来源、编号及其他所属作品 ID。本地候选用 `external_id` 指向名称库记录。人工采用或仅换图前若记录失效，返回 409。候选可带 `steam_app_id`、`external_ids`、`title_zh_kind`、`title_zh_source` 和 `title_zh_evidence`。
 - 批量撤销的 `result.ok=false` 时以 `reason` 提示重试办法，`restored` 仅计本次恢复记录。资料编辑省略未修改的译名、检索词，显式空字符串表示手工清空。
 
+### v0.20.25 增量
+
+- `GET /api/projects/trash` 返回 `projects`，可按 `q` 过滤。回收站记录沿用项目 ID，并附 `trashed_at`（Unix 秒）。`GET /api/projects/{id}/trash-cover` 需要管理令牌。
+- `POST /api/projects/{id}/delete` 执行软删除并返回 `result.project_id` 和 `result.trashed_at`。`POST /api/projects/{id}/restore` 返回恢复后的 `project`。同路径恢复冲突返回 409，相似作品返回 409 及 `conflicting_projects`，用户核对后可带 `confirm_similar: true` 保留两份。
+- 单条入库精确命中回收路径返回 409 及 `trashed_project_id`，批量入库在逐项 `errors` 中返回同样的字段。扫盘精确命中使用 `status: trashed`。相似安装返回 `trash_match: similar` 和 `trash_projects` 供核对。
+- `POST /api/library/chinese-localization-migration` 接受 `action` 为 `preview`、`apply` 或 `rollback`，应用须带 `preview_token`，回退须带 `migration_id`。响应逐项报告已更新、未变化或冲突。项目和安装摘要开放 `chinese_localization`，含存在性、来源、核验状态和证据。
+- `POST /api/projects/{id}/chinese-localization` 按 `installation_id` 分页预览原文与安装内译文。`action: review` 按指定安装保存人工核验结论及依据。
+
 ## 5. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。

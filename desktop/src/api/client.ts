@@ -15,6 +15,15 @@ export interface HandshakeResponse {
   token?: string
 }
 
+export interface ChineseLocalization {
+  has_chinese: boolean | null
+  source: 'official' | 'community' | 'machine' | 'unknown'
+  verified: boolean
+  reviewed?: boolean
+  reason: string
+  evidence: string[]
+}
+
 export interface InstallationItem {
   id: string
   game_dir: string
@@ -32,6 +41,7 @@ export interface InstallationItem {
   is_newest_build?: boolean
   dir_exists?: boolean
   added_at?: number
+  chinese_localization?: ChineseLocalization
 }
 
 export interface ExtractionSummary {
@@ -108,8 +118,9 @@ export interface ProjectSummary extends TitleProvenance {
   hook_installed?: boolean
   mount_block_reason?: string
   play_status?: 'unplayed' | 'playing' | 'completed' | 'dropped' | string
-  translation_mode?: 'auto' | 'official_zh' | 'pack_only' | string
+  translation_mode?: 'auto' | 'pack_only' | string
   chinese_detect_reason?: string
+  chinese_localization?: ChineseLocalization | null
   has_external_translation?: boolean
   external_translation_hint?: string
   display_verified?: boolean

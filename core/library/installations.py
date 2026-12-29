@@ -140,9 +140,10 @@ class ProjectInstallations:
         now = int(time.time())
 
         insts = self.get_installations()
-        target = None
+        target = previous = None
         for item in insts:
             if os.path.normcase(os.path.abspath(item["game_dir"])) == norm_key:
+                previous = dict(item)
                 item["game_dir"] = norm_dir
                 if abs_exe:
                     item["exe_path"] = abs_exe
@@ -172,6 +173,9 @@ class ProjectInstallations:
                 "added_at": now,
             }
             insts.append(target)
+
+        from .chinese_localization import FIELD, classify
+        target[FIELD] = classify(target, previous=previous)
 
         m = self.meta
         aliases = list(m.get("aliases") or [])
@@ -297,7 +301,11 @@ class ProjectInstallations:
             if item.get("id") == active_id or (
                 gdir and os.path.normcase(os.path.abspath(item["game_dir"])) == os.path.normcase(os.path.abspath(gdir))
             ):
+                previous = dict(item)
                 item["engine"] = eng
+                if eng != old_eng:
+                    from .chinese_localization import FIELD, classify
+                    item[FIELD] = classify(item, previous=previous)
         upd = {"engine": eng, "installations": insts}
         if gdir and os.path.isdir(gdir):
             fp = compute_game_fingerprint(gdir, eng)

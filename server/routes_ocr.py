@@ -197,6 +197,7 @@ def handle_project_ocr_post(handler, proj, gdir, action, body, *, load_settings_
                 lambda cb, _s: scan_game_images(proj, gdir, scope=scope, max_images=max_imgs, progress_cb=cb),
                 task_type="ocr_scan",
                 project_id=proj.id,
+                project=proj,
                 title=f"扫描图片 · {pname}",
                 exclusive=True,
             )
@@ -214,6 +215,7 @@ def handle_project_ocr_post(handler, proj, gdir, action, body, *, load_settings_
                 lambda cb, _s: translate_and_render_images(proj, gdir, st, img_ids=ids, progress_cb=cb),
                 task_type="ocr_translate",
                 project_id=proj.id,
+                project=proj,
                 title=f"图片 OCR 翻译 · {pname}",
                 exclusive=True,
             )

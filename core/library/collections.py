@@ -14,7 +14,7 @@ from core.library.saves import list_backups
 
 COLLECTIONS_FILENAME = "_smart_collections.json"
 VALID_PLAY_STATUSES = ("unplayed", "playing", "completed", "dropped")
-VALID_TRANSLATION_MODES = ("auto", "official_zh", "pack_only")
+VALID_TRANSLATION_MODES = ("auto", "pack_only")
 
 BUILTIN_COLLECTIONS = (
     {"id": "builtin:all", "name": "全部游戏", "builtin": True, "rules": {}},
@@ -280,6 +280,14 @@ def migrate_project_directory(
     install_id: str = "",
 ) -> dict:
     """游戏目录迁移：relocate 仅重绑已移动的目录；move 将磁盘目录移动到新路径并同步全部记录。"""
+    from .project_lifecycle import INSTALLATION_OWNERSHIP_LOCK, canonical_path, reject_reserved_installations
+
+    with proj.write_scope(), INSTALLATION_OWNERSHIP_LOCK:
+        reject_reserved_installations(proj.projects_dir, {canonical_path(new_game_dir.strip().strip('"'))})
+        return _migrate_project_directory(proj, new_game_dir, mode, install_id)
+
+
+def _migrate_project_directory(proj, new_game_dir, mode, install_id):
     norm_mode = str(mode or "relocate").strip().lower()
     if norm_mode not in ("relocate", "move"):
         raise ValueError(f"不支持的迁移模式：{mode}（仅支持 relocate / move）")
@@ -323,8 +331,11 @@ def migrate_project_directory(
             pass
 
     if target_inst:
+        from .chinese_localization import FIELD, classify
+        previous = dict(target_inst)
         target_inst["game_dir"] = target_dir
         target_inst["exe_path"] = new_exe
+        target_inst[FIELD] = classify(target_inst, previous=previous)
     upd = {"installations": insts}
     if not install_id or active_id == proj.meta.get("active_installation_id") or not proj.meta.get("active_installation_id"):
         upd["game_dir"] = target_dir

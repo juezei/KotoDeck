@@ -185,7 +185,7 @@ def handle_project_translate_post(
                 return _extraction_response(proj, result) if result else {}
 
             try:
-                tid = start_bg_task(run_extract, task_type="extract", project_id=proj.id,
+                tid = start_bg_task(run_extract, task_type="extract", project_id=proj.id, project=proj,
                                     title=f"提取文本 · {proj.meta.get('name') or proj.id}", exclusive=True)
             except TaskConflictError as exc:
                 handler._send_json(409, {"error": str(exc)})
@@ -342,7 +342,7 @@ def handle_project_translate_post(
         no_llm_key = eng != "google" and proto != "ollama" and not cfg["api_key"]
         upgrade_warning = ""
         if action == "upgrade-version":
-            if bool(body.get("auto_translate", True)) and no_llm_key:
+            if body.get("auto_translate") is not False and no_llm_key:
                 body = {**body, "auto_translate": False}
                 upgrade_warning = "未配置 API Key，已自动跳过补译新增文本，仅执行版本切换与词库继承"
         elif no_llm_key:
@@ -357,6 +357,7 @@ def handle_project_translate_post(
                     lambda cb, _s: build_profiles(proj, cfg, force=bool(body.get("force")), progress_cb=cb),
                     task_type="profiles",
                     project_id=proj.id,
+                    project=proj,
                     title=f"角色人设生成 · {pname}",
                     exclusive=True,
                 )
@@ -365,6 +366,7 @@ def handle_project_translate_post(
                     lambda cb, _s: extract_terms(proj, cfg, progress_cb=cb),
                     task_type="extract_terms",
                     project_id=proj.id,
+                    project=proj,
                     title=f"术语提取 · {pname}",
                     exclusive=True,
                 )
@@ -378,13 +380,16 @@ def handle_project_translate_post(
                 if not new_dir or not os.path.isdir(new_dir):
                     handler._send_json(400, {"error": "请先选择新版本游戏目录"})
                     return True
+                from core.library.project_lifecycle import canonical_path, reject_reserved_installations
+                reject_reserved_installations(proj.projects_dir, {canonical_path(new_dir)})
                 tid = start_bg_task(
                     lambda cb, stop_ev: upgrade_project_version(
                         proj, new_dir, cfg,
                         vault_dir=st.get("save_backup_dir", ""),
                         migrate_saves=bool(body.get("migrate_saves", True)),
-                        auto_translate=bool(body.get("auto_translate", True)),
-                        auto_mount=bool(body.get("auto_mount", True)),
+                        auto_translate=body.get("auto_translate"),
+                        auto_extract=body.get("auto_extract"),
+                        auto_mount=body.get("auto_mount"),
                         translate_only_added=bool(body.get("translate_only_added", False)),
                         auto_font=bool(body.get("auto_font", st.get("auto_font", True))),
                         capture_missed=bool(body.get("capture_missed", st.get("capture_missed", True))),
@@ -392,6 +397,7 @@ def handle_project_translate_post(
                     ),
                     task_type="upgrade",
                     project_id=proj.id,
+                    project=proj,
                     title=f"跨版本升级 · {pname}",
                     exclusive=True,
                 )

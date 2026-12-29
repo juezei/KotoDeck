@@ -70,7 +70,11 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
 
     def test_translated_games_require_a_hit_unless_official_or_mounted(self):
         official = project_mod.Project("official")
-        official.save_meta(translation_mode="official_zh", hook_installed=True)
+        official_dir = os.path.join(self.tmp, "official_install")
+        official.save_meta(installations=[{
+            "id": "official_copy", "game_dir": official_dir, "engine": "renpy",
+            "chinese_localization": {"has_chinese": True, "source": "official", "verified": True},
+        }], game_dir=official_dir, hook_installed=True)
         mounted = project_mod.Project("mounted")
         mounted.save_meta(hook_installed=True)
         imported = project_mod.Project("imported")

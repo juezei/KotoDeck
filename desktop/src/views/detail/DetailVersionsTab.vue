@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowUpCircle, FolderOpen, Loader2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { browsePath, getProjectCapabilities, upgradeProjectVersion } from '@/api/projects'
 import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
+import { upgradeInstallation, verifiedOfficial } from '@/api/chineseLocalization'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -18,8 +19,15 @@ const toast = useToastStore()
 
 const newGameDir = ref('')
 const migrateSaves = ref(true)
+const officialTarget = computed(() => verifiedOfficial(
+  upgradeInstallation(props.project, newGameDir.value)?.chinese_localization,
+))
+const autoExtract = ref(true)
 const autoTranslate = ref(true)
 const autoMount = ref(true)
+watch(officialTarget, (official) => {
+  autoExtract.value = autoTranslate.value = autoMount.value = !official
+}, { immediate: true })
 const upgrading = ref(false)
 
 async function handlePickNewVersionDir() {
@@ -41,8 +49,9 @@ async function handleUpgradeVersion() {
     const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
-      auto_translate: !manualTranslation.value && autoTranslate.value,
-      auto_mount: caps.value.canMount && autoMount.value,
+      auto_extract: autoExtract.value,
+      auto_translate: !manualTranslation.value && autoExtract.value && autoTranslate.value,
+      auto_mount: caps.value.canMount && autoExtract.value && autoMount.value,
     })
     const warn = (res as { warning?: string }).warning
     if (warn) toast.info(warn)
@@ -62,9 +71,7 @@ async function handleUpgradeVersion() {
       <ProjectVersionsSection :project="project" />
     </div>
 
-    <!-- 跨版本升级继承（自带官中游戏无需翻译词库继承，自动隐藏） -->
     <section
-      v-if="project.translation_mode !== 'official_zh'"
       class="kt-surface kt-border space-y-3 rounded-xl border p-5"
     >
       <div>
@@ -103,12 +110,16 @@ async function handleUpgradeVersion() {
           <input v-model="migrateSaves" type="checkbox" class="accent-[var(--accent)]" />
           <span>自动迁移旧版存档</span>
         </label>
+        <label class="inline-flex items-center gap-1.5">
+          <input v-model="autoExtract" type="checkbox" class="accent-[var(--accent)]" />
+          <span>自动提取新版原文</span>
+        </label>
         <label v-if="!manualTranslation" class="inline-flex items-center gap-1.5">
-          <input v-model="autoTranslate" type="checkbox" class="accent-[var(--accent)]" />
+          <input v-model="autoTranslate" :disabled="!autoExtract" type="checkbox" class="accent-[var(--accent)]" />
           <span>仅补翻新增文本</span>
         </label>
         <label v-if="caps.canMount" class="inline-flex items-center gap-1.5">
-          <input v-model="autoMount" type="checkbox" class="accent-[var(--accent)]" />
+          <input v-model="autoMount" :disabled="!autoExtract" type="checkbox" class="accent-[var(--accent)]" />
           <span>完成后自动挂载</span>
         </label>
       </div>

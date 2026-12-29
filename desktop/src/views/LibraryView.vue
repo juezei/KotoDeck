@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
-import { getTranslationProgress, type ProjectSummary } from '@/api/client'
+import { ApiError, getTranslationProgress, type ProjectSummary } from '@/api/client'
+import { verifiedOfficial } from '@/api/chineseLocalization'
 import {
   fetchSmartCollections,
   translateLibraryTitles,
@@ -17,6 +18,7 @@ import {
   openProject,
 } from '@/api/projects'
 import { reportLaunchFailure } from '@/api/launchHelper'
+import { restoreTrashedProject } from '@/api/projectTrash'
 import { namedAsync } from '@/components/asyncView'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryGuide from '@/components/LibraryGuide.vue'
@@ -32,6 +34,8 @@ import type { VersionMatchContext } from '@/components/VersionMatchModal.vue'
 const BatchScrapeModal = namedAsync('BatchScrapeModal', () => import('@/components/BatchScrapeModal.vue'))
 const LibraryStatsModal = namedAsync('LibraryStatsModal', () => import('@/components/LibraryStatsModal.vue'))
 const ScanModal = namedAsync('ScanModal', () => import('@/components/ScanModal.vue'))
+const ProjectTrashModal = namedAsync('ProjectTrashModal', () => import('@/components/ProjectTrashModal.vue'))
+const ChineseMigrationModal = namedAsync('ChineseMigrationModal', () => import('@/components/ChineseMigrationModal.vue'))
 const VersionMatchModal = namedAsync('VersionMatchModal', () => import('@/components/VersionMatchModal.vue'))
 import { normalizePlayStatus } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
@@ -88,6 +92,8 @@ function toggleDrawerCollapsed() {
 }
 
 const showScanModal = ref(false)
+const trashSelection = ref<string | null>(null)
+const showChineseMigration = ref(false)
 const showStatsModal = ref(false)
 const showBatchScrapeModal = ref(false)
 const versionMatchCtx = ref<VersionMatchContext | null>(null)
@@ -114,15 +120,10 @@ const filteredProjects = computed(() => {
     } else if (selectedStatus.value !== 'all') {
       if (normalizePlayStatus(p.play_status) !== selectedStatus.value) return false
     }
-    if (selectedMount.value === 'official' && p.translation_mode !== 'official_zh') return false
+    if (selectedMount.value === 'official' && !verifiedOfficial(p.chinese_localization)) return false
     const mounted = p.hook_installed && getProjectCapabilities(p).canMount
     if (selectedMount.value === 'mounted' && !mounted) return false
-    if (
-      selectedMount.value === 'unmounted' &&
-      (mounted || p.translation_mode === 'official_zh')
-    ) {
-      return false
-    }
+    if (selectedMount.value === 'unmounted' && mounted) return false
     const eng = (p.engine || '').toLowerCase()
     if (selectedEngine.value !== 'all') {
       if (selectedEngine.value === 'rpgmaker') {
@@ -189,6 +190,11 @@ async function handleAddSingleGame() {
     const picked = await browsePath('folder')
     if (!picked.path) return
     const res = await openProject({ game_dir: picked.path, auto_scrape: true })
+    const similar = res.trash_match === 'similar' ? res.trash_projects?.[0] : undefined
+    if (similar) toast.info('回收站有名称相似的项目，请核对。', {
+      durationMs: 9000,
+      action: { label: '打开回收站', onClick: () => { trashSelection.value = similar.id } },
+    })
     if (res.need_confirm) {
       versionMatchCtx.value = {
         pickedPath: picked.path,
@@ -214,7 +220,15 @@ async function handleAddSingleGame() {
       }
     }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '添加游戏失败')
+    const trashedId = err instanceof ApiError ? err.data.trashed_project_id : undefined
+    if (typeof trashedId === 'string') {
+      toast.info('该安装已在回收站，可恢复原有记录与词库。', {
+        durationMs: 9000,
+        action: { label: '打开回收站', onClick: () => { trashSelection.value = trashedId } },
+      })
+    } else {
+      toast.error(err instanceof Error ? err.message : '添加游戏失败')
+    }
   } finally {
     addingGame.value = false
   }
@@ -267,7 +281,7 @@ async function handleDeleteCard(p: ProjectSummary) {
   const title = getProjectDisplayTitle(p)
   const ok = await toast.confirm({
     title: '移出游戏库',
-    message: `确定从 KotoDeck 中移出「${title}」吗？\n（仅删除 KotoDeck 记录与词库，不会删除游戏本体文件）`,
+    message: `将「${title}」移入回收站？\n项目记录和词库可恢复，游戏原文件保持原样。`,
     confirmText: '确认移出',
     danger: true,
   })
@@ -276,9 +290,24 @@ async function handleDeleteCard(p: ProjectSummary) {
     await deleteProject(p.id)
     app.removeProject(p.id)
     selectedBatchIds.value = selectedBatchIds.value.filter((id) => id !== p.id)
-    toast.success(`已移出：${title}`)
+    void loadCollections()
+    toast.info(`已移入回收站「${title}」`, {
+      durationMs: 9000,
+      action: { label: '撤销', onClick: () => void undoRemove(p.id) },
+    })
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '移出游戏失败')
+  }
+}
+
+async function undoRemove(id: string) {
+  try {
+    const { project } = await restoreTrashedProject(id)
+    app.upsertProject(project)
+    void loadCollections()
+    toast.success(`已恢复「${getProjectDisplayTitle(project)}」`)
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : '恢复失败')
   }
 }
 
@@ -312,6 +341,8 @@ onMounted(() => {
         @open-guide="openGuide"
         @open-batch-scrape="showBatchScrapeModal = true"
         @open-stats="showStatsModal = true"
+        @open-trash="trashSelection = ''"
+        @open-chinese-migration="showChineseMigration = true"
         @refresh-titles="handleRefreshZhTitles"
       />
 
@@ -324,6 +355,7 @@ onMounted(() => {
           @select-collection="(c) => { activeCollection = c }"
           @toggle-batch-mode="batchMode = !batchMode; if (!batchMode) selectedBatchIds = []"
           @clear-selection="selectedBatchIds = []"
+          @open-trash="trashSelection = ''"
           @set-selection="(ids) => { selectedBatchIds = ids }"
         />
       </div>
@@ -433,7 +465,9 @@ onMounted(() => {
       />
     </div>
 
-    <ScanModal v-if="showScanModal" @close="showScanModal = false" />
+    <ScanModal v-if="showScanModal" @close="showScanModal = false" @open-trash="showScanModal = false; trashSelection = $event" />
+    <ProjectTrashModal v-if="trashSelection !== null" :highlight-id="trashSelection" @close="trashSelection = null" @restored="loadCollections" />
+    <ChineseMigrationModal v-if="showChineseMigration" @close="showChineseMigration = false" />
     <LibraryStatsModal v-if="showStatsModal" @close="showStatsModal = false" />
     <BatchScrapeModal v-if="showBatchScrapeModal" @close="showBatchScrapeModal = false" />
     <VersionMatchModal

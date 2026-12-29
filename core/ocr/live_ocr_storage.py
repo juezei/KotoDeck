@@ -1,6 +1,7 @@
 """D2 局内连续 OCR 的区域记忆持久化、双语历史检索与校对回写。"""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import os
 import time
 import uuid
@@ -135,36 +136,37 @@ def append_ocr_history(
     source: str,
     cache_source: str = "",
 ) -> dict[str, Any]:
-    from core.library.runtime_sources import record
-    if source != 'manual' and hasattr(proj, 'runtime_path'):
-        record(proj, [src], 'ocr', region=region_id)
-    p = history_path(proj)
-    raw = load_json(p, {"items": []}) if os.path.isfile(p) else {"items": []}
-    items = [x for x in (raw.get("items") or []) if isinstance(x, dict)]
-    now = int(time.time())
-    prev_corrected = False
-    deduped = []
-    for it in items:
-        if it.get("src") == src:
-            prev_corrected = prev_corrected or bool(it.get("corrected"))
-        else:
-            deduped.append(it)
-    entry = {
-        "id": f"ocr_{now}_{uuid.uuid4().hex[:6]}",
-        "ts": now,
-        "region_id": region_id,
-        "region_name": region_name,
-        "src": src,
-        "dst": dst,
-        "cache_hit": bool(cache_hit),
-        "source": source,
-        "cache_source": cache_source,
-        "corrected": prev_corrected or (source == "manual"),
-    }
-    deduped.append(entry)
-    items = deduped[-MAX_HISTORY_RECORDS:]
-    save_json(p, {"schema_version": 1, "items": items})
-    return entry
+    with getattr(proj, "write_scope", nullcontext)():
+        from core.library.runtime_sources import record
+        if source != 'manual' and hasattr(proj, 'runtime_path'):
+            record(proj, [src], 'ocr', region=region_id)
+        p = history_path(proj)
+        raw = load_json(p, {"items": []}) if os.path.isfile(p) else {"items": []}
+        items = [x for x in (raw.get("items") or []) if isinstance(x, dict)]
+        now = int(time.time())
+        prev_corrected = False
+        deduped = []
+        for it in items:
+            if it.get("src") == src:
+                prev_corrected = prev_corrected or bool(it.get("corrected"))
+            else:
+                deduped.append(it)
+        entry = {
+            "id": f"ocr_{now}_{uuid.uuid4().hex[:6]}",
+            "ts": now,
+            "region_id": region_id,
+            "region_name": region_name,
+            "src": src,
+            "dst": dst,
+            "cache_hit": bool(cache_hit),
+            "source": source,
+            "cache_source": cache_source,
+            "corrected": prev_corrected or (source == "manual"),
+        }
+        deduped.append(entry)
+        items = deduped[-MAX_HISTORY_RECORDS:]
+        save_json(p, {"schema_version": 1, "items": items})
+        return entry
 
 
 def search_ocr_history(proj, *, query: str = "", region_id: str = "", limit: int = 60) -> dict[str, Any]:

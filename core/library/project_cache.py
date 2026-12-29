@@ -1,4 +1,6 @@
 """Serialized access to a project's global and context-specific cache."""
+from contextlib import contextmanager
+import os
 import threading
 
 _CACHE_LOCKS = {}
@@ -6,6 +8,7 @@ _CACHE_LOCKS_GUARD = threading.Lock()
 
 
 def get_cache_lock(project_id):
+    project_id = os.path.normcase(project_id)
     with _CACHE_LOCKS_GUARD:
         lk = _CACHE_LOCKS.get(project_id)
         if lk is None:
@@ -15,6 +18,12 @@ def get_cache_lock(project_id):
 
 
 class ProjectCache:
+    @contextmanager
+    def write_scope(self):
+        with get_cache_lock(self.id):
+            self.assert_active()
+            yield
+
     def load_cache(self, exclude_sources=None):
         with get_cache_lock(self.id):
             return self.cache_store.load_dict(exclude_sources=exclude_sources)

@@ -4,6 +4,7 @@ import os
 from adapters import detect_adapter
 from core.identity import match_existing_project, scan_games_root
 from core.library.cloud_storage import WebDAVError
+from core.library.project_lifecycle import TrashInstallations, trash_records
 from core.process_manager import GAME_PROCESSES
 from core.project import (
     Project,
@@ -18,6 +19,7 @@ from core.project import (
 from core.saves import detect_save_dirs, sync_project_translation
 from server.project_helpers import (
     ensure_auto_cover as _ensure_auto_cover,
+    find_open_target_trash,
     resolve_game_open_target as _resolve_game_open_target,
 )
 from server.routes_project_media import handle_project_media_post
@@ -58,6 +60,18 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
         raw = _directory_argument(body, "game_dir")
         forced_eng = (body.get("engine") or "").strip()
         gdir, _, ad, _ = _resolve_game_open_target(raw, forced_eng, allow_generic=False)
+        hints = find_open_target_trash(TrashInstallations(trash_records()), raw, gdir, ad.name if ad else "",
+                                      reject_exact=False)
+        if hints.get("trash_match") == "exact":
+            record = hints["trash_projects"][0]
+            handler._send_json(200, {
+                "engine": ad.name if ad else "unknown", "engine_display": ad.display_name if ad else "未识别",
+                "matched": True, "status": "trashed", "needs_confirm": False, "auto_merge": False,
+                "candidate_projects": [], "match_type": "exact_dir", "confidence": 1.0, "fingerprint": "",
+                "reason": "该安装已在回收站，请先恢复原项目", "matched_project": None,
+                "matched_project_id": record["id"], "matched_project_name": record["title_zh"] or record["title"], **hints,
+            })
+            return True
         if not gdir or not os.path.isdir(gdir):
             handler._send_json(400, {"error": f"目录不存在：{gdir}"})
             return True
@@ -78,6 +92,7 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             "reason": m["reason"],
             "fingerprint": m["fingerprint"],
             "matched_project": mp.stats() if mp else None,
+            **hints,
         })
         return True
 
@@ -96,7 +111,8 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             return True
         skipped = []
         try:
-            found = scan_games_root(root_dir, list_project_objects(), max_depth=depth, skipped=skipped)
+            found = scan_games_root(root_dir, list_project_objects(), max_depth=depth, skipped=skipped,
+                                    trash=TrashInstallations(trash_records()))
         except (TypeError, ValueError) as exc:
             handler._send_json(400, {"error": str(exc)})
             return True
@@ -111,11 +127,13 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
         return True
 
     if path == "/api/projects/open":
+        raw = body.get("game_dir") or body.get("path") or ""
         gdir, exe_path, ad, err_msg = _resolve_game_open_target(
-            body.get("game_dir") or body.get("path") or "",
+            raw,
             body.get("engine") or "",
             allow_generic=bool(body.get("allow_generic", True)),
         )
+        hints = find_open_target_trash(TrashInstallations(trash_records()), raw, gdir, ad.name if ad else "")
         if err_msg or not ad:
             handler._send_json(400, {"error": err_msg or "未识别出支持的游戏引擎"})
             return True
@@ -138,13 +156,13 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             )
             _ensure_auto_cover(proj, gdir)
             save_settings_fn({"last_project_id": proj.id})
-            handler._send_json(200, {"project": proj.stats(), "attached": True, "installation": inst})
+            handler._send_json(200, {"project": proj.stats(), "attached": True, "installation": inst, **hints})
             return True
         if reloc_id:
             proj = relocate_project(Project(reloc_id), gdir, new_engine=ad.name, exe_path=exe_path)
             _ensure_auto_cover(proj, gdir)
             save_settings_fn({"last_project_id": proj.id})
-            handler._send_json(200, {"project": proj.stats(), "relocated": True})
+            handler._send_json(200, {"project": proj.stats(), "relocated": True, **hints})
             return True
         if not body.get("force_new") and not find_project_by_dir(gdir):
             m = match_existing_project(gdir, ad.name, list_project_objects())
@@ -162,12 +180,13 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
                     "engine": ad.name,
                     "matched_project": matched.stats() if matched else None,
                     "candidate_projects": m.get("candidate_projects", []),
+                    **hints,
                 })
                 return True
         proj = open_or_create_project(gdir, ad.name, exe_path=exe_path)
         _ensure_auto_cover(proj, gdir, auto_scrape=bool(body.get("auto_scrape", False)))
         save_settings_fn({"last_project_id": proj.id})
-        handler._send_json(200, {"project": proj.stats()})
+        handler._send_json(200, {"project": proj.stats(), **hints})
         return True
 
     return False
@@ -301,12 +320,6 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         sd = (body.get("save_dir") or "").strip()
         proj.save_meta(save_dir=os.path.abspath(sd) if sd else "")
         handler._send_json(200, {"result": detect_save_dirs(proj), "project": proj.stats()})
-        return True
-
-    if action == "delete":
-        from core.library.import_hygiene import purge_deleted_project
-        res = purge_deleted_project(proj)
-        handler._send_json(200, {"result": res})
         return True
 
     if action == "open-dir":

@@ -33,6 +33,28 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+test('扫盘命中 My Bully 已移出的安装路径时引导恢复原记录', async () => {
+  const id = 'PC_My_Bully_is_My_Lover_8d7fef'
+  mocks.scanGamesRoot.mockResolvedValueOnce({ games: [{
+    game_dir: 'D:/Telegram Desktop/My Bully is My Lover/【PC】My Bully is My Lover',
+    name: 'My Bully is My Lover',
+    engine: 'renpy',
+    status: 'trashed',
+    matched_project_id: id,
+  }] })
+  const wrapper = mount(ScanModal)
+  await wrapper.get('input[type="text"]').setValue('D:/Telegram Desktop/My Bully is My Lover')
+  await wrapper.findAll('button').find((b) => b.text().includes('开始扫描'))!.trigger('click')
+  await flushPromises()
+
+  expect(wrapper.text()).toContain('已在回收站，可恢复')
+  expect(wrapper.get('input[type="checkbox"]:disabled').element).toHaveProperty('checked', false)
+  await wrapper.findAll('button').find((b) => b.text() === '查看回收记录')!.trigger('click')
+  expect(wrapper.emitted('openTrash')).toEqual([[id]])
+  expect(mocks.batchOpenProjects).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
 test('扫盘将吉里吉里标为实验性离线提取，NScripter 保留仅 OCR', async () => {
   mocks.scanGamesRoot.mockResolvedValueOnce({ games: [
     { game_dir: 'D:/Games/K', name: 'KAG', engine: 'kirikiri' },

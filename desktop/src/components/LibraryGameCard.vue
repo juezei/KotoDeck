@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, Gamepad2, Play, Star } from 'lucide-vue-next'
+import { Check, Play, Star } from 'lucide-vue-next'
 import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
+import { chineseLocalizationLabel, verifiedOfficial } from '@/api/chineseLocalization'
 import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
@@ -27,8 +28,14 @@ const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const statusBadge = computed(() => {
   const p = props.project
-  if (p.translation_mode === 'official_zh') {
-    return { label: '官中', textClass: 'text-[var(--emerald)]', dotClass: 'bg-[var(--emerald)]' }
+  if (p.chinese_localization?.has_chinese || p.translation_mode === 'official_zh') {
+    const official = verifiedOfficial(p.chinese_localization)
+    return {
+      label: chineseLocalizationLabel(p.chinese_localization),
+      title: p.chinese_localization?.reason || p.chinese_detect_reason,
+      textClass: official ? 'text-[var(--emerald)]' : 'kt-text-sec',
+      dotClass: official ? 'bg-[var(--emerald)]' : 'bg-[var(--text-muted)]',
+    }
   }
   if (!engineCaps.value.canStaticExtract) {
     return { label: '仅 OCR', textClass: 'text-zinc-400', dotClass: 'bg-zinc-400', title: engineCaps.value.tierTitle }
@@ -96,17 +103,14 @@ function formatHours(sec?: number): string {
       :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/10]'"
     >
       <CoverImage
-        v-if="(project.cover || project.has_cover) && canLoadCovers"
-        :src="getCoverUrl(project.id, `${project.updated_at || 0}_${coverRev}`)"
-        :alt="project.name"
+        :src="(project.cover || project.has_cover) && canLoadCovers ? getCoverUrl(project.id, `${project.updated_at || 0}_${coverRev}`) : undefined"
+        :alt="getProjectDisplayTitle(project)"
+        :engine="project.engine"
         :is-icon="Boolean(project.cover_is_icon)"
         :complete="project.cover_contain"
         :target-ratio="portraitMode ? 3 / 4 : 16 / 10"
         hover-zoom
       />
-      <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
-        <Gamepad2 class="h-8 w-8" :stroke-width="1.5" />
-      </div>
 
       <!-- 左上仅保留游玩状态与收藏星标，避免徽标在封面上打架 -->
       <div class="absolute top-2 left-2 flex items-center gap-1">

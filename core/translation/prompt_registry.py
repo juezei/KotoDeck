@@ -1,6 +1,7 @@
 """Prompt versioning, provenance metadata, and offline quality evaluation harness (F10)."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import logging
 import threading
@@ -10,6 +11,7 @@ import time
 from typing import Any
 
 from core.common import load_json, save_json, unique_source_texts
+from core.library.project_lifecycle import ProjectConflict
 from core.translation.qa import run_qa
 from core.translation.token_protection import call_with_protection
 from core.translation.translation_protocol import (
@@ -176,7 +178,7 @@ def append_prompt_run_record(
         return record
     path = os.path.join(proj.dir, "prompt_runs.json")
     try:
-        with _history_lock:
+        with getattr(proj, "write_scope", nullcontext)(), _history_lock:
             history = load_json(path, [])
             if not isinstance(history, list):
                 history = []
@@ -184,6 +186,8 @@ def append_prompt_run_record(
             if len(history) > max_records:
                 history = history[-max_records:]
             save_json(path, history)
+    except ProjectConflict:
+        return record
     except (OSError, TypeError, ValueError):
         logging.getLogger('kotodeck.prompts').warning('Unable to persist prompt metadata')
     return record

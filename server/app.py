@@ -10,6 +10,7 @@ import time
 import urllib.parse
 
 from core.common import APP_VERSION, load_dotenv
+from core.library.project_lifecycle import ProjectConflict
 from server.route_registry import (
     _humanize_server_error as _humanize_server_error,
     _import_routes as _import_routes,
@@ -261,15 +262,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_handshake()
         if not self._check_auth(path, is_post=False):
             return
-        if _dispatch_get(
-            self, path, qs,
-            on_ping_fn=_touch_ping,
-            load_settings_fn=_load_settings,
-            live_lock=LIVE_LOCK,
-            live_recent=LIVE_RECENT,
-            live_overrides=LIVE_OVERRIDES,
-        ):
-            return
+        try:
+            if _dispatch_get(
+                self, path, qs,
+                on_ping_fn=_touch_ping,
+                load_settings_fn=_load_settings,
+                live_lock=LIVE_LOCK,
+                live_recent=LIVE_RECENT,
+                live_overrides=LIVE_OVERRIDES,
+            ):
+                return
+        except ProjectConflict as e:
+            return self._send_json(409, e.data)
+        except ValueError as e:
+            return self._send_json(400, {"error": str(e)})
         self._send_json(404, {"error": "接口不存在"})
 
     def do_POST(self):
@@ -292,6 +298,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         except PayloadTooLargeError as e:
             self._send_json(413, {"error": str(e)})
+        except ProjectConflict as e:
+            self._send_json(409, e.data)
         except ValueError as e:
             self._send_json(400, {"error": str(e)})
         except Exception as e:

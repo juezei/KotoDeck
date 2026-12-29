@@ -98,6 +98,36 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         self.assertEqual(exported.get("Good morning, traveler."), "Good morning, traveler.")
         self.assertEqual(exported.get("Welcome to Scarlet Demo."), "Welcome to Scarlet Demo.")
 
+    def test_legacy_and_verified_official_use_normal_workbench_routes(self):
+        game = Path(self.tmp.name) / "OfficialGame"
+        (game / "game").mkdir(parents=True)
+        (game / "game" / "script.rpy").write_text('label start:\n    "Hello traveler."\n', encoding="utf-8")
+        proj = Project("official_routes")
+        install = proj.add_or_update_installation(str(game), engine="renpy")
+        proj.save_meta(translation_mode="official_zh")
+        code, preview = self._post("/api/library/chinese-localization-migration", {"action": "preview"})
+        self.assertEqual(code, 200)
+        self.assertEqual(preview["legacy_official_count"], 1)
+        code, extracted = self._post(f"/api/projects/{proj.id}/extract", {})
+        self.assertEqual((code, extracted["project"]["total_lines"]), (200, 1))
+        _, reviewed = self._post(f"/api/projects/{proj.id}/chinese-localization", {
+            "action": "review", "installation_id": install["id"],
+            "has_chinese": True, "source": "official", "evidence": "同版发行说明与内置语言核对",
+            "expected_game_dir": str(game),
+        })
+        self.assertTrue(reviewed["project"]["chinese_localization"]["verified"])
+        self.assertEqual(reviewed["project"]["translation_mode"], "auto")
+        code, missed = self._post(f"/api/projects/{proj.id}/import-missed", {})
+        self.assertEqual((code, missed["result"]["imported"]), (200, 0))
+        code, _ = self._post(f"/api/projects/{proj.id}/chinese-localization", {
+            "action": "preview", "installation_id": install["id"],
+        })
+        self.assertEqual(code, 200)
+        with mock.patch("server.routes_translate._start_queued_translation", return_value=("task", "queue")) as queue:
+            code, queued = self._post(f"/api/projects/{proj.id}/auto-pipeline", {"engine": "google"})
+            self.assertEqual((code, queued["task_id"]), (200, "task"))
+            self.assertEqual(queue.call_args.args[1], "auto-pipeline")
+
     def test_real_butterfly_and_witch_house_counts(self):
         """2026-12-26 全面测试报告 #108。仅复制两份游戏归档，在临时目录提取。"""
         root = Path(os.environ.get("KOTODECK_REAL_SAMPLES") or "D:/download/KotoDeck测试")
@@ -119,7 +149,11 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         soup = extract("butterfly", "renpy", butterfly, "game")
         house = extract("witch_house", "rpgmaker_rgss", witch, ".")
         official = Project("official")
-        official.save_meta(translation_mode="official_zh")
+        official_dir = os.path.join(self.tmp.name, "official_install")
+        official.save_meta(installations=[{
+            "id": "official_copy", "game_dir": official_dir, "engine": "renpy",
+            "chinese_localization": {"has_chinese": True, "source": "official", "verified": True},
+        }], game_dir=official_dir, hook_installed=True)
         games = [official, soup, house]
         self.assertEqual(compute_library_analytics(games)["overview"]["translated_games"], 2)
         house.update_cache(soup.load_cache(), source="imported")

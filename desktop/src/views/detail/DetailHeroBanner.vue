@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue'
 import {
   Clock,
-  Gamepad2,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -36,6 +35,7 @@ import {
 } from '@/api/projects'
 import { openLogsDirectory, reportLaunchFailure } from '@/api/launchHelper'
 import CoverImage from '@/components/CoverImage.vue'
+import { chineseLocalizationLabel } from '@/api/chineseLocalization'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -70,12 +70,9 @@ const activeInstallLabel = computed(() => {
   return cur ? formatInstallLabel(cur) : ''
 })
 const currentPlayStatus = computed<PlayStatusKey>(() => normalizePlayStatus(props.project.play_status))
-const canMount = computed(() => {
-  return props.project.translation_mode !== 'official_zh' && getProjectCapabilities(props.project).canMount
-})
+const canMount = computed(() => getProjectCapabilities(props.project).canMount)
 
 const progressLabel = computed(() => {
-  if (props.project.translation_mode === 'official_zh') return '官方中文'
   const caps = getProjectCapabilities(props.project)
   if (!caps.canStaticExtract) return caps.tierLabel
   if (caps.extractionLabel) return [caps.tierLabel, caps.extractionLabel].join(' · ')
@@ -206,21 +203,18 @@ async function handleRedetectEngine() {
       <!-- 左侧高清封面 -->
       <div class="group relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-lg border kt-border kt-elevated md:w-72">
         <CoverImage
-          v-if="project.cover || project.has_cover"
-          :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
-          :alt="project.name"
+          :src="(project.cover || project.has_cover) && app.canLoadCovers ? getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`) : undefined"
+          :alt="getProjectDisplayTitle(project)"
+          :engine="project.engine"
           :is-icon="Boolean(project.cover_is_icon)"
+          :complete="project.cover_contain"
           :target-ratio="16 / 10"
-          icon-size-class="h-20 w-20"
           eager
         />
-        <div v-else class="kt-text-muted flex h-full w-full flex-col items-center justify-center gap-1.5">
-          <Gamepad2 class="h-10 w-10" :stroke-width="1.5" />
-          <span class="text-xs">暂无封面（支持 Ctrl+V 粘贴）</span>
-        </div>
         <button
           type="button"
           class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-[11px] font-medium text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 hover:bg-black/85"
+          title="更换封面（支持 Ctrl+V 粘贴）"
           @click="emit('open-cover')"
         >
           <ImageIcon class="h-3 w-3" />
@@ -300,14 +294,15 @@ async function handleRedetectEngine() {
             <span
               class="rounded-md px-2 py-0.5 text-[11px] font-medium"
               :class="
-                project.translation_mode === 'official_zh'
-                  ? 'bg-[var(--emerald)]/15 text-[var(--emerald)]'
-                  : canMount && project.hook_installed
-                    ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
-                    : 'kt-elevated kt-text-sec'
+                canMount && project.hook_installed
+                  ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                  : 'kt-elevated kt-text-sec'
               "
             >
               {{ progressLabel }}
+            </span>
+            <span v-if="project.chinese_localization || project.translation_mode === 'official_zh'" class="kt-elevated kt-text-sec rounded-md px-2 py-0.5 text-[11px]" :title="project.chinese_localization?.reason || project.chinese_detect_reason">
+              {{ chineseLocalizationLabel(project.chinese_localization) }}
             </span>
           </div>
 

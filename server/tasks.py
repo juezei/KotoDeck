@@ -3,6 +3,9 @@ import threading
 import time
 import uuid
 
+from core.library.project_cache import get_cache_lock
+from core.library.project_lifecycle import read_project_record, require_active
+
 TASKS = {}
 TASKS_LOCK = threading.Lock()
 MAX_RETAINED_TASKS = 200
@@ -107,13 +110,22 @@ def start_bg_task(
     project_id: str = "",
     title: str = "",
     exclusive: bool = False,
+    project=None,
 ):
+    from core.project import PROJECTS_DIR
+
     ttype = str(task_type or "generic")
     pid = str(project_id or "")
     tid = uuid.uuid4().hex[:10]
     stop_ev = threading.Event()
     now = int(time.time())
-    with TASKS_LOCK:
+    with get_cache_lock(pid), TASKS_LOCK:
+        if project is not None:
+            project.assert_active()
+        elif pid and pid not in ("_system", "_library"):
+            record = read_project_record(pid, PROJECTS_DIR)
+            if record is not None:
+                require_active(pid, record.meta)
         if exclusive and pid:
             for existing in TASKS.values():
                 if (
@@ -188,6 +200,11 @@ def get_task(tid: str):
     with TASKS_LOCK:
         t = TASKS.get(tid)
         return _public_task_view(t) if t else None
+
+
+def has_running_project_task(project_id):
+    with TASKS_LOCK:
+        return any(t["project_id"] == project_id and t["status"] == "running" for t in TASKS.values())
 
 
 def list_tasks(project_id: str = "", limit: int = 50) -> list[dict]:

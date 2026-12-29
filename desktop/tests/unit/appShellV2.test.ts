@@ -91,7 +91,7 @@ test('AppShell 采用单层 48px 顶栏主导航，无常驻左侧边栏，并�
   wrapper.unmount()
 })
 
-test('WorkbenchView 压平为单行头 + 5 个一级标签，自带官中游戏自动裁剪为极简 2 标签', async () => {
+test('WorkbenchView 压平为单行头 + 5 个一级标签，旧官中和已核验官中保留 5 标签', async () => {
   const app = useAppStore()
   const normalProj = {
     id: 'g1',
@@ -128,8 +128,10 @@ test('WorkbenchView 压平为单行头 + 5 个一级标签，自带官中游戏�
   expect(w1.find('[aria-label="人设与术语同屏参考栏"]').exists()).toBe(true)
   w1.unmount()
 
-  // 自带官中游戏仅保留 2 个极简标签
-  const officialProj = { ...normalProj, id: 'g2', translation_mode: 'official_zh' as const }
+  const officialProj = {
+    ...normalProj, id: 'g2', translation_mode: 'official_zh' as const,
+    chinese_localization: { has_chinese: true, source: 'official' as const, verified: true, reason: '', evidence: [] },
+  }
   const w2 = mount(WorkbenchView, {
     props: { project: officialProj },
     global: {
@@ -148,8 +150,9 @@ test('WorkbenchView 压平为单行头 + 5 个一级标签，自带官中游戏�
   })
   await flushPromises()
   const tabs2 = w2.findAll('[role="tab"]').map((t) => t.text())
-  expect(tabs2.length).toBe(2)
-  expect(tabs2.join(' ')).not.toContain('校对工作台')
+  expect(tabs2.length).toBe(5)
+  expect(tabs2.join(' ')).toContain('校对工作台')
+  expect(app.workbenchTab).toBe('proofread')
   // 标签栏隐藏滚动条且无负底边距触发纵向滚动条溢出
   const tablist = w2.get('[role="tablist"]')
   expect(tablist.classes()).toContain('kt-no-scrollbar')

@@ -155,7 +155,6 @@ function formatMountSyncSuffix(sync?: MountSyncResult): string {
   if (sync.action === 'skipped' || sync.action === 'not_mounted') {
     const reason = sync.reason === 'game_dir_missing' ? '游戏目录不可用'
       : sync.reason === 'unsupported_engine' ? '当前引擎不支持自动挂载'
-        : sync.reason === 'official_zh' ? '官中模式无需挂载'
           : '当前未挂载游戏目录'
     return '，挂载未刷新（' + reason + '）'
   }

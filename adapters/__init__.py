@@ -1,4 +1,5 @@
 """引擎插件注册表与自动识别。"""
+from adapters.base import CHINESE_LANGUAGE_KEYS as CHINESE_LANGUAGE_KEYS
 from adapters.generic.adapter import GenericAdapter
 from adapters.godot.adapter import GodotAdapter
 from adapters.kirikiri.adapter import KirikiriAdapter

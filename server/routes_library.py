@@ -5,6 +5,9 @@ import urllib.parse
 
 from core.library.analytics import batch_scrape_projects, compute_library_analytics
 from core.library.catalog import get_default_catalog
+from core.library.project_lifecycle import (
+    ProjectConflict, TrashInstallations, canonical_path, project_write_activity, trash_records, trashed_conflict,
+)
 from core.library.batch_scrape import (
     apply_batch_scrape_plan,
     list_batch_scrape_history,
@@ -56,12 +59,29 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
 
 
 def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save_settings_fn=None) -> bool:
+    if path == "/api/library/chinese-localization-migration":
+        from core.library import chinese_migration
+        action = body.get("action", "preview")
+        try:
+            if action == "preview":
+                result = chinese_migration.preview()
+            elif action == "apply":
+                result = chinese_migration.apply(str(body.get("preview_token") or ""))
+            elif action == "rollback":
+                result = chinese_migration.rollback(str(body.get("migration_id") or ""))
+            else:
+                raise ValueError("未知的迁移动作")
+            handler._send_json(200, result)
+        except (OSError, ValueError) as exc:
+            handler._send_json(409, {"error": str(exc)})
+        return True
     if path == "/api/library/batch-open":
         from concurrent.futures import ThreadPoolExecutor, as_completed
         from core.identity import match_existing_project
         from core.project import open_or_create_project
         from server.project_helpers import (
             ensure_auto_cover as _ensure_auto_cover,
+            find_open_target_trash,
             resolve_game_open_target as _resolve_game_open_target,
         )
 
@@ -69,17 +89,20 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         auto_group = bool(body.get("auto_group_versions", True))
         default_allow_generic = bool(body.get("allow_generic", True))
         existing = list_project_objects()
+        trash = TrashInstallations(trash_records())
+        trashed_by_id = {record.id: record for record in trash.records}
         by_id = {p.id: p for p in existing}
         existing_by_dir: dict[str, Project] = {}
         for p in existing:
             for d in [p.meta.get("game_dir")] + [i.get("game_dir") for i in (p.get_installations() or []) if isinstance(i, dict)]:
                 if d:
-                    existing_by_dir[os.path.normcase(os.path.abspath(str(d)))] = p
+                    existing_by_dir[canonical_path(str(d))] = p
 
         seen_dirs: set[str] = set()
         cover_jobs: list[tuple[Project, str]] = []
         touched_ids: list[str] = []
         pending_confirmations: list[dict] = []
+        trash_hints: list[dict] = []
         imported = merged = skipped = 0
         errors: list[dict] = []
         last_pid = ""
@@ -96,15 +119,27 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                 str(raw_item.get("engine") or ""),
                 allow_generic=item_allow_gen,
             )
+            try:
+                hints = find_open_target_trash(trash, raw_path, gdir, ad.name if ad else "")
+            except ProjectConflict as exc:
+                errors.append({"game_dir": gdir or raw_path, **exc.data})
+                continue
             if err_msg or not ad:
                 errors.append({"game_dir": raw_path, "error": err_msg or "未识别出支持的游戏引擎"})
                 continue
-            norm_dir = os.path.normcase(os.path.abspath(gdir))
+            norm_dir = canonical_path(gdir)
             if norm_dir in seen_dirs:
                 continue
             seen_dirs.add(norm_dir)
+            if hints:
+                trash_hints.append({"game_dir": gdir, **hints})
             if norm_dir in existing_by_dir:
                 ex_proj = existing_by_dir[norm_dir]
+                try:
+                    ex_proj.assert_active()
+                except ProjectConflict as exc:
+                    errors.append({"game_dir": gdir, **exc.data})
+                    continue
                 if not ex_proj.cover_path():
                     cover_jobs.append((ex_proj, gdir))
                 skipped += 1
@@ -115,7 +150,11 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             force_new = bool(raw_item.get("force_new", not auto_group))
             target_proj = by_id.get(attach_id) if (auto_group and attach_id) else None
             if auto_group and attach_id and target_proj is None:
-                errors.append({"game_dir": gdir, "error": "选择的项目已不存在，请重新扫描"})
+                if attach_id in trashed_by_id:
+                    error = trashed_conflict(attach_id, trash_projects=[trashed_by_id[attach_id].hint()]).data
+                else:
+                    error = {"error": "选择的项目已不存在，请重新扫描"}
+                errors.append({"game_dir": gdir, **error})
                 continue
             if not target_proj and auto_group and not force_new:
                 m = match_existing_project(gdir, ad.name, existing)
@@ -137,6 +176,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                             "matched_project_name": (mp.meta.get("title_zh") or mp.meta.get("name") or mp.id) if mp else "",
                             "matched_project": mp.stats() if mp else None,
                             "candidate_projects": m.get("candidate_projects", []),
+                            **hints,
                         })
                         continue
             try:
@@ -159,6 +199,8 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                         touched_ids.append(proj.id)
                     imported += 1
                     last_pid = proj.id
+            except ProjectConflict as exc:
+                errors.append({"game_dir": gdir, **exc.data})
             except Exception as e:
                 errors.append({"game_dir": gdir, "error": str(e)})
 
@@ -187,6 +229,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                 "failed": len(errors),
                 "errors": errors,
                 "pending_confirmations": pending_confirmations,
+                "trash_hints": trash_hints,
                 "touched_ids": touched_ids,
                 "projects": list_projects(),
             },
@@ -198,17 +241,15 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         from core.library.cover_storage import delete_project_cover
         from core.library.extra_scrapers import lookup_known_chinese_title
         from core.library.game_inspector import (
-            detect_bundled_chinese,
             is_polluted_dir_title,
             is_real_chinese_title,
         )
         from core.library.import_hygiene import inspect_cover_quality
         from core.library.project_cache import get_cache_lock
-        filled = zh_detected = titles_fixed = 0
+        filled = titles_fixed = 0
         for p in list_project_objects():
             m = p.meta
             gdir = str(m.get("game_dir") or "").strip()
-            eng = str(m.get("engine") or "").strip()
             with get_cache_lock(p.id):
                 m = p.meta
                 cov_p = p.cover_path()
@@ -226,17 +267,10 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                     if cur_zh != known_zh or is_polluted_dir_title(cur_zh, gdir):
                         p.save_meta(title_zh="", title_zh_kind="", title_zh_source="", title_zh_evidence=[])
                         titles_fixed += 1
-            if gdir and not m.get("chinese_checked"):
-                zh_info = detect_bundled_chinese(gdir, eng)
-                patch = {"chinese_checked": True, "chinese_detect_reason": zh_info["reason"]}
-                if zh_info["has_chinese"] and m.get("translation_mode") == "auto" and not m.get("hook_installed") and p.count_cache() == 0:
-                    patch["translation_mode"] = "official_zh"
-                    zh_detected += 1
-                p.save_meta(**patch)
         handler._send_json(
             200,
             {
-                "result": {"filled": filled, "zh_detected": zh_detected, "titles_fixed": titles_fixed},
+                "result": {"filled": filled, "zh_detected": 0, "titles_fixed": titles_fixed},
                 "projects": list_projects(),
             },
         )
@@ -322,12 +356,13 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             return True
         try:
             proj = Project(pid)
-            res = migrate_project_directory(
-                proj,
-                new_dir,
-                mode=str(body.get("mode") or "relocate"),
-                install_id=str(body.get("install_id") or ""),
-            )
+            with project_write_activity(proj):
+                res = migrate_project_directory(
+                    proj,
+                    new_dir,
+                    mode=str(body.get("mode") or "relocate"),
+                    install_id=str(body.get("install_id") or ""),
+                )
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except (ValueError, OSError) as e:
             handler._send_json(400, {"error": str(e)})

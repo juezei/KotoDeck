@@ -3,7 +3,7 @@
 存储路径默认位于 `<DATA_ROOT>/cache/catalog/game_catalog.db`，
 随 `core.common.PROJECTS_DIR` 自动隔离，不污染源码仓库。
 """
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -351,45 +351,46 @@ class GameCatalog:
 
     def record_from_project(self, proj) -> dict | None:
         """从已有 Project 沉淀作品名称/译名/别名/RJ 号到本地名称库。"""
-        m = proj.meta
-        from .id_evidence import conflicts, pending_sites
-        if conflicts(m) or pending_sites(m):
-            return None
-        original = str(m.get("original_title") or "").strip()
-        name = str(m.get("name") or "").strip()
-        tzh = (m.get("title_zh") or "").strip()
-        aliases = list(m.get("aliases") or [])
-        if m.get("title_zh_kind") == "machine" and tzh:
-            machine_key = normalize_title_key(tzh) or tzh
-            aliases = [a for a in aliases if (normalize_title_key(a) or str(a).strip()) != machine_key]
-            if (normalize_title_key(original) or original) == machine_key:
-                original = ""
-            if (normalize_title_key(name) or name) == machine_key:
-                name = ""
-            tzh = ""
-        canon = original or name
-        if not canon and not tzh:
-            return None
-        if name and name not in aliases:
-            aliases.append(name)
-        cover_source = str(m.get("cover_source") or "").strip().lower()
-        cover_url = "" if cover_source == "manual" or cover_source.startswith("bing_") else m.get("cover_url_remote")
-        ext_ids = m.get("external_ids") if isinstance(m.get("external_ids"), dict) else {}
-        return self.upsert_work(
-            canonical_title=canon or tzh,
-            title_zh=tzh,
-            title_zh_kind=m.get("title_zh_kind"),
-            title_zh_source=m.get("title_zh_source"),
-            title_zh_evidence=m.get("title_zh_evidence"),
-            developer=str(m.get("developer") or "").strip(),
-            engine=str(m.get("engine") or "").strip(),
-            rj_code=str(m.get("rj_code") or "").strip().upper(),
-            steam_app_id=str(m.get("steam_app_id") or "").strip(),
-            cover_url=str(cover_url or "").strip(),
-            source="local_project",
-            aliases=aliases,
-            external_ids=ext_ids,
-        )
+        with getattr(proj, "write_scope", nullcontext)():
+            m = proj.meta
+            from .id_evidence import conflicts, pending_sites
+            if conflicts(m) or pending_sites(m):
+                return None
+            original = str(m.get("original_title") or "").strip()
+            name = str(m.get("name") or "").strip()
+            tzh = (m.get("title_zh") or "").strip()
+            aliases = list(m.get("aliases") or [])
+            if m.get("title_zh_kind") == "machine" and tzh:
+                machine_key = normalize_title_key(tzh) or tzh
+                aliases = [a for a in aliases if (normalize_title_key(a) or str(a).strip()) != machine_key]
+                if (normalize_title_key(original) or original) == machine_key:
+                    original = ""
+                if (normalize_title_key(name) or name) == machine_key:
+                    name = ""
+                tzh = ""
+            canon = original or name
+            if not canon and not tzh:
+                return None
+            if name and name not in aliases:
+                aliases.append(name)
+            cover_source = str(m.get("cover_source") or "").strip().lower()
+            cover_url = "" if cover_source == "manual" or cover_source.startswith("bing_") else m.get("cover_url_remote")
+            ext_ids = m.get("external_ids") if isinstance(m.get("external_ids"), dict) else {}
+            return self.upsert_work(
+                canonical_title=canon or tzh,
+                title_zh=tzh,
+                title_zh_kind=m.get("title_zh_kind"),
+                title_zh_source=m.get("title_zh_source"),
+                title_zh_evidence=m.get("title_zh_evidence"),
+                developer=str(m.get("developer") or "").strip(),
+                engine=str(m.get("engine") or "").strip(),
+                rj_code=str(m.get("rj_code") or "").strip().upper(),
+                steam_app_id=str(m.get("steam_app_id") or "").strip(),
+                cover_url=str(cover_url or "").strip(),
+                source="local_project",
+                aliases=aliases,
+                external_ids=ext_ids,
+            )
 
     def count(self) -> int:
         self._ensure_init()

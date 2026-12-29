@@ -13,7 +13,6 @@ const app = useAppStore()
 const guide = useFirstGuide()
 const caps = computed(() => getProjectCapabilities(props.project))
 const kirikiri = computed(() => caps.value.engine === 'kirikiri')
-const official = computed(() => props.project.translation_mode === 'official_zh')
 const total = computed(() => getProjectTotalLines(props.project))
 const translated = computed(() => getProjectTranslatedLines(props.project))
 const emptyResult = computed(() => !total.value && Boolean(
@@ -32,8 +31,8 @@ const existing = computed(() => app.workbenchTab === 'pipeline' &&
 const onSteps = computed(() => app.workbenchTab === 'pipeline' && !existing.value)
 const mountedTranslation = computed(() => caps.value.canMount && translated.value > 0 && (mounted.value || guide.mountedByExtraction.has(extractionKey.value)))
 const delivered = computed(() => reviewed.value && Boolean(exported.value || mountedTranslation.value))
-const succeeded = computed(() => official.value ? running.value : !ocrOnly.value && delivered.value)
-const canFinish = computed(() => official.value || ocrOnly.value || emptyResult.value || delivered.value)
+const succeeded = computed(() => !ocrOnly.value && delivered.value)
+const canFinish = computed(() => ocrOnly.value || emptyResult.value || delivered.value)
 const steps = computed(() => [
   { done: true, text: '已入库' },
   { done: total.value > 0, text: total.value ? `已提取 ${total.value} 句` : emptyResult.value ? '0 句' : '待提取' },
@@ -48,7 +47,6 @@ const steps = computed(() => [
 ])
 
 const heading = computed(() => {
-  if (official.value) return running.value ? '自带官中 · 游戏运行中' : '自带官中 · 直接启动'
   if (ocrOnly.value) return running.value ? '游戏运行中 · 局内 OCR' : '仅 OCR · 原版启动'
   if (delivered.value) return mountedTranslation.value ? '启动验证' : '查看导出文件'
   if (kirikiri.value && !total.value) return emptyResult.value ? '重新提取或使用 OCR' : '第 2 步 · 尝试提取文本'
@@ -61,7 +59,6 @@ const heading = computed(() => {
 })
 
 const hint = computed(() => {
-  if (official.value) return '可在游戏内选择中文，存档备份位于「存档、体检与维护」。'
   if (ocrOnly.value) return '支持启动和存档管理，无法静态提取或挂载。进入游戏后在桌面端伴随窗框选对白，翻译需配置模型。'
   if (kirikiri.value && !total.value) return '可在「自主翻译」中选择脚本编码后提取，或用伴随窗框选对白。'
   if (emptyResult.value) return caps.value.extractionReason || '请核对游戏目录和引擎，或启动原版后在伴随窗框选对白。'
@@ -99,10 +96,10 @@ function openPipeline(mode: 'existing' | 'autonomous') {
         首次成功向导 · {{ heading }}
         <span class="kt-text-sec truncate font-normal">
           {{ getEngineDisplayName(project.engine) }}
-          <template v-if="!official && !ocrOnly"> · {{ caps.tierLabel }}</template>
+          <template v-if="!ocrOnly"> · {{ caps.tierLabel }}</template>
         </span>
       </h2>
-      <template v-if="!official && !ocrOnly">
+      <template v-if="!ocrOnly">
         <ol aria-label="向导进度" class="flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
           <li v-for="(step, index) in steps" :key="index" class="inline-flex items-center gap-1">
             <CheckCircle2 v-if="step.done" aria-hidden="true" class="h-3.5 w-3.5 text-[var(--emerald)]" />
@@ -116,10 +113,10 @@ function openPipeline(mode: 'existing' | 'autonomous') {
           class="kt-text-sec line-clamp-2 break-all" :title="caps.extractionReason">{{ caps.extractionReason }}</p>
       </template>
       <p class="kt-text-sec line-clamp-2 break-all leading-relaxed" :title="hint">{{ hint }}</p>
-      <p v-if="exported && !official && !ocrOnly" class="truncate font-mono select-text" :title="exported.path">{{ exported.path }}</p>
+      <p v-if="exported && !ocrOnly" class="truncate font-mono select-text" :title="exported.path">{{ exported.path }}</p>
     </div>
     <div class="flex max-w-full flex-wrap items-center gap-1.5 lg:max-w-[48%]">
-      <template v-if="!official && !ocrOnly && !delivered">
+      <template v-if="!ocrOnly && !delivered">
         <button v-if="!onSteps" type="button" @click="openPipeline('autonomous')">
           {{ total ? '去翻译' : '去提取文本' }}
         </button>
@@ -131,18 +128,18 @@ function openPipeline(mode: 'existing' | 'autonomous') {
         </button>
         <button v-if="reviewed && canExport && !exported && app.workbenchTab !== 'export'" type="button" @click="app.workbenchTab = 'export'">去导出</button>
       </template>
-      <template v-if="!official && (ocrOnly || emptyResult || !caps.canMount)">
+      <template v-if="(ocrOnly || emptyResult || !caps.canMount)">
         <button type="button" @click="$emit('toggleOverlay')">局内 OCR 伴随窗</button>
         <button v-if="app.workbenchTab !== 'ocr'" type="button" @click="app.workbenchTab = 'ocr'">图片 OCR</button>
       </template>
-      <button v-if="!official && (ocrOnly || emptyResult)" type="button" @click="app.openSettingsTab('llm')">配置模型</button>
-      <button v-if="!running && (official || mounted)" type="button" class="kt-accent-btn" :disabled="launching || mounting" @click="$emit('launch', false)">
+      <button v-if="(ocrOnly || emptyResult)" type="button" @click="app.openSettingsTab('llm')">配置模型</button>
+      <button v-if="!running && mounted" type="button" class="kt-accent-btn" :disabled="launching || mounting" @click="$emit('launch', false)">
         <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />启动游戏
       </button>
-      <button v-if="!running && !official && (mounted || ocrOnly || emptyResult || !caps.canMount || delivered)" type="button" :disabled="launching || mounting" @click="$emit('launch', true)">
+      <button v-if="!running && (mounted || ocrOnly || emptyResult || !caps.canMount || delivered)" type="button" :disabled="launching || mounting" @click="$emit('launch', true)">
         <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />启动原版
       </button>
-      <button v-if="mounted && !official && !running" type="button" :disabled="mounting || launching" @click="$emit('toggleMount')">
+      <button v-if="mounted && !running" type="button" :disabled="mounting || launching" @click="$emit('toggleMount')">
         <Loader2 v-if="mounting" class="h-3.5 w-3.5 animate-spin" />卸载还原
       </button>
       <button type="button" class="kt-text-sec" title="可在游戏库的更多操作中重新打开" @click="guide.setActive(false)">{{ canFinish ? '完成向导' : '跳过向导' }}</button>

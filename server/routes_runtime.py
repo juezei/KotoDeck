@@ -5,6 +5,7 @@ import time
 import urllib.parse
 
 from core.common import load_json, validate
+from core.library.project_lifecycle import project_write_activity
 from core.project import Project
 from core.runtime_guard import RUNTIME_METRICS
 from core.translator import translate_runtime_texts
@@ -54,7 +55,8 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
             if not _verify_runtime_project_access(handler, proj):
                 return True
             cfg = load_settings_fn()
-            res = translate_runtime_texts(proj, [text], cfg, source="xunity", source_lang=src_lang)
+            with project_write_activity(proj):
+                res = translate_runtime_texts(proj, [text], cfg, source="xunity", source_lang=src_lang)
             translated = (res.get("translations") or {}).get(text) or text
             body = translated.encode("utf-8")
         handler.send_response(200)
@@ -157,10 +159,11 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
         if not _verify_runtime_project_access(handler, proj, body=body):
             return True
         cfg = load_settings_fn()
-        if cfg.get('capture_missed', False) and proj.meta.get('engine') in ('rpgmaker', 'tyrano'):
-            from core.library.runtime_sources import record
-            record(proj, texts, proj.meta['engine'], collect=True, directory=proj.meta.get('game_dir'))
-        res = translate_runtime_texts(proj, texts, cfg)
+        with project_write_activity(proj):
+            if cfg.get('capture_missed', False) and proj.meta.get('engine') in ('rpgmaker', 'tyrano'):
+                from core.library.runtime_sources import record
+                record(proj, texts, proj.meta['engine'], collect=True, directory=proj.meta.get('game_dir'))
+            res = translate_runtime_texts(proj, texts, cfg)
         handler._send_json(200, {"ok": True, **res})
         return True
 

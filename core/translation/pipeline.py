@@ -163,11 +163,12 @@ def upgrade_project_version(
     cfg,
     vault_dir="",
     migrate_saves=True,
-    auto_translate=True,
-    auto_mount=True,
+    auto_translate=None,
+    auto_mount=None,
     auto_font=True,
     capture_missed=True,
     translate_only_added=False,
+    auto_extract=None,
     progress_cb=None,
     stop_event=None,
 ):
@@ -217,6 +218,8 @@ def upgrade_project_version(
     if hasattr(proj, "add_or_update_installation"):
         new_inst = proj.add_or_update_installation(ndir, engine=ad.name, activate=True)
         new_install_id = new_inst.get("id", "")
+        if new_install_id and proj.meta.get("active_installation_id") != new_install_id and hasattr(proj, "activate_installation"):
+            proj.activate_installation(new_install_id)
         proj.save_meta(hook_installed=False)
 
     migrated_saves = None
@@ -232,6 +235,20 @@ def upgrade_project_version(
                 )
         except Exception as e:
             migrated_saves = {"error": str(e)[:160]}
+
+    from core.library.chinese_localization import active_localization, verified_official
+    default_automation = not verified_official(active_localization(proj.meta))
+    auto_translate = default_automation and auto_extract is not False if auto_translate is None else auto_translate
+    auto_mount = default_automation if auto_mount is None else auto_mount
+    auto_extract = (default_automation or auto_translate) if auto_extract is None else auto_extract or auto_translate
+    if not auto_extract:
+        return {
+            "partial_failure": bool((migrated_saves or {}).get("error")),
+            "new_game_dir": ndir, "engine": ad.name,
+            "old_installation_id": preserved_old_install_id, "new_installation_id": new_install_id,
+            "upgrade_diff": None, "backup_snap": backup_snap["id"] if backup_snap else "",
+            "migrated_saves": migrated_saves, "pipeline": {"stages": {}},
+        }
 
     # 先提取新版文本并计算可复用/新增/变更/失效/冲突差异
     if stop_event and hasattr(ad, 'extract_with_progress'):

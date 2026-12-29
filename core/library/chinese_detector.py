@@ -1,4 +1,4 @@
-"""静态中文游戏名提取与自带官方中文 / 内嵌中文语言包探测（只读零写入）。"""
+"""静态中文游戏名提取与安装中文语言探测（只读零写入）。"""
 from __future__ import annotations
 
 import json
@@ -231,10 +231,20 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
     return ""
 
 
+def _localization(presence, reason, hints=(), *, source="unknown"):
+    return {
+        "has_chinese": presence,
+        "source": source,
+        "verified": False,
+        "reason": reason,
+        "evidence": [reason, *hints],
+    }
+
+
 def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
-    """静态检测游戏目录是否自带官方中文或已内嵌中文语言包（只读零写入）。"""
+    """记录本地语言证据。文件名、目录标签和语言配置均不证明发行来源。"""
     if not game_dir or not os.path.isdir(game_dir):
-        return {"has_chinese": False, "reason": ""}
+        return _localization(None, "安装目录不可用")
     norm_dir = os.path.abspath(game_dir)
     eng = (engine or "").lower()
 
@@ -249,10 +259,11 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
         and not _is_multi_game_parent(parent_dir)
     ):
         folder_checks.append(parent_name)
+    hints = []
     for folder_name in folder_checks:
         m = _ZH_DIR_RE.search(folder_name or "")
         if m:
-            return {"has_chinese": True, "reason": f"目录名称含中文标识（{m.group(0)}）"}
+            hints.append(f"目录名含中文标识（{m.group(0)}）")
 
     # 2. 检查常见 Steam 模拟器语言配置
     for ini_rel in (
@@ -266,7 +277,7 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
                 with open(p, "r", encoding="utf-8", errors="ignore") as f:
                     txt = f.read(4096)
                 if re.search(r"(?:Language\s*=\s*|(?:^|\s))(?:schinese|tchinese|chinese)\b", txt, re.I):
-                    return {"has_chinese": True, "reason": "游戏启动配置默认启用中文（schinese）"}
+                    hints.append(f"{ini_rel} 请求使用中文")
             except OSError:
                 pass
 
@@ -279,57 +290,45 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
                     if os.path.isdir(sa):
                         checked = 0
                         for _root, dirs, files in os.walk(sa):
-                            for entry in (*dirs, *files):
+                            dirs.sort()
+                            for entry in (*dirs, *sorted(files)):
                                 checked += 1
                                 if str(entry).lower().endswith(_SKIP_MEDIA_EXTS):
                                     continue
                                 if _ZH_ASSET_RE.search(entry):
-                                    return {"has_chinese": True, "reason": f"内置官方中文语言包（{entry}）"}
+                                    return _localization(True, f"StreamingAssets 含中文语言资源（{entry}）", hints)
                                 if checked > 600:
                                     break
                             if checked > 600:
                                 break
         except OSError:
             pass
-        # 非 KotoDeck 生成的现成 BepInEx/AutoTranslator 中文翻译库属于第三方补丁，保留完整工作台
-        for tr_root in (
-            os.path.join(norm_dir, "BepInEx", "Translation"),
-            os.path.join(norm_dir, "AutoTranslator", "Translation"),
-        ):
-            if os.path.isdir(tr_root):
-                for lang_dir in ("zh", "zh-CN", "zh-Hans", "chs"):
-                    tp = os.path.join(tr_root, lang_dir, "Text")
-                    if os.path.isdir(tp):
-                        try:
-                            other_txts = [
-                                x for x in os.listdir(tp)
-                                if x.lower().endswith(".txt") and x.lower() != "nexttrans.txt"
-                                and os.path.getsize(os.path.join(tp, x)) > 256
-                            ]
-                            if other_txts:
-                                return {
-                                    "has_chinese": False,
-                                    "third_party_patch": True,
-                                    "kind": "third_party",
-                                    "reason": f"检测到第三方机翻/汉化词库（{other_txts[0]}），保留完整工作台",
-                                }
-                        except OSError:
-                            pass
+        from adapters import get_adapter
+        reference = get_adapter("unity").localization_preview(norm_dir, limit=1)
+        if reference["rows"]:
+            row = reference["rows"][0]
+            source = "machine" if row.get("machine") else "unknown"
+            return _localization(True, f"中文词典（{row['file']}）", hints, source=source)
 
     if eng == "renpy":
-        tl_root = os.path.join(norm_dir, "game", "tl")
+        from adapters import CHINESE_LANGUAGE_KEYS, resolve_renpy_game_dir
+        _, gdir = resolve_renpy_game_dir(norm_dir)
+        tl_root = os.path.join(gdir, "tl")
         if os.path.isdir(tl_root):
-            for sub in ("chinese", "schinese", "tchinese", "zh", "chs"):
+            for sub in sorted(os.listdir(tl_root)):
+                if sub.lower() not in CHINESE_LANGUAGE_KEYS:
+                    continue
                 sp = os.path.join(tl_root, sub)
                 if os.path.isdir(sp):
-                    for _root, _, files in os.walk(sp):
+                    for root, dirs, files in os.walk(sp):
+                        dirs.sort()
                         real_tl = [
-                            f for f in files
+                            f for f in sorted(files)
                             if f.lower().endswith((".rpy", ".rpyc")) and not f.lower().startswith("00_nexttrans")
                         ]
                         if real_tl:
-                            return {"has_chinese": True, "reason": f"内置 Ren'Py 中文语言目录（tl/{sub}）"}
-        gdir = os.path.join(norm_dir, "game")
+                            rel = os.path.relpath(os.path.join(root, real_tl[0]), gdir).replace(os.sep, "/")
+                            return _localization(True, f"Ren’Py 中文语言目录含脚本（{rel}）", hints)
         if os.path.isdir(gdir):
             try:
                 for fn in sorted(os.listdir(gdir)):
@@ -337,7 +336,7 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
                         with open(os.path.join(gdir, fn), "r", encoding="utf-8", errors="ignore") as f:
                             sample = f.read(8192)
                         if _looks_like_chinese_text(sample, min_zh_markers=10):
-                            return {"has_chinese": True, "reason": f"脚本正文已为中文（{fn}）"}
+                            return _localization(True, f"脚本抽样含中文（{fn}）", hints)
                         break
             except OSError:
                 pass
@@ -348,10 +347,11 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
         locale = str(data.get('locale') or '').lower()
         blob = json.dumps(data.get('terms'), ensure_ascii=False)
         if locale.startswith('zh') or (not locale and _looks_like_chinese_text(blob, 4)):
-            return {"has_chinese": True, "reason": "System.json 语种或系统消息为中文"}
+            return _localization(True, "System.json 语种或系统消息为中文", hints)
 
     if eng == "tyrano":
-        sc_dir = os.path.join(norm_dir, "data", "scenario")
+        from adapters import resolve_tyrano_root
+        sc_dir = os.path.join(resolve_tyrano_root(norm_dir), "data", "scenario")
         if os.path.isdir(sc_dir):
             try:
                 for fn in ("first.ks", "scene1.ks", *sorted(os.listdir(sc_dir))[:3]):
@@ -360,8 +360,10 @@ def detect_bundled_chinese(game_dir: str, engine: str = "") -> dict:
                         with open(fp, "r", encoding="utf-8", errors="ignore") as f:
                             sample = f.read(8192)
                         if _looks_like_chinese_text(sample, min_zh_markers=10):
-                            return {"has_chinese": True, "reason": f"剧本文件已为中文（{fn}）"}
+                            return _localization(True, f"剧本抽样含中文（{fn}）", hints)
             except OSError:
                 pass
 
-    return {"has_chinese": False, "reason": ""}
+    if hints:
+        return _localization(None, "仅有语言线索，未核对到中文内容", hints)
+    return _localization(False, "静态检查未发现中文内容")

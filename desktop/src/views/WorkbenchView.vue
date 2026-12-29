@@ -69,16 +69,9 @@ const switchingVersion = ref(false)
 const updatingStatus = ref(false)
 const togglingMount = ref(false)
 
-const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
 const caps = computed(() => getProjectCapabilities(props.project))
 
 const flattenedTabs = computed<{ key: WorkbenchTabKey; label: string; badge?: string }[]>(() => {
-  if (isOfficialZh.value) {
-    return [
-      { key: 'overview', label: '概览、多版本与启动' },
-      { key: 'export', label: '存档、体检与维护' },
-    ]
-  }
   const total = getProjectTotalLines(props.project)
   return [
     { key: 'overview', label: '1. 概览与启动' },
@@ -96,16 +89,6 @@ const flattenedTabs = computed<{ key: WorkbenchTabKey; label: string; badge?: st
     { key: 'export', label: '5. 导出与存档' },
   ]
 })
-
-watch(
-  isOfficialZh,
-  (official) => {
-    if (official && app.workbenchTab !== 'overview' && app.workbenchTab !== 'export') {
-      app.workbenchTab = 'overview'
-    }
-  },
-  { immediate: true }
-)
 
 const currentStatus = computed<PlayStatusKey>(() => normalizePlayStatus(props.project.play_status))
 
@@ -267,7 +250,7 @@ async function handleToggleMount() {
         </button>
 
         <button
-          v-if="caps.canMount && !isOfficialZh"
+          v-if="caps.canMount"
           type="button"
           :disabled="togglingMount"
           class="kt-elevated inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium disabled:opacity-50"
@@ -283,15 +266,9 @@ async function handleToggleMount() {
           <Plug v-else class="h-3.5 w-3.5" />
           <span>{{ project.hook_installed ? '已挂载' : '一键挂载' }}</span>
         </button>
-        <span
-          v-else-if="isOfficialZh"
-          class="rounded-md bg-[var(--emerald)]/15 px-2 py-1 text-xs font-medium text-[var(--emerald)]"
-        >
-          自带官中
-        </span>
 
         <button
-          v-if="!isOfficialZh && !project.mount_block_reason"
+          v-if="!project.mount_block_reason"
           type="button"
           :disabled="launching"
           :title="caps.canMount ? '临时卸载启动原版游戏，退出后自动恢复原挂载状态' : '启动原版游戏'"
@@ -346,7 +323,7 @@ async function handleToggleMount() {
 
       <!-- 校对工作台专属：右侧「人设 · 术语 · 规则」同屏抽屉折叠开关 -->
       <button
-        v-if="!isOfficialZh && app.workbenchTab === 'proofread'"
+        v-if="app.workbenchTab === 'proofread'"
         type="button"
         class="kt-elevated kt-border hover:kt-border-strong my-1.5 inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11.5px] font-medium"
         @click="showMetaDrawer = !showMetaDrawer"
@@ -376,7 +353,6 @@ async function handleToggleMount() {
           <DetailOverviewTab :project="project" />
           <DetailVersionsTab :project="project" />
           <DetailHealthTab
-            v-if="!isOfficialZh"
             :project="project"
             @open-health="showHealthModal = true"
           />
@@ -418,13 +394,8 @@ async function handleToggleMount() {
       <!-- Tab 5: 导出与存档 -->
       <div v-else class="h-full overflow-y-auto p-5 sm:p-6">
         <div class="mx-auto max-w-5xl space-y-6">
-          <TabExport v-if="!isOfficialZh" :key="guideExtractionKey(project)" :project="project" />
-          <DetailHealthTab
-            v-if="isOfficialZh"
-            :project="project"
-            @open-health="showHealthModal = true"
-          />
-          <ProjectSavesCard v-else :project="project" />
+          <TabExport :key="guideExtractionKey(project)" :project="project" />
+          <ProjectSavesCard :project="project" />
         </div>
       </div>
     </div>

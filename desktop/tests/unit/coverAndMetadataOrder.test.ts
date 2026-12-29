@@ -3,6 +3,9 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import CoverImage from '@/components/CoverImage.vue'
+import LibraryGameCard from '@/components/LibraryGameCard.vue'
+import LibraryQuickDrawer from '@/components/LibraryQuickDrawer.vue'
+import DetailHeroBanner from '@/views/detail/DetailHeroBanner.vue'
 import { useAppStore } from '@/stores/app'
 import { mergeProjectsInPlace } from '@/stores/appAutoMetadata'
 import * as libraryOrgApi from '@/api/libraryOrg'
@@ -20,51 +23,65 @@ beforeEach(() => {
   vi.restoreAllMocks()
 })
 
-test('CoverImage 在 16:10 卡片下自动铺满 4:3 横版封面，纯竖版封面保持 contain 留边防裁切', async () => {
-  const w = mount(CoverImage, {
-    props: {
-      src: '/api/projects/g1/cover?v=1',
-      alt: 'DLsite 4:3 Cover',
-      targetRatio: 16 / 10,
-    },
-  })
+test('无图与破图使用游戏名占位，图标与真封面可随封面版本更新', async () => {
+  const w = mount(CoverImage, { props: { alt: 'godot4 survivor wuxia', engine: 'godot' } })
+  const placeholder = '[role="img"][aria-label="godot4 survivor wuxia"]'
+  expect(w.get(placeholder).text()).toBe('godot4 survivor wuxia')
+  expect(w.attributes('data-engine')).toBe('godot')
+  expect(w.find('img').exists()).toBe(false)
 
-  const img = w.get('img')
-  Object.defineProperty(img.element, 'naturalWidth', { value: 560, configurable: true })
-  Object.defineProperty(img.element, 'naturalHeight', { value: 420, configurable: true })
-  await img.trigger('load')
-  expect(img.classes()).toContain('object-cover')
-  expect(img.classes()).not.toContain('object-contain')
-  expect(w.findAll('img').length).toBe(1)
+  await w.setProps({ src: '/cover?v=1', isIcon: true })
+  await w.get('img').trigger('error')
+  expect(w.find('img').exists()).toBe(false)
+  expect(w.get(placeholder).exists()).toBe(true)
 
-  // 切换为纯竖版 3:4 封面，偏差 > 1.42 时切换氛围模糊底图 + object-contain
-  await w.setProps({ src: '/api/projects/g2/cover?v=1' })
-  const img2 = w.get('img')
-  Object.defineProperty(img2.element, 'naturalWidth', { value: 600, configurable: true })
-  Object.defineProperty(img2.element, 'naturalHeight', { value: 800, configurable: true })
-  await img2.trigger('load')
-  expect(w.findAll('img').length).toBe(2)
-  expect(w.findAll('img')[1].classes()).toContain('object-contain')
+  // 真机库内 godot4 survivor wuxia 的图标为 256×256 RGBA。
+  await w.setProps({ src: '/cover?v=2' })
+  const icon = w.get('img')
+  Object.defineProperties(icon.element, { naturalWidth: { value: 256 }, naturalHeight: { value: 256 } })
+  await icon.trigger('load')
+  expect(icon.classes()).toEqual(expect.arrayContaining(['h-[65%]', 'w-auto', 'object-contain']))
+  const backdrop = w.get('img[aria-hidden="true"]')
+  expect(backdrop.classes()).toContain('blur-xl')
+  expect(w.find(placeholder).exists()).toBe(false)
+  for (const image of w.findAll('img')) {
+    expect(image.classes()).toContain('kt-cover-media')
+    expect(image.attributes('referrerpolicy')).toBe('no-referrer')
+  }
+
+  await w.setProps({ src: '/cover?v=3', isIcon: false })
+  expect(w.get(placeholder).exists()).toBe(true)
+  const cover = w.get('img')
+  Object.defineProperties(cover.element, { naturalWidth: { value: 640 }, naturalHeight: { value: 400 } })
+  await cover.trigger('load')
+  expect(cover.classes()).toContain('object-cover')
+  expect(w.findAll('img')).toHaveLength(1)
+  expect(w.find(placeholder).exists()).toBe(false)
   w.unmount()
 })
 
-test('CoverImage 加载失败时回退手柄占位图标，src 刷新后自动恢复图片渲染', async () => {
-  const w = mount(CoverImage, {
-    props: {
-      src: '/api/projects/g1/cover?v=1',
-      alt: 'Transient 404 Cover',
-    },
-  })
-
-  await w.get('img').trigger('error')
-  expect(w.find('img').exists()).toBe(false)
-  expect(w.find('[aria-label="封面加载占位"]').exists()).toBe(true)
-
-  // 后台刮削完成更新 coverRev 后，自动重置错误状态重新加载
-  await w.setProps({ src: '/api/projects/g1/cover?v=2' })
-  expect(w.find('img').exists()).toBe(true)
-  expect(w.find('[aria-label="封面加载占位"]').exists()).toBe(false)
-  w.unmount()
+test('卡片、抽屉和详情透传封面设置并对真机裁字图走比例回退', async () => {
+  const project = {
+    id: 'cultivator', name: 'カルティベーター', engine: 'rpgmaker', game_dir: 'cultivator',
+    cover: 'cover.webp', cover_contain: false,
+  }
+  const card = mount(LibraryGameCard, { props: {
+    project, portraitMode: false, canLoadCovers: true, coverRev: 0, selected: false, batchMode: false, launching: false,
+  } })
+  const drawer = mount(LibraryQuickDrawer, { props: { project } })
+  const hero = mount(DetailHeroBanner, { props: { project, favorite: false } })
+  for (const view of [card, drawer, hero]) {
+    const image = view.getComponent(CoverImage)
+    expect(image.props()).toMatchObject({ engine: 'rpgmaker', complete: false })
+    // 尺寸取自现有真机库的 カルティベーター cover.webp。
+    const foreground = image.get('img')
+    Object.defineProperties(foreground.element, { naturalWidth: { value: 816 }, naturalHeight: { value: 624 } })
+    await foreground.trigger('load')
+    expect(foreground.classes()).toContain('object-contain')
+    await view.setProps({ project: { ...project, cover_contain: true } })
+    expect(image.props('complete')).toBe(true)
+    view.unmount()
+  }
 })
 
 test('mergeProjectsInPlace 与后台自动补全更新字段时不打乱现有游戏库卡片顺序', async () => {

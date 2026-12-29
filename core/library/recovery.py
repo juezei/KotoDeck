@@ -15,7 +15,7 @@ _state = local()
 
 @contextmanager
 def importing(proj):
-    with get_cache_lock(proj.id):
+    with proj.write_scope():
         path = Path(proj.dir).resolve()
         active = getattr(_state, 'active', set())
         if path in active:

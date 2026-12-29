@@ -1,5 +1,5 @@
 """基于 SQLite (WAL) 的双层项目词库存储：全局 entries + 上下文覆盖层 context_entries。"""
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 import hashlib
 import os
 import re
@@ -43,10 +43,11 @@ def compute_context_hash(
     raw = "\x1f".join(parts).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:32]
 class CacheStore(CacheQueryMixin):
-    def __init__(self, db_path, legacy_json_path=None):
+    def __init__(self, db_path, legacy_json_path=None, *, write_scope=nullcontext):
         self.db_path = db_path
         self.legacy_json_path = legacy_json_path
         self._initialized = False
+        self._write_scope = write_scope
 
     @contextmanager
     def _connect(self):
@@ -63,8 +64,9 @@ class CacheStore(CacheQueryMixin):
     def _ensure_init(self):
         if self._initialized and os.path.exists(self.db_path):
             return
-        ensure_cache_db_migrated(self.db_path, legacy_json_path=self.legacy_json_path)
-        self._initialized = True
+        with self._write_scope():
+            ensure_cache_db_migrated(self.db_path, legacy_json_path=self.legacy_json_path)
+            self._initialized = True
 
     def get(self, src: str):
         """按主键查询单条译文，避免整表加载。"""
@@ -193,7 +195,7 @@ class CacheStore(CacheQueryMixin):
         if not mapping:
             return self.load_dict() if return_dict else {}
         now = int(time.time())
-        with self._connect() as conn:
+        with self._write_scope(), self._connect() as conn:
             locked = set()
             if respect_locked:
                 locked = {
@@ -218,7 +220,7 @@ class CacheStore(CacheQueryMixin):
         """Replace the non-OCR dictionary and reset the context layer under the import journal."""
         self._ensure_init()
         now = int(time.time())
-        with self._connect() as conn:
+        with self._write_scope(), self._connect() as conn:
             conn.execute("DELETE FROM entries WHERE source != 'ocr'")
             conn.execute("DELETE FROM context_entries")
             conn.executemany(
@@ -230,7 +232,7 @@ class CacheStore(CacheQueryMixin):
         """在同一事务恢复双层词库，当前锁定、人工修改和 OCR 同键优先。"""
         self._ensure_init()
         uri = snapshot.as_uri() + "?mode=ro&immutable=1"
-        with closing(sqlite3.connect(uri, uri=True)) as original, self._connect() as conn:
+        with self._write_scope(), closing(sqlite3.connect(uri, uri=True)) as original, self._connect() as conn:
             preserved = conn.execute(
                 "SELECT COUNT(*) FROM entries WHERE status = 'locked' OR source = 'manual'"
             ).fetchone()[0]
@@ -249,7 +251,7 @@ class CacheStore(CacheQueryMixin):
         """原子切换译文包：清除非人工/非OCR译文，写入目标包译文并严格保留用户个人修改。"""
         self._ensure_init()
         now = int(time.time())
-        with self._connect() as conn:
+        with self._write_scope(), self._connect() as conn:
             conn.execute("DELETE FROM entries WHERE source != 'ocr' AND status != 'locked' AND source != 'manual'")
             conn.execute("DELETE FROM context_entries WHERE status != 'locked' AND source NOT IN ('manual', 'ocr')")
             locked = {
@@ -329,7 +331,7 @@ class CacheStore(CacheQueryMixin):
         self._ensure_init()
         now = int(time.time())
         clean = {k: v for k, v in (mapping or {}).items() if isinstance(k, str) and isinstance(v, str)}
-        with self._connect() as conn:
+        with self._write_scope(), self._connect() as conn:
             old_rows = {
                 k: (dst, src_t, st, ts)
                 for k, dst, src_t, st, ts in conn.execute(
@@ -361,7 +363,7 @@ class CacheStore(CacheQueryMixin):
             return 0
         now = int(time.time())
         written = 0
-        with self._connect() as conn:
+        with self._write_scope(), self._connect() as conn:
             locked_hashes = set()
             if respect_locked:
                 locked_hashes = {
@@ -491,6 +493,6 @@ class CacheStore(CacheQueryMixin):
 
     def delete_context_entry(self, context_hash: str) -> bool:
         self._ensure_init()
-        with self._connect() as conn:
+        with self._write_scope(), self._connect() as conn:
             cur = conn.execute("DELETE FROM context_entries WHERE context_hash = ?", (context_hash,))
             return cur.rowcount > 0

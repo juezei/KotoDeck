@@ -50,18 +50,7 @@ def check_mount_deps(proj) -> dict[str, Any]:
     gdir = str(proj.meta.get("game_dir") or "").strip()
     eng = str(proj.meta.get("engine") or "unknown").lower()
     hook_installed = bool(proj.meta.get("hook_installed", False))
-    tr_mode = str(proj.meta.get("translation_mode") or "auto")
 
-    if tr_mode == "official_zh":
-        return {
-            "key": "mount_deps",
-            "title": "挂载依赖与环境",
-            "status": "na",
-            "summary": "不适用（自带官方中文，无需挂载补丁）",
-            "detail": "已识别为官中作品，可直接启动管理游戏、记录时长与备份存档。",
-            "repair_action": "",
-            "repair_label": "",
-        }
     if eng not in _MOUNTABLE_ENGINES:
         return {
             "key": "mount_deps",
@@ -212,7 +201,6 @@ def check_residue(proj) -> dict[str, Any]:
     gdir = str(proj.meta.get("game_dir") or "").strip()
     eng = str(proj.meta.get("engine") or "unknown").lower()
     hook_installed = bool(proj.meta.get("hook_installed", False))
-    tr_mode = str(proj.meta.get("translation_mode") or "auto")
     if not gdir or not os.path.isdir(gdir):
         return {
             "key": "residue",
@@ -224,7 +212,7 @@ def check_residue(proj) -> dict[str, Any]:
             "repair_label": "",
         }
     found = _find_residue_files(gdir)
-    if (not hook_installed or tr_mode == "official_zh") and found:
+    if not hook_installed and found:
         return {
             "key": "residue",
             "title": "挂载残留检查",
@@ -234,13 +222,13 @@ def check_residue(proj) -> dict[str, Any]:
             "repair_action": "clean_residue",
             "repair_label": "一键清理残留",
         }
-    if eng not in _MOUNTABLE_ENGINES or tr_mode == "official_zh":
+    if eng not in _MOUNTABLE_ENGINES:
         return {
             "key": "residue",
             "title": "挂载残留检查",
             "status": "na",
             "summary": "不适用（未产生挂载文件）",
-            "detail": "当前引擎或模式不注入挂载文件，目录无残留。",
+            "detail": "当前引擎不注入挂载文件，目录无残留。",
             "repair_action": "",
             "repair_label": "",
         }
@@ -258,17 +246,16 @@ def check_residue(proj) -> dict[str, Any]:
 def check_font(proj, settings: dict | None = None, *, font_candidates=None) -> dict[str, Any]:
     st = settings or {}
     eng = str(proj.meta.get("engine") or "unknown").lower()
-    tr_mode = str(proj.meta.get("translation_mode") or "auto")
     gdir = str(proj.meta.get("game_dir") or "").strip()
     auto_font = bool(st.get("auto_font", True))
 
-    if tr_mode == "official_zh" or eng not in _MOUNTABLE_ENGINES:
+    if eng not in _MOUNTABLE_ENGINES:
         return {
             "key": "font",
             "title": "中文字体支持",
             "status": "na",
-            "summary": "不适用（当前模式无需挂载注入中文字体）",
-            "detail": "官中或不支持运行期挂载的引擎不会向游戏目录注入中文字体配置。",
+            "summary": "不适用（当前引擎无需注入中文字体）",
+            "detail": "不支持运行期挂载的引擎不会向游戏目录注入中文字体配置。",
             "repair_action": "",
             "repair_label": "",
         }

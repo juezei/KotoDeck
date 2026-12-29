@@ -3,6 +3,9 @@ import threading
 import urllib.error
 import urllib.parse
 
+from core.library.project_lifecycle import project_write_activity
+from server.routes_trash import handle_trash_get, handle_trash_post
+
 _ROUTES_LOCK = threading.Lock()
 _ROUTES_CACHE = None
 
@@ -106,6 +109,8 @@ def dispatch_get(
     live_overrides,
 ) -> bool:
     rt = _import_routes()
+    if handle_trash_get(handler, path, qs):
+        return True
     if rt["handle_projects_get"](handler, path, qs):
         return True
     if rt["handle_library_get"](handler, path, qs):
@@ -193,45 +198,57 @@ def dispatch_post(
     parts = [p for p in path.split("/") if p]
     if len(parts) == 4 and parts[0] == "api" and parts[1] == "projects":
         pid = urllib.parse.unquote(parts[2])
+        action = urllib.parse.unquote(parts[3])
+        if handle_trash_post(handler, pid, action, body):
+            return True
         if not rt["project_dir_exists"](pid):
             handler._send_json(404, {"error": f"项目不存在：{pid}"})
             return True
-        proj, action = rt["Project"](pid), urllib.parse.unquote(parts[3])
-        # 队列可在缺少引擎插件时校对已有原文，先于强制适配器解析分发。
-        if action == "quality-queue":
-            return rt["handle_project_memory_post"](handler, proj, action, body)
-        ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
-        gdir = proj.meta.get("game_dir", "")
-        if rt["handle_project_meta_post"](
-            handler, proj, ad, gdir, action, body,
-            load_settings_fn=load_settings_fn,
-            save_settings_fn=save_settings_fn,
-        ):
-            return True
-        if rt["handle_project_ocr_post"](handler, proj, gdir, action, body, load_settings_fn=load_settings_fn):
-            return True
-        if rt["handle_project_live_ocr_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
-            return True
-        if rt["handle_project_name_locks_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
-            return True
-        if rt["handle_project_packs_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
-            return True
-        if rt["handle_project_quality_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
-            return True
-        if rt["handle_project_memory_post"](handler, proj, action, body):
-            return True
-        if rt["handle_project_health_post"](
-            handler, proj, action, body,
-            load_settings_fn=load_settings_fn,
-            save_settings_fn=save_settings_fn,
-        ):
-            return True
-        if rt["handle_project_translate_post"](
-            handler, proj, ad, gdir, action, body,
-            load_settings_fn=load_settings_fn,
-            live_lock=live_lock,
-            live_recent=live_recent,
-            live_overrides=live_overrides,
-        ):
-            return True
+        proj = rt["Project"](pid)
+        with project_write_activity(proj):
+            return _dispatch_project_post(handler, rt, proj, action, body, load_settings_fn=load_settings_fn,
+                                          save_settings_fn=save_settings_fn, live_lock=live_lock,
+                                          live_recent=live_recent, live_overrides=live_overrides)
+    return False
+
+
+def _dispatch_project_post(handler, rt, proj, action, body, *, load_settings_fn, save_settings_fn,
+                           live_lock, live_recent, live_overrides):
+    # 队列可在缺少引擎插件时校对已有原文，先于强制适配器解析分发。
+    if action == "quality-queue":
+        return rt["handle_project_memory_post"](handler, proj, action, body)
+    ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
+    gdir = proj.meta.get("game_dir", "")
+    if rt["handle_project_meta_post"](
+        handler, proj, ad, gdir, action, body,
+        load_settings_fn=load_settings_fn,
+        save_settings_fn=save_settings_fn,
+    ):
+        return True
+    if rt["handle_project_ocr_post"](handler, proj, gdir, action, body, load_settings_fn=load_settings_fn):
+        return True
+    if rt["handle_project_live_ocr_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
+        return True
+    if rt["handle_project_name_locks_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
+        return True
+    if rt["handle_project_packs_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
+        return True
+    if rt["handle_project_quality_post"](handler, proj, action, body, load_settings_fn=load_settings_fn):
+        return True
+    if rt["handle_project_memory_post"](handler, proj, action, body):
+        return True
+    if rt["handle_project_health_post"](
+        handler, proj, action, body,
+        load_settings_fn=load_settings_fn,
+        save_settings_fn=save_settings_fn,
+    ):
+        return True
+    if rt["handle_project_translate_post"](
+        handler, proj, ad, gdir, action, body,
+        load_settings_fn=load_settings_fn,
+        live_lock=live_lock,
+        live_recent=live_recent,
+        live_overrides=live_overrides,
+    ):
+        return True
     return False

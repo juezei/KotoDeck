@@ -99,6 +99,10 @@ class RenPyAdapter(EngineAdapter):
         return dict(files=rows[:200], total=len(rows), failures=issues[:50],
                     characters=len(extract_renpy_game(root, sources=sources)['glossary']))
 
+    def localization_preview(self, game_dir: str, *, offset=0, limit=50) -> dict:
+        from .localization import preview
+        return preview(resolve_renpy_game_dir(game_dir)[1], offset=offset, limit=limit)
+
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         _, gdir = resolve_renpy_game_dir(game_dir)
         existing_glossary = load_json(proj.glossary_path, [])
@@ -139,7 +143,7 @@ class RenPyAdapter(EngineAdapter):
         save_json(proj.ui_path, res["ui"])
         save_json(proj.audit_path, res["audit"])
 
-        # 注入 Ren'Py 引擎内置系统弹窗译文及已有中文 tl/ 字符串译文（仅补空缺，不覆盖人工修改）
+        # 注入 Ren'Py 引擎内置系统弹窗译文（仅补空缺，不覆盖人工修改）
         cache = proj.load_cache()
         added_builtin = 0
         for k, v in RENPY_BUILTIN_ZH.items():
@@ -147,43 +151,7 @@ class RenPyAdapter(EngineAdapter):
                 cache[k] = v
                 added_builtin += 1
 
-        tl_imported = 0
-        tl_root = os.path.join(gdir, "tl")
-        if os.path.isdir(tl_root):
-            _zh_dirs = ("schinese", "chinese", "zh_cn", "zh-cn", "zh", "chs", "simplified_chinese")
-            old_re = re.compile(r'^\s*old\s+"((?:\\.|[^"\\])*)"\s*$')
-            new_re = re.compile(r'^\s*new\s+"((?:\\.|[^"\\])*)"\s*$')
-            for sub in sorted(os.listdir(tl_root)):
-                if sub.lower() not in _zh_dirs:
-                    continue
-                sub_dir = os.path.join(tl_root, sub)
-                if not os.path.isdir(sub_dir):
-                    continue
-                for r, _dirs, files in os.walk(sub_dir):
-                    for fn in sorted(files):
-                        if not fn.lower().endswith(".rpy"):
-                            continue
-                        try:
-                            with open(os.path.join(r, fn), "r", encoding="utf-8-sig", errors="replace") as f:
-                                pending_old = None
-                                for line in f:
-                                    mo = old_re.match(line)
-                                    if mo:
-                                        pending_old = mo.group(1).replace('\\"', '"').replace("\\n", "\n")
-                                        continue
-                                    if pending_old is not None:
-                                        mn = new_re.match(line)
-                                        if mn:
-                                            dst = mn.group(1).replace('\\"', '"').replace("\\n", "\n")
-                                            if dst.strip() and dst != pending_old and not validate(pending_old, dst, engine="renpy"):
-                                                if not str(cache.get(pending_old) or "").strip():
-                                                    cache[pending_old] = dst
-                                                    tl_imported += 1
-                                        pending_old = None
-                        except OSError:
-                            continue
-
-        if added_builtin or tl_imported:
+        if added_builtin:
             proj.save_cache(cache)
 
         return {
@@ -194,7 +162,7 @@ class RenPyAdapter(EngineAdapter):
             "coverage_summary": summary,
             "rpyc_failed_count": res["audit"]["rpyc_failed_count"],
             "builtin_added": added_builtin,
-            "tl_imported": tl_imported,
+            "tl_imported": 0,
             "rpyc_files": rpyc_files,
         }
 

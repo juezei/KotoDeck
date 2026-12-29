@@ -11,7 +11,7 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import InstallationCandidates from './InstallationCandidates.vue'
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; openTrash: [id: string] }>()
 
 function onEsc(e: KeyboardEvent) {
   if (e.key === 'Escape') emit('close')
@@ -39,6 +39,15 @@ const hasUndecided = computed(() => pendingQueue.value.some(p => pendingChoices.
 const accumulatedTouchedIds = ref<string[]>([])
 
 const selectableCount = computed(() => selectedDirs.value.size)
+
+function reportTrashMatches(res: Awaited<ReturnType<typeof batchOpenProjects>>) {
+  const exact = res.errors.find((item) => item.trashed_project_id)?.trashed_project_id
+  const similar = res.trash_hints?.find((item) => item.trash_match === 'similar')?.trash_projects?.[0]?.id
+  const id = exact || similar
+  if (id) toast.info(exact ? '部分安装已在回收站，可恢复原记录。' : '回收站有名称相似的项目，请核对。', {
+    durationMs: 9000, action: { label: '打开回收站', onClick: () => emit('openTrash', id) },
+  })
+}
 
 function isAlreadyInstalled(g: ScannedGameItem): boolean {
   if (g.status === 'installed') return true
@@ -74,7 +83,7 @@ async function runScan() {
     scanWarning.value = res.warning || ''
     const next = new Set<string>()
     for (const g of foundGames.value) {
-      if (!isAlreadyInstalled(g)) next.add(g.game_dir)
+      if (!isAlreadyInstalled(g) && g.status !== 'trashed') next.add(g.game_dir)
     }
     selectedDirs.value = next
     if (!scanWarning.value && foundGames.value.length === 0) {
@@ -136,6 +145,7 @@ async function importSelected() {
       items,
       auto_group_versions: autoGroupVersions.value,
     })
+    reportTrashMatches(res)
     if (Array.isArray(res.projects)) {
       app.setProjects(res.projects)
     }
@@ -196,6 +206,7 @@ async function applyPendingConfirmations() {
       items,
       auto_group_versions: true,
     })
+    reportTrashMatches(res)
     if (Array.isArray(res.projects)) {
       app.setProjects(res.projects)
     }
@@ -385,6 +396,7 @@ async function applyPendingConfirmations() {
               <input
                 type="checkbox"
                 :checked="selectedDirs.has(g.game_dir)"
+                :disabled="g.status === 'trashed'"
                 class="kt-border h-4 w-4 rounded accent-[var(--accent)]"
                 @change="toggleSelect(g.game_dir)"
               />
@@ -402,7 +414,13 @@ async function applyPendingConfirmations() {
                     {{ getEngineCapabilities(g.engine).tierLabel }}
                   </span>
                   <span
-                    v-if="isAlreadyInstalled(g)"
+                    v-if="g.status === 'trashed'"
+                    class="rounded bg-[var(--amber)]/15 px-1.5 py-0.5 text-[11px] text-[var(--amber)]"
+                  >
+                    已在回收站，可恢复
+                  </span>
+                  <span
+                    v-else-if="isAlreadyInstalled(g)"
                     class="rounded bg-[var(--emerald)]/15 px-1.5 py-0.5 text-[11px] text-[var(--emerald)]"
                   >
                     已入库
@@ -422,7 +440,16 @@ async function applyPendingConfirmations() {
                   </span>
                 </div>
                 <p class="kt-text-muted truncate font-mono text-xs">{{ g.game_dir }}</p>
+                <p v-if="g.trash_match === 'similar'" class="text-xs text-[var(--amber)]">回收站有相似项目，请核对。</p>
               </div>
+              <button
+                v-if="g.status === 'trashed' || g.trash_match === 'similar'"
+                type="button"
+                class="kt-border shrink-0 rounded-lg border px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
+                @click.prevent="emit('openTrash', g.trash_projects?.[0]?.id || g.matched_project_id || '')"
+              >
+                查看回收记录
+              </button>
             </label>
           </div>
         </div>

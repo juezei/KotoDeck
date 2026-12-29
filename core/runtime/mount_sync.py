@@ -164,8 +164,6 @@ def sync_mounted_hook(
             result.update(game_dir=gdir, installation_id=meta.get("active_installation_id", ""))
             if not meta.get("hook_installed"):
                 return {**result, "action": "not_mounted"}
-            if meta.get("translation_mode") == "official_zh":
-                return {**result, "reason": "official_zh"}
             ad = adapter or get_adapter(meta.get("engine", "renpy"))
             if not _supports_runtime_mount(ad):
                 return {**result, "reason": "unsupported_engine"}

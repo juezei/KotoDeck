@@ -8,6 +8,7 @@ from core.translation.task_queue import DEFAULT_TASK_QUEUE
 from core.translator import translate_project
 from server.settings_store import resolve_secret as _resolve_secret
 from server.tasks import TaskConflictError, start_bg_task
+from core.library.project_lifecycle import project_write_activity
 
 
 def build_translate_cfg(proj: Project, body: dict, st: dict) -> dict:
@@ -150,6 +151,7 @@ def start_queued_translation(
             _wrapped,
             task_type="translate",
             project_id=proj.id,
+            project=proj,
             title=title,
             exclusive=True,
         )
@@ -199,12 +201,13 @@ def handle_queue_post(handler, path: str, body: dict, *, load_settings_fn, queue
             handler._send_json(400, {"error": "请先在「大模型配置」中填写 API Key，或切换为本地 Ollama / 免费 Google 模式"})
             return True
         try:
-            tid, _ = start_queued_translation(
-                proj, item["action"], merged_body, cfg, st,
-                title=f"续传 · {item.get('title') or item['action']}",
-                queue_store=qstore,
-                existing_queue_id=qid,
-            )
+            with project_write_activity(proj):
+                tid, _ = start_queued_translation(
+                    proj, item["action"], merged_body, cfg, st,
+                    title=f"续传 · {item.get('title') or item['action']}",
+                    queue_store=qstore,
+                    existing_queue_id=qid,
+                )
         except TaskConflictError as e:
             handler._send_json(409, {"error": str(e)})
             return True

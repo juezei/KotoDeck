@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import time
+from contextlib import nullcontext
 
 from core.cache_store import CacheStore
 from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
@@ -13,6 +14,11 @@ from core.library.name_parser import parse_release_name
 from core.library.quality_files import read_quality_map
 from .installations import EXTRACTION_PREFIX, ProjectInstallations, _make_install_id, compute_game_fingerprint
 from .project_cache import ProjectCache, get_cache_lock
+from .project_merge import merge_project_data as merge_project_data
+from .project_lifecycle import (
+    INSTALLATION_OWNERSHIP_LOCK, ProjectConflict, canonical_path, installation_paths, iter_project_records,
+    reject_reserved_installations, require_active,
+)
 
 _EXTRACTED_SRCS_CACHE: dict[
     str, tuple[tuple[tuple[int, int], tuple[int, int]], tuple[str, ...], int, int]
@@ -89,22 +95,29 @@ def project_dir_exists(project_id, *, projects_dir=None) -> bool:
 
 class Project(ProjectInstallations, ProjectCache):
     def __init__(self, project_id, *, projects_dir=None):
-        root = projects_dir or PROJECTS_DIR
+        self.projects_dir = root = projects_dir or PROJECTS_DIR
         self.id = validate_project_id(project_id, projects_dir=root)
         self.dir = os.path.realpath(os.path.join(root, self.id))
-        os.makedirs(self.dir, exist_ok=True)
         self.meta_path = os.path.join(self.dir, "meta.json")
         with get_cache_lock(self.id):
+            meta = self.meta
+            saved_id = meta.get("id")
+            if isinstance(saved_id, str) and os.path.normcase(saved_id) == os.path.normcase(self.id):
+                self.id = saved_id
+            require_active(self.id, meta)
+            os.makedirs(self.dir, exist_ok=True)
             _sm.recover_interrupted_journal(self.dir)
+            require_active(self.id, self.meta)
             _sm.migrate_project_meta_file(self.meta_path)
             self._preserve_unknown_snapshot()
+            self._generation = self.meta.get("lifecycle_generation", 0)
         self._bind_extraction_files(self.meta)
         self.glossary_path = os.path.join(self.dir, "glossary.json")
         self.terms_path = os.path.join(self.dir, "terms.json")
         self.rules_path = os.path.join(self.dir, "rules.json")
         self.cache_path = os.path.join(self.dir, "translation_cache.json")
         self.cache_db_path = os.path.join(self.dir, "cache.db")
-        self.cache_store = CacheStore(self.cache_db_path, legacy_json_path=self.cache_path)
+        self.cache_store = CacheStore(self.cache_db_path, legacy_json_path=self.cache_path, write_scope=self.write_scope)
         self.failed_path = os.path.join(self.dir, "failed_items.json")
         self.google_path = os.path.join(self.dir, "google_fallback.json")
         self.qa_path = os.path.join(self.dir, "qa_report.json")
@@ -114,11 +127,19 @@ class Project(ProjectInstallations, ProjectCache):
     def meta(self):
         return load_json(self.meta_path, {})
 
+    def assert_active(self):
+        meta = self.meta
+        require_active(self.id, meta, self._generation)
+        return meta
+
     def save_meta(self, **updates):
-        with get_cache_lock(self.id):
+        claims = "game_dir" in updates or "installations" in updates
+        with self.write_scope(), (INSTALLATION_OWNERSHIP_LOCK if claims else nullcontext()):
             _sm.migrate_project_meta_file(self.meta_path)
             m = self.meta
             _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
+            if claims:
+                reject_reserved_installations(self.projects_dir, installation_paths(m | updates) - installation_paths(m))
             # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
             prefix = EXTRACTION_PREFIX.get(m.get("engine"), "text")
             if prefix and m.get("game_dir") and "game_dir" in updates:
@@ -190,6 +211,7 @@ class Project(ProjectInstallations, ProjectCache):
         from core.library.import_hygiene import detect_external_translation_hint
         insts = disambiguate_installations(self.get_installations(), m.get("engine", ""))
         active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
+        from .chinese_localization import FIELD, active_localization
         ext_tr_hint = detect_external_translation_hint(m.get("game_dir", ""), m.get("engine", ""))
         adapter = BY_NAME.get(m.get("engine"))
         caps = adapter.get_capabilities(m.get("game_dir")) if adapter else {}
@@ -212,6 +234,7 @@ class Project(ProjectInstallations, ProjectCache):
             "installations": insts,
             "active_installation_id": active_inst_id,
             "version_count": len(insts),
+            FIELD: active_localization(m) or None,
             "game_dir": m.get("game_dir", ""),
             "exe_path": m.get("exe_path", ""),
             "engine": m.get("engine", "unknown"),
@@ -256,7 +279,7 @@ class Project(ProjectInstallations, ProjectCache):
             "play_seconds": int(m.get("play_seconds") or 0),
             "launch_count": int(m.get("launch_count") or 0),
             "running": self._is_running(),
-            "translation_mode": m.get("translation_mode") or "auto",
+            "translation_mode": "pack_only" if m.get("translation_mode") == "pack_only" else "auto",
             "chinese_detect_reason": str(m.get("chinese_detect_reason") or ""),
             "has_external_translation": bool(ext_tr_hint),
             "external_translation_hint": ext_tr_hint,
@@ -276,33 +299,11 @@ class Project(ProjectInstallations, ProjectCache):
             return False
 
 
-def _norm_fp_token(s):
-    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", str(s or "").lower())
-
-
-def _iter_project_ids():
-    if not os.path.isdir(PROJECTS_DIR):
-        return
-    for name in sorted(os.listdir(PROJECTS_DIR)):
-        if name.startswith("_"):
-            continue
-        full = os.path.join(PROJECTS_DIR, name)
-        if os.path.isdir(full) and os.path.isfile(os.path.join(full, "meta.json")):
-            yield name
-
-
 def find_project_by_dir(game_dir):
-    norm = os.path.normcase(os.path.abspath(game_dir))
-    for name in _iter_project_ids():
-        p = Project(name)
-        m = p.meta
-        g = (m.get("game_dir") or "").strip()
-        if g and os.path.normcase(os.path.abspath(g)) == norm:
-            return p
-        for inst in (m.get("installations") or []):
-            ig = (inst.get("game_dir") or "").strip() if isinstance(inst, dict) else ""
-            if ig and os.path.normcase(os.path.abspath(ig)) == norm:
-                return p
+    norm = canonical_path(game_dir)
+    for record in iter_project_records(PROJECTS_DIR):
+        if norm in record.paths:
+            return Project(record.id)
     return None
 
 
@@ -310,8 +311,7 @@ def find_project_by_fingerprint(fingerprint, exclude_dir=""):
     if not fingerprint:
         return None
     ex_norm = os.path.abspath(exclude_dir).lower() if exclude_dir else ""
-    for name in _iter_project_ids():
-        p = Project(name)
+    for p in list_project_objects():
         m = p.meta
         g = (m.get("game_dir") or "").strip()
         if ex_norm and g and os.path.abspath(g).lower() == ex_norm:
@@ -337,63 +337,19 @@ def relocate_project(proj, new_game_dir, new_engine="", exe_path=""):
     return proj
 
 
-def merge_project_data(target_proj, source_proj, overwrite=False):
-    """将 source_proj 的词库缓存、固定术语表、角色人设卡无损合并到 target_proj。"""
-    src_cache = source_proj.load_cache()
-    dst_cache = target_proj.load_cache()
-    added_cache = 0
-    for k, v in src_cache.items():
-        if isinstance(v, str) and v and (overwrite or k not in dst_cache):
-            dst_cache[k] = v
-            added_cache += 1
-    target_proj.save_cache(dst_cache)
-
-    src_terms = load_json(source_proj.terms_path, {})
-    dst_terms = load_json(target_proj.terms_path, {})
-    added_terms = 0
-    for k, v in src_terms.items():
-        if overwrite or k not in dst_terms:
-            dst_terms[k] = v
-            added_terms += 1
-    save_json(target_proj.terms_path, dst_terms)
-
-    src_gloss = load_json(source_proj.glossary_path, [])
-    dst_gloss = load_json(target_proj.glossary_path, [])
-    by_key = {(c.get("var") or c.get("name") or "").lower(): i for i, c in enumerate(dst_gloss) if isinstance(c, dict)}
-    added_gloss = 0
-    for c in src_gloss:
-        if not isinstance(c, dict):
-            continue
-        ck = (c.get("var") or c.get("name") or "").lower()
-        if not ck:
-            continue
-        if ck in by_key:
-            cur = dst_gloss[by_key[ck]]
-            for f in ("zh", "style", "relations", "note"):
-                if c.get(f) and (overwrite or not cur.get(f)):
-                    cur[f] = c[f]
-                    added_gloss += 1
-        else:
-            dst_gloss.append(c)
-            by_key[ck] = len(dst_gloss) - 1
-            added_gloss += 1
-    save_json(target_proj.glossary_path, dst_gloss)
-    return {"merged_cache": added_cache, "merged_terms": added_terms, "merged_glossary": added_gloss}
-
-
 def open_or_create_project(game_dir, engine_name, exe_path=""):
     from core.library.path_normalizer import normalize_game_root_dir
     norm_dir = normalize_game_root_dir(os.path.abspath(game_dir), engine_name)
+    reject_reserved_installations(PROJECTS_DIR, {canonical_path(norm_dir)})
     existing = find_project_by_dir(norm_dir)
     if existing:
         proj = existing
     else:
         pid = make_project_id(norm_dir)
-        proj = Project(pid)
         # 若该 ID 已被迁移到其他目录的老项目占用，则生成不冲突的新 ID
-        if os.path.exists(proj.meta_path) and os.path.abspath(proj.meta.get("game_dir", "")).lower() != norm_dir.lower():
+        if os.path.isfile(os.path.join(PROJECTS_DIR, pid, "meta.json")):
             pid = f"{pid}_{hashlib.sha1(f'{norm_dir}:{time.time()}'.encode()).hexdigest()[:4]}"
-            proj = Project(pid)
+        proj = Project(pid)
     from core.identity import compute_content_signature_from_dir
     now = int(time.time())
     fp = compute_game_fingerprint(norm_dir, engine_name)
@@ -425,8 +381,7 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             "label": raw_base,
             "added_at": now,
         }
-        zh_det = detect_bundled_chinese(norm_dir, engine_name)
-        init_mode = "official_zh" if zh_det["has_chinese"] else "auto"
+        inst["chinese_localization"] = detect_bundled_chinese(norm_dir, engine_name)
         from core.library.local_anchors import extract_local_game_anchors
         anchors = extract_local_game_anchors(norm_dir, engine_name)
         inst.update({k: anchors.get(k) for k in ("id_evidence", "internal_title", "developer")})
@@ -466,9 +421,7 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
             last_launched_at=0,
             play_seconds=0,
             launch_count=0,
-            translation_mode=init_mode,
-            chinese_checked=True,
-            chinese_detect_reason=zh_det["reason"],
+            translation_mode="auto",
             play_status="unplayed",
         )
     else:
@@ -491,10 +444,16 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
 
 
 def list_project_objects():
-    return [Project(name) for name in _iter_project_ids()]
+    projects = []
+    for record in iter_project_records(PROJECTS_DIR):
+        try:
+            projects.append(Project(record.id))
+        except ProjectConflict:
+            continue  # 项目在枚举后才被移出。
+    return projects
 
 
 def list_projects():
-    out = [Project(name).stats() for name in _iter_project_ids()]
+    out = [project.stats() for project in list_project_objects()]
     out.sort(key=lambda x: max(x.get("last_launched_at", 0), x.get("updated_at", 0), x.get("created_at", 0)), reverse=True)
     return out

@@ -270,7 +270,7 @@ class ImportHygieneTests(unittest.TestCase):
 
         with patch.object(common_mod, "PROJECTS_DIR", str(proj_root)), patch.object(project_mod, "PROJECTS_DIR", str(proj_root)):
             p = project_mod.open_or_create_project(str(gdir), "unity")
-            self.assertTrue(p.meta.get("chinese_checked"))
+            self.assertIsNotNone(p.stats()["chinese_localization"])
             self.assertEqual(p.meta.get("original_title"), "NTRaholic")
             self.assertEqual(p.meta.get("title_zh"), "")
             self.assertTrue(p.meta.get("exe_path", "").endswith("Ntraholic.exe"))

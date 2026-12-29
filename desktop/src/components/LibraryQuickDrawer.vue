@@ -4,7 +4,6 @@ import {
   Activity,
   Archive,
   CheckSquare,
-  Gamepad2,
   Layers,
   Loader2,
   Play,
@@ -15,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
+import { chineseLocalizationLabel, verifiedOfficial } from '@/api/chineseLocalization'
 import {
   describeMountResponse,
   getProjectCapabilities,
@@ -47,7 +47,8 @@ const launching = ref(false)
 const togglingMount = ref(false)
 const togglingFav = ref(false)
 
-const isOfficialZh = computed(() => props.project.translation_mode === 'official_zh')
+const isOfficialZh = computed(() => verifiedOfficial(props.project.chinese_localization))
+const showChinese = computed(() => props.project.chinese_localization?.has_chinese || props.project.translation_mode === 'official_zh')
 const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const activeVersionLabel = computed(() => {
@@ -60,7 +61,6 @@ const activeVersionLabel = computed(() => {
 const progress = computed(() => getTranslationProgress(props.project))
 
 const coverageDisplay = computed(() => {
-  if (isOfficialZh.value) return '官中'
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierLabel
   if (progress.value.status) return progress.value.status
   if (!progress.value.total) return props.project.extraction_summary ? '0 句' : '未提取'
@@ -68,7 +68,6 @@ const coverageDisplay = computed(() => {
 })
 
 const coverageTitle = computed(() => {
-  if (isOfficialZh.value) return '自带官方中文'
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierTitle
   const { total, done, status } = progress.value
   if (status) return engineCaps.value.extractionReason || status
@@ -106,12 +105,9 @@ async function handleLaunch(vanilla = false) {
   }
 }
 
-const canMount = computed(
-  () => !isOfficialZh.value && engineCaps.value.canMount
-)
+const canMount = computed(() => engineCaps.value.canMount)
 
 async function handleToggleMount() {
-  if (isOfficialZh.value) return
   if (!canMount.value) {
     toast.info(engineCaps.value.drawerNotice)
     return
@@ -157,23 +153,19 @@ function jumpTab(tab: WorkbenchTabKey) {
     class="kt-bar kt-border hidden w-[292px] shrink-0 flex-col overflow-y-auto border-l lg:flex xl:w-[308px]"
   >
     <!-- 顶部氛围封面头图 -->
-    <div class="kt-elevated relative h-44 shrink-0 overflow-hidden">
+    <div class="kt-elevated relative aspect-[7/4] shrink-0 overflow-hidden">
       <CoverImage
-        v-if="(project.cover || project.has_cover) && app.canLoadCovers"
-        :src="getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`)"
-        :alt="project.name"
+        :src="(project.cover || project.has_cover) && app.canLoadCovers ? getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`) : undefined"
+        :alt="getProjectDisplayTitle(project)"
+        :engine="project.engine"
         :is-icon="Boolean(project.cover_is_icon)"
-        :target-ratio="308 / 176"
-        icon-size-class="h-16 w-16"
-        icon-offset-class="pb-12"
+        :complete="project.cover_contain"
+        :target-ratio="7 / 4"
         eager
       />
-      <div v-else class="kt-text-muted flex h-full w-full items-center justify-center">
-        <Gamepad2 class="h-9 w-9" :stroke-width="1.5" />
-      </div>
 
       <div
-        class="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-[var(--bg-bar)] via-black/45 to-transparent p-3.5"
+        class="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/45 via-35% to-transparent to-65% p-3.5"
       >
         <div class="mb-1 flex items-center gap-1.5">
           <span
@@ -227,11 +219,11 @@ function jumpTab(tab: WorkbenchTabKey) {
         >
           <Loader2 v-if="launching" class="h-3.5 w-3.5 animate-spin" />
           <Play v-else class="h-3.5 w-3.5 fill-current" />
-          <span>{{ project.mount_block_reason ? '原版启动' : isOfficialZh ? '开始游戏（官方中文）' : '开始游戏' }}</span>
+          <span>{{ project.mount_block_reason ? '原版启动' : '开始游戏' }}</span>
         </button>
 
         <button
-          v-if="!isOfficialZh && !project.mount_block_reason"
+          v-if="!project.mount_block_reason"
           type="button"
           :disabled="launching"
           title="临时卸载补丁启动原版，退出后自动恢复"
@@ -277,22 +269,22 @@ function jumpTab(tab: WorkbenchTabKey) {
         </div>
       </div>
 
-      <!-- 自带官中提示卡 或 非侵入式汉化挂载实体拨片卡 -->
       <div
-        v-if="isOfficialZh"
+        v-if="showChinese"
         class="kt-surface kt-border flex items-center gap-2.5 rounded-lg border p-3 text-xs"
       >
         <ShieldCheck class="h-4 w-4 shrink-0 text-[var(--emerald)]" />
         <div>
-          <div class="font-medium">自带官方中文 · 极简模式</div>
+          <div class="font-medium">{{ chineseLocalizationLabel(project.chinese_localization) }}</div>
           <div class="kt-text-muted text-[11px]">
-            {{ project.chinese_detect_reason || '无需挂载补丁，直连原生语言包运行' }}
+            {{ project.chinese_localization?.reason || project.chinese_detect_reason }}
+            <div v-if="isOfficialZh">默认按原版运行，可在工作台手动提取。</div>
           </div>
         </div>
       </div>
 
       <div
-        v-else-if="canMount"
+        v-if="canMount"
         class="kt-surface kt-border flex items-center justify-between gap-3 rounded-lg border p-3"
       >
         <div class="min-w-0">
@@ -389,7 +381,6 @@ function jumpTab(tab: WorkbenchTabKey) {
             <span class="truncate">概览与版本</span>
           </button>
 
-          <template v-if="!isOfficialZh">
             <button
               type="button"
               class="kt-surface kt-border hover:kt-border-strong inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors"
@@ -414,7 +405,6 @@ function jumpTab(tab: WorkbenchTabKey) {
               <ScanText class="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
               <span class="truncate">图片 OCR</span>
             </button>
-          </template>
 
           <button
             type="button"
@@ -422,7 +412,7 @@ function jumpTab(tab: WorkbenchTabKey) {
             @click="jumpTab('export')"
           >
             <Archive class="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-            <span class="truncate">{{ isOfficialZh ? '存档与快照' : '导出与存档' }}</span>
+            <span class="truncate">导出与存档</span>
           </button>
         </div>
       </div>
@@ -441,7 +431,7 @@ function jumpTab(tab: WorkbenchTabKey) {
           @click="emit('deleteProject', project)"
         >
           <Trash2 class="h-3 w-3" />
-          <span>从游戏库移出（保留原文件）</span>
+          <span>移入回收站</span>
         </button>
       </div>
     </div>

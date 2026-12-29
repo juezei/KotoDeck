@@ -163,6 +163,19 @@ def resolve_game_open_target(raw_path: str, forced_engine: str = "", *, allow_ge
             return gdir, exe_path, None, "未识别出支持的游戏引擎，且目录中未找到 .exe 主程序"
     return gdir, exe_path, ad, ""
 
+
+def find_open_target_trash(trash, raw, game_dir, engine="", *, reject_exact=True):
+    """Check both the supplied installation and the normalized game root."""
+    from core.library.project_lifecycle import trashed_conflict
+
+    raw = str(raw or "").strip().strip('"')
+    if os.path.isfile(raw):
+        raw = os.path.dirname(os.path.abspath(raw))
+    hints = trash.match(raw, exact_only=True) or trash.match(game_dir, engine)
+    if reject_exact and hints.get("trash_match") == "exact":
+        raise trashed_conflict(hints["trash_projects"][0]["id"], **hints)
+    return hints
+
 def sync_names_from_dict(proj, data):
     """从旧 JSON 词库中自动识别并回填角色固定中文名（glossary.json）与术语表（terms.json）。"""
     exact, lower_map = {}, {}
