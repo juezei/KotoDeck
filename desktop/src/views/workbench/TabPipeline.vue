@@ -12,6 +12,7 @@ import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.v
 import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityEnvGuideBanner.vue'
 import TextCoverage from './TextCoverage.vue'
 import WolfExtractionPanel from './WolfExtractionPanel.vue'
+import RuntimeObservationsPanel from '@/components/RuntimeObservationsPanel.vue'
 import { useWolfExtraction } from '@/composables/useWolfExtraction'
 import {
   cancelTask,
@@ -35,7 +36,7 @@ import { usePipelineTask } from '@/composables/usePipelineTask'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ project: ProjectSummary }>()
+const props = defineProps<{ project: ProjectSummary; observationsDisabled?: boolean }>()
 defineEmits<{ toggleOverlay: [] }>()
 
 const app = useAppStore()
@@ -61,6 +62,10 @@ const mountOnPartialFailure = ref(false)
 const budgetLimitCny = ref(0)
 const stylePreset = ref('default')
 const showPreserveNames = ref(false)
+const showRuntimeObservations = defineModel<boolean>('showObservations', { default: false })
+const activeInstallation = computed(() => props.project.installations?.find(
+  (installation) => installation.id === props.project.active_installation_id,
+))
 const unityEnv = ref<UnityEnvInfo | null>(null)
 
 const {
@@ -281,13 +286,24 @@ async function handleCancelActive() {
           <span>自主翻译</span>
         </button>
       </div>
-      <span class="kt-text-muted px-2 text-[11px]">
-        <template v-if="kirikiri">吉里吉里 · {{ caps.tierLabel }} · 暂不支持挂载和一键全自动</template>
-        <template v-else-if="workMode === 'existing'">导入现成精修词典，无需配置 API Key</template>
-        <template v-else>{{ caps.canMount ? '提取、调用模型翻译并挂载' : caps.pipelineStep4Text }}</template>
-      </span>
+      <div class="flex flex-wrap items-center gap-2 px-2 text-[11px]">
+        <span class="kt-text-muted">
+          <template v-if="kirikiri">吉里吉里 · {{ caps.tierLabel }} · 暂不支持挂载和一键全自动</template>
+          <template v-else-if="workMode === 'existing'">导入现成精修词典，无需配置 API Key</template>
+          <template v-else>{{ caps.canMount ? '提取、调用模型翻译并挂载' : caps.pipelineStep4Text }}</template>
+        </span>
+        <button type="button" class="kt-border rounded-md border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
+          :disabled="observationsDisabled"
+          :aria-expanded="showRuntimeObservations" aria-controls="workbench-runtime-observations"
+          @click="showRuntimeObservations = !showRuntimeObservations">运行期查漏</button>
+      </div>
     </div>
 
+    <div v-if="showRuntimeObservations" id="workbench-runtime-observations" class="kt-surface kt-border rounded-xl border p-3">
+      <RuntimeObservationsPanel :project-id="project.id" :installation="project.active_installation_id"
+        :installation-label="activeInstallation?.custom_label || activeInstallation?.label" :engine="project.engine"
+        @project="app.upsertProject" @task="watchTask($event, '运行期选句翻译', undefined, true)" />
+    </div>
     <TextCoverage v-if="project.coverage_summary || (!kirikiri && !wolf)" :key="project.id + project.active_installation_id" :project="project" />
     <section v-if="kirikiri" aria-label="当前安装提取情况" class="kt-surface kt-border space-y-2 rounded-xl border p-4 text-xs">
       <div class="flex flex-wrap items-center justify-between gap-2">

@@ -6,12 +6,13 @@ import urllib.parse
 
 from core.common import load_json, validate
 from core.library.project_lifecycle import project_write_activity
+from core.library.runtime_sources import installation_key, legacy_loopback_eligible, record, valid_observation_text
 from core.project import Project
 from core.runtime_guard import RUNTIME_METRICS
 from core.translator import translate_runtime_texts
 
 
-def _verify_runtime_project_access(handler, proj: Project, body=None) -> bool:
+def _verify_runtime_project_access(handler, proj: Project, body=None, *, require_token=False) -> bool:
     """校验单游戏独立 Runtime Token 隔离：
     - 携带管理端 X-NT-Token 直接放行；
     - 携带单游戏 Runtime Token 时必须与目标项目严格匹配（阻止跨游戏越权）；
@@ -22,14 +23,14 @@ def _verify_runtime_project_access(handler, proj: Project, body=None) -> bool:
     rt_tok = handler._extract_runtime_token(body) if hasattr(handler, "_extract_runtime_token") else ""
     if rt_tok:
         expected = proj.ensure_runtime_token()
-        if not secrets.compare_digest(rt_tok, expected):
+        if not rt_tok.isascii() or not secrets.compare_digest(rt_tok, expected):
             handler._send_json(403, {"error": "invalid runtime token for project"})
             return False
         return True
 
     strict = os.environ.get("NEXTTRANS_STRICT_RUNTIME_TOKEN", "").strip().lower() in ("1", "true", "yes")
     is_loopback = handler._is_loopback_client() if hasattr(handler, "_is_loopback_client") else True
-    if strict or not is_loopback:
+    if require_token or strict or not is_loopback:
         handler._send_json(401, {"error": "runtime token required"})
         return False
     return True
@@ -156,14 +157,23 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
             return True
-        if not _verify_runtime_project_access(handler, proj, body=body):
+        scoped_loader = 'installation' in body or 'source' in body
+        if not _verify_runtime_project_access(handler, proj, body=body, require_token=scoped_loader):
             return True
         cfg = load_settings_fn()
-        with project_write_activity(proj):
-            if cfg.get('capture_missed', False) and proj.meta.get('engine') in ('rpgmaker', 'tyrano'):
-                from core.library.runtime_sources import record
-                record(proj, texts, proj.meta['engine'], collect=True, directory=proj.meta.get('game_dir'))
-            res = translate_runtime_texts(proj, texts, cfg)
+        texts = [text for text in texts if valid_observation_text(text)]
+        with proj.write_scope():
+            meta = proj.meta
+            engine = meta.get('engine')
+            if (engine in ('rpgmaker', 'tyrano') and cfg.get('capture_missed', True)
+                    and body.get('capture_missed', True) is True):
+                if not scoped_loader:
+                    if legacy_loopback_eligible(proj):
+                        record(proj, texts, engine, once=True)
+                elif body.get('installation') == installation_key(meta) and body.get('source') == engine:
+                    record(proj, texts, engine)
+            # Automatic loader requests only look up existing translations.
+            res = translate_runtime_texts(proj, texts, cfg, cache_only=True)
         handler._send_json(200, {"ok": True, **res})
         return True
 

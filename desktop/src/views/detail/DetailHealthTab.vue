@@ -1,37 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { FilePlus2, Loader2, Stethoscope, Trash2 } from 'lucide-vue-next'
+import { FilePlus2, Stethoscope, Trash2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
-import { deleteProject, getProjectDisplayTitle, importMissedTexts } from '@/api/projects'
+import { deleteProject, getProjectDisplayTitle } from '@/api/projects'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import ProjectSavesCard from './ProjectSavesCard.vue'
 
-const props = defineProps<{ project: ProjectSummary }>()
-const emit = defineEmits<{ openHealth: [] }>()
+const props = defineProps<{ project: ProjectSummary; observationsDisabled?: boolean }>()
+const emit = defineEmits<{ openHealth: []; openObservations: [] }>()
 
 const app = useAppStore()
 const toast = useToastStore()
-
-const importingMissed = ref(false)
-
-async function handleImportMissed() {
-  importingMissed.value = true
-  try {
-    const res = await importMissedTexts(props.project.id)
-    if (res.project) app.upsertProject(res.project)
-    const count = res.result.imported || 0
-    if (count > 0) {
-      toast.success(`已导入 ${count} 条运行期漏翻文本，可切换到「翻译工作台」补译`)
-    } else {
-      toast.info(res.result.note || '没有发现新的运行期漏翻文本')
-    }
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '导入漏翻失败')
-  } finally {
-    importingMissed.value = false
-  }
-}
 
 async function handleRemoveFromLibrary() {
   const title = getProjectDisplayTitle(props.project)
@@ -85,19 +64,18 @@ async function handleRemoveFromLibrary() {
       <div class="space-y-1">
         <h3 class="text-sm font-semibold">运行期漏翻文本回收</h3>
         <p class="kt-text-sec text-xs">
-          将游玩过程中动态捕获到的未提取对白/界面词条合并进项目文本表，随后可在「翻译工作台」统一补译
+          查看当前安装的漏句观察记录，核对后收录原文或选句补译。
         </p>
       </div>
       <div>
         <button
           type="button"
-          :disabled="importingMissed"
           class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
-          @click="handleImportMissed"
+          :disabled="observationsDisabled"
+          @click="emit('openObservations')"
         >
-          <Loader2 v-if="importingMissed" class="h-3.5 w-3.5 animate-spin" />
-          <FilePlus2 v-else class="h-3.5 w-3.5" />
-          <span>导入运行期漏翻文本</span>
+          <FilePlus2 class="h-3.5 w-3.5" />
+          <span>查看运行期记录</span>
         </button>
       </div>
     </section>

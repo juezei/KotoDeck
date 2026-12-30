@@ -58,7 +58,11 @@ provide(onDictionaryShown, () => {
   }
 })
 const pipelineMode = ref<'existing' | 'autonomous'>()
-watch(() => guideProjectKey(props.project), () => { pipelineMode.value = undefined })
+const showRuntimeObservations = ref(false)
+watch(() => guideProjectKey(props.project), () => {
+  pipelineMode.value = undefined
+  showRuntimeObservations.value = false
+})
 const app = useAppStore()
 const toast = useToastStore()
 
@@ -94,8 +98,9 @@ const currentStatus = computed<PlayStatusKey>(() => normalizePlayStatus(props.pr
 
 async function handleSwitchVersion(ev: Event) {
   const installId = (ev.target as HTMLSelectElement).value
-  if (!installId) return
+  if (!installId || switchingVersion.value) return
   switchingVersion.value = true
+  showRuntimeObservations.value = false
   try {
     const res = await manageProjectInstallations(props.project.id, {
       action: 'activate',
@@ -108,6 +113,12 @@ async function handleSwitchVersion(ev: Event) {
   } finally {
     switchingVersion.value = false
   }
+}
+
+function openRuntimeObservations() {
+  if (switchingVersion.value) return
+  showRuntimeObservations.value = true
+  app.workbenchTab = 'pipeline'
 }
 
 async function handleStatusChange(ev: Event) {
@@ -354,7 +365,9 @@ async function handleToggleMount() {
           <DetailVersionsTab :project="project" />
           <DetailHealthTab
             :project="project"
+            :observations-disabled="switchingVersion"
             @open-health="showHealthModal = true"
+            @open-observations="openRuntimeObservations"
           />
         </div>
       </div>
@@ -362,7 +375,9 @@ async function handleToggleMount() {
       <!-- Tab 2: 翻译流水线 -->
       <div v-else-if="app.workbenchTab === 'pipeline'" class="h-full overflow-y-auto p-5 sm:p-6">
         <div class="mx-auto max-w-5xl">
-          <TabPipeline :key="guideProjectKey(project)" v-model:work-mode="pipelineMode" :project="project" @toggle-overlay="$emit('toggleOverlay')" />
+          <TabPipeline :key="guideProjectKey(project)" v-model:work-mode="pipelineMode"
+            v-model:show-observations="showRuntimeObservations" :observations-disabled="switchingVersion"
+            :project="project" @toggle-overlay="$emit('toggleOverlay')" />
         </div>
       </div>
 

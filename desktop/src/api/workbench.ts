@@ -78,10 +78,10 @@ export function extractProject(projectId: string, option?: ExtractionOption) {
   )
 }
 
-export function startTranslate(projectId: string, body: Record<string, unknown> = {}) {
-  return apiRequest<{ task_id: string }>(
+export function startTranslate(projectId: string, body: Record<string, unknown> = {}, signal?: AbortSignal) {
+  return apiRequest<{ task_id: string; queue_id?: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/translate`,
-    { method: 'POST', body: JSON.stringify(body) }
+    { method: 'POST', signal, body: JSON.stringify(body) }
   )
 }
 

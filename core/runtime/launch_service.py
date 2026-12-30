@@ -1,6 +1,7 @@
 """C3 游戏启动编排：每游戏启动参数、原版启动（临时卸载并在退出后恢复挂载）与退出自动备份。"""
 from __future__ import annotations
 
+import logging
 import os
 import shlex
 
@@ -40,6 +41,16 @@ from core.library.import_hygiene import find_best_game_exe as _find_best_game_ex
 
 def _find_exe_in_dir(game_dir: str) -> str | None:
     return _find_best_game_exe(game_dir) or None
+
+
+def _refresh_runtime_on_exit(proj, directory):
+    from core.library.project_lifecycle import ProjectConflict
+    from core.library.runtime_sources import import_missed
+
+    try:
+        import_missed(proj, directory, allow_inactive=True)
+    except (OSError, ValueError, ProjectConflict):
+        logging.getLogger(__name__).warning('退出时读取 Ren’Py 漏翻文件失败: %s', proj.id, exc_info=True)
 
 
 def launch_game_project(
@@ -149,6 +160,8 @@ def launch_game_project(
     explicit_exit_backup = per_game_exit_backup is True
 
     def _on_exit(p_obj, elapsed_sec):
+        if target_ad.name == 'renpy' and capture_missed:
+            _refresh_runtime_on_exit(p_obj, target_gdir)
         if temporarily_unmounted:
             try:
                 install_hook_with_digest(target_ad, p_obj, target_gdir, **mount_kw)

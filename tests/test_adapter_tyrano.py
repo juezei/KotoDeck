@@ -124,6 +124,12 @@ console.log(JSON.stringify(seen));
         with zipfile.ZipFile(pres["out"], "r") as zf:
             self.assertIn("tyrano/nexttrans_loader.js", zf.namelist())
             self.assertIn("data/nexttrans_dict.json", zf.namelist())
+            loader = zf.read("tyrano/nexttrans_loader.js").decode("utf-8")
+            self.assertIn('var LIVE_URL = "";', loader)
+            self.assertIn('var INSTALLATION = "";', loader)
+            self.assertIn('var RUNTIME_TOKEN = "";', loader)
+            self.assertIn('var CAPTURE_MISSED = false;', loader)
+            self.assertNotIn(proj.ensure_runtime_token(), loader)
 
         # 卸载零残留还原
         ad.uninstall_hook(proj, gdir)

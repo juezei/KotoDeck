@@ -72,6 +72,7 @@ def translate_runtime_texts(
     source="runtime",
     source_lang="auto",
     *,
+    cache_only=False,
     _call_llm=None,
     _google_translate=None,
     _circuit=None,
@@ -123,7 +124,7 @@ def translate_runtime_texts(
                 continue
         metrics.inc("cache_misses")
         missing.append(src)
-    if not missing:
+    if not missing or cache_only:
         metrics.observe_latency_ms((time.monotonic() - t0) * 1000.0)
         return {"translations": result, "newly_translated": 0}
     if proj.meta.get("translation_mode") == "pack_only":

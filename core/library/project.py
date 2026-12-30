@@ -11,7 +11,7 @@ from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
 from core.library import storage_migration as _sm
 from core.library.name_parser import parse_release_name
 from core.library.quality_files import read_quality_map
-from .installations import EXTRACTION_PREFIX, ProjectInstallations, _make_install_id, compute_game_fingerprint
+from .installations import ProjectInstallations, _make_install_id, compute_game_fingerprint
 from .project_cache import ProjectCache, get_cache_lock
 from .project_merge import merge_project_data as merge_project_data
 from .project_lifecycle import (
@@ -113,8 +113,8 @@ class Project(ProjectInstallations, ProjectCache):
             _sm.recover_interrupted_journal(self.dir)
             require_active(self.id, self.meta)
             _sm.migrate_project_meta_file(self.meta_path)
-            self._preserve_unknown_snapshot()
             self._generation = self.meta.get("lifecycle_generation", 0)
+            self._preserve_unknown_snapshot()
         self._bind_extraction_files(self.meta)
         self.glossary_path = os.path.join(self.dir, "glossary.json")
         self.terms_path = os.path.join(self.dir, "terms.json")
@@ -146,12 +146,7 @@ class Project(ProjectInstallations, ProjectCache):
             _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
             if claims:
                 reject_reserved_installations(self.projects_dir, installation_paths(m | updates) - installation_paths(m))
-            # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
-            prefix = EXTRACTION_PREFIX.get(m.get("engine"), "text")
-            if prefix and m.get("game_dir") and "game_dir" in updates:
-                m.setdefault(f"{prefix}_primary_installation", _make_install_id(m["game_dir"]))
-            if prefix == 'text' and not m.get('text_primary_installation') and m.get('game_dir') and 'installations' in updates:
-                m['text_primary_installation'] = _make_install_id(m['game_dir'])
+            self._prepare_installation_update(m, updates)
             from .cover_storage import identity_snapshot
             from .title_candidates import TITLE_FIELDS, next_title_revision
             if "title_zh_revision" in updates or any(k in updates and m.get(k) != updates[k] for k in TITLE_FIELDS) or (

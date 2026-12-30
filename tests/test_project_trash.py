@@ -168,7 +168,7 @@ class ProjectTrashTests(unittest.TestCase):
             lambda: p.save_meta(note="late"),
             lambda: p.cache_store.replace_all({"late": "stale"}),
             lambda: publish_project_cover(p, b"late", ".png", source="manual"),
-            lambda: record(p, ["late"], "runtime_missed", collect=True),
+            lambda: record(p, ["late"], "runtime_missed", once=True),
         ):
             with self.assertRaises(ProjectConflict) as err:
                 late_write()

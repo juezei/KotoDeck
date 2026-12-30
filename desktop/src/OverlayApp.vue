@@ -16,6 +16,7 @@ import {
 import { openLogsDirectory } from '@/api/launchHelper'
 import { fetchProjects, fetchRunningGames, getProjectDisplayTitle } from '@/api/projects'
 import { saveOverrideEntry } from '@/api/workbench'
+import { listenObservationOverlayHidden } from '@/api/runtimeObservations'
 import OverlayLiveProofreadPanel from '@/components/OverlayLiveProofreadPanel.vue'
 import { namedAsync } from '@/components/asyncView'
 
@@ -23,7 +24,11 @@ const LiveOcrOverlayPanel = namedAsync(
   'LiveOcrOverlayPanel',
   () => import('@/components/LiveOcrOverlayPanel.vue'),
 )
-type OverlayTab = 'ocr' | 'continuous' | 'live'
+const RuntimeObservationsPanel = namedAsync(
+  'RuntimeObservationsPanel',
+  () => import('@/components/RuntimeObservationsPanel.vue'),
+)
+type OverlayTab = 'ocr' | 'continuous' | 'live' | 'observations'
 
 const activeTab = ref<OverlayTab>('ocr')
 const opacityLevel = ref<number>(0.9)
@@ -32,6 +37,7 @@ const statusText = ref('正在连接本地后端...')
 
 const projects = ref<ProjectSummary[]>([])
 const selectedProjectId = ref('')
+const selectedEngine = computed(() => projects.value.find((project) => project.id === selectedProjectId.value)?.engine)
 
 // OCR 状态
 const capturing = ref(false)
@@ -44,6 +50,7 @@ const flashTip = ref('')
 
 let unlistenTrigger: (() => void) | null = null
 let unlistenProject: (() => void) | null = null
+let overlayHiddenListener: Promise<(() => void) | undefined> | undefined
 let activeProjectId = readStoredActiveProjectId()
 
 watch(selectedProjectId, () => {
@@ -68,6 +75,15 @@ function cycleOpacity() {
   if (opacityLevel.value >= 0.96) opacityLevel.value = 0.72
   else if (opacityLevel.value >= 0.85) opacityLevel.value = 0.98
   else opacityLevel.value = 0.9
+}
+
+function leaveObservations() {
+  if (activeTab.value === 'observations') activeTab.value = 'ocr'
+}
+
+function hideCompanion() {
+  leaveObservations()
+  return hideOverlayWindow()
 }
 
 async function syncProjectsAndActive() {
@@ -201,6 +217,7 @@ onMounted(async () => {
   document.documentElement.classList.add('dark')
   document.documentElement.style.background = 'transparent'
   document.body.style.background = 'transparent'
+  overlayHiddenListener = listenObservationOverlayHidden(leaveObservations).catch(() => undefined)
 
   // 先注册全局热键触发监听，避免等待后端握手期间漏接事件
   unlistenTrigger = await listenOcrTrigger(() => {
@@ -234,6 +251,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   unlistenTrigger?.()
   unlistenProject?.()
+  void overlayHiddenListener?.then((unlisten) => unlisten?.())
 })
 </script>
 
@@ -267,7 +285,7 @@ onBeforeUnmount(() => {
           type="button"
           class="rounded p-1 text-zinc-400 hover:bg-rose-500/20 hover:text-rose-300"
           title="隐藏悬浮窗"
-          @click="hideOverlayWindow"
+          @click="hideCompanion"
         >
           <X class="h-3.5 w-3.5" />
         </button>
@@ -286,7 +304,7 @@ onBeforeUnmount(() => {
         </option>
       </select>
 
-      <div class="grid grid-cols-3 gap-1 rounded-lg bg-white/5 p-0.5 text-xs">
+      <div class="grid grid-cols-4 gap-1 rounded-lg bg-white/5 p-0.5 text-xs">
         <button
           type="button"
           class="inline-flex items-center justify-center gap-1 rounded-md py-1 transition-colors"
@@ -314,6 +332,9 @@ onBeforeUnmount(() => {
           <MessageSquareText class="h-3.5 w-3.5" />
           <span>局内修译</span>
         </button>
+        <button type="button" class="rounded-md px-1 py-1 transition-colors"
+          :class="activeTab === 'observations' ? 'kt-accent-btn font-medium' : 'text-zinc-400 hover:text-zinc-200'"
+          :aria-pressed="activeTab === 'observations'" @click="activeTab = 'observations'">运行期查漏</button>
       </div>
     </div>
 
@@ -420,6 +441,9 @@ onBeforeUnmount(() => {
         :project-id="selectedProjectId"
         @tip="showTip"
       />
+
+      <RuntimeObservationsPanel v-else-if="activeTab === 'observations'"
+        :project-id="selectedProjectId" :engine="selectedEngine" />
 
       <!-- Tab 2: 局内最近 20 句实时修译 -->
       <OverlayLiveProofreadPanel

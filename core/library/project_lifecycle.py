@@ -208,6 +208,8 @@ def reject_reserved_installations(root, paths):
 
 
 def trash_project(project_id, root, is_running, has_running_task):
+    from core.ocr.runtime_observer import reset_runtime_ocr
+
     lock = get_cache_lock(project_id)
     if not lock.acquire(blocking=False):
         raise ProjectConflict("项目正在写入，请完成后再移出", "project_busy", project_id=project_id)
@@ -232,6 +234,7 @@ def trash_project(project_id, root, is_running, has_running_task):
             meta["trash_revision"] = secrets.token_hex(16)
             meta["lifecycle_generation"] = meta.get("lifecycle_generation", 0) + 1
             save_json(os.path.join(record.directory, "meta.json"), meta)
+            reset_runtime_ocr(record.directory)
             return {"project_id": project_id, "trashed_at": meta["trashed_at"]}
     finally:
         lock.release()

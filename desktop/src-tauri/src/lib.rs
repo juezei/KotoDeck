@@ -110,12 +110,18 @@ fn toggle_overlay_blocking(app: &AppHandle) -> Result<bool, String> {
     let _guard = prefs.overlay_lock.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(win) = app.get_webview_window("overlay") {
         if win.is_visible().unwrap_or(false) {
-            win.hide().map_err(|e| format!("隐藏局内悬浮窗失败：{}", e))?;
+            hide_overlay_window(&win)?;
             return Ok(false);
         }
     }
     open_overlay_window_unlocked(app, &prefs, false)?;
     Ok(true)
+}
+
+fn hide_overlay_window(win: &WebviewWindow) -> Result<(), String> {
+    win.hide().map_err(|e| format!("隐藏局内悬浮窗失败：{}", e))?;
+    let _ = win.emit_to(win.label(), "kotodeck://overlay-hidden", ());
+    Ok(())
 }
 
 fn bind_ocr_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
@@ -155,7 +161,7 @@ async fn show_overlay(app: AppHandle, trigger_ocr: bool) -> Result<(), String> {
 #[tauri::command]
 fn hide_overlay(app: AppHandle) {
     if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.hide();
+        let _ = hide_overlay_window(&win);
     }
 }
 
@@ -217,6 +223,9 @@ fn set_overlay_active_project(app: AppHandle, project_id: String) {
 
 #[tauri::command]
 fn window_close(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    if window.label() == "overlay" {
+        return hide_overlay_window(&window);
+    }
     if window.label() == "main" && !app.state::<WindowPrefs>().minimize_to_tray.load(Ordering::Relaxed) {
         for win in app.webview_windows().values() {
             let _ = win.hide();
@@ -370,6 +379,9 @@ pub fn run() {
                             let _ = win.hide();
                         }
                         app.exit(0);
+                    } else if window.label() == "overlay" {
+                        hide_overlay(app.clone());
+                        api.prevent_close();
                     } else {
                         let _ = window.hide();
                         api.prevent_close();

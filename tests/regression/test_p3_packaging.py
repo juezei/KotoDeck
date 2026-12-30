@@ -39,6 +39,7 @@ class TestP3Packaging(unittest.TestCase):
         p_rm = project_mod.Project("rm_patch")
         p_rm.save_meta(engine="rpgmaker", name="RMGame")
         p_rm.update_cache({r"\C[2]Fight\C[0]": r"\C[2]战斗\C[0]"}, source="llm")
+        token = p_rm.ensure_runtime_token()
         res_rm = pkg_mod.export_standalone_patch(p_rm)
         with zipfile.ZipFile(res_rm["out"], "r") as zf:
             names = set(zf.namelist())
@@ -46,6 +47,10 @@ class TestP3Packaging(unittest.TestCase):
             self.assertIn("data/nexttrans_dict.json", names)
             js_code = zf.read("js/plugins/NextTransLoader.js").decode("utf-8")
             self.assertIn('var LIVE_URL = "";', js_code)
+            self.assertIn('var INSTALLATION = "";', js_code)
+            self.assertIn('var RUNTIME_TOKEN = "";', js_code)
+            self.assertIn('var CAPTURE_MISSED = false;', js_code)
+            self.assertNotIn(token, js_code)
 
         # 3. Unity
         p_un = project_mod.Project("un_patch")

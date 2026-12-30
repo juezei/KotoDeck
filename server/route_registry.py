@@ -52,6 +52,7 @@ def _import_routes():
         from server.routes_quality import handle_project_quality_get, handle_project_quality_post, handle_quality_get
         from server.routes_queue import handle_queue_get, handle_queue_post
         from server.routes_runtime import handle_runtime_get, handle_runtime_post
+        from server.routes_runtime_records import handle_project_runtime_records
         from server.routes_saves import handle_saves_get, handle_saves_post
         from server.routes_system import handle_system_get, handle_system_post
         from server.routes_translate import handle_project_translate_get, handle_project_translate_post
@@ -87,6 +88,7 @@ def _import_routes():
             "handle_queue_post": handle_queue_post,
             "handle_runtime_get": handle_runtime_get,
             "handle_runtime_post": handle_runtime_post,
+            "handle_project_runtime_records": handle_project_runtime_records,
             "handle_saves_get": handle_saves_get,
             "handle_saves_post": handle_saves_post,
             "handle_system_get": handle_system_get,
@@ -221,6 +223,8 @@ def _dispatch_project_post(handler, rt, proj, action, body, *, load_settings_fn,
     # 队列可在缺少引擎插件时校对已有原文，先于强制适配器解析分发。
     if action == "quality-queue":
         return rt["handle_project_memory_post"](handler, proj, action, body)
+    if rt["handle_project_runtime_records"](handler, proj, action, body, load_settings_fn=load_settings_fn):
+        return True
     ad = rt["get_adapter"](proj.meta.get("engine", "renpy"))
     gdir = proj.meta.get("game_dir", "")
     if rt["handle_project_meta_post"](

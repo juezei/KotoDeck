@@ -7,6 +7,7 @@ import shutil
 from adapters.base import EngineAdapter
 from .speakers import EventSpeakers
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.installations import _make_install_id
 
 PLUGIN_NAME = "NextTransLoader"
 PLUGIN_FILE = PLUGIN_NAME + ".js"
@@ -419,6 +420,8 @@ class RPGMakerAdapter(EngineAdapter):
         code = (tpl_code
                 .replace("__LIVE_URL__", live_url)
                 .replace("__PROJECT_ID__", proj.id)
+                .replace("__INSTALLATION__", _make_install_id(game_dir))
+                .replace("__CAPTURE_MISSED__", "true" if capture_missed else "false")
                 .replace("__RUNTIME_TOKEN__", rt_token))
         plugin_path = os.path.join(pdir, PLUGIN_FILE)
         with open(plugin_path, "w", encoding="utf-8") as f:
