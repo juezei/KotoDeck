@@ -3,10 +3,12 @@
     "use strict";
     var LIVE_URL = "__LIVE_URL__";
     var PROJECT_ID = "__PROJECT_ID__";
+    var INSTALLATION = "__INSTALLATION__";
+    var RUNTIME_TOKEN = "__RUNTIME_TOKEN__";
     var CAPTURE_MISSED = __CAPTURE_MISSED__;
     var MAX_RETRIES = 3;
     var MAX_QUEUE = 80;
-    var dict = {};
+    var dict = Object.create(null);
     var livePending = [];
     var liveInflight = Object.create(null);
     var liveDone = Object.create(null);
@@ -16,6 +18,7 @@
     var liveBackoffUntil = 0;
     var consecutiveFails = 0;
     var RE_CJK = /[\u4e00-\u9fff]/;
+    var RE_KANA = /[\u3040-\u30ff]/;
     var RE_NEED = /[A-Za-z]{2,}|[\u3040-\u30ff]|[\uac00-\ud7af]/;
 
     function loadDict() {
@@ -25,7 +28,7 @@
             xhr.overrideMimeType("application/json");
             xhr.send(null);
             if (xhr.status === 200 || xhr.status === 0) {
-                dict = JSON.parse(xhr.responseText || "{}");
+                Object.assign(dict, JSON.parse(xhr.responseText || "{}"));
             }
         } catch (e) {
             console.warn("[NextTrans] Tyrano dict load failed:", e);
@@ -80,28 +83,25 @@
                 if (xhr.readyState !== 4 || settled) return;
                 if (xhr.status === 200) {
                     settled = true;
-                    consecutiveFails = 0;
-                    var trs = {};
+                    var trs;
                     try {
                         var res = JSON.parse(xhr.responseText || "{}");
-                        trs = res.translations || {};
+                        trs = res && res.translations;
+                        if (!trs || typeof trs !== "object" || Array.isArray(trs)) {
+                            throw new Error("Invalid runtime response");
+                        }
                     } catch (e) {
                         requeueOnFailure(batch);
                         return;
                     }
-                    var missing = [];
+                    consecutiveFails = 0;
                     for (var j = 0; j < batch.length; j++) {
                         var src = batch[j];
                         delete liveInflight[src];
-                        if (trs[src]) {
-                            dict[src] = trs[src];
-                            liveDone[src] = 1;
-                        } else {
-                            missing.push(src);
-                        }
+                        if (Object.prototype.hasOwnProperty.call(trs, src) && trs[src]) dict[src] = trs[src];
+                        liveDone[src] = 1;
                     }
-                    if (missing.length) requeueOnFailure(missing);
-                    else if (livePending.length && !liveTimer) {
+                    if (livePending.length && !liveTimer) {
                         liveTimer = setTimeout(flushLive, 350);
                     }
                 } else {
@@ -109,7 +109,8 @@
                 }
             };
             xhr.onerror = xhr.ontimeout = finishFail;
-            xhr.send(JSON.stringify({ project_id: PROJECT_ID, texts: batch }));
+            xhr.send(JSON.stringify({ project_id: PROJECT_ID, installation: INSTALLATION, source: "tyrano",
+                runtime_token: RUNTIME_TOKEN, texts: batch }));
         } catch (e) {
             finishFail();
         }
@@ -118,7 +119,7 @@
     function queueLive(text) {
         if (!CAPTURE_MISSED || !LIVE_URL || !PROJECT_ID) return;
         if (!text || text.length < 2 || text.length > 360) return;
-        if (RE_CJK.test(text) || !RE_NEED.test(text)) return;
+        if (!RE_NEED.test(text) || (RE_CJK.test(text) && !RE_KANA.test(text))) return;
         if (liveDone[text] || liveInflight[text] || liveFailed[text]) return;
         if (livePending.indexOf(text) >= 0 || livePending.length >= MAX_QUEUE) return;
         livePending.push(text);

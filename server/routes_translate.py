@@ -6,6 +6,7 @@ import urllib.parse
 from core.common import load_json, save_json, validate
 from core.library.dict_import import list_dict_snapshots
 from core.library.quality_files import read_qa_report
+from core.library.runtime_sources import RuntimeConflict
 from core.library.wolf_extraction import needs_localized_review, retained_extraction
 from core.pipeline import upgrade_project_version
 from core.profiler import build_profiles
@@ -146,10 +147,6 @@ def handle_project_translate_post(
     live_recent,
     live_overrides,
 ) -> bool:
-    if action == 'runtime-observations':
-        from core.library.runtime_sources import review_observations
-        handler._send_json(200, review_observations(proj, body))
-        return True
     if action == 'preview-script' and ad.name == 'renpy':
         handler._send_json(200, ad.preview(gdir))
         return True
@@ -240,11 +237,6 @@ def handle_project_translate_post(
         handler._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
         return True
 
-    if action == "import-missed":
-        from core.library.runtime_sources import import_missed
-        handler._send_json(200, {"result": import_missed(proj, gdir), "project": proj.stats()})
-        return True
-
     if action == "rules":
         saved = save_rules(proj, body.get("rules") if isinstance(body.get("rules"), dict) else body)
         handler._send_json(200, {"rules": saved})
@@ -333,7 +325,7 @@ def handle_project_translate_post(
                 handler._send_json(409, {"error": stats['last_extract_reason']})
                 return True
             needs_text = action == "translate" or stats.get("last_extract_at")
-            if needs_text and not stats["total_lines"]:
+            if needs_text and not stats["total_lines"] and not (action == 'translate' and 'runtime_selection' in body):
                 handler._send_json(400, {"error": "当前没有可翻译文本，请确认游戏目录和引擎后提取文本"})
                 return True
         st = load_settings_fn()
@@ -406,8 +398,11 @@ def handle_project_translate_post(
                     proj, action, body, cfg, st,
                     title=f"{'定向重翻' if action == 'retranslate' else '智能翻译'} · {pname}",
                 )
-        except TaskConflictError as e:
+        except (TaskConflictError, RuntimeConflict) as e:
             handler._send_json(409, {"error": str(e)})
+            return True
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
             return True
         resp_body = {"task_id": tid}
         if qid:

@@ -20,7 +20,7 @@ from .storage_migration import HigherVersionDataError, PROJECT_META_SCHEMA_VERSI
 
 _PROJECT_FILES = frozenset({
     "meta.json", "translation_cache.json", "glossary.json", "terms.json", "rules.json",
-    "failed_items.json", "google_fallback.json", "qa_report.json", "review.csv",
+    "failed_items.json", "google_fallback.json", "qa_report.json",
     "images_ocr.json", "ocr_regions.json", "ocr_history.json", "quality_queue.json", "polished_keys.json",
     "prompt_runs.json", "usage_ledger.json", "name_locks.json", "name_conflicts.json", "scene_summaries.json",
     ".migration_journal.json", "cache.db", "history.db", "text_coverage.json", "runtime_records.json",

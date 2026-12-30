@@ -220,6 +220,7 @@ def get_foreground_process_info() -> dict:
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         pid_val = int(pid.value)
         exe_name = ""
+        exe_path = ""
         if pid_val:
             PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
             hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid_val)
@@ -228,10 +229,11 @@ def get_foreground_process_info() -> dict:
                     buf = ctypes.create_unicode_buffer(512)
                     size = ctypes.c_ulong(len(buf))
                     if kernel32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(size)):
-                        exe_name = os.path.basename(buf.value).lower()
+                        exe_path = buf.value
+                        exe_name = os.path.basename(exe_path).lower()
                 finally:
                     kernel32.CloseHandle(hproc)
-        return {"pid": pid_val, "exe_name": exe_name}
+        return {"pid": pid_val, "exe_name": exe_name, "exe_path": exe_path}
     except Exception:
         return {"pid": 0, "exe_name": ""}
 

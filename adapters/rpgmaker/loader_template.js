@@ -7,13 +7,17 @@
     "use strict";
     var LIVE_URL = "__LIVE_URL__";
     var PROJECT_ID = "__PROJECT_ID__";
-    var dict = {};
+    var INSTALLATION = "__INSTALLATION__";
+    var RUNTIME_TOKEN = "__RUNTIME_TOKEN__";
+    var CAPTURE_MISSED = __CAPTURE_MISSED__;
+    var dict = Object.create(null);
     var loaded = false;
     var livePending = [];
     var liveAsked = Object.create(null);
     var liveTimer = null;
     var liveBackoffUntil = 0;
     var RE_CJK = /[\u4e00-\u9fff]/;
+    var RE_KANA = /[\u3040-\u30ff]/;
     var RE_NEED = /[A-Za-z]{2,}|[\u3040-\u30ff]/;
 
     function flushLive() {
@@ -46,7 +50,8 @@
             xhr.onerror = xhr.ontimeout = function () {
                 liveBackoffUntil = Date.now() + 15000;
             };
-            xhr.send(JSON.stringify({ project_id: PROJECT_ID, texts: batch }));
+            xhr.send(JSON.stringify({ project_id: PROJECT_ID, installation: INSTALLATION, source: "rpgmaker",
+                runtime_token: RUNTIME_TOKEN, capture_missed: CAPTURE_MISSED, texts: batch }));
         } catch (e) {
             liveBackoffUntil = Date.now() + 15000;
         }
@@ -55,7 +60,7 @@
     function queueLive(text) {
         if (!LIVE_URL || !PROJECT_ID || Date.now() < liveBackoffUntil) return;
         if (!text || text.length < 2 || text.length > 360) return;
-        if (RE_CJK.test(text) || !RE_NEED.test(text)) return;
+        if (!RE_NEED.test(text) || (RE_CJK.test(text) && !RE_KANA.test(text))) return;
         if (liveAsked[text] || livePending.length >= 80) return;
         liveAsked[text] = 1;
         livePending.push(text);
@@ -70,7 +75,7 @@
             xhr.overrideMimeType("application/json");
             xhr.send(null);
             if (xhr.status === 200 || xhr.status === 0) {
-                dict = JSON.parse(xhr.responseText || "{}");
+                Object.assign(dict, JSON.parse(xhr.responseText || "{}"));
             }
         } catch (e) {
             console.warn("[NextTrans] failed to load dict:", e);

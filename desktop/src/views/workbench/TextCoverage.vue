@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { useAppStore } from '@/stores/app'
-import { previewScript, readObservations, readRenpyScripts, type Observation, type ScriptPreview } from '@/api/textReview'
+import { previewScript, readRenpyScripts, type ScriptPreview } from '@/api/textReview'
 import { computed, ref } from 'vue'
 import type { ProjectSummary } from '@/api/client'
 import { useToastStore } from '@/stores/toast'
@@ -14,20 +13,7 @@ const totalPositions = computed(() => {
 const preview = ref<ScriptPreview>()
 const loading = ref(false)
 const toast = useToastStore()
-const app = useAppStore()
-const observations = ref<Awaited<ReturnType<typeof readObservations>>>()
 const scripts = ref<Awaited<ReturnType<typeof readRenpyScripts>>>()
-const offset = ref(0)
-async function inspect(start = 0, row?: Observation) {
-  loading.value = true
-  try {
-    const result = await readObservations(props.project.id, start, observations.value?.installation, row)
-    if (result.project) app.upsertProject(result.project)
-    observations.value = result
-    offset.value = start
-  } catch (error) { toast.error(String(error)) }
-  finally { loading.value = false }
-}
 async function readSources() {
   loading.value = true
   try { scripts.value = await readRenpyScripts(props.project.id) }
@@ -83,19 +69,6 @@ function download() {
     </template>
     <p v-else>{{ project.last_extract_reason || '该版本待提取' }}</p>
     <button v-if="project.engine === 'renpy'" class="mr-3 text-[var(--accent)]" :disabled="loading" @click="readSources">预览包内及散件源码</button>
-    <button class="mr-3 text-[var(--accent)]" :disabled="loading" @click="inspect()">运行期查漏</button>
-    <div v-if="observations" class="max-h-64 space-y-2 overflow-auto break-words">
-      <div class="flex gap-3">
-        <span>共 {{ observations.total }} 个位置</span>
-        <button :disabled="!offset || loading" @click="inspect(offset - 50)">上一页</button>
-        <button :disabled="offset + 50 >= observations.total || loading" @click="inspect(offset + 50)">下一页</button>
-      </div>
-      <p v-for="(row, index) in observations.items" :key="index" class="select-text">
-        <span class="kt-text-muted">{{ row.source }} {{ row.region }} · {{ row.count }} 次 · {{ row.action }}</span> {{ row.text }}
-        <span v-if="row.similar">相近原文 · {{ row.similar }}</span>
-        <button v-if="row.review" class="text-[var(--accent)]" :disabled="loading" @click="inspect(offset, row)">确认收录此原文</button>
-      </p>
-    </div>
     <div v-if="scripts" class="max-h-64 overflow-auto">
       源码 {{ scripts.total }} 份 · 角色定义 {{ scripts.characters }} 个
       <details v-for="file in scripts.files" :key="file.file">

@@ -12,7 +12,7 @@ from unittest import mock
 
 from adapters import get_adapter
 from core.common import load_json, save_json
-from core.library import project
+from core.library import project, project_purge
 from core.library.batch_scrape_history import _save_batch_history
 from core.library.catalog import get_default_catalog
 from core.library.collections import list_smart_collections, save_custom_collection
@@ -21,8 +21,7 @@ from core.library.project_cache import get_cache_lock
 from core.library.project_lifecycle import ProjectConflict, trash_revision
 from core.storage_paths import get_batch_scrape_history_dir, get_catalog_db_path, get_saves_dir, get_settings_path
 from core.translation.task_queue import DEFAULT_TASK_QUEUE
-from server import app
-from server import tasks
+from server import app, settings_store, tasks
 import test_project_trash
 
 
@@ -86,6 +85,49 @@ class TrashBatchTests(unittest.TestCase):
             self.assertEqual((result["ok"], result["code"], result["retryable"]),
                              (False, "trash_unsupported_version", False))
         self.assertEqual(path.read_bytes(), before)
+
+    def test_settings_post_waits_for_purge_to_release_backup_dir(self):
+        p = project.open_or_create_project(str(self.game("Backup Settings")), "generic")
+        item = self.trash(p)
+        old_vault = str(self.root / "old-vault")
+        new_vault = str(self.root / "new-vault")
+        save_json(app.SETTINGS_PATH, {"save_backup_dir": old_vault, "steamgriddb_api_key": "fixture-key"})
+        purge_entered = threading.Event()
+        settings_entered = threading.Event()
+        finish_purge = threading.Event()
+        remove_files = project_purge._remove_project_files
+
+        def block_purge(*args):
+            purge_entered.set()
+            if not finish_purge.wait(5):
+                raise AssertionError("purge was not released")
+            return remove_files(*args)
+
+        def save_settings(patch):
+            lock = settings_store._SETTINGS_WRITE_LOCK
+            if lock.acquire(blocking=False):
+                lock.release()
+                raise AssertionError("purge did not hold the settings lock")
+            settings_entered.set()
+            return self.save_settings(patch)
+
+        with (
+            mock.patch.object(project_purge, "_remove_project_files", side_effect=block_purge),
+            mock.patch.object(app, "_save_settings", side_effect=save_settings),
+            ThreadPoolExecutor(2) as work,
+        ):
+            purge = work.submit(self.purge, item)
+            try:
+                self.assertTrue(purge_entered.wait(5))
+                settings = work.submit(self.request, "POST", "settings", {"save_backup_dir": new_vault})
+                self.assertTrue(settings_entered.wait(5))
+                self.assertFalse(settings.done())
+                self.assertEqual(load_json(app.SETTINGS_PATH)["save_backup_dir"], old_vault)
+            finally:
+                finish_purge.set()
+            self.assertTrue(purge.result()["results"][0]["ok"])
+            self.assertEqual(settings.result()["settings"]["save_backup_dir"], new_vault)
+        self.assertEqual(load_json(app.SETTINGS_PATH)["steamgriddb_api_key"], "fixture-key")
 
     def test_restore_competing_with_purge_cannot_restore_partial_project(self):
         p = project.open_or_create_project(str(self.game("Concurrent Project")), "generic")
@@ -234,6 +276,25 @@ class TrashBatchTests(unittest.TestCase):
         self.assertTrue(self.request("GET", "projects/trash")["projects"][0]["purge_started"])
         self.assertTrue(self.purge(item)["results"][0]["ok"])
 
+    def test_project_directory_removal_failure_preserves_trash_revision(self):
+        p = project.open_or_create_project(str(self.game("Locked Directory")), "generic")
+        item = self.trash(p)
+        directory = Path(p.dir)
+        actual_rmdir = Path.rmdir
+
+        def block_project_directory(path):
+            if path == directory:
+                raise PermissionError("project directory locked")
+            return actual_rmdir(path)
+
+        with mock.patch.object(Path, "rmdir", block_project_directory):
+            result = self.purge(item)["results"][0]
+        self.assertEqual((result["code"], result["purge_started"]), ("trash_io_error", True))
+        record = self.request("GET", "projects/trash")["projects"][0]
+        self.assertEqual(record["trash_revision"], item["trash_revision"])
+        self.assertTrue(record["purge_started"])
+        self.assertTrue(self.purge(item)["results"][0]["ok"])
+
     def test_batch_exact_conflict_does_not_overwrite_then_recovers(self):
         game = self.game("Path Conflict")
         p = project.open_or_create_project(str(game), "generic")
@@ -266,6 +327,25 @@ class TrashBatchTests(unittest.TestCase):
         exported.replace(target)
         self.assertTrue(self.purge(item)["results"][0]["ok"])
         self.assertEqual(target.read_bytes(), saved)
+
+    def test_preserves_user_editable_review_csv_until_moved_outside_project(self):
+        p = project.open_or_create_project(str(self.game("CSV Review")), "generic")
+        p.update_cache({"Hello": "你好"})
+        save_json(p.qa_path, {"issues": [{"src": "Hello", "dst": "你好"}]})
+        response = self.request("POST", f"projects/{p.id}/export-csv", {})
+        self.assertEqual(response["result"]["rows"], 1)
+        exported = Path(response["result"]["csv"])
+        self.assertEqual(exported, Path(p.dir) / "review.csv")
+        edited = exported.read_text(encoding="utf-8-sig").replace("你好", "您好")
+        exported.write_text(edited, encoding="utf-8-sig")
+        item = self.trash(p)
+        result = self.purge(item)["results"][0]
+        self.assertEqual((result["code"], result["retryable"]), ("purge_unowned_file", True))
+        self.assertFalse(self.request("GET", "projects/trash")["projects"][0]["purge_started"])
+        self.assertEqual(exported.read_text(encoding="utf-8-sig"), edited)
+        target = exported.replace(self.root / exported.name)
+        self.assertTrue(self.purge(item)["results"][0]["ok"])
+        self.assertEqual(target.read_text(encoding="utf-8-sig"), edited)
 
     @unittest.skipUnless(sys.platform == "win32", "需要 Windows NTFS 联接点")
     def test_windows_junctions_never_followed_even_to_sibling_projects(self):

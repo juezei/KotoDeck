@@ -65,7 +65,18 @@
 - 搜索结果和项目摘要可返回 `title_candidates`，含候选原写法、来源、语言、发行版、身份关系和确认状态。`POST /api/projects/{id}/adopt-title` 接受 `candidate_id`、`title_revision` 和可选的 `confirm_identity`。待核验候选须确认属于当前发行版，存在明确冲突或版本已变的候选会被拒绝。采用译名只写译名及其依据。批量结果的 `title_report` 分别计数 `matched`、`needs_confirm`、`blank`，并附逐项原因。
 - `GET /api/projects/trash` 为每条记录返回 `trash_revision`。`POST /api/projects/trash/batch-restore` 和 `POST /api/projects/trash/permanent-delete` 均接收 `items`，每项含 `project_id` 和 `trash_revision`。恢复相似作品可逐项带 `confirm_similar: true`。彻底删除另须带顶层 `confirm_permanent_delete: true`。响应返回 `succeeded`、`failed` 和逐项 `results`，失败项带 `code`、`error`、`retryable`。
 
-## 5. 基线与跨版本升级
+## 5. 运行期查漏
+
+`POST /api/projects/{id}/runtime-observations` 读取或操作当前安装。读列表时省略 `op` 或使用 `list`，`offset` 默认 0，每页 50 行，按末次检测时间倒序。可传列表返回的 `installation` 校验当前安装。其余操作和收录均需传 `installation`。安装已切换、OCR 会话过期或选句变更返回 409，参数无效返回 400。
+
+- 列表返回 `installation`、`items`、`total`、`paused`、`renpy_refresh_available`、`loopback_available`、`pending_count`、`pending_characters` 和可空的 `project`。待译计数按精确原文去重。每行含 `installation`、`source`、`region`、`text`、`first`、`last`、`count`、`status`、`action`、`similar`、`review`。时间为 Unix 秒。状态值为 `untranslated`、`missing_static`、`ocr_review`、`confirmed`、`check_mount`。Ren’Py 漏翻文件只提供原文集合，时间与次数表示 KotoDeck 的检测。
+- `op=refresh` 读 Ren’Py 漏翻文件并返回列表及 `result`。`result.status` 为 `refreshed`、`paused` 或 `empty`，另含 `imported`、`repeated` 和可选 `note`。旧 `POST /api/projects/{id}/import-missed` 仍可空体调用，`imported` 表示新增观察数。
+- `op=pause` 带布尔值 `paused`。`op=clear` 带 `confirm=true`，清空该安装的观察记录并保留已收录原文和译文。`op=export` 额外返回可本地另存的 `export` 对象，含 `version`、`project_id`、`installation` 和全部 `items`。
+- `op=ocr-start` 带框选 `box`，格式 `{x1,y1,x2,y2}` 或四整数数组，返回 `session` 与 `region`。用户启用后串行轮询 `op=ocr-tick`，传 `session`。状态为 `stabilizing`、`unchanged`、`recorded`、`empty`、`busy`、`paused_unfocused`、`native_unavailable` 或 `error`。`recorded` 另带 `text`，失败可带 `warning`。关闭界面时发 `op=ocr-stop` 和 `session`。暂停、清空、切换安装及 Sidecar 重启均结束会话。
+- 收录请求为 `{installation, confirm: row.text, source: row.source, region: row.region}`。已存在的原文或译文保留。`{op: "estimate", installation, texts}` 按选句返回现有估价结构。用户确认送译后，再调用现有 `POST /api/projects/{id}/translate` 并传 `{runtime_selection: {installation, texts, confirmed: true}}`，返回原有 `task_id` 和 `queue_id`。
+- MV/MZ 和 Tyrano Loader 的 `POST /api/runtime/translate` 只查询作品已有译文。新版 Loader 同时携带安装 ID、引擎来源与作品运行期令牌，只有匹配当前安装和引擎、令牌有效且启用采集时才写观察记录。旧 Loader 可在从未切换目录、切换引擎或关联多安装的单安装作品中观察。`loopback_available` 表示当前引擎支持新版回环。
+
+## 6. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。
 

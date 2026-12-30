@@ -2,6 +2,7 @@
 import urllib.parse
 
 from adapters import get_adapter
+from core.library.runtime_sources import RuntimeConflict, runtime_selection
 from core.pipeline import run_auto_pipeline
 from core.project import Project
 from core.translation.task_queue import DEFAULT_TASK_QUEUE
@@ -83,6 +84,14 @@ def start_queued_translation(
     ad = get_adapter(proj.meta.get("engine", "renpy"))
     gdir = proj.meta.get("game_dir", "")
     budget_limit = float(cfg.get("budget_limit_cny") or 0.0)
+    selection = None
+    if action == 'translate' and 'runtime_selection' in body:
+        selection = body['runtime_selection']
+        if not isinstance(selection, dict) or selection.get('confirmed') is not True:
+            raise ValueError('送译运行期原文需要明确确认')
+        texts = runtime_selection(proj, selection, require_observed=not existing_queue_id)
+        selection = {**selection, 'texts': texts}
+        body = {**body, 'runtime_selection': selection}
 
     if existing_queue_id:
         qid = existing_queue_id
@@ -114,6 +123,10 @@ def start_queued_translation(
                 )
             else:
                 run_cfg = dict(cfg)
+                if selection is not None:
+                    run_cfg.update(scope_sources=runtime_selection(proj, selection, require_observed=False),
+                                   runtime_installation=selection['installation'],
+                                   polish_all=False, reset_polish=False)
                 if action == "retranslate":
                     src_kind = body.get("source") or "qa"
                     run_cfg["retranslate"] = (
@@ -211,8 +224,11 @@ def handle_queue_post(handler, path: str, body: dict, *, load_settings_fn, queue
                     queue_store=qstore,
                     existing_queue_id=qid,
                 )
-        except TaskConflictError as e:
+        except (TaskConflictError, RuntimeConflict) as e:
             handler._send_json(409, {"error": str(e)})
+            return True
+        except ValueError as e:
+            handler._send_json(400, {"error": str(e)})
             return True
         handler._send_json(200, {"task_id": tid, "queue_id": qid})
         return True

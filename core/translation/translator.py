@@ -15,6 +15,7 @@ from core.common import (
     save_json,
     unique_source_texts,
 )
+from core.library.quality_files import read_quality_map
 from core.llm import NonRetryableHTTP, call_llm, call_llm_with_usage
 from core.rules import load_rules
 from core.runtime_guard import (
@@ -282,8 +283,18 @@ _LOGGER = logging.getLogger("kotodeck.translator")
 
 
 def translate_project(proj, cfg, progress_cb=None, stop_event=None):
-    dc = load_json(proj.contexts_path, {"scenes": []})
-    ui = load_json(proj.ui_path, {"items": []})
+    runtime_installation = cfg.get("runtime_installation")
+    if runtime_installation:
+        from core.library.runtime_sources import require_installation
+        with proj.write_scope():
+            meta = proj.meta
+            require_installation(meta, runtime_installation)
+            contexts_path, ui_path, _, _ = proj.extraction_paths(meta)
+            dc = load_json(contexts_path, {"scenes": []})
+            ui = load_json(ui_path, {"items": []})
+    else:
+        dc = load_json(proj.contexts_path, {"scenes": []})
+        ui = load_json(proj.ui_path, {"items": []})
     wolf_language = None
     if dc.get("engine") == "Wolf RPG Editor":
         from core.library.wolf_extraction import retained_extraction, translation_ui
@@ -293,6 +304,13 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         wolf_language = dc.get("stats", {}).get("effective_language")
     cache = proj.load_cache()
     all_sources = unique_source_texts(dc, ui)
+    if runtime_installation:
+        selected = set(cfg.get('scope_sources') or [])
+        if not selected or not selected.issubset(all_sources):
+            from core.library.runtime_sources import RuntimeConflict
+            raise RuntimeConflict('所选原文已变更，请刷新')
+        all_sources = selected
+        pending_sources = selected.difference(cache)
     hints = Hints(load_json(proj.glossary_path, []), load_json(proj.terms_path, {}))
     name_locks = load_name_locks(proj)
     polished_path = os.path.join(proj.dir, "polished_keys.json")
@@ -386,13 +404,23 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             gf = load_json(proj.google_path, {})
             gf.update(tr.google_used)
             save_json(proj.google_path, gf)
-        if tr.failed:
-            save_json(proj.failed_path, tr.failed)
+        failures = tr.failed
+        conflicts = tr.name_conflicts
+        if runtime_installation:
+            attempted = set(tr.failed) | pending_sources.intersection(tr.cache)
+            failures = {src: reason for src, reason in read_quality_map(proj.failed_path).items()
+                        if src not in attempted} | tr.failed
+            old_conflicts = read_quality_map(name_conflicts_path(proj)).get("conflicts")
+            if isinstance(old_conflicts, list):
+                conflicts = [row for row in old_conflicts if isinstance(row, dict)
+                             and row.get("src") not in attempted] + tr.name_conflicts
+        if failures:
+            save_json(proj.failed_path, failures)
         elif os.path.exists(proj.failed_path):
             os.remove(proj.failed_path)
         nc_path = name_conflicts_path(proj)
-        if tr.name_conflicts:
-            save_json(nc_path, {"conflicts": tr.name_conflicts})
+        if conflicts:
+            save_json(nc_path, {"conflicts": conflicts})
         elif os.path.exists(nc_path):
             os.remove(nc_path)
     paused_by_budget = bool(tr.budget.paused)
@@ -439,7 +467,8 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     return result_payload
 
 
-def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto", *, _cache_write_guard=None):
+def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="auto", *,
+                            cache_only=False, _cache_write_guard=None):
     """向后兼容门面：委托至 core.runtime_translator.translate_runtime_texts。"""
     return _rt_translate_runtime_texts(
         proj,
@@ -447,6 +476,7 @@ def translate_runtime_texts(proj, texts, cfg, source="runtime", source_lang="aut
         cfg,
         source=source,
         source_lang=source_lang,
+        cache_only=cache_only,
         _call_llm=call_llm,
         _google_translate=google_translate,
         _circuit=RUNTIME_CIRCUIT,

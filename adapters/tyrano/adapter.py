@@ -11,6 +11,7 @@ from core.library.asar_probe import (
     iter_nwjs_tyrano_ks,
     nwjs_exe_is_tyrano,
 )
+from core.library.installations import _make_install_id
 
 LOADER_REL = os.path.join("tyrano", "nexttrans_loader.js")
 DICT_REL = os.path.join("data", "nexttrans_dict.json")
@@ -383,6 +384,8 @@ class TyranoAdapter(EngineAdapter):
                 f.read()
                 .replace("__LIVE_URL__", live_url)
                 .replace("__PROJECT_ID__", proj.id)
+                .replace("__INSTALLATION__", _make_install_id(game_dir))
+                .replace("__RUNTIME_TOKEN__", proj.ensure_runtime_token())
                 .replace("__CAPTURE_MISSED__", "true" if capture_missed else "false")
             )
         loader_path = os.path.join(root, LOADER_REL)

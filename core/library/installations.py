@@ -30,14 +30,14 @@ class ProjectInstallations:
         if _primary_installation(meta) or len(meta.get('installations') or []) < 2:
             return
         backups = []
-        for filename in ('dialogue_contexts.json', 'ui_texts.json', 'extract_audit.json'):
+        for filename in ('dialogue_contexts.json', 'ui_texts.json', 'runtime_sources.json', 'extract_audit.json'):
             path = os.path.join(self.dir, filename)
             if os.path.isfile(path):
                 backups.append(os.path.basename(backup_file_consistent(path, 'unassigned')))
         if backups:
             self.save_meta(text_primary_installation='unassigned', unassigned_backups=backups)
 
-    def _bind_extraction_files(self, meta):
+    def extraction_paths(self, meta):
         # 首次提取沿用历史路径，其他安装各自保留原文，词库仍归作品共享。
         primary = _primary_installation(meta)
         suffix = ""
@@ -45,10 +45,27 @@ class ProjectInstallations:
             key = _make_install_id(meta["game_dir"])
             if key != primary:
                 suffix = f".{key}"
-        self.contexts_path = os.path.join(self.dir, f"dialogue_contexts{suffix}.json")
-        self.ui_path = os.path.join(self.dir, f"ui_texts{suffix}.json")
-        self.runtime_path = os.path.join(self.dir, f"runtime_sources{suffix}.json")
-        self.audit_path = os.path.join(self.dir, f"extract_audit{suffix}.json")
+        return tuple(os.path.join(self.dir, f"{name}{suffix}.json") for name in (
+            'dialogue_contexts', 'ui_texts', 'runtime_sources', 'extract_audit',
+        ))
+
+    def _bind_extraction_files(self, meta):
+        self.contexts_path, self.ui_path, self.runtime_path, self.audit_path = self.extraction_paths(meta)
+
+    def _prepare_installation_update(self, meta, updates):
+        # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
+        prefix = EXTRACTION_PREFIX.get(meta.get('engine'), 'text')
+        if meta.get('game_dir') and ('game_dir' in updates or (prefix == 'text' and 'installations' in updates)):
+            meta.setdefault(f'{prefix}_primary_installation', _make_install_id(meta['game_dir']))
+        moved = (meta.get('game_dir') and 'game_dir' in updates
+                 and _make_install_id(meta['game_dir']) != _make_install_id(updates['game_dir'] or ''))
+        engine_changed = (meta.get('game_dir') and 'engine' in updates
+                          and meta.get('engine') != updates['engine'])
+        if moved or engine_changed or max(len(meta.get('installations') or []), len(updates.get('installations') or [])) > 1:
+            meta['runtime_loopback_ambiguous'] = True
+        if moved or engine_changed:
+            from core.ocr.runtime_observer import reset_runtime_ocr
+            reset_runtime_ocr(self.dir)
 
     def extraction_info(self, meta):
         prefix = EXTRACTION_PREFIX.get(meta.get("engine"), "text")

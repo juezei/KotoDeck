@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from adapters import get_adapter, resolve_renpy_game_dir, resolve_rm_dirs, resolve_tyrano_root, resolve_xunity_layout
+from core.library.installations import _make_install_id
 from core.library.project_cache import get_cache_lock
 
 _LOG = logging.getLogger("kotodeck.runtime.mount_sync")
@@ -45,6 +46,17 @@ def compute_project_mount_digest(proj) -> str:
     h.update(b"|t:")
     h.update(_file_stat_token(getattr(proj, "terms_path", "")).encode("ascii"))
     return h.hexdigest()
+
+
+def _mount_digest(proj, ad, game_dir, options):
+    digest = compute_project_mount_digest(proj)
+    if ad.name not in ('rpgmaker', 'tyrano'):
+        return digest
+    # These fields are embedded in the loader even when the dictionary is unchanged.
+    fields = (digest, ad.name, _make_install_id(game_dir), proj.meta.get('runtime_token') or '',
+              os.environ.get('NEXTTRANS_SERVER_URL', 'http://127.0.0.1:8765'),
+              str(bool(options.get('capture_missed', True))))
+    return hashlib.sha256('\0'.join(fields).encode('utf-8')).hexdigest()
 
 
 def _supports_runtime_mount(ad) -> bool:
@@ -132,7 +144,7 @@ def install_hook_with_digest(ad, proj, game_dir: str, **mount_kw) -> dict:
     with get_cache_lock(proj.id):
         res = _run_hook(ad, proj, game_dir, install=True, **mount_kw)
         if not res.get("skipped"):
-            proj.save_meta(mounted_cache_digest=compute_project_mount_digest(proj))
+            proj.save_meta(mounted_cache_digest=_mount_digest(proj, ad, game_dir, mount_kw))
         return res
 
 
@@ -179,12 +191,20 @@ def sync_mounted_hook(
                 return {**result, "action": "unmounted", "synced": True, "removed": res["removed"]}
 
             result["operation"] = "remount"
-            if only_if_stale:
-                if meta.get("mounted_cache_digest") == compute_project_mount_digest(proj):
-                    return {**result, "action": "up_to_date"}
-                if not has_entries:
-                    return {**result, "reason": "empty_cache"}
             kw = build_mount_kwargs(ad, proj, settings=settings, capture_missed=capture_missed, auto_font=auto_font)
+            if only_if_stale:
+                if meta.get("mounted_cache_digest") == _mount_digest(proj, ad, gdir, kw):
+                    return {**result, "action": "up_to_date"}
+                if ad.name in ('rpgmaker', 'tyrano'):
+                    # Project-level hook_installed can belong to another installation.
+                    if ad.name == 'rpgmaker':
+                        loader = Path(resolve_rm_dirs(gdir)[2], 'plugins', 'NextTransLoader.js')
+                    else:
+                        loader = Path(resolve_tyrano_root(gdir), 'tyrano', 'nexttrans_loader.js')
+                    if not loader.is_file():
+                        return {**result, "action": "not_mounted"}
+                elif not has_entries:
+                    return {**result, "reason": "empty_cache"}
             res = install_hook_with_digest(ad, proj, gdir, **kw)
             if res.get("skipped"):
                 return {**result, "reason": res.get("reason") or "adapter_skipped"}

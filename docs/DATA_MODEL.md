@@ -23,6 +23,7 @@
 | `<PROJECTS_DIR>/<project_id>/terms.json` | JSON 字典 | 兼容无版本字段 | 固定术语表（原文 → 译文，强制注入提示词与 QA 术语一致性校验） |
 | `<PROJECTS_DIR>/<project_id>/rules.json` | JSON 对象 | `schema_version: 2` | 三层规则与条件词典：`pre_replace`、`post_replace`、`dnt`、`conditional` |
 | `<PROJECTS_DIR>/<project_id>/dialogue_contexts.json` & `ui_texts.json` | JSON 对象 | 引擎提取结构 | 当前激活版本提取的剧情对话场景上下文（`scenes[]`）与界面/系统文本（`items[]`） |
+| `<PROJECTS_DIR>/<project_id>/runtime_sources[.<installation_id>].json` | JSON 对象 | `version: 1` | 按安装保存已收录原文 texts、分来源和区域的 observations、暂停状态及清空时已读的 Ren’Py 原文摘要 missed_seen。清空观察仍保留已收录原文，重提按原文去重合入。归属不明的旧多安装快照先备份。OCR 会话仅在内存中保存。 |
 | `<PROJECTS_DIR>/<project_id>/dialogue_contexts[.<installation_id>].json`、`ui_texts[.<installation_id>].json`、`extract_audit[.<installation_id>].json` | JSON 对象 | KAG 安装级产物 | 首个 KAG 安装沿用无后缀路径，其余使用安装 ID 后缀。项目元数据保存 `kag_primary_installation` 与 `kag_extractions`。原文、上下文与审计按安装隔离，`cache.db` 仍由作品共享 |
 | 同上 | JSON 对象 | Wolf 安装级产物 | 首个 Wolf 安装沿用无后缀路径，其余使用安装 ID 后缀。`wolf_primary_installation` 与 `wolf_extractions` 记录首安装及各安装的语言和覆盖审计。原文、上下文和审计按安装隔离，`cache.db` 由作品共享。快照、摘要与新增的现有译文由 `CrossMediaJournal` 一致提交。 |
 | `<PROJECTS_DIR>/<project_id>/failed_items.json` & `google_fallback.json` & `qa_report.json` | JSON | 运行产物 | 翻译失败条目、Google 兜底条目、质检明细与 0~100 质量评分摘要 |
