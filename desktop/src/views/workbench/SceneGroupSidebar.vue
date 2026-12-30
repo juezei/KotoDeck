@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, Folder, Layers, Loader2, Search } from 'lucide-vue-next'
-import type { SceneSummary } from '@/api/workbench'
+import SceneDirectoryTree from './SceneDirectoryTree.vue'
+import type { SceneSummary } from '@/api/scenes'
 
 const props = defineProps<{
   scenes: SceneSummary[]
   loading: boolean
   activeSceneIndex: number | null
   modelValue: string
+  structured?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -99,6 +101,7 @@ const fileGroups = computed<FileGroup[]>(() => {
 watch(
   () => props.scenes,
   () => {
+    if (props.structured) return
     const next = new Set<string>()
     const groups = fileGroups.value
     if (groups.length > 6) {
@@ -136,7 +139,7 @@ function toggleTiny(key: string) {
           @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
         />
       </form>
-      <label class="kt-text-muted flex cursor-pointer items-center gap-1.5 text-[11px]">
+      <label v-if="!structured" class="kt-text-muted flex cursor-pointer items-center gap-1.5 text-[11px]">
         <input v-model="mergeTiny" type="checkbox" class="accent-[var(--accent)]" />
         <span>合并相邻 1–2 句碎场景（按文件分组）</span>
       </label>
@@ -152,6 +155,7 @@ function toggleTiny(key: string) {
       暂无剧情场景（请先执行文本提取，或当前游戏仅含 UI 文本）
     </div>
 
+    <SceneDirectoryTree v-else-if="structured" :scenes="scenes" :active-index="activeSceneIndex" @select="emit('select', $event)" />
     <div v-else class="max-h-[580px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
       <div v-for="grp in fileGroups" :key="grp.file">
         <button

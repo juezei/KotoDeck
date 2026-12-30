@@ -220,6 +220,7 @@ def _walk_ast(stmts, rel_path, state):
             nm = getattr(node, "name", "")
             if isinstance(nm, str) and nm:
                 state["scene"] = nm
+                state["explicit_labels"].add((rel_path, nm))
             _walk_ast(getattr(node, "block", None), rel_path, state)
         elif short == "Say":
             what = getattr(node, "what", "")
@@ -354,6 +355,7 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files):
         "branch": "",
         "chars": {},
         "scenes": defaultdict(list),
+        "explicit_labels": set(),
         "ui": [],
         "stats": defaultdict(int),
     }
@@ -405,7 +407,8 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files):
             "defined_at": ch.get("defined_at", ""),
         })
 
-    scenes = [dict(scene_id=f'{rel}::{sid}', file=rel, label=sid, count=len(ents), entries=ents)
+    scenes = [dict(scene_id=f'{rel}::{sid}', file=rel, label=sid, label_explicit=(rel, sid) in state['explicit_labels'],
+                   count=len(ents), entries=ents)
               for (rel, sid), ents in state["scenes"].items() if ents]
     return {
         "glossary": glossary,

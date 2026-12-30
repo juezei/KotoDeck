@@ -14,45 +14,56 @@ import {
 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { wolfModelActionBlock } from '@/api/wolf'
-import {
-  deleteContextOverride,
-  fetchProjectScenes,
-  fetchSceneEntries,
-  retranslateSingleLine,
-  saveContextOverride,
-  saveOverrideEntry,
-  type SceneEntry,
-  type SceneSummary,
-  type SpeakerOption,
-} from '@/api/workbench'
-import SceneGroupSidebar from '@/views/workbench/SceneGroupSidebar.vue'
+import type { SpeakerOption } from '@/api/workbench'
+import { fetchProjectScenes, fetchSceneEntries, type SceneEntry, type SceneFilters, type SceneSummary, type SceneTarget } from '@/api/scenes'
+import SceneGroupSidebar from './SceneGroupSidebar.vue'
+import SceneReadingFilters from './SceneReadingFilters.vue'
+import SceneScriptPage from './SceneScriptPage.vue'
+import { useSceneEditing } from './useSceneEditing'
 import { useToastStore } from '@/stores/toast'
 
-const props = defineProps<{ project: ProjectSummary; target?: { scene: number; entry: number } }>()
+const props = defineProps<{ project: ProjectSummary; target?: SceneTarget }>()
 const toast = useToastStore()
 const retranslationBlock = computed(() => wolfModelActionBlock(props.project))
 
-const role = ref('')
+const emptyFilters = (): SceneFilters => ({ speaker_id: '', kind: '', origin: '', status: '' })
+const draft = ref(emptyFilters())
+const filters = ref(emptyFilters())
 const speakers = ref<SpeakerOption[]>([])
+const structured = computed(() => ['rpgmaker', 'renpy', 'tyrano', 'kirikiri'].includes(props.project.engine))
+const reading = ref(structured.value)
+const showContext = ref(false)
+const allActorScenes = ref(false)
 const directoryPage = ref(1)
 const directoryTotal = ref(0)
 const directorySize = 100
+const entrySize = 50
+const entryPage = ref(1)
+const entryPages = ref(1)
+const entryTotal = ref(0)
 let sceneRequest = 0
 let entryRequest = 0
 const scenes = ref<SceneSummary[]>([])
 const sceneSearch = ref('')
+const appliedSceneSearch = ref('')
 const loadingScenes = ref(false)
-const activeSceneIndex = ref<number | null>(props.target?.scene ?? null)
+const directoryError = ref(false)
 const activeScene = ref<SceneSummary | null>(null)
+const breadcrumb = computed(() => {
+  const scene = activeScene.value
+  if (!scene) return []
+  if (scene.event_id == null) {
+    const label = scene.directory_label === undefined ? scene.label : scene.directory_label
+    return [scene.file, label].filter(Boolean)
+  }
+  const event = '事件 ' + scene.event_id + (scene.event_name ? ' · ' + scene.event_name : '')
+  return [scene.file, event, '第 ' + ((scene.page ?? 0) + 1) + ' 页']
+})
 
 const entries = ref<SceneEntry[]>([])
 const entrySearch = ref('')
-const onlyIssues = ref(false)
 const loadingEntries = ref(false)
-
-const editingIndex = ref<number | null>(null)
-const editingDst = ref('')
-const busyKey = ref<string | null>(null)
+const entryError = ref('')
 
 const TOKEN_SPLIT_RE = /(\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^\\{}]|\[[^\[\]]*\]|\{[^{}]*\}|<\/?[A-Za-z][^>]*>)/g
 
@@ -64,171 +75,157 @@ function splitTokens(text: string): { text: string; isToken: boolean }[] {
   }))
 }
 
-async function loadScenes(page = directoryPage.value) {
+async function loadScenes(page = directoryPage.value, target?: SceneTarget) {
   const request = ++sceneRequest
   entryRequest++
   entries.value = []
+  entryTotal.value = 0
   loadingScenes.value = true
+  directoryError.value = false
+  loadingEntries.value = true
+  entryError.value = ''
   try {
-    const res = await fetchProjectScenes(props.project.id, sceneSearch.value.trim(), page, directorySize, role.value)
+    const { speaker_id, kind, origin } = filters.value
+    const res = await fetchProjectScenes(props.project.id, {
+      q: appliedSceneSearch.value, page, size: directorySize, speaker_id, kind, origin,
+      installation_id: props.project.active_installation_id,
+      locate_scene: target?.sceneId,
+      locate_index: target?.scene,
+      locate_position: target?.positionId,
+    })
     if (request !== sceneRequest) return
     speakers.value = res.speakers || []
     directoryPage.value = res.page
     directoryTotal.value = res.total
     scenes.value = res.scenes
-    if (scenes.value.length > 0) {
-      const exists = scenes.value.some((s) => s.index === activeSceneIndex.value)
-      if (!exists) {
-        activeSceneIndex.value = scenes.value[0].index
-      }
-      if (activeSceneIndex.value !== null) {
-        await loadEntries(activeSceneIndex.value)
-      }
-    } else {
-      activeSceneIndex.value = null
-      activeScene.value = null
-      entries.value = []
-    }
+    const preferredId = target ? target.sceneId : activeScene.value?.id
+    const preferredIndex = target ? res.located_index ?? target.scene : activeScene.value?.index
+    const selection = res.scenes.find(s => s.index === preferredIndex && (!preferredId || s.id === preferredId))
+    activeScene.value = allActorScenes.value ? null : selection ?? (target ? null : res.scenes[0] ?? null)
+    if (target && !selection) toast.info('场景位置已变更，请重新定位')
+    if (activeScene.value || allActorScenes.value) await loadEntries(1, selection ? target : undefined)
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '加载场景列表失败')
+    if (request !== sceneRequest) return
+    directoryError.value = true
+    entryError.value = err instanceof Error ? err.message : '加载场景列表失败'
   } finally {
-    if (request === sceneRequest) loadingScenes.value = false
+    if (request === sceneRequest) loadingScenes.value = loadingEntries.value = false
   }
 }
 
-async function loadEntries(idx: number) {
+async function loadEntries(page = 1, target?: SceneTarget) {
+  if (!activeScene.value && !allActorScenes.value) return
   const request = ++entryRequest
   loadingEntries.value = true
   editingIndex.value = null
+  entryError.value = ''
   try {
-    const res = await fetchSceneEntries(props.project.id, idx, {
-      q: entrySearch.value.trim(),
-      only_issues: onlyIssues.value,
+    const { status, ...rowFilters } = filters.value
+    const res = await fetchSceneEntries(props.project.id, activeScene.value?.index ?? 0, {
+      ...rowFilters, status: status === 'qa' ? '' : status,
+      q: entrySearch.value.trim(), only_issues: status === 'qa', page, size: entrySize,
+      scene_id: activeScene.value?.id, installation_id: props.project.active_installation_id,
+      position_id: target?.positionId, entry_index: target?.entry,
+      actor_scenes: allActorScenes.value, scene_search: appliedSceneSearch.value, reading: reading.value,
     })
     if (request !== entryRequest) return
     activeScene.value = res.scene
-    entries.value = (res.items || []).filter(row => !role.value || row.actor_filter === role.value)
+    entries.value = res.items
+    entryPage.value = res.page
+    entryPages.value = res.pages
+    entryTotal.value = res.total
+    loadingEntries.value = false
+    if (target) {
+      if (res.located_index == null) {
+        toast.info('原文位置已变更，请重新定位')
+      } else {
+        await nextTick()
+        if (request === entryRequest) focusEntry(res.located_index)
+      }
+    }
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '加载场景上下文失败')
+    if (request === entryRequest) entryError.value = err instanceof Error ? err.message : '加载场景上下文失败'
   } finally {
     if (request === entryRequest) loadingEntries.value = false
   }
 }
 
+function focusEntry(index: number) {
+  const node = document.getElementById('scene-entry-' + index)
+  node?.scrollIntoView?.({ block: 'center' })
+  node?.focus({ preventScroll: true })
+}
+
 function selectScene(idx: number) {
-  activeSceneIndex.value = idx
-  loadEntries(idx)
+  const scene = scenes.value.find(s => s.index === idx)
+  if (!scene) return
+  allActorScenes.value = false
+  activeScene.value = scene
+  void loadEntries()
 }
 
-function startEdit(row: SceneEntry) {
-  editingIndex.value = row.index
-  editingDst.value = row.dst || ''
+function searchScenes() {
+  appliedSceneSearch.value = sceneSearch.value.trim()
+  allActorScenes.value = Boolean(filters.value.speaker_id)
+  void loadScenes(1)
 }
 
-async function commitGlobal(row: SceneEntry) {
-  busyKey.value = `g:${row.index}`
-  try {
-    const res = await saveOverrideEntry(props.project.id, row.src, editingDst.value)
-    row.global_dst = res.dst
-    if (!row.has_context_override) row.dst = res.dst
-    row.locked = res.locked
-    editingIndex.value = null
-    toast.success('已保存为全局译文并锁定')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '保存失败')
-  } finally {
-    busyKey.value = null
+function applyFilters() {
+  filters.value = { ...draft.value }
+  allActorScenes.value = Boolean(filters.value.speaker_id)
+  void loadScenes(1)
+}
+
+function resetFilters() {
+  draft.value = emptyFilters()
+  sceneSearch.value = appliedSceneSearch.value = entrySearch.value = ''
+  applyFilters()
+}
+
+async function locateScene(row: SceneEntry) {
+  if (!row.scene) return
+  draft.value = emptyFilters()
+  filters.value = emptyFilters()
+  allActorScenes.value = false
+  sceneSearch.value = appliedSceneSearch.value = entrySearch.value = ''
+  reading.value = structured.value
+  await loadScenes(1, { scene: row.scene.index, sceneId: row.scene.id, entry: row.index, positionId: row.id })
+}
+
+async function switchReading(value: boolean, row?: SceneEntry) {
+  reading.value = value
+  if (allActorScenes.value) {
+    allActorScenes.value = false
+    activeScene.value = scenes.value[0] ?? null
+    await loadEntries()
+  } else if (activeScene.value) {
+    const target = row && { scene: activeScene.value.index, entry: row.index, positionId: row.id }
+    await loadEntries(entryPage.value, target)
   }
 }
 
-async function commitContext(row: SceneEntry) {
-  if (!activeScene.value) return
-  busyKey.value = `c:${row.index}`
-  try {
-    await saveContextOverride(props.project.id, {
-      src: row.src,
-      dst: editingDst.value.trim(),
-      speaker: row.speaker,
-      scene_id: activeScene.value.id,
-      prev_src: row.prev_src,
-      next_src: row.next_src,
-      context_hash: row.context_hash,
-      locked: true,
-    })
-    row.context_dst = editingDst.value.trim()
-    row.dst = row.context_dst
-    row.has_context_override = true
-    row.locked = true
-    editingIndex.value = null
-    toast.success('已保存上下文专属译文（仅当前语境生效）')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '保存上下文译文失败')
-  } finally {
-    busyKey.value = null
-  }
-}
-
-async function revertContext(row: SceneEntry) {
-  busyKey.value = `r:${row.index}`
-  try {
-    await deleteContextOverride(props.project.id, row.context_hash)
-    row.has_context_override = false
-    row.context_dst = ''
-    row.dst = row.global_dst
-    toast.info('已撤销上下文覆盖，恢复全局译文')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '撤销失败')
-  } finally {
-    busyKey.value = null
-  }
-}
-
-async function handleRetranslate(row: SceneEntry) {
-  if (retranslationBlock.value) return
-  busyKey.value = `ai:${row.index}`
-  try {
-    const res = await retranslateSingleLine(props.project.id, row.src, row.dst || '', 'proofread')
-    row.global_dst = res.dst
-    if (!row.has_context_override) row.dst = res.dst
-    toast.success('AI 重翻完成')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '重翻失败')
-  } finally {
-    busyKey.value = null
-  }
-}
-
-watch(onlyIssues, () => {
-  if (activeSceneIndex.value !== null) loadEntries(activeSceneIndex.value)
-})
+const { editingIndex, editingDst, busyKey, startEdit, commitGlobal, commitContext, revertContext, handleRetranslate } =
+  useSceneEditing(() => props.project.id, activeScene, retranslationBlock, () => props.project.active_installation_id)
 
 watch(() => [props.project.id, props.project.active_installation_id, props.project.last_extract_at], () => {
-  role.value = ''
-  scenes.value = []
   activeScene.value = null
-  activeSceneIndex.value = null
-  loadScenes(1)
+  scenes.value = []
+  resetFilters()
 })
 
-onMounted(async () => {
-  const target = props.target
-  await loadScenes(target ? Math.floor(target.scene / directorySize) + 1 : 1)
-  if (target) {
-    await nextTick()
-    document.getElementById('scene-entry-' + target.entry)?.scrollIntoView?.({ block: 'center' })
-  }
-})
+onMounted(() => loadScenes(1, props.target))
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-4 lg:grid-cols-[260px_1fr]">
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
     <!-- 左侧场景目录（按文件分组折叠 + 碎场景聚合） -->
     <SceneGroupSidebar
       v-model="sceneSearch"
       :scenes="scenes"
       :loading="loadingScenes"
-      :active-scene-index="activeSceneIndex"
-      @search="loadScenes(1)"
+      :active-scene-index="activeScene?.index ?? null"
+      :structured="structured"
+      @search="searchScenes"
       @select="selectScene"
     >
       <div v-if="directoryTotal > directorySize" class="flex items-center justify-between gap-2 px-2 text-xs">
@@ -239,48 +236,45 @@ onMounted(async () => {
     </SceneGroupSidebar>
 
     <!-- 右侧按剧情顺序的上下文校对表 -->
-    <section class="kt-surface kt-border flex flex-col overflow-hidden rounded-xl border">
-      <div class="kt-bar kt-border flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
-        <BookOpen class="h-4 w-4 text-[var(--accent)]" />
-        <span class="text-xs font-semibold">
-          {{ activeScene ? `${activeScene.label}（${entries.length} 句）` : '请选择左侧剧情场景' }}
-        </span>
-
-        <select v-model="role" aria-label="按人物或类型筛选" class="kt-elevated kt-border max-w-44 rounded border p-1 text-xs" @change="loadScenes(1)">
-          <option value="">全部人物与类型</option>
-          <option v-for="actor in speakers" :key="actor.id" :value="actor.id">{{ actor.label }} · {{ actor.count }}</option>
-        </select>
-        <form class="relative ml-auto min-w-[160px]" @submit.prevent="activeSceneIndex !== null && loadEntries(activeSceneIndex)">
-          <Search class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
-          <input
-            v-model="entrySearch"
-            type="text"
-            placeholder="场景内搜索（回车）"
-            class="kt-elevated kt-border w-full rounded-lg border py-1 pr-2.5 pl-8 text-xs outline-none focus:border-[var(--accent)]"
-          />
+    <section class="kt-surface kt-border flex min-w-0 flex-col rounded-xl border" :aria-busy="loadingEntries">
+      <div class="kt-bar kt-border flex flex-wrap items-center gap-2 rounded-t-xl border-b px-3 py-2.5">
+        <BookOpen class="h-4 w-4 shrink-0 text-[var(--accent)]" />
+        <nav aria-label="场景位置" class="kt-text-sec min-w-0 max-w-full break-all text-xs">
+          <template v-if="allActorScenes">人物台词 · {{ entryTotal }} 处</template>
+          <template v-else-if="breadcrumb.length">{{ breadcrumb.join(' › ') }} · {{ entryTotal }} 处</template>
+          <template v-else>场景上下文</template>
+        </nav>
+        <button v-if="structured" type="button" class="kt-border ml-auto rounded border px-2 py-1.5 text-xs"
+          :disabled="loadingEntries" @click="switchReading(!reading)">{{ reading ? '上下文校对' : '剧本阅读' }}</button>
+        <form class="relative min-w-24 flex-1" @submit.prevent="loadEntries()">
+          <Search class="kt-text-muted pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2" />
+          <input v-model="entrySearch" type="search" aria-label="搜索台词" placeholder="搜索台词（回车）"
+            class="kt-elevated kt-border w-full min-w-0 rounded border py-1.5 pr-2 pl-7 text-xs" />
         </form>
-
-        <label class="flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300">
-          <input v-model="onlyIssues" type="checkbox" class="accent-amber-500" />
-          <span>仅看 QA 异常</span>
-        </label>
+        <SceneReadingFilters v-model="draft" :speakers="speakers" :reading="reading" :read-context="showContext"
+          @apply="applyFilters" @reset="resetFilters" @context="showContext = $event" />
+        <button v-if="filters.speaker_id && !allActorScenes" type="button" class="text-xs text-[var(--accent)]"
+          @click="applyFilters">查看全部台词</button>
       </div>
 
-      <div v-if="loadingEntries" class="flex items-center justify-center py-14 text-xs text-zinc-500">
-        <Loader2 class="mr-2 h-4 w-4 animate-spin" />
-        <span>加载剧情上下文...</span>
+      <div v-if="loadingEntries" class="kt-text-muted flex items-center justify-center py-14 text-xs" role="status">
+        <Loader2 class="mr-2 h-4 w-4 animate-spin" /> 加载剧情上下文…
       </div>
-
-      <div v-else-if="entries.length === 0" class="py-14 text-center text-xs text-zinc-400">
-        当前场景没有符合条件的剧情条目
+      <div v-else-if="entryError" class="kt-text-sec space-y-2 py-10 text-center text-xs" role="alert">
+        <p>{{ entryError }}</p><button type="button" class="text-[var(--accent)]" @click="directoryError ? loadScenes() : loadEntries(entryPage)">重试</button>
       </div>
-
+      <div v-else-if="entries.length === 0" class="kt-text-muted space-y-2 py-10 text-center text-xs">
+        <p>没有符合条件的剧情条目</p>
+        <button type="button" class="text-[var(--accent)]" @click="resetFilters">重置筛选</button>
+      </div>
+      <SceneScriptPage v-else-if="reading || allActorScenes" :rows="entries" :show-context="showContext"
+        @locate="locateScene" @review="row => switchReading(false, row)" />
       <div v-else class="max-h-[580px] divide-y divide-[var(--border-subtle)] overflow-y-auto">
         <div
           v-for="row in entries"
           :id="'scene-entry-' + row.index"
-          :key="row.index"
-          class="grid grid-cols-[44px_92px_1fr_1fr_72px] items-start gap-2.5 px-3 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
+          :key="row.id" tabindex="-1"
+          class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2.5 px-3 py-2.5 text-xs leading-relaxed outline-[var(--accent)] hover:bg-[var(--bg-hover)] sm:grid-cols-[44px_92px_minmax(0,1fr)_minmax(0,1fr)_56px]"
         >
           <span class="font-mono text-[11px] text-zinc-400">#{{ row.sequence || row.index + 1 }}</span>
 
@@ -296,7 +290,7 @@ onMounted(async () => {
           </div>
 
           <!-- 原文 -->
-          <div class="min-w-0 break-words whitespace-pre-wrap kt-text-sec">
+          <div class="kt-text-sec col-span-2 min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap sm:col-span-1">
             <div class="kt-text-muted mb-1 break-all text-[11px]">{{ textTypes[row.kind || 'unlabeled'] }} · {{ row.file || activeScene?.file }} · {{ row.position || row.id }} {{ row.speaker_raw }} {{ row.branch }} {{ textOrigins[row.origin || ''] }}</div>
             <p v-if="row.prev_src" class="kt-text-muted line-clamp-2" :title="row.prev_src">上句 · {{ row.prev_src }}</p>
             <template v-for="(seg, idx) in splitTokens(row.dialogue_text ?? row.src)" :key="idx">
@@ -355,7 +349,7 @@ onMounted(async () => {
 
             <div
               v-else
-              class="cursor-text break-words whitespace-pre-wrap rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
+              class="cursor-text [overflow-wrap:anywhere] whitespace-pre-wrap rounded px-1.5 py-0.5 hover:bg-[var(--bg-hover)]"
               title="双击编辑译文"
               @dblclick="startEdit(row)"
             >
@@ -405,6 +399,11 @@ onMounted(async () => {
           </div>
         </div>
       </div>
+      <nav v-if="entryPages > 1 && !entryError" aria-label="剧本分页" class="kt-border flex items-center justify-end gap-4 border-t px-3 py-2 text-xs">
+        <button type="button" :disabled="loadingEntries || entryPage <= 1" class="disabled:opacity-50" @click="loadEntries(entryPage - 1)">上一页</button>
+        <span class="kt-text-muted tabular-nums">{{ entryPage }} / {{ entryPages }}</span>
+        <button type="button" :disabled="loadingEntries || entryPage >= entryPages" class="disabled:opacity-50" @click="loadEntries(entryPage + 1)">下一页</button>
+      </nav>
     </section>
   </div>
 </template>

@@ -5,6 +5,7 @@ import urllib.parse
 
 from core.common import load_json, save_json, validate
 from core.library.dict_import import list_dict_snapshots
+from core.library.project_lifecycle import ProjectConflict, project_write_activity
 from core.library.quality_files import read_qa_report
 from core.library.runtime_sources import RuntimeConflict
 from core.library.wolf_extraction import needs_localized_review, retained_extraction
@@ -26,6 +27,43 @@ from server.routes_queue import build_translate_cfg as _build_translate_cfg, sta
 from server.routes_translate_export import handle_project_export_and_dict_post
 from server.settings_store import resolve_secret as _resolve_secret
 from server.tasks import TaskConflictError, start_bg_task
+from server.workbench_queries import scene_snapshot
+
+
+def _scene_response(proj, sub, qs):
+    params = urllib.parse.parse_qs(qs)
+    installation = params.get('installation_id', [''])[0]
+    snapshot = scene_snapshot(proj, installation)
+    if sub == "scenes":
+        q = (params.get("q") or [""])[0].strip()
+        keys = ('role', 'speaker_id', 'kind', 'origin', 'locate_scene', 'locate_position')
+        filters = {key: params[key][0] for key in keys if params.get(key)}
+        try:
+            page = max(1, int(params.get('page', ['1'])[0]))
+            size = min(300, max(10, int(params.get('size', ['100'])[0])))
+            if params.get('locate_index'):
+                filters['locate_index'] = int(params['locate_index'][0])
+        except ValueError:
+            return 400, {'error': '无效的场景位置或分页参数'}
+        return 200, _list_project_scenes(proj, q=q, page=page, size=size, snapshot=snapshot, **filters)
+    if sub == "scene-entries":
+        try:
+            sidx = int((params.get("scene_index") or ["0"])[0])
+            page = int(params.get('page', ['1'])[0])
+            size = max(1, min(100, int(params['size'][0]))) if params.get('size') else None
+            entry_index = int(params['entry_index'][0]) if params.get('entry_index') else None
+        except ValueError:
+            return 400, {'error': '无效的场景位置或分页参数'}
+        q = (params.get("q") or [""])[0].strip()
+        only_issues = (params.get("only_issues") or ["0"])[0].strip().lower() in ("1", "true", "yes")
+        try:
+            filters = {k: params[k][0] for k in ('speaker_id', 'kind', 'origin', 'status', 'scene_id', 'position_id', 'scene_search') if params.get(k)}
+            return 200, _get_scene_entries(proj, sidx, q=q, only_issues=only_issues, snapshot=snapshot,
+                                           page=page, size=size, entry_index=entry_index,
+                                           reading=params.get('reading') == ['true'],
+                                           actor_scenes=params.get('actor_scenes') == ['true'], **filters)
+        except ValueError as e:
+            return 404, {'error': str(e)}
 
 
 def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, load_settings_fn, live_lock, live_recent) -> bool:
@@ -75,27 +113,14 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter,
                                                 positions=positions, **filters))
         return True
-    if sub == "scenes":
-        params = urllib.parse.parse_qs(qs)
-        q = (params.get("q") or [""])[0].strip()
-        page = max(1, int((params.get("page") or ["1"])[0]))
-        size = min(300, max(10, int((params.get("size") or ["100"])[0])))
-        filters = {k: params[k][0] for k in ('role', 'speaker_id') if params.get(k)}
-        handler._send_json(200, _list_project_scenes(proj, q=q, page=page, size=size, **filters))
-        return True
-    if sub == "scene-entries":
-        params = urllib.parse.parse_qs(qs)
-        try:
-            sidx = int((params.get("scene_index") or ["0"])[0])
-        except ValueError:
-            handler._send_json(400, {"error": "无效的 scene_index"})
-            return True
-        q = (params.get("q") or [""])[0].strip()
-        only_issues = (params.get("only_issues") or ["0"])[0].strip().lower() in ("1", "true", "yes")
-        try:
-            handler._send_json(200, _get_scene_entries(proj, sidx, q=q, only_issues=only_issues))
-        except ValueError as e:
-            handler._send_json(404, {"error": str(e)})
+    if sub in ('scenes', 'scene-entries'):
+        with project_write_activity(proj):
+            before = proj.meta
+            code, result = _scene_response(proj, sub, qs)
+            after = proj.assert_active()
+            if any(before.get(k) != after.get(k) for k in ('active_installation_id', 'game_dir', 'engine', 'installation_revision')):
+                raise ProjectConflict('当前安装版本已切换，请刷新场景', 'installation_changed')
+        handler._send_json(code, result)
         return True
     if sub == "dict-snapshots":
         handler._send_json(200, {"snapshots": list_dict_snapshots(proj)})
@@ -304,6 +329,7 @@ def handle_project_translate_post(
         }
         if body.get('prompt_kind') == 'proofread':
             cfg['prompt_kind'] = 'proofread'
+            cfg['installation_id'] = body.get('installation_id')
         res = retranslate_single_line(proj, src, cfg, old_dst=body.get("old_dst") or "", note=body.get("note") or "")
         _record_live_override(proj.id, res["src"], res["dst"], live_lock, live_recent, live_overrides)
         handler._send_json(200, {"ok": True, **res})

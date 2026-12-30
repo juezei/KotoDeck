@@ -76,7 +76,13 @@
 - 收录请求为 `{installation, confirm: row.text, source: row.source, region: row.region}`。已存在的原文或译文保留。`{op: "estimate", installation, texts}` 按选句返回现有估价结构。用户确认送译后，再调用现有 `POST /api/projects/{id}/translate` 并传 `{runtime_selection: {installation, texts, confirmed: true}}`，返回原有 `task_id` 和 `queue_id`。
 - MV/MZ 和 Tyrano Loader 的 `POST /api/runtime/translate` 只查询作品已有译文。新版 Loader 同时携带安装 ID、引擎来源与作品运行期令牌，只有匹配当前安装和引擎、令牌有效且启用采集时才写观察记录。旧 Loader 可在从未切换目录、切换引擎或关联多安装的单安装作品中观察。`loopback_available` 表示当前引擎支持新版回环。
 
-## 6. 基线与跨版本升级
+## 6. 剧本目录与定位
+
+- `GET /api/projects/{id}/scenes` 支持按人物、来源、类型和场景过滤。`directory_label` 为显式标签或表示文件入口的 null，缺省沿用 label。地图摘要可含 map_id、event_id、event_name 和零起算的 page。locate_scene 和 locate_index 同时命中优先，索引失效时按唯一场景或 locate_position 定位。歧义返回 409。
+- `GET /api/projects/{id}/scene-entries` 支持 scene_id、position_id、entry_index、speaker_id、actor_scenes、scene_search、kind、status、origin、only_issues、q、page 和 size。指定 size 时最多 100 处，原调用缺省时保留单场景完整正文。reading=true 可返回 literal 数字选项，仅用于阅读。display_group 仅在同场景内分组。两个路由收到已失效的 installation_id 均返回 409。
+- 校对单句重翻可传 installation_id。安装发生切换或等待模型期间同一词条被修改时返回 409，保留当前文本及锁定状态。
+
+## 7. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。
 

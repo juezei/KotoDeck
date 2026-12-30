@@ -6,6 +6,7 @@ import threading
 import time
 
 from core.common import detect_source_lang, google_translate, load_json, validate
+from core.library.project_lifecycle import ProjectConflict
 from core.llm import call_llm
 from core.rules import apply_post_rules, apply_pre_rules, load_rules
 from core.runtime_guard import (
@@ -293,8 +294,15 @@ def retranslate_single_line(proj, src, cfg, old_dst="", note="", *, _call_llm=No
     llm_fn = _call_llm or call_llm
     if not isinstance(src, str) or not src.strip():
         raise ValueError("原文不能为空")
-    engine = (proj.meta.get("engine") or "").strip().lower() or None
-    src_lang = (cfg.get("source_lang") or proj.meta.get("source_lang") or "auto").strip().lower()
+    # 只在读取和提交时持锁，模型等待期间允许切换安装和人工校对。
+    with proj.write_scope():
+        meta = proj.meta
+        expected = cfg.get('installation_id')
+        if expected and expected != proj.active_installation_id(meta):
+            raise ProjectConflict('安装已切换，请刷新后重试', 'installation_changed', project_id=proj.id)
+        original_entry = proj.get_live_ocr_cache_entry(src)
+    engine = (meta.get("engine") or "").strip().lower() or None
+    src_lang = (cfg.get("source_lang") or meta.get("source_lang") or "auto").strip().lower()
     if src_lang == "auto":
         src_lang = detect_source_lang([src])
     rules = load_rules(proj)
@@ -332,5 +340,13 @@ def retranslate_single_line(proj, src, cfg, old_dst="", note="", *, _call_llm=No
     err = validate(src, dst, engine=engine, source_lang=src_lang)
     if err:
         raise ValueError(f"重翻结果未通过校验：{err}")
-    proj.update_cache({src: dst}, source="llm", status="reviewed", respect_locked=False)
+    with proj.write_scope():
+        current = proj.meta
+        identity_fields = ('active_installation_id', 'game_dir', 'engine', 'installation_revision')
+        if any(current.get(key) != meta.get(key) for key in identity_fields):
+            raise ProjectConflict("重翻期间安装已切换，请刷新后重试", "installation_changed", project_id=proj.id)
+        if proj.get_live_ocr_cache_entry(src) != original_entry:
+            raise ProjectConflict("重翻期间该词条已修改，请刷新后重试", "translation_changed", project_id=proj.id)
+        # 主动重翻可替换发起时已锁定且此后未变的原记录。
+        proj.update_cache({src: dst}, source="llm", status="reviewed", respect_locked=False, return_dict=False)
     return {"src": src, "dst": dst}

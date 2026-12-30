@@ -23,7 +23,7 @@ const emit = defineEmits<{
   retranslate: [entry: DictEntry]
   inspectHistory: [src: string]
   loadMore: []
-  locate: [scene: number, entry: number]
+  locate: [scene: number, entry: number, sceneId?: string, positionId?: string]
 }>()
 
 const rowKey = (entry: DictEntry) => entry.position_id ?? entry.src
@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
                 <span>{{ textTypes[entry.kind || 'unlabeled'] }}</span><span>{{ entry.speaker || '未标注' }}</span>
                 <span>{{ entry.scene_label }}</span>
                 <button v-if="entry.scene_index != null && entry.entry_index != null" class="text-[var(--accent)]"
-                  @click="emit('locate', entry.scene_index, entry.entry_index)">定位 {{ entry.position }}</button>
+                  @click="emit('locate', entry.scene_index, entry.entry_index, entry.scene_id, entry.position_id)">定位 {{ entry.position }}</button>
                 <span v-if="entry.origin">{{ textOrigins[entry.origin] }}</span>
               </div>
               <template v-for="(seg, idx) in splitTokens(entry.dialogue_text ?? entry.src)" :key="idx">
