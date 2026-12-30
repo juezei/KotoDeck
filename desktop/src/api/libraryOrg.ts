@@ -1,5 +1,6 @@
 import { apiRequest, type ProjectSummary } from './client'
 import type { ScrapeCandidate } from './batchScrape'
+import { coverSearchBody } from './coverLayout'
 import type { SaveBackupItem } from './system'
 import type { TrashMatch } from './projectTrash'
 
@@ -186,6 +187,7 @@ export function batchOpenProjects(payload: {
 
 export function translateLibraryTitles(payload: {
   project_ids?: string[]
+  only_requested_projects?: boolean
   force?: boolean
   use_online_db?: boolean
   allow_machine_translate?: boolean
@@ -194,7 +196,7 @@ export function translateLibraryTitles(payload: {
 } = {}) {
   return apiRequest<{ result: TranslateTitlesResult; projects: ProjectSummary[] }>(
     '/api/library/translate-titles',
-    { method: 'POST', body: JSON.stringify(payload) }
+    { method: 'POST', body: coverSearchBody(payload) }
   )
 }
 

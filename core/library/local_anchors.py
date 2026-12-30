@@ -11,6 +11,7 @@ import os
 import re
 
 from core.library.chinese_detector import is_container_or_noise_dir_name
+from core.library.name_parser import strip_channel_promo
 
 _RJ_RE = re.compile(r"(?<![a-z0-9])([RVB]J\d{6,8})(?!\d)", re.I)
 _STEAM_URL_RE = re.compile(r"store\.steampowered\.com/app/(\d{3,10})\b", re.I)
@@ -55,7 +56,7 @@ def store_evidence(norm_dir):
             rows.append(row)
 
     folder = os.path.basename(norm_dir)
-    for value in _RJ_RE.findall(folder):
+    for value in _RJ_RE.findall(strip_channel_promo(folder)):
         add('dlsite', value, 'directory', folder)
     for rel in ('steam_appid.txt', 'steam_settings/steam_appid.txt'):
         for line in _read_text_head(os.path.join(norm_dir, rel), 256).splitlines():
@@ -83,7 +84,7 @@ def store_evidence(norm_dir):
 
 
 def _clean_internal_title(raw: str) -> str:
-    s = str(raw or "").strip().strip("\"' \t\r\n")
+    s = strip_channel_promo(str(raw or "").strip().strip("\"' \t\r\n"))
     if not s or len(s) < 2 or len(s) > 100:
         return ""
     if s.lower() in _PLACEHOLDER_TITLES or is_container_or_noise_dir_name(s):

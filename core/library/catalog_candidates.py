@@ -31,6 +31,7 @@ def local_candidate(work: dict) -> dict:
         "source": "local", "external_id": work["id"],
         "rj_code": work.get("rj_code", ""), "steam_app_id": work.get("steam_app_id", ""),
         "external_ids": work.get("external_ids") or {},
+        "id_sources": work.get("id_sources") or {},
         "title_zh": title if is_real_chinese_title(title) else "",
         "original_title": work.get("original_title", ""), "canonical_title": work.get("canonical_title", ""),
         "developer": work.get("developer", ""), "aliases": work.get("aliases", []),
@@ -55,7 +56,7 @@ def confirmed_candidate(catalog, candidate: dict, meta: dict) -> dict:
         if key in candidate and candidate[key] != current[key]:
             raise ValueError("本地名称库记录已变化，请重新搜索")
     # 旧客户端可能只回传空 kind。确认时使用数据库中的原始证据。
-    for key in ("title_zh_kind", "title_zh_source", "title_zh_evidence"):
+    for key in ("title_zh_kind", "title_zh_source", "title_zh_evidence", "id_sources"):
         if candidate.get(key) and candidate[key] != current.get(key):
             raise ValueError("本地名称库记录已变化，请重新搜索")
     project_ids = meta.get("external_ids") if isinstance(meta.get("external_ids"), dict) else {}

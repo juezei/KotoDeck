@@ -7,7 +7,8 @@ import struct
 import zlib
 from collections import OrderedDict, defaultdict
 
-from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, unescape_renpy
+from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, parse_quoted_prefix, unescape_renpy
+from .compiled_cast import compiled_cast
 
 
 class _DummyNode:
@@ -20,6 +21,12 @@ class _DummyNode:
         if isinstance(state, dict):
             self.__dict__.update(state)
         elif isinstance(state, tuple):
+            # PyCode can store (version, source, location, mode, ...) instead of a dict.
+            if getattr(self, '_renpy_type', '') == 'renpy.ast.PyCode':
+                fields = state[1:] if state and isinstance(state[0], int) else state
+                if (len(fields) >= 3 and isinstance(fields[0], str) and isinstance(fields[1], tuple)
+                        and fields[2] in ('eval', 'exec', 'hide')):
+                    self.source = fields[0]
             for part in state:
                 if isinstance(part, dict):
                     self.__dict__.update(part)
@@ -204,7 +211,6 @@ def _unpickle_rpyc_stmts(raw):
     return obj if isinstance(obj, list) else []
 
 
-RE_PY_CHAR = re.compile(r'(?:Dynamic)?Character\s*\(\s*(?:_\(\s*)?([\'"])(.*?)\1')
 RE_PY_STR_CALL = re.compile(r'\b(?:renpy\.notify|Notify|renpy\.input|_)\s*\(\s*([\'"])((?:\\.|(?!\1).)*)\1')
 
 
@@ -227,21 +233,28 @@ def _walk_ast(stmts, rel_path, state):
             who = getattr(node, "who", None)
             if isinstance(what, str) and is_meaningful(what):
                 who_s = who.strip() if isinstance(who, str) else ""
-                if who_s.startswith('"') or who_s.startswith("'"):
-                    sp_var, sp_name = "", who_s.strip("\"'")
+                literal = parse_quoted_prefix(who_s)
+                character = {}
+                if literal and not literal[1] and not re.search(r'[\[\]{}]', literal[0]):
+                    sp_var, sp_name = "", literal[0]
                 else:
-                    sp_var = who_s.split()[0] if who_s else ""
+                    sp_var = who_s
                     canonical = state.get("resolved_aliases", {}).get(sp_var, sp_var)
-                    sp_name = state["chars"].get(canonical, {}).get("name")
+                    character = state["chars"].get(canonical, {})
+                    sp_name = character.get("name")
                 sc = state["scene"]
-                state["scenes"][(rel_path, sc)].append({
+                entry = {
                     "id": f"{rel_path}:{ln}",
                     "type": "dialogue" if who_s else "narration",
                     "line": ln, "branch": state["branch"],
                     "speaker_var": sp_var,
+                    "speaker_raw": sp_var,
                     "speaker": sp_name,
                     "text": what,
-                })
+                }
+                if 'context_speaker' in character:
+                    entry['context_speaker'] = character['context_speaker']
+                state["scenes"][(rel_path, sc)].append(entry)
                 state["stats"]["dialogue" if who_s else "narration"] += 1
         elif short == "Menu":
             items = getattr(node, "items", None) or []
@@ -286,22 +299,6 @@ def _walk_ast(stmts, rel_path, state):
             if isinstance(old_txt, str) and is_meaningful(old_txt):
                 state["ui"].append({"id": f"{rel_path}:{ln}:ts", "file": rel_path, "type": "ui_ts", "text": old_txt})
                 state["stats"]["ui"] += 1
-        elif short in ("Define", "Default"):
-            varname = getattr(node, "varname", "")
-            code = getattr(node, "code", None)
-            src = getattr(code, "source", "") if isinstance(code, _DummyNode) else ""
-            if isinstance(varname, str) and isinstance(src, str) and varname not in state["chars"]:
-                if src.strip().isidentifier():
-                    state.setdefault('aliases', {})[varname] = src.strip()
-                m = RE_PY_CHAR.search(src)
-                if m:
-                    state["chars"][varname] = {
-                        "var": varname,
-                        "name": unescape_renpy(m.group(2)),
-                        "aliases": [],
-                        "note": "",
-                        "defined_at": f"{rel_path}:{ln}",
-                    }
         elif short == "SLDisplayable":
             pos = getattr(node, "positional", None) or []
             for expr in pos:
@@ -366,26 +363,10 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files):
         stmts = _unpickle_rpyc_stmts(rpyc_blobs[rel])
         if stmts:
             parsed_files.append((rel, stmts))
-            for node in stmts:
-                if isinstance(node, _DummyNode) and getattr(node, "_renpy_type", "").endswith((".Define", ".Default")):
-                    _walk_ast([node], rel, state)
-                elif isinstance(node, _DummyNode) and getattr(node, "_renpy_type", "").endswith(".Init"):
-                    for sub in getattr(node, "block", None) or []:
-                        if isinstance(sub, _DummyNode) and getattr(sub, "_renpy_type", "").endswith((".Define", ".Default")):
-                            _walk_ast([sub], rel, state)
         else:
             failed_files.append({"file": rel, "stage": "unpickle", "reason": "empty_or_unreadable_rpyc"})
 
-    aliases = state.get('aliases', {})
-    resolved = state['resolved_aliases'] = {}
-    for alias, var in aliases.items():
-        visited = set()
-        while var in aliases and var not in visited:
-            visited.add(var)
-            var = aliases[var]
-        if var in state['chars']:
-            state['chars'][var]['aliases'].append(alias)
-            resolved[alias] = var
+    state['chars'], state['resolved_aliases'] = compiled_cast(parsed_files)
     # 第二遍：提取剧情对话、选项与 UI
     for rel, stmts in parsed_files:
         state["scene"] = os.path.splitext(os.path.basename(rel))[0]

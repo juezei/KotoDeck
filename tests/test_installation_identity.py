@@ -195,6 +195,81 @@ class InstallationIdentityTests(unittest.TestCase):
             system.write_bytes(raw)
             self.assertIn('reason', installation_titles(system.parents[1], 'rpgmaker'))
 
+    def test_peeping_office_worker_scan_batch_confirm_and_rescan(self):
+        # #168 的两个实样名称。仅用空引擎标记使隔离目录能经扫盘发现。
+        base = self.renpy("Telegram Desktop/Peeping Office Worker")
+        update = self.renpy("Telegram Desktop/Peeping Office Worker v1.1.2")
+        root = str(Path(base).parent)
+        first, second = self.post("projects/scan", root_dir=root)["games"]
+        self.assertEqual((first["status"], second["status"]), ("new", "upgrade_candidate"))
+        self.assertEqual(second["matched_project_name"], first["name"])
+        self.assertFalse(second["matched_project_id"])
+        self.assertTrue(second["needs_confirm"])
+        self.assertFalse(second["auto_merge"])
+        self.assertEqual(project.list_projects(), [])
+
+        items = [dict(game_dir=g["game_dir"], engine=g["engine"], force_new=False) for g in (first, second)]
+        result = self.post("library/batch-open", items=items, auto_group_versions=True)
+        self.assertEqual((result["imported"], result["merged"], result["failed"]), (1, 0, 0))
+        [pending] = result["pending_confirmations"]
+        [pid] = result["touched_ids"]
+        self.assertEqual((pending["game_dir"], pending["matched_project_id"]), (update, pid))
+        self.assertEqual(self.assert_pending(update, "title_alias")["matched_project_id"], pid)
+        self.assertEqual(self.batch(update, attach_to_project_id=pid)["merged"], 1)
+        [work] = project.list_projects()
+        self.assertEqual({i["game_dir"]: i["version"] for i in work["installations"]}, {base: "", update: "1.1.2"})
+        self.assertEqual(self.post("library/batch-open", items=items)["skipped"], 2)
+        self.assertEqual([g["status"] for g in self.post("projects/scan", root_dir=root)["games"]],
+                         ["installed", "installed"])
+
+    def test_peeping_office_worker_version_in_internal_title_only(self):
+        # 边界：无社团，目录名不能互相匹配，先导入带版本号的一份。
+        base = self.renpy('copies/A', config='define config.name = "Peeping Office Worker"')
+        update = self.renpy('copies/B', config='define config.name = "Peeping Office Worker v1.1.2"')
+        first, second = self.post("projects/scan", root_dir=str(Path(base).parent))["games"]
+        self.assertEqual((first["status"], second["status"]), ("new", "upgrade_candidate"))
+        self.assertTrue(second["needs_confirm"])
+        self.assertIn("Peeping Office Worker", second["reason"])
+        [pid] = self.batch(update)["touched_ids"]  # 只选第二份，预览未选中的安装不能成为归并目标。
+        self.assertEqual(self.assert_pending(base, "title_alias")["matched_project_id"], pid)
+        self.assertEqual(self.batch(base, force_new=True)["imported"], 1)
+
+    def test_peeping_office_worker_sequel_and_conflicting_app_id(self):
+        base = self.renpy("copies/Peeping Office Worker", app_id="9990001")
+        self.renpy("copies/Peeping Office Worker 2 v1.1.2")
+        self.renpy("copies/Peeping Office Worker v1.1.2", app_id="9990002")
+        games = self.post("projects/scan", root_dir=str(Path(base).parent))["games"]
+        self.assertEqual([g["status"] for g in games], ["new"] * 3)
+        result = self.post("library/batch-open", items=games)
+        self.assertEqual((result["imported"], result["merged"], result["pending_confirmations"]), (3, 0, []))
+
+    def test_peeping_office_worker_auto_group_opt_out(self):
+        base = self.renpy("copies/Peeping Office Worker")
+        self.renpy("copies/Peeping Office Worker v1.1.2")
+        games = self.post("projects/scan", root_dir=str(Path(base).parent))["games"]
+        self.assertTrue(games[1]["needs_confirm"])
+        result = self.post("library/batch-open", items=games, auto_group_versions=False)
+        self.assertEqual((result["imported"], result["merged"], result["pending_confirmations"]), (2, 0, []))
+
+    def test_peeping_office_worker_verified_fingerprint_merges_in_one_batch(self):
+        # 12 月 23 日接口测试输出 #15 的 Unity 引擎、开发者和归一化产品指纹。
+        base = str(self.root / 'copies/Peeping Office Worker')
+        update = base + ' v1.1.2'
+        for folder in (base, update):
+            data = Path(folder) / 'PeepingHG2_Data'
+            data.mkdir(parents=True)
+            (data / 'app.info').write_text('Horny Doge\nPeepingHG2', encoding='utf-8')
+            (Path(folder) / 'UnityPlayer.dll').touch()
+        first, second = self.post("projects/scan", root_dir=str(Path(base).parent))["games"]
+        self.assertEqual(second['fingerprint'], 'unity:app:hornydoge_peepinghg2')
+        self.assertEqual((first["status"], second["status"]), ("new", "upgrade_candidate"))
+        self.assertTrue(second["auto_merge"])
+        self.assertFalse(second["needs_confirm"])
+        result = self.post("library/batch-open", items=[{"game_dir": update}, {"game_dir": base}])
+        self.assertEqual((result["imported"], result["merged"], result["pending_confirmations"]), (1, 1, []))
+        [work] = result["projects"]
+        self.assertEqual((work["game_dir"], work["version_count"]), (update, 2))
+
     def test_moon_same_engine_only_never_inherits_existing_metadata(self):
         first = self.open(self.renpy("A/[RJ100001] Moon"))["project"]
         self.post(f"projects/{first['id']}/update-meta", developer="Circle A", title_zh="月亮")

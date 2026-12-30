@@ -296,7 +296,7 @@ class ScrapeCoverAndSearchTitleTests(unittest.TestCase):
             (Path(p_icon.dir) / "cover.png").write_bytes(_make_rich_png((256, 256)))
             p_icon.save_meta(cover="cover.png", cover_is_icon=True, title_zh="已有译名", steam_app_id="123456")
 
-            good_url = urllib.parse.urlunsplit(("https", "cdn.steam.example", "/hd.png", "", ""))
+            good_url = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/123456/header.jpg'
             fake_search = {
                 "results": [{"source": "steam", "external_id": "123456", "original_title": "IconGame", "cover_url": good_url}],
                 "errors": {},

@@ -9,11 +9,14 @@ from unittest.mock import Mock, patch
 from core.library import batch_scrape, cover_channels, cover_storage, metadata_scraper
 from core.library.cover_extractor import extract_and_save_auto_cover, trusted_local_art
 from core.library.cover_report import cover_lookup_outcome
+from core.library.metadata_selection import verified_cover_rows
+from core.library.title_translator import _download_best_cover
 from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.library.project import Project
 from server import settings_store
 from server.routes_project_media import handle_project_media_post
 from test_cover_submission import _image
+from test_scraper_title_provenance import _DLSITE_CODE, _DLSITE_COVER, _DLSITE_NAMES
 
 _RECORD = json.loads(Path(__file__).with_name('fixtures').joinpath('metadata/summer_pockets_cover.json').read_text())
 
@@ -50,6 +53,8 @@ class CoverChannelsTests(TestCase):
                                                      target_meta=self.proj.meta, include_cover_channels=True)
             parsed = evaluate_scrape_candidates(self.proj.meta, data['results'])
             self.assertEqual(parsed['best']['cover_release_id'], 'r71942')
+            self.assertEqual(parsed['best']['cover_edition_title'], 'Summer Pockets')
+            self.assertEqual(parsed['best']['cover_external_id'], 'v20424')
             self.assertEqual(parsed['best']['cover_url'], _RECORD['vndb']['results'][0]['images'][0]['url'])
             self.assertEqual(request.call_args.args[1]['filters'][1], ['id', '=', 'r71942'])
             stale = {**self.proj.meta, 'release_id': 'r102263'}
@@ -62,6 +67,88 @@ class CoverChannelsTests(TestCase):
             self.assertEqual(errors, {})
             self.assertEqual(assets[0]['cover_url'], _RECORD['vndb']['results'][1]['images'][0]['url'])
 
+    def test_card_layout_drives_gallery_preview_and_automatic_download(self):
+        with patch.object(metadata_scraper, '_http_get_json', return_value=_RECORD['steam']):
+            row, = metadata_scraper.scrape_steam_by_appid('897220')
+        for portrait, role in [(False, '商店大胶囊'), (True, '商店竖图')]:
+            with self.subTest(portrait=portrait), patch.object(batch_scrape, 'get_default_catalog'):
+                preview = batch_scrape.preview_batch_scrape(
+                    [self.proj], cover_portrait=portrait, search_fn=lambda **kw: {'results': [row]},
+                )
+                selected = preview['items'][0]['selected']
+                self.assertEqual(selected['cover_role'], role)
+                self.assertEqual(selected['cover_external_id'], '897220')
+                self.assertEqual(selected['cover_edition_title'], 'Summer Pockets')
+                self.assertNotIn('商店小胶囊', [asset['cover_role'] for asset in selected['cover_assets']])
+                layout = {**self.proj.meta, 'cover_portrait': portrait}
+                manual, = batch_scrape.rank_metadata_results_for_project(layout, [row])
+                self.assertEqual(manual['cover_url'], selected['cover_url'])
+                self.assertEqual(manual['cover_assets'][0]['cover_role'], role)
+                self.assertEqual(len(manual['cover_assets']), 4)
+                ev = evaluate_scrape_candidates(layout, [row])
+                with patch.object(metadata_scraper, 'download_cover_to_project') as download:
+                    self.assertTrue(_download_best_cover(self.proj, selected['cover_url'], ev))
+                    self.assertEqual(download.call_args.args[1], selected['cover_url'])
+        self.assertEqual(row['cover_assets'][0]['cover_role'], '商店大胶囊')
+        self.assertNotIn('cover_portrait', self.proj.meta)
+
+    def test_title_visibility_and_bad_dimensions_cannot_bypass_identity_or_role(self):
+        with patch.object(metadata_scraper, '_http_get_json', return_value=_RECORD['steam']):
+            row, = metadata_scraper.scrape_steam_by_appid('897220')
+        capsule, header, vertical, tiny = row['cover_assets']
+        # Counterexamples use the recorded Steam header as the readable alternative.
+        row['cover_assets'] = [dict(capsule, cover_title_visible=False), header,
+                               dict(vertical, cover_width='600', cover_height=0), tiny,
+                               dict(capsule, cover_external_id='3418570'), dict(capsule, cover_role='样品图'),
+                               dict(capsule, cover_release_id='r102263')]
+        images = verified_cover_rows(self.proj.meta, [row])
+        self.assertEqual([image['cover_url'] for image in images],
+                         [header['cover_url'], capsule['cover_url'], vertical['cover_url']])
+
+    def test_release_image_persists_after_manual_choice_without_leaking_to_other_images(self):
+        with patch.object(metadata_scraper, '_http_post_json', return_value=_RECORD['vndb']):
+            assets, errors = cover_channels.lookup_cover_channels(self.proj.meta, {'vndb'}, 2)
+        self.assertFalse(errors)
+        handler = Mock()
+        asset, = assets
+        with patch.object(metadata_scraper, '_urlopen_read', return_value=(_image(), 'image/png', asset['cover_url'])):
+            handle_project_media_post(handler, self.proj, str(self.game_dir), 'cover', asset)
+        evidence = Project(self.proj.id, projects_dir=self.root).stats()['cover_evidence']
+        self.assertEqual((evidence['source'], evidence['external_id'], evidence['role'], evidence['method']),
+                         ('vndb', 'v20424', '数字发行图', 'manual'))
+        self.assertEqual((evidence['release_id'], evidence['edition']), ('r71942', 'Summer Pockets'))
+        url = _RECORD['steam']['897220']['data']['header_image'].replace('897220', '3418570')
+        with patch.object(metadata_scraper, '_urlopen_read', return_value=(_image(), 'image/png', url)):
+            handle_project_media_post(handler, self.proj, str(self.game_dir), 'cover', {'cover_url': url})
+        info = self.proj.meta['cover_evidence']
+        self.assertEqual((info['source'], info['external_id'], info['role']), ('steam', '3418570', '商店横幅'))
+        self.assertEqual((info['release_id'], info['edition']), ('', ''))
+        self.assertEqual(self.proj.meta['steam_app_id'], '897220')
+
+    def test_failed_release_art_uses_fallback_evidence_and_undo_restores_previous_evidence(self):
+        old = {'source': 'icon', 'role': '应用图标'}
+        self.proj.save_meta(cover_evidence=old)
+        with (patch.object(metadata_scraper, '_http_get_json', return_value=_RECORD['steam']),
+              patch.object(metadata_scraper, '_http_post_json', return_value=_RECORD['vndb']),
+              patch.object(metadata_scraper, 'scrape_vndb', return_value=[])):
+            data = metadata_scraper.search_metadata('Summer Pockets', sources=['vndb', 'steam'],
+                                                     target_meta=self.proj.meta, include_cover_channels=True)
+        header = _RECORD['steam']['897220']['data']['header_image']
+        with (patch.object(batch_scrape, 'get_default_catalog'),
+              patch.object(metadata_scraper, '_urlopen_read', side_effect=[OSError(), OSError(), (_image(), 'image/png', header)])):
+            preview = batch_scrape.preview_batch_scrape([self.proj], search_fn=lambda **kw: data)
+            selected = preview['items'][0]['selected']
+            self.assertEqual(selected['cover_release_id'], 'r71942')
+            result = batch_scrape.apply_batch_scrape_plan(
+                {self.proj.id: self.proj}, [{'project_id': self.proj.id, 'candidate': selected}], projects_dir=str(self.root),
+            )
+            self.assertEqual(result['details'][0]['cover_status'], 'applied')
+            evidence = self.proj.meta['cover_evidence']
+            self.assertEqual((evidence['external_id'], evidence['edition'], evidence['role'], evidence['release_id']),
+                             ('897220', 'Summer Pockets', '商店横幅', ''))
+            self.assertEqual(batch_scrape.undo_batch_scrape(result['batch_id'], projects_dir=str(self.root))['restored'], 1)
+            self.assertEqual(self.proj.meta['cover_evidence'], old)
+
     def test_recorded_steam_candidate_cannot_publish_redirect_for_other_appid(self):
         with patch.object(metadata_scraper, '_http_get_json', return_value=_RECORD['steam']):
             row, = metadata_scraper.scrape_steam_by_appid('897220')
@@ -72,6 +159,36 @@ class CoverChannelsTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'Steam AppID 不一致'):
                 metadata_scraper.download_cover_to_project(self.proj, url, cover_source='steam', candidate=selected)
         self.assertTrue(self.proj.meta['cover_is_icon'])
+
+    def test_dlsite_main_and_manual_sample_retain_store_entry_and_edition(self):
+        product = {'workno': _DLSITE_CODE, 'work_name': _DLSITE_NAMES[''], 'image_main': {'url': _DLSITE_COVER}}
+        with patch.object(metadata_scraper, '_http_get_json', return_value=[product]):
+            row, = metadata_scraper.scrape_dlsite(_DLSITE_CODE)
+        candidate = evaluate_scrape_candidates({'rj_code': _DLSITE_CODE}, [row])['best']
+        self.assertEqual((candidate['cover_role'], candidate['cover_external_id'], candidate['cover_edition_title']),
+                         ('主图', _DLSITE_CODE, _DLSITE_NAMES['']))
+        sample = candidate['cover_url'].replace('img_main', 'img_smp1')
+        manual = dict(source='dlsite', external_id=_DLSITE_CODE, cover_role='样品图', cover_url=sample,
+                      cover_edition_title=candidate['cover_edition_title'])
+        self.assertFalse(verified_cover_rows({}, [manual]))
+        with patch.object(metadata_scraper, '_urlopen_read', return_value=(_image(), 'image/png', sample)):
+            handle_project_media_post(Mock(), self.proj, str(self.game_dir), 'cover', manual)
+        info = self.proj.meta['cover_evidence']
+        self.assertEqual((info['role'], info['external_id'], info['edition'], info['release_id']),
+                         ('样品图', _DLSITE_CODE, _DLSITE_NAMES[''], ''))
+
+    def test_metadata_search_uses_requested_card_layout_without_modifying_project(self):
+        with patch.object(metadata_scraper, '_http_get_json', return_value=_RECORD['steam']):
+            row, = metadata_scraper.scrape_steam_by_appid('897220')
+        handler = Mock()
+        with (patch('server.routes_project_media.get_default_catalog'),
+              patch('server.routes_project_media.search_metadata', return_value={'results': [row]})):
+            handle_project_media_post(handler, self.proj, str(self.game_dir), 'metadata-search',
+                                      {'cover_portrait': True, 'include_cover_channels': True})
+        response = handler._send_json.call_args.args[1]
+        self.assertEqual(response['results'][0]['cover_role'], '商店竖图')
+        self.assertEqual(response['cover_lookup_token'], cover_storage.cover_lookup_token(self.proj.meta))
+        self.assertNotIn('cover_portrait', self.proj.meta)
 
     def test_saved_batch_preview_cannot_apply_after_installation_switch(self):
         with patch.object(metadata_scraper, '_http_get_json', return_value=_RECORD['steam']):
@@ -167,6 +284,11 @@ class CoverChannelsTests(TestCase):
             self.assertEqual(cover_lookup_outcome(self.proj, aggregate, {}, True)['cover_status'], status)
         url = _RECORD['steam']['897220']['data']['header_image']
         with patch.object(batch_scrape, 'get_default_catalog'):
+            with patch.object(metadata_scraper, '_urlopen_read', return_value=(b'broken', 'image/jpeg', url)):
+                result = batch_scrape.apply_batch_scrape_plan(
+                    {self.proj.id: self.proj}, [{'project_id': self.proj.id, 'candidate': {'cover_url': url}}],
+                    projects_dir=str(self.root))
+                self.assertEqual(result['details'][0]['cover_status'], 'invalid_image')
             for error, status in [(ValueError('bad image'), 'download_failed'),
                                   (HTTPError(url, 429, 'Rate limited', {}, None), 'channel_unavailable')]:
                 with patch.object(batch_scrape, 'download_cover_to_project', side_effect=error):

@@ -111,7 +111,7 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
                     "original_title": "Scarlet Law",
                     "developer": "jypgames",
                     "aliases": ["ScarletLaw"],
-                    "cover_url": "https" + "://localhost/fake_cover.png",
+                    "cover_url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1001/header.jpg",
                 }
             ],
             "errors": {},

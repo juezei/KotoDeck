@@ -60,6 +60,123 @@ class CatalogCandidateTests(unittest.TestCase):
             "items": [{"project_id": pid, "candidate": candidate}], "apply_cover": False,
         })["result"]
 
+    def test_dual_origin_review_reload_edit_and_conflicting_apply(self):
+        # #43 洗脳学園，复用 test_installation_identity 的目录和配置线索。
+        from urllib.parse import quote
+        folder = Path(common.PROJECTS_DIR) / "sample" / "[RJ318008] 洗脳学園"
+        (folder / "game").mkdir(parents=True)
+        (folder / "game/options.rpy").write_text('define config.name = "洗脳学園"', encoding="utf8")
+        (folder / "steam_appid.txt").write_text("3773380", encoding="ascii")
+        opened = self.request("projects/open", {"game_dir": str(folder)})["project"]
+        base = f"projects/{quote(opened['id'])}/"
+        sources = opened["id_sources"]
+        self.assertEqual(sources["rj_code"]["kind"], "directory")
+        self.assertEqual(sources["steam_app_id"]["file"], "steam_appid.txt")
+        self.assertEqual(sources["rj_code"]["installation_id"], opened["active_installation_id"])
+        for field in ("rj_code", "steam_app_id"):
+            review = self.request(base + "review-identity", {})
+            row = next(item for item in review["evidence"] if item["value"] == opened[field])
+            self.request(base + "review-identity", {**review, "decision": "confirm", "row": row})
+        fresh = project.Project(opened["id"]).meta
+        self.assertEqual(fresh["id_sources"]["steam_app_id"]["method"], "confirmed")
+        self.assertEqual(fresh["id_sources"]["rj_code"]["kind"], "directory")
+        work = GameCatalog().lookup_by_external_id("steam", "3773380")
+        self.assertEqual(work["id_sources"], fresh["id_sources"])
+        self.request(base + "metadata-apply", {"source": "steam", "external_id": "2973120"}, status=409)
+        self.request(base + "update-meta", {"steam_app_id": "3773380oops"}, status=400)
+        self.assertEqual(project.Project(opened["id"]).meta, fresh)
+        edited = self.request(base + "update-meta", {"steam_app_id": "2973120", "rj_code": ""})["project"]
+        self.assertEqual(edited["id_sources"]["steam_app_id"]["kind"], "manual")
+        self.assertNotIn("rj_code", edited["id_sources"])
+        self.request(base + "review-identity", {**review, "decision": "confirm", "row": row}, status=409)
+
+    def test_batch_undo_keeps_later_confirmation_of_one_number(self):
+        proj = self.make_project("academy", "洗脳学園 ~呪人の壺~")
+        row = dict(source="dlsite", external_id="RJ318008", steam_app_id="3773380")
+        batch = self.apply_batch(proj.id, row)
+        self.assertEqual(batch["updated"], 1, batch)
+        self.assertEqual(proj.meta["id_sources"]["rj_code"]["kind"], "store")
+        self.assertEqual(proj.meta["id_sources"]["steam_app_id"]["kind"], "reference")
+        self.request("projects/academy/update-meta", {"steam_app_id": "3773380"})
+        self.request("library/batch-scrape/undo", {"batch_id": batch["batch_id"]})
+        current = proj.meta
+        self.assertEqual(current["external_ids"], {"steam": "3773380"})
+        self.assertEqual(current["steam_app_id"], "3773380")
+        self.assertEqual(list(current["id_sources"]), ["steam_app_id"])
+        self.assertFalse(current.get("rj_code"))
+
+    def test_split_catalog_owners_block_single_and_batch_before_project_write(self):
+        self.catalog.upsert_work(canonical_title="洗脳学園", rj_code="RJ318008")
+        self.catalog.upsert_work(canonical_title="洗脳学園 ~呪人の壺~", steam_app_id="3773380")
+        proj = self.make_project("academy", "洗脳学園", rj_code="RJ318008")
+        before = proj.meta
+        candidate = dict(source="steam", external_id="3773380", original_title="洗脳学園 ~呪人の壺~")
+        for action, body in [("metadata-apply", candidate), ("update-meta", {"steam_app_id": "3773380"})]:
+            result = self.request(f"projects/academy/{action}", body, status=409)
+            self.assertIn("多条目录记录", result["error"])
+            self.assertEqual(proj.meta, before)
+        batch = self.apply_batch(proj.id, candidate)
+        self.assertEqual((batch["updated"], batch["failed"], batch["batch_id"]), (0, 1, ""))
+        self.assertIn("多条目录记录", batch["details"][0]["reason"])
+        self.assertEqual(proj.meta, before)
+
+    def test_late_catalog_error_reports_partial_write_and_allows_undo(self):
+        proj = self.make_project("academy", "洗脳学園")
+        row = dict(source="dlsite", external_id="RJ318008")
+        with patch.object(GameCatalog, "record_from_project", side_effect=ValueError("编号归属变更")):
+            batch = self.apply_batch(proj.id, row)
+            self.assertEqual((batch["updated"], batch["failed"]), (0, 1))
+            self.assertIn("名称库写入失败", batch["details"][0]["reason"])
+            self.request("library/batch-scrape/undo", {"batch_id": batch["batch_id"]})
+            self.assertFalse(proj.meta.get("rj_code"))
+            response = self.request("projects/academy/metadata-apply", row, status=409)
+            self.assertIn("项目已保存", response["error"])
+
+    def test_legacy_release_confirmation_uses_fresh_record_and_reaches_catalog(self):
+        # 旧前端提交的字段来自 v0.20.22 发行版选择器。
+        fixture = Path(__file__).with_name("fixtures") / "metadata/summer_pockets_cover.json"
+        recorded = json.loads(fixture.read_text(encoding="utf8"))["vndb"]
+        proj = self.make_project("pockets", "Summer Pockets", external_ids={"vndb": "v20424"})
+        url = "projects/pockets/edition-options"
+        with patch("core.library.metadata_scraper._http_post_json", return_value=recorded):
+            option = self.request(url, {})["items"][0]
+            legacy = {k: option[k] for k in ("vn", "release_id", "site", "external_id", "title", "languages", "reason")}
+            self.request(url, {"choice": {**legacy, "external_id": "3418570"}}, status=409)
+            self.assertFalse(proj.meta.get("release_id"))
+            saved = self.request(url, {"choice": legacy})["project"]
+        self.assertEqual(saved["id_sources"]["steam_app_id"]["release_id"], "r71942")
+        self.assertEqual(saved["id_sources"]["steam_app_id"]["url"], recorded["results"][0]["extlinks"][0]["url"])
+        self.assertEqual(GameCatalog().lookup_by_external_id("steam", "897220")["id_sources"], saved["id_sources"])
+
+    def test_catalog_v2_backup_rollback_and_unknown_number_source(self):
+        from core.library.storage_migration import restore_file_from_backup
+        record = self.catalog.upsert_work(canonical_title="洗脳学園", rj_code="RJ318008", steam_app_id="3773380")
+        path = self.catalog.db_path
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("ALTER TABLE catalog_games DROP COLUMN id_sources")
+            db.execute("DELETE FROM schema_migrations WHERE to_version = 3")
+            db.execute("PRAGMA user_version = 2")
+
+        def interrupt(step):
+            self.assertEqual(step, "catalog_db:v3")
+            raise RuntimeError("中断迁移")
+
+        with self.assertRaisesRegex(RuntimeError, "中断迁移"):
+            ensure_catalog_db_migrated(path, step_hook=interrupt)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertNotIn("id_sources", [r[1] for r in db.execute("PRAGMA table_info(catalog_games)")])
+        migration = ensure_catalog_db_migrated(path)
+        self.assertEqual(migration["version"], 3)
+        self.assertIn(".bak.v2_", migration["backup_path"])
+        self.assertEqual(GameCatalog().lookup_by_external_id("steam", "3773380"), record)
+        old = self.make_project("old", "洗脳学園", external_ids=record["external_ids"])
+        self.assertEqual(old.stats()["id_sources"]["steam_app_id"]["kind"], "unknown")
+        restore_file_from_backup(path, migration["backup_path"])
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT rj_code FROM catalog_games").fetchone()[0], "RJ318008")
+
     def test_community_name_through_local_preview_confirmation_and_relearning(self):
         # Bangumi 146598 的 name/name_cn 来自 test_scraper_title_provenance.py 的条目。
         title = "十三機兵防衛圏"
@@ -115,8 +232,11 @@ class CatalogCandidateTests(unittest.TestCase):
         candidate, = self.request("projects/second/metadata-search", {"sources": ["local"]})["results"]
         self.assertEqual(candidate["source"], "local")
         self.assertEqual(candidate["title_zh_evidence"], [{"source": "steam", "external_id": "3773380", "locale": "zh-CN"}])
+        self.assertEqual(candidate["id_sources"]["steam_app_id"]["kind"], "store")
+        self.assertEqual(candidate["id_sources"], first.meta["id_sources"])
         saved = self.request("projects/second/metadata-apply", candidate)["project"]
         self.assertEqual(saved["steam_app_id"], "3773380")
+        self.assertEqual(saved["id_sources"], first.meta["id_sources"])
         again = self.request("projects/second/update-meta", {"title_zh": zh, "note": "已核实"})["project"]
         for row in (saved, again, proj.meta, self.catalog.lookup_by_external_id("steam", "3773380")):
             self.assertEqual(row["title_zh_kind"], "official")

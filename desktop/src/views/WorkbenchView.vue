@@ -377,7 +377,7 @@ async function handleToggleMount() {
         <div class="mx-auto max-w-5xl">
           <TabPipeline :key="guideProjectKey(project)" v-model:work-mode="pipelineMode"
             v-model:show-observations="showRuntimeObservations" :observations-disabled="switchingVersion"
-            :project="project" @toggle-overlay="$emit('toggleOverlay')" />
+            :project="project" @open-health="showHealthModal = true" @toggle-overlay="$emit('toggleOverlay')" />
         </div>
       </div>
 

@@ -157,6 +157,11 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
             "developer": maker,
             "aliases": list(dict.fromkeys(aliases)),
             "cover_url": cover,
+            "cover_role": "主图" if img_main.get('url') else "商店缩略图",
+            "cover_external_id": code,
+            "cover_edition_title": work_name,
+            "cover_width": img_main.get('width'),
+            "cover_height": img_main.get('height'),
             "sample_covers": sample_covers,
         }
     ]
@@ -422,7 +427,7 @@ def download_cover_to_project(
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
     source = str(cover_source).strip().lower() or "remote"
     from .cover_candidates import image_url, steam_image_url
-    from .cover_download import download_cover_bytes
+    from .cover_download import InvalidCover, download_cover_bytes
     from .cover_storage import identity_snapshot, image_evidence
     from .import_hygiene import normalize_cover_bytes
     snapshot = proj.meta
@@ -444,11 +449,13 @@ def download_cover_to_project(
             user_agent=USER_AGENT, exact_asset=bool(asset_id),
         )
         row = dict(candidate or {})
-        row.setdefault('release_id', snapshot.get('release_id', ''))
-        row.setdefault('external_ids', snapshot.get('external_ids') or {})
-        if app := re.search(r'/apps/(\d+)/', final_url):
-            row.setdefault('external_id', app[1])
-        normalized, ext = normalize_cover_bytes(raw, ext)
+        if not asset_id:
+            from .cover_candidates import store_url_fields
+            row.update(store_url_fields(final_url))
+        try:
+            normalized, ext = normalize_cover_bytes(raw, ext)
+        except ValueError as exc:
+            raise InvalidCover(str(exc)) from exc
         if asset_id and asset_source == 'steam' and not steam_image_url(final_url, asset_id):
             raise ValueError('封面地址与 Steam AppID 不一致')
         if asset_domain and not image_url(final_url, asset_domain):

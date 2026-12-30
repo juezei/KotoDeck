@@ -1,10 +1,12 @@
 import { apiRequest, type TitleProvenance } from './client'
 import type { CoverAsset } from './projectCovers'
+import type { StoreIdentity } from './identityReview'
+import { coverSearchBody } from './coverLayout'
 
 export interface BatchCoverReportItem {
   project_id: string
   name: string
-  cover_status?: 'ready' | 'applied' | 'no_result' | 'needs_review' | 'channel_unavailable' | 'download_failed' | 'manual_protected' | 'existing'
+  cover_status?: 'ready' | 'applied' | 'no_result' | 'needs_review' | 'channel_unavailable' | 'download_failed' | 'invalid_image' | 'manual_protected' | 'existing'
   cover_reason?: string
   cover_source_errors?: Record<string, string>
 }
@@ -19,7 +21,7 @@ export function fetchCatalogConflicts() {
   return apiRequest<{ conflicts: CatalogConflict[] }>('/api/library/catalog/conflicts')
 }
 
-export interface ScrapeCandidate extends TitleProvenance, CoverAsset {
+export interface ScrapeCandidate extends TitleProvenance, CoverAsset, StoreIdentity {
   source: string
   external_id: string
   steam_app_id?: string
@@ -80,7 +82,7 @@ export function previewBatchScrape(payload: {
 } = {}) {
   return apiRequest<{ preview: BatchScrapePreviewResult }>('/api/library/batch-scrape/preview', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: coverSearchBody(payload),
   })
 }
 

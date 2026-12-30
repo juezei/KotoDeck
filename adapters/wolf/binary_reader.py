@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import struct
 
+from core.library.text_evidence import signed_message
 from core.translation.engine_tokens import WOLF_RE
 
 _MAX_STR_LEN = 8192
@@ -201,6 +202,7 @@ def extract_wolf_event_entries(
     entries: list[dict] = []
     pos = 0
     idx = 0
+    text_command = 0
     while pos + 12 < n and len(entries) < max_entries:
         n_int = data[pos]
         if 1 <= n_int <= 16:
@@ -222,15 +224,22 @@ def extract_wolf_event_entries(
                             sval, cur = item
                             parsed.append(sval)
                         if ok and parsed:
+                            # The scanner sees only 101/102 commands. This ordinal is
+                            # file-local, distinct from an event or page number.
+                            text_command += 1
+                            source = dict(command=cmd_id, text_command=text_command,
+                                          event_id=None, page=None, parameter=0)
                             if cmd_id == 101:
                                 msg = parsed[0]
                                 if is_meaningful_wolf_text(msg):
                                     idx += 1
+                                    signature = signed_message(msg)
                                     entries.append({
                                         "id": f"{scene_id}:{idx}", "node": pos, "indent": indent,
                                         "type": "dialogue", "raw_type": "wolf_101",
-                                        "speaker_var": None,
-                                        "speaker": None,
+                                        "speaker_var": None, "speaker": None, "source": source,
+                                        "context_speaker": "未知人物",
+                                        **(signature or {}),
                                         "text": msg,
                                         "dst": "",
                                     })
@@ -242,7 +251,8 @@ def extract_wolf_event_entries(
                                         idx += 1
                                         entries.append({
                                             "id": f"{scene_id}:{idx}#c{ci}", "node": pos, "indent": indent,
-                                            "type": "choice",
+                                            "type": "choice", "raw_type": "wolf_102",
+                                            "source": dict(source, parameter=ci),
                                             "speaker_var": None,
                                             "speaker": None,
                                             "text": ch,

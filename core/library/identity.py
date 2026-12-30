@@ -8,6 +8,7 @@
 import logging
 import os
 import stat
+from dataclasses import dataclass
 
 from adapters import detect_adapter
 from core.library.import_hygiene import (
@@ -49,40 +50,40 @@ def _safe_project_meta(p) -> dict:
         return {}
 
 
-def _project_title_keys(p) -> set[str]:
-    """收集已有作品的中文译名、原名、显示名、别名及已关联目录的标准化标题键。"""
-    m = _safe_project_meta(p)
-    keys = set()
-    for field in ("name", "title_zh", "original_title", "internal_title"):
-        val = m.get(field)
-        if isinstance(val, str) and val.strip():
-            k = normalize_title_key(val)
-            if k:
-                keys.add(k)
-            pk = parse_release_name(val).get("normalized_key")
-            if pk:
-                keys.add(pk)
-    for al in m.get("aliases") or []:
-        if isinstance(al, str) and al.strip():
-            k = normalize_title_key(al)
-            if k:
-                keys.add(k)
-            pk = parse_release_name(al).get("normalized_key")
-            if pk:
-                keys.add(pk)
-    dirs = [m.get("game_dir") or ""]
-    for inst in (m.get("installations") or []):
-        if isinstance(inst, dict) and inst.get("game_dir"):
-            dirs.append(inst["game_dir"])
-    for d in dirs:
-        if d:
-            pk = parse_release_name(resolve_meaningful_dir_name(d)).get("normalized_key")
-            if pk:
-                keys.add(pk)
-    return keys
+def _release_titles(*names) -> dict[str, str]:
+    """按作品名记录明确的版本号，保留续作编号。"""
+    titles = {}
+    for name in names:
+        if isinstance(name, str) and name.strip():
+            parsed = parse_release_name(name)
+            key = parsed["normalized_key"]
+            if key:
+                titles[key] = parsed["version"] or titles.get(key, "")
+    return titles
 
 
-def match_existing_project(game_dir: str, engine_name: str, projects: list) -> dict:
+def _project_titles(meta: dict) -> dict[str, str]:
+    names = [meta.get(field) for field in ("name", "title_zh", "original_title", "internal_title")]
+    names.extend(meta.get("aliases") or [])
+    dirs = [meta.get("game_dir")]
+    for inst in meta.get("installations") or []:
+        if isinstance(inst, dict):
+            dirs.append(inst.get("game_dir"))
+    titles = _release_titles(*names, *(resolve_meaningful_dir_name(d) for d in dirs if d))
+    for name in names:
+        if key := normalize_title_key(name):
+            titles.setdefault(key, "")
+    return titles
+
+
+@dataclass
+class _ScanProject:
+    """同批候选仅供预览，正式入库时按用户选中的目录重新匹配。"""
+    meta: dict
+    id: str = ""
+
+
+def match_existing_project(game_dir: str, engine_name: str, projects: list, *, scan_versions: dict | None = None) -> dict:
     """四层综合匹配：精确目录（含多版本安装）-> L1 硬指纹/RJ号 -> L2 内容指纹 -> L3 名称/别名标准化。"""
     abs_dir = os.path.abspath(game_dir)
     target_norm = os.path.normcase(abs_dir)
@@ -90,10 +91,6 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     parsed = parse_release_name(meaningful_name)
     hard_fp = compute_hard_fingerprint(game_dir, engine_name)
     dir_sig = compute_content_signature_from_dir(game_dir, engine_name)
-    anchors = {}
-
-    def _ret(payload: dict) -> dict:
-        return _finalize_match(payload, abs_dir, parsed, anchors)
 
     # L0: 精确目录匹配（同时检查顶层 game_dir 与 installations[]）
     for p in projects:
@@ -104,7 +101,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 cand_dirs.append(inst["game_dir"])
         for pg in cand_dirs:
             if pg and os.path.normcase(os.path.abspath(pg)) == target_norm:
-                return _ret({
+                return _finalize_match({
                     "matched": True,
                     "match_type": "exact_dir",
                     "confidence": 1.0,
@@ -113,7 +110,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "fingerprint": hard_fp,
                     "content_sig": dir_sig,
                     "parsed": parsed,
-                })
+                }, abs_dir, parsed)
 
     # L0.5: 先比较安装内编号，再尝试指纹或别名。
     anchors = extract_local_game_anchors(abs_dir, engine_name)
@@ -123,6 +120,40 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
         return {"matched": True, "match_type": "ambiguous_ids", "confidence": 0.0, "project": None,
                 "reason": conflict, "fingerprint": hard_fp, "parsed": parsed, "content_sig": dir_sig,
                 "auto_merge": False, "needs_confirm": True, "id_evidence": anchors["id_evidence"]}
+    match = _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, dir_sig)
+    if not match and scan_versions is not None:
+        titles = _release_titles(meaningful_name, anchors.get("internal_title"))
+        candidates = {}
+        for key, version in titles.items():
+            for previous_version, previous in scan_versions.get((engine_name, key), []):
+                if previous_version != version:
+                    candidates[previous.meta["game_dir"]] = previous
+        if candidates:
+            match = _match_candidates(list(candidates.values()), abs_dir, engine_name, parsed, anchors, hard_fp, dir_sig)
+        if not match:
+            preview = _ScanProject({
+                **anchors, "name": meaningful_name, "original_title": parsed["canonical_name"],
+                "game_dir": abs_dir, "engine": engine_name, "fingerprint": hard_fp, "content_sig": dir_sig,
+            })
+            for key, version in titles.items():
+                if len(key) >= 3:
+                    scan_versions.setdefault((engine_name, key), []).append((version, preview))
+    if match:
+        return match
+    return _finalize_match({
+        "matched": False, "match_type": "none", "confidence": 0.0, "project": None,
+        "reason": "", "fingerprint": hard_fp, "content_sig": dir_sig, "parsed": parsed,
+    }, abs_dir, parsed, anchors)
+
+
+def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, dir_sig) -> dict | None:
+    """已有项目和同批候选共用编号冲突、指纹及标题归并门槛。"""
+    if not projects:
+        return None
+
+    def _ret(payload: dict) -> dict:
+        return _finalize_match(payload, abs_dir, parsed, anchors)
+
     rj = anchors.get("rj_code") or parsed.get("rj_code") or ""
     app_id = anchors.get("steam_app_id") or ""
     if rj or app_id:
@@ -131,6 +162,8 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
             return _ret({
                 **match, "matched": True, "fingerprint": hard_fp, "content_sig": dir_sig, "parsed": parsed,
             })
+        if not projects:
+            return None
 
     # L1: 引擎内部硬指纹匹配（排除仅靠目录名兜底的 :dir: 类型）
     if hard_fp and ":dir:" not in hard_fp:
@@ -157,6 +190,8 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 continue
             psig = pm.get("content_sig")
             if not isinstance(psig, list) or not psig:
+                if isinstance(p, _ScanProject):
+                    continue
                 psig = compute_content_signature_from_project(p)
             sim = content_similarity(dir_sig, psig)
             if sim > best_sim:
@@ -180,10 +215,15 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
     # 带社团的内部原名可跨目录召回同名作品，避免把模板标题作为唯一线索。
     internal_key = normalize_title_key(anchors.get("internal_title")) if anchors.get("developer") else ""
     title_keys = {key for key in (internal_key, nkey) if len(key) >= 3}
-    if title_keys:
+    internal = parse_release_name(anchors.get("internal_title") or "")
+    release_key = internal["normalized_key"]
+    version_candidate = None
+    if title_keys or len(release_key) >= 3:
         for p in projects:
-            if title_keys & _project_title_keys(p):
-                same_eng = bool(engine_name and _safe_project_meta(p).get("engine") == engine_name)
+            meta = _safe_project_meta(p)
+            titles = _project_titles(meta)
+            same_eng = bool(engine_name and meta.get("engine") == engine_name)
+            if title_keys & titles.keys():
                 return _ret({
                     "matched": True,
                     "match_type": "title_alias",
@@ -194,11 +234,23 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "content_sig": dir_sig,
                     "parsed": parsed,
                 })
+            # 无社团的内部原名仅在明确的版本差异下补召回，不抢占目录名的直接命中。
+            if (same_eng and version_candidate is None and len(release_key) >= 3
+                    and release_key in titles and titles[release_key] != internal["version"]):
+                version_candidate = p
 
+        if version_candidate is not None:
+            return _ret({
+                "matched": True, "match_type": "title_alias", "confidence": 0.78,
+                "project": version_candidate, "reason": f"去除版本号后原名「{internal['canonical_name']}」一致",
+                "fingerprint": hard_fp, "content_sig": dir_sig, "parsed": parsed,
+            })
+
+    if title_keys:
         # L3.5: 查询本地游戏名称库（game_catalog.db）通过中译名/原名/别名桥接匹配
         try:
             from core.library.catalog import get_default_catalog
-            cat_hits = get_default_catalog().lookup_by_alias(parsed.get("canonical_name") or meaningful_name)
+            cat_hits = get_default_catalog().lookup_by_alias(parsed.get("canonical_name") or parsed["raw_name"])
             if cat_hits:
                 cat_keys = set()
                 for item in cat_hits:
@@ -208,7 +260,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                             if k:
                                 cat_keys.add(k)
                 for p in projects:
-                    if cat_keys & _project_title_keys(p):
+                    if cat_keys & _project_titles(_safe_project_meta(p)).keys():
                         disp = cat_hits[0].get("title_zh") or cat_hits[0].get("canonical_title") or parsed["canonical_name"]
                         return _ret({
                             "matched": True,
@@ -251,7 +303,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                 }
                 if cur_stem not in p_stems:
                     continue
-                for pk in _project_title_keys(p):
+                for pk in _project_titles(pm):
                     if len(pk) < 3:
                         continue
                     short_k, long_k = (nkey, pk) if len(nkey) <= len(pk) else (pk, nkey)
@@ -285,16 +337,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list) -> d
                     "parsed": parsed,
                 })
 
-    return _ret({
-        "matched": False,
-        "match_type": "none",
-        "confidence": 0.0,
-        "project": None,
-        "reason": "",
-        "fingerprint": hard_fp,
-        "content_sig": dir_sig,
-        "parsed": parsed,
-    })
+    return None
 
 
 def scan_games_root(
@@ -326,6 +369,7 @@ def scan_games_root(
     max_depth = max(0, min(6, int(max_depth)))
     results = []
     seen_dirs = set()
+    scan_versions = {}
     _skip_dirs = {
         "$recycle.bin", "system volume information", "node_modules", "__pycache__",
         "mtool", "save", "saves", "cache", "gpucache", "code cache", "logs",
@@ -351,7 +395,7 @@ def scan_games_root(
                 "matched_project_name": record["title_zh"] or record["title"], "fingerprint": "", **hints,
             })
             return
-        m = match_existing_project(cur_dir, eng_name, existing_projects)
+        m = match_existing_project(cur_dir, eng_name, existing_projects, scan_versions=scan_versions)
         matched_p = m["project"]
         status = "new"
         if m["matched"]:

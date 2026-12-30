@@ -45,7 +45,8 @@ def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0,
         expected_identity = identity_snapshot(current)
     if identity_snapshot(current) != expected_identity:
         return False
-    for row in verified_cover_rows(current, ev["accepted"]):
+    layout = {**current, 'cover_portrait': ev.get('cover_portrait', False)}
+    for row in verified_cover_rows(layout, ev["accepted"]):
         url = row["cover_url"]
         if url in seen_urls:
             continue
@@ -146,7 +147,7 @@ def _upgrade_cover_from_online(
             with get_cache_lock(proj.id):
                 if identity_snapshot(proj.meta) != identity_snapshot(target):
                     return False, False
-                patch, before = apply_safe_meta_patch(proj, best_cand, searched_meta=target, apply_cover=True, allow_upgrade_local=True)
+                patch, before = apply_safe_meta_patch(proj, best_cand, catalog=catalog, searched_meta=target, apply_cover=True, allow_upgrade_local=True)
                 expected = identity_snapshot(proj.meta)
             downloaded = patch["cover_url"] and _download_best_cover(
                 proj, patch["cover_url"], ev, timeout=8.0, before=before, expected_identity=expected,
@@ -170,6 +171,7 @@ def resolve_chinese_titles(
     projects: list,
     settings_cfg: dict | None = None,
     *,
+    cover_portrait: bool = False,
     force: bool = False,
     use_online_db: bool = True,
     allow_machine_translate: bool = False,
@@ -250,6 +252,7 @@ def resolve_chinese_titles(
     # 2. 并发 L2 多源公开数据库检索（限制并发避免 TLS 握手风暴，并透传可重试项目 ID）
     def _run_l2(item: tuple[object, str, str, dict]):
         proj, raw_title, rj, target = item
+        target = {**target, 'cover_portrait': cover_portrait}
         try:
             agg = search_metadata(
                 query=raw_title, rj_code=rj, catalog=catalog, timeout=timeout, target_meta=target, tiered=True,
@@ -266,7 +269,7 @@ def resolve_chinese_titles(
                 with get_cache_lock(proj.id):
                     if identity_snapshot(proj.meta) != identity_snapshot(target):
                         raise ValueError("查询期间作品或发行版已变化，请重新搜索")
-                    patch, before = apply_safe_meta_patch(proj, best, searched_meta=target, apply_cover=True, allow_upgrade_local=True)
+                    patch, before = apply_safe_meta_patch(proj, best, catalog=catalog, searched_meta=target, apply_cover=True, allow_upgrade_local=True)
                     expected = identity_snapshot(proj.meta)
                 cov_from_auth = bool(patch["cover_url"]) and _download_best_cover(
                     proj, patch["cover_url"], ev, before=before, expected_identity=expected,
@@ -323,7 +326,7 @@ def resolve_chinese_titles(
                     timeout,
                     bing_cover_fallback=bing_cover_fallback,
                     ignore_cooldown=force,
-                    searched_meta=m,
+                    searched_meta={**m, 'cover_portrait': cover_portrait},
                 ): p.id
                 for p, rt, rj, m in l1_cover_queue
             }

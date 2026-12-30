@@ -53,7 +53,8 @@ def active_fields(meta, target):
     return fields
 
 
-def review_identity(proj, body):
+def review_identity(proj, body, *, catalog=None):
+    from .store_provenance import id_sources
     from adapters import installation_titles
     from .chinese_detector import extract_local_chinese_title
     from .project_cache import get_cache_lock
@@ -76,14 +77,19 @@ def review_identity(proj, body):
         action = body.get('decision')
         if not action:
             return dict(installation=key, old=old, proposed=proposal, can_repair=bool(repair), can_undo=undo,
-                        file=info.get('file', '目录'), reason=conflicts(meta) or info.get('reason', ''), evidence=rows)
+                        file=info.get('file', '目录'), reason=conflicts(meta) or info.get('reason', ''), evidence=rows,
+                        id_sources=id_sources(meta), release_links=meta.get('release_links') or [])
         if key != body.get('installation') or old != body.get('old'):
             raise ValueError('资料或安装已变化，请重新核对')
         if action == 'confirm' and body.get('row') in rows:
             row = body['row']
             field = 'steam_app_id' if row['site'] == 'steam' else 'rj_code'
             update = {field: row['value'], 'confirmed_store_ids': {**meta.get('confirmed_store_ids', {}), row['site']: row['value']}}
-            sync_edited_store_ids(meta, update)
+            if 'id_sources' in body and body['id_sources'] != id_sources(meta):
+                raise ValueError('编号已变化，请重新核对')
+            sync_edited_store_ids(meta, update, hint=row)
+            if catalog is not None:
+                catalog.check_project_ids(meta | update)
             proj.save_meta(**update)
         elif action == 'repair' and repair and proposal == body.get('proposed'):
             fields = ('title_zh', 'title_zh_kind', 'title_zh_source', 'title_zh_evidence')

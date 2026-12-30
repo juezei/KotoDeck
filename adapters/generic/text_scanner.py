@@ -7,6 +7,8 @@ import json
 import os
 import re
 
+from core.library.text_evidence import classify_text
+
 _SKIP_DIRS = {
     "save", "saves", "saved", "logs", "log", "cache", "gpucache", "code cache",
     "node_modules", "__pycache__", ".git", "swiftshader", "locales", "lib",
@@ -32,6 +34,7 @@ _JSON_TEXT_KEYS = {
     "help", "subtitle", "header", "button", "summary", "profile", "nickname",
     "body", "value", "en", "ja", "jp", "ko", "zh", "gametitle", "displayname",
     "message1", "message2", "message3", "message4",
+    "narration", "ui", "system",
 }
 _INI_SKIP_KEYS = {
     "path", "file", "dir", "folder", "url", "uri", "font", "color", "colour",
@@ -107,7 +110,7 @@ def _read_text_file(path: str) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
-def _extract_json_texts(obj, out: list, *, parent_key: str = "", path=()) -> None:
+def _extract_json_texts(obj, out: list, *, parent_key: str = "", path=(), speaker=None) -> None:
     if len(out) >= MAX_TOTAL_ITEMS:
         return
     if isinstance(obj, dict):
@@ -116,25 +119,29 @@ def _extract_json_texts(obj, out: list, *, parent_key: str = "", path=()) -> Non
         params = obj.get("parameters")
         if code in (401, 405) and isinstance(params, list) and params and isinstance(params[0], str):
             if is_meaningful_generic_text(params[0]):
-                out.append((params[0].strip(), 'dialogue', (*path, 'parameters', 0), code))
+                out.append(dict(text=params[0].strip(), node=(*path, 'parameters', 0), raw_type=f'generic_{code}',
+                                **classify_text(params[0], speaker=obj.get('speaker'), kind='dialogue')))
         elif code == 102 and isinstance(params, list) and params and isinstance(params[0], list):
             for index, ch in enumerate(params[0]):
                 if isinstance(ch, str) and is_meaningful_generic_text(ch):
-                    out.append((ch.strip(), 'choice', (*path, 'parameters', 0, index), code))
+                    out.append(dict(text=ch.strip(), kind='choice', node=(*path, 'parameters', 0, index),
+                                    raw_type='generic_102'))
         for k, v in obj.items():
             kl = str(k or "").strip().lower()
             if isinstance(v, str):
                 if kl in _JSON_TEXT_KEYS and is_meaningful_generic_text(v):
-                    out.append((v.strip(), 'unknown', (*path, k), None))
+                    out.append(dict(text=v.strip(), node=(*path, k),
+                                    **classify_text(v, key=kl, speaker=obj.get('speaker'))))
             elif isinstance(v, (dict, list)):
-                _extract_json_texts(v, out, parent_key=kl, path=(*path, k))
+                _extract_json_texts(v, out, parent_key=kl, path=(*path, k), speaker=obj.get('speaker'))
     elif isinstance(obj, list):
         for index, it in enumerate(obj):
             if isinstance(it, str):
                 if parent_key in _JSON_TEXT_KEYS and is_meaningful_generic_text(it):
-                    out.append((it.strip(), 'unknown', (*path, index), None))
+                    out.append(dict(text=it.strip(), node=(*path, index),
+                                    **classify_text(it, key=parent_key, speaker=speaker)))
             elif isinstance(it, (dict, list)):
-                _extract_json_texts(it, out, parent_key=parent_key, path=(*path, index))
+                _extract_json_texts(it, out, parent_key=parent_key, path=(*path, index), speaker=speaker)
 
 
 def _extract_from_file(fp: str, rel: str, ext: str, *, in_text_dir: bool) -> tuple[list, dict[str, str]]:
@@ -207,17 +214,17 @@ def _extract_from_file(fp: str, rel: str, ext: str, *, in_text_dir: bool) -> tup
         return texts, pre_tr
 
     if ext == ".txt" and in_text_dir:
-        for line in raw.splitlines():
+        for line_no, line in enumerate(raw.splitlines(), 1):
             st = line.strip()
             if not st or st.startswith(("#", ";", "//", "/*")):
                 continue
             if "=" in st and not st.startswith("="):
                 k, v = st.split("=", 1)
                 if is_meaningful_generic_text(k) and is_meaningful_generic_text(v):
-                    texts.append(k.strip())
+                    texts.append(dict(text=k.strip(), line=line_no, **classify_text(k)))
                     continue
             if is_meaningful_generic_text(st):
-                texts.append(st)
+                texts.append(dict(text=st, line=line_no, **classify_text(st)))
         return texts, pre_tr
 
     return [], {}
@@ -288,17 +295,21 @@ def scan_generic_game_texts(game_dir: str) -> dict:
                 if total_count >= MAX_TOTAL_ITEMS:
                     group['limited'] += 1
                     break
-                txt, kind, node, code = row if isinstance(row, tuple) else (row, 'unknown', None, None)
+                if isinstance(row, str):
+                    row = dict(text=row, **classify_text(row))
+                if row.get('raw_type') in ('generic_401', 'generic_405'):
+                    row['context_speaker'] = '未知人物'
+                elif 'raw_type' not in row and row['kind'] != 'unknown':
+                    row['context_speaker'] = '未判定'
                 total_count += 1
                 entries.append({
                     "id": f"{rel}:{idx}",
                     "type": "generic_text",
-                    "kind": kind,
-                    "node": node,
-                    "raw_type": f'generic_{code}' if code else 'generic_text',
+                    "node": None,
+                    "raw_type": 'generic_text',
                     "speaker_var": None,
                     "speaker": None,
-                    "text": txt,
+                    **row,
                     "dst": "",
                 })
             if entries:

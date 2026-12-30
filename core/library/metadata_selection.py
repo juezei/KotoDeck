@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from core.library.chinese_detector import is_real_chinese_title
 from core.library.game_inspector import is_likely_japanese_title
+from core.library.store_provenance import candidate_sources, manual_sources
 from core.library.title_candidates import row_titles
 
 _COVER_ORDER = {
@@ -26,11 +27,15 @@ def select_cover_priority(meta: dict) -> dict[str, int]:
 
 
 def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
-    from .cover_candidates import expand_cover_rows
+    from .cover_candidates import card_score, expand_cover_rows
     priority = select_cover_priority(meta)
     release = meta.get('release_id')
     def eligible(row):
         if not row.get('cover_url') or row.get('source') not in priority:
+            return False
+        if row.get('cover_source') and row['cover_source'] != row['source']:
+            return False
+        if row.get('cover_external_id') and row.get('external_id') and row['cover_external_id'] != row['external_id']:
             return False
         role = row.get('cover_role', '主图')
         if role not in ('主图', '商店横幅', '商店竖图', '商店大胶囊', '数字发行图', '发行版盒面'):
@@ -44,8 +49,8 @@ def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
         return True
     return sorted(
         filter(eligible, expand_cover_rows(rows)),
-        key=lambda row: (not bool(release and row.get('cover_release_id') == release),
-                         row['source'] not in ('steam', 'dlsite'), priority[row['source']]),
+        key=lambda row: (not bool(release and (row.get('cover_release_id') or row.get('release_id')) == release),
+                         row['source'] not in ('steam', 'dlsite'), priority[row['source']], -card_score(meta, row)),
     )
 
 
@@ -100,8 +105,9 @@ def project_steam_id(meta: dict) -> str:
     return app_id if app_id.isdigit() else ""
 
 
-def sync_edited_store_ids(meta: dict, updates: dict) -> None:
+def sync_edited_store_ids(meta: dict, updates: dict, *, hint=None) -> None:
     """用户编辑顶层编号时，同步已保存的商店映射，避免清空后又从映射读回。"""
+    manual_sources(meta, updates, hint)
     previous = meta.get("external_ids")
     if not isinstance(previous, dict):
         return
@@ -145,6 +151,12 @@ def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
     metadata_rows = [row for row in rows if not row.get('cover_only')]
     best = dict(metadata_rows[0] if metadata_rows else rows[0])
     best["external_ids"] = collect_external_ids(rows)
+    sources = {}
+    for row in metadata_rows:
+        for field, origin in candidate_sources(row, collect_external_ids([row])).items():
+            if field not in sources or origin["kind"] == "store":
+                sources[field] = origin
+    best["id_sources"] = sources
     if "steam" in best["external_ids"]:
         best["steam_app_id"] = best["external_ids"]["steam"]
     aliases = []
@@ -161,10 +173,8 @@ def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
     best["title_candidates"] = [v for row in rows for v in row_titles(row)]
     best["aliases"] = list(dict.fromkeys(aliases + alternative_names + [row["text"] for row in best["title_candidates"]]))
 
+    from .cover_candidates import asset_fields
     covers = verified_cover_rows(meta, rows)
-    cover = covers[0] if covers else {}
-    best["cover_url"] = cover.get("cover_url", "")
-    best["cover_source"] = cover.get("source", "")
     best['cover_only'] = not metadata_rows
     best['cover_assets'] = []
     seen_urls = set()
@@ -172,10 +182,7 @@ def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
         if row['cover_url'] in seen_urls:
             continue
         seen_urls.add(row['cover_url'])
-        best['cover_assets'].append({
-            **{key: value for key, value in row.items() if key.startswith('cover_') and key != 'cover_assets'},
-            'cover_source': row['source'],
-        })
-    for key in ('cover_external_id', 'cover_release_id', 'cover_role', 'cover_reason'):
-        best[key] = cover.get(key) or ''
+        best['cover_assets'].append(asset_fields(row))
+    best.pop('cover_title_visible', None)
+    best.update(best['cover_assets'][0] if covers else asset_fields({}))
     return best

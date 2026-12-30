@@ -79,12 +79,12 @@ define nc = Character("NCrow")
         project = self.project('unity', 'unity')
         with patch.dict('sys.modules', {'UnityPy': fake}):
             report = self.extract(project)['coverage_summary']
-        self.assertEqual((report['ui'], report['narration']), (5, 1))
+        self.assertEqual((report['ui'], report['narration'], report['by_kind']['unknown']), (0, 1, 5))
         self.assertEqual(report['unity_text'], dict(unique=4, xunity=1, mtool=1, text_asset=4))
-        for kind in ('ui', 'narration'):
+        for kind in ('ui', 'narration', 'unknown'):
             positions = search_entries(project, '', 'all', 1, 10, kind=kind, positions=True)
-            self.assertEqual(positions['total'], report[kind])
-        page = search_entries(project, '', 'all', 1, 10, kind='ui')
+            self.assertEqual(positions['total'], report['by_kind'].get(kind, 0))
+        page = search_entries(project, '', 'all', 1, 10, kind='unknown')
         self.assertEqual(page['total'], 3)
         by_source = {row['src']: (row['origin'], row['dst']) for row in page['items']}
         self.assertEqual(by_source['Open the door'], ('runtime', ''))
@@ -95,6 +95,45 @@ define nc = Character("NCrow")
         self.assertEqual(by_source['Talk to the guard'], ('imported', '跟守卫说话'))
         self.assertEqual(by_source['Where are we?'], ('static', ''))
         self.assertEqual(load_json(project.glossary_path), [])
+
+    def test_plain_text_signatures_require_evidence_and_preserve_each_position(self):
+        # #164 / #165 原文形态跨入口重放。看板、引文、占位符和无署名句不推断人物。
+        lines = ['[凪]「そういえば」', 'アルロ「じゃあね」', 'Press Start', 'Where are we?',
+                 '「これは引用です」', 'アルロは「こんにちは」と言った。', '[mc]「違うよ」', '看板「南へ」',
+                 'Where are we?']
+        text = '\n'.join(lines)
+        self.write('generic/data/story.txt', text)
+        self.write('unity/Test_Data/resources.assets', '')
+        asset = SimpleNamespace(type=SimpleNamespace(name='TextAsset'),
+                                read=lambda: SimpleNamespace(m_Name='Lines', m_Script=text))
+        fake = SimpleNamespace(load=lambda _: SimpleNamespace(objects=[asset]))
+        for engine in ('generic', 'unity'):
+            with self.subTest(engine=engine), patch.dict('sys.modules', {'UnityPy': fake}):
+                project = self.project(engine, engine)
+                report = self.extract(project)['coverage_summary']
+                self.assertEqual(report['by_kind'], {'dialogue': 2, 'ui': 1, 'unknown': 6})
+                self.assertEqual(report['by_speaker'], {'name:凪': 1, 'name:アルロ': 1})
+                rows = search_entries(project, '', 'all', 1, 20, positions=True)['items']
+                self.assertEqual([r['src'] for r in rows], lines)
+                self.assertEqual(len({r['position_id'] for r in rows}), len(lines))
+                self.assertEqual([r['position'] for r in rows], list(range(1, len(lines) + 1)))
+
+    def test_generic_explicit_types_take_precedence_over_surface_form(self):
+        self.write('generic/data/story.json', json.dumps([
+            dict(speaker='凪', text='「そういえば」', choices=['Press Start']),
+            dict(speaker='[mc]', line='Hello.'), dict(narration='アルロ「じゃあね」'),
+            dict(code=401, parameters=['Press Start']), dict(code=102, parameters=[['アルロ「じゃあね」']]),
+            dict(text='Hello.'), dict(speaker='凪', text='アルロ「じゃあね」'),
+            dict(speaker='unknown', line='Hello.'),
+        ]))
+        project = self.project('generic', 'generic')
+        report = self.extract(project)['coverage_summary']
+        self.assertEqual(report['by_kind'], dict(dialogue=5, choice=2, narration=1, unknown=1))
+        self.assertEqual(report['by_speaker'], {'name:凪': 1})
+        self.assertEqual(report['unknown_speaker'], 4)
+        entries = load_json(project.contexts_path)['scenes'][0]['entries']
+        self.assertEqual(entries[2]['gap']['name'], '[mc]')
+        self.assertEqual(entries[5]['source']['node'], [4, 'parameters', 0, 0])
 
     def test_164_rpgmaker_speaker_headers_share_actor_id_and_keep_source(self):
         self.write('rpg/data/System.json', '{}')

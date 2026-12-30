@@ -246,7 +246,8 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         )
         from core.library.import_hygiene import inspect_cover_quality
         from core.library.project_cache import get_cache_lock
-        from core.library.title_candidates import needs_machine_review, title_is_protected
+        from core.library.title_candidates import display_title, needs_machine_review, title_is_protected
+        from core.library.name_parser import strip_channel_promo
         filled = titles_fixed = 0
         for p in list_project_objects():
             m = p.meta
@@ -261,6 +262,15 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                     elif unusable:
                         delete_project_cover(p, manual=False)
                 cur_zh = str(m.get("title_zh") or "").strip()
+                if (strip_channel_promo(cur_zh) != cur_zh and not title_is_protected(m)
+                        and not needs_machine_review(m)):
+                    cleaned = display_title(m)
+                    if cleaned and not is_polluted_dir_title(cleaned, gdir):
+                        p.save_meta(title_zh=cleaned)
+                    else:
+                        p.save_meta(title_zh='', title_zh_kind='', title_zh_source='', title_zh_evidence=[], title_zh_locale='')
+                    titles_fixed += 1
+                    continue
                 if not title_is_protected(m) and not needs_machine_review(m) and cur_zh and (
                     not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, gdir)
                 ):
@@ -287,13 +297,12 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         bing_cover_fallback = bool(body.get("bing_cover_fallback", True))
         dlsite_bg_upgrade = bool(body.get("dlsite_bg_upgrade", True))
         fill_search_title_zh = bool(body.get("fill_search_title_zh", True))
-        projs = list_project_objects()
-        if id_filter is not None:
-            projs = [p for p in projs if p.id in id_filter]
+        projs = list_project_objects(project_ids=id_filter)
         st = load_settings_fn() if callable(load_settings_fn) else {}
         res = resolve_chinese_titles(
             projs,
             settings_cfg=st,
+            cover_portrait=body.get('cover_portrait') is True,
             force=force,
             use_online_db=use_online_db,
             bing_cover_fallback=bing_cover_fallback,
@@ -303,7 +312,8 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         if use_online_db and dlsite_bg_upgrade and projs:
             bg_scheduled = enqueue_dlsite_bg_upgrade(projs, timeout=10.0, force=force)
         res["dlsite_bg_upgrade_scheduled"] = bg_scheduled
-        handler._send_json(200, {"result": res, "projects": list_projects()})
+        scope = id_filter if body.get('only_requested_projects') is True else None
+        handler._send_json(200, {"result": res, "projects": list_projects(project_ids=scope)})
         return True
 
     if path == "/api/library/collections":
@@ -374,6 +384,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
             projs = [p for p in projs if p.id in id_filter]
         preview = preview_batch_scrape(
             projs,
+            cover_portrait=body.get('cover_portrait') is True,
             only_missing=only_missing,
             apply_cover=apply_cover,
             sources=sources,
@@ -411,6 +422,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                 projs = [p for p in projs if p.id in id_filter]
             return batch_scrape_projects(
                 projs,
+                cover_portrait=body.get('cover_portrait') is True,
                 only_missing=only_missing,
                 apply_cover=apply_cover,
                 sources=sources,

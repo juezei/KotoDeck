@@ -4,6 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
 import CoverImage from '@/components/CoverImage.vue'
+import CoverProvenance from '@/components/CoverProvenance.vue'
+import { coverLayout } from '@/api/coverLayout'
+import * as client from '@/api/client'
+import { previewBatchScrape } from '@/api/batchScrape'
 import CoverScrapeGallery from '@/views/detail/CoverScrapeGallery.vue'
 import DetailOverviewTab from '@/views/detail/DetailOverviewTab.vue'
 import type { ProjectSummary } from '@/api/client'
@@ -98,6 +102,52 @@ test('中文检索支持简繁/日文汉字折算、拼音首字母、隐藏检�
   w.unmount()
 })
 
+test('横卡沿用旧请求，竖卡方向随画廊、预览、入库与后台补图请求传递', async () => {
+  const request = vi.spyOn(client, 'apiRequest').mockResolvedValue({})
+  await projectsApi.searchProjectMetadata('summer', { query: 'Summer Pockets' })
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ query: 'Summer Pockets' })
+  const { default: LibraryView } = await import('@/views/LibraryView.vue')
+  const library = mount(LibraryView)
+  try {
+    await library.findAll('button').find(button => button.text() === '筛选')!.trigger('click')
+    await library.findAll('button').find(button => button.text() === '16:10 横版')!.trigger('click')
+    expect(library.text()).toContain('3:4 竖版')
+    request.mockClear()
+    await projectsApi.searchProjectMetadata('summer', { query: 'Summer Pockets' })
+    await projectsApi.startBatchScrape()
+    await previewBatchScrape()
+    await libraryOrgApi.translateLibraryTitles({ project_ids: ['summer'] })
+    await projectsApi.openProject({ auto_scrape: true })
+    expect(request).toHaveBeenCalledTimes(5)
+    for (const [, options] of request.mock.calls) {
+      expect(JSON.parse(String(options?.body)).cover_portrait).toBe(true)
+    }
+  } finally {
+    library.unmount()
+    coverLayout.portrait = false
+  }
+})
+
+test('Summer Pockets 合并资料后候选与当前封面各显示图片站点编号和发行版', () => {
+  const item = { source: 'steam', external_id: '897220', cover_source: 'vndb', cover_external_id: 'v20424',
+    cover_url: 'https://t.vndb.org/cv/08/75908.jpg', cover_role: '数字发行图', cover_release_id: 'r71942',
+    cover_edition_title: 'Summer Pockets', cover_width: 600, cover_height: 900 }
+  const provenance = mount(CoverProvenance, { props: { item } })
+  expect(provenance.text()).toContain('数字发行图 · r71942 · Summer Pockets')
+  expect(provenance.text()).toContain('v20424')
+  expect(provenance.text()).not.toContain('897220')
+  provenance.unmount()
+  const project = { id: 'summer', name: 'Summer Pockets', cover_evidence: {
+    source: 'vndb', external_id: 'v20424', role: '数字发行图', release_id: 'r71942', edition: 'Summer Pockets',
+    width: 600, height: 900, language: '', reason: '已核验 VNDB Windows 完整发行版', sha256: '', method: 'manual',
+  } }
+  const wrapper = mount(CoverScrapeGallery, { props: { project } })
+  expect(wrapper.text()).toContain('VNDB v20424')
+  expect(wrapper.text()).toContain('发行版 r71942 Summer Pockets')
+  expect(wrapper.text()).toContain('手选')
+  wrapper.unmount()
+})
+
 test('CoverScrapeGallery 展示 DLsite 官方样品 CG 并支持一键设为封面', async () => {
   const proj: ProjectSummary = {
     id: 'dl_smp',
@@ -121,6 +171,7 @@ test('CoverScrapeGallery 展示 DLsite 官方样品 CG 并支持一键设为封�
         original_title: 'あまえんぼ',
         title_zh: '夏日狂想曲',
         cover_url: mainUrl,
+        cover_edition_title: 'あまえんぼ',
         sample_covers: [smpUrl],
         relation: 'same',
       },
@@ -141,7 +192,8 @@ test('CoverScrapeGallery 展示 DLsite 官方样品 CG 并支持一键设为封�
   await smpBtn.trigger('click')
   await flushPromises()
 
-  expect(setCovSpy).toHaveBeenCalledWith('dl_smp', { cover_url: smpUrl, source: 'dlsite', external_id: 'RJ258362', cover_role: '样品图' })
+  expect(setCovSpy).toHaveBeenCalledWith('dl_smp', { cover_url: smpUrl, source: 'dlsite', external_id: 'RJ258362',
+    cover_role: '样品图', cover_edition_title: 'あまえんぼ' })
   w.unmount()
 })
 

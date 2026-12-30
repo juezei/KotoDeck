@@ -86,16 +86,17 @@ def is_icon_like_path(path: str) -> bool:
     )
 
 
-def is_rpgmaker_default_icon(path: str) -> bool:
+def is_rpgmaker_default_icon(path: str | bytes) -> bool:
     """检测封面文件是否为 RPG Maker MV/MZ 模板默认骑士/长剑图标。"""
+    if isinstance(path, bytes):
+        return hashlib.sha256(path).hexdigest().startswith(RPGM_DEFAULT_ICON_SHA256_PREFIXES)
     if not path or not os.path.isfile(path):
         return False
     try:
         if os.path.getsize(path) > 256 * 1024:
             return False
         with open(path, "rb") as f:
-            digest = hashlib.sha256(f.read()).hexdigest()
-        return digest.startswith(RPGM_DEFAULT_ICON_SHA256_PREFIXES)
+            return is_rpgmaker_default_icon(f.read(256 * 1024 + 1))
     except OSError:
         return False
 
@@ -206,6 +207,8 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
         return ""
     cands.sort()
     for _prio, _nsz, cand_path in cands:
+        if is_rpgmaker_default_icon(cand_path):
+            continue
         if eng == 'tyrano' and hashlib.sha256(Path(cand_path).read_bytes()).hexdigest() == TYRANO_TEMPLATE:
             continue
         if inspect_cover_quality(cand_path)["usable"]:
@@ -341,7 +344,7 @@ def extract_and_save_auto_cover(
     eng = (meta.get("engine") or "").lower()
 
     def _publish_candidate(raw: bytes, ext: str, *, is_icon: bool, detail=None) -> str:
-        if len(raw) > MAX_COVER_BYTES:
+        if len(raw) > MAX_COVER_BYTES or is_rpgmaker_default_icon(raw):
             return ""
         try:
             info = image_evidence(raw, "local", detail)
@@ -368,7 +371,7 @@ def extract_and_save_auto_cover(
             ext = os.path.splitext(found_real)[1].lower() or ".png"
             with open(found_real, "rb") as rf:
                 raw = rf.read(MAX_COVER_BYTES + 1)
-            is_ic = bool(q["is_icon"] or is_rpgmaker_default_icon(found_real))
+            is_ic = bool(q["is_icon"])
             fname = _publish_candidate(raw, ext, is_icon=is_ic, detail=dict(external_id=os.path.relpath(found_real, gdir)))
             if fname:
                 return fname
@@ -404,10 +407,18 @@ def extract_and_save_auto_cover(
             ext = os.path.splitext(found_icon)[1].lower() or ".png"
             with open(found_icon, "rb") as f:
                 raw = f.read(MAX_COVER_BYTES + 1)
-            is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon) or is_rpgmaker_default_icon(found_icon))
+            is_icon = bool(q["is_icon"] or is_icon_like_path(found_icon))
             fname = _publish_candidate(raw, ext, is_icon=is_icon)
             if fname:
                 return fname
+
+    # 模板项目的 EXE 可能只是同一张默认图标的另一种尺寸或编码。
+    if eng.startswith('rpgmaker') or eng == 'generic':
+        root = Path(gdir).resolve()
+        for base in ('www', '.', 'resources/app/src', 'resources/app/www'):
+            icon = root / base / 'icon/icon.png'
+            if icon.is_file() and icon.resolve().is_relative_to(root) and is_rpgmaker_default_icon(icon):
+                return ''
 
     # 4. 终极离线兜底：直接从游戏主程序 .exe 提取内嵌高清图标
     from core.library.pe_icon_extractor import extract_exe_icon_png

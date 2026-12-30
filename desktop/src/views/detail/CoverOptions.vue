@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ProjectSummary } from '@/api/client'
-import { fetchArt, fetchReleases, type LocalArt, type ReleaseChoice } from '@/api/projectMetadata'
+import { coverChannelLabel, fetchArt, fetchReleases, type LocalArt, type ReleaseChoice } from '@/api/projectMetadata'
 import { updateProjectMeta } from '@/api/projects'
 import { updateCover } from '@/api/projectCovers'
 import { useAppStore } from '@/stores/app'
@@ -79,7 +79,8 @@ function restore() {
       </div>
     </details>
     <p v-if="evidence?.source" class="kt-text-muted break-all" :title="evidence.sha256">
-      当前封面 · {{ evidence.source }} {{ evidence.external_id }} {{ evidence.release_id }} · {{ evidence.role }} {{ evidence.language }}
+      当前封面 · {{ coverChannelLabel(evidence.source) }} {{ evidence.external_id }} · {{ evidence.role }} {{ evidence.language }}
+      <span v-if="evidence.release_id || evidence.edition"> · 发行版 {{ evidence.release_id }} {{ evidence.edition }}</span>
       · {{ evidence.width }}×{{ evidence.height }} · {{ evidence.method === 'manual' ? '手选' : '自动' }} · {{ evidence.reason }}
     </p>
     <div v-if="art.length" class="flex flex-wrap gap-3">
@@ -91,6 +92,9 @@ function restore() {
     <button v-for="item in editions" :key="item.release_id + item.external_id" class="block text-left text-[var(--accent)] disabled:opacity-60"
       :disabled="!!item.reason" @click="releases(item)">
       {{ item.reason || '确认发行版' }} · {{ item.release_id }} {{ item.title }} · {{ item.languages.join('/') }} · {{ item.site }} {{ item.external_id }}
+      <span v-for="link in item.release_links" :key="link.release_id + '/' + link.external_id" class="kt-text-sec block break-all" :title="link.url">
+        {{ link.relation === 'same_release' ? '同一发行记录' : '相关发行版 · 待独立核验' }} · {{ link.release_id }} {{ link.site }} {{ link.external_id }}
+      </span>
     </button>
   </fieldset>
 </template>

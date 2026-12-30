@@ -10,6 +10,7 @@ from core.common import load_json, save_json
 import core.library.project as project_mod
 from core.library.project_cache import get_cache_lock
 from core.library.project_lifecycle import ProjectConflict
+from core.library.store_provenance import STORE_FIELDS
 from core.library.title_candidates import TITLE_FIELDS
 from core.storage_paths import get_batch_scrape_history_dir
 
@@ -18,7 +19,8 @@ META_FIELDS = (
     "title_zh", "original_title", "developer", "rj_code", "steam_app_id", "external_ids", "aliases", "cover",
 )
 _TITLE_FIELDS = (*TITLE_FIELDS, "title_zh_revision")
-META_FIELDS += ("title_candidates",)
+_RELEASE_FIELDS = ("release_id", "release_links")
+META_FIELDS += ("title_candidates", "id_sources", "confirmed_store_ids", *_RELEASE_FIELDS)
 _COVER_FIELDS = ("cover", "cover_source", "cover_url_remote", "cover_is_icon", "cover_evidence")
 _COVER_DEFAULTS = {"cover": "", "cover_source": "", "cover_url_remote": "", "cover_is_icon": False, "cover_evidence": {}}
 _UNDO_LOCK = threading.Lock()
@@ -100,22 +102,22 @@ def _batch_record(proj, before: dict, updates: dict, added_cover: str, applied_a
     }
 
 
-def _restore_external_ids(before: dict, after: dict, current: dict, restore: dict) -> None:
-    old = before.get("external_ids") or {}
-    new = after.get("external_ids") or {}
-    ids = current.get("external_ids") or {}
+def _restore_id_map(key, before, after, current, restore, protected):
+    old = before.get(key) or {}
+    new = after.get(key) or {}
+    ids = current.get(key) or {}
     if not all(isinstance(x, dict) for x in (old, new, ids)):
         return
     restored = dict(ids)
     for source, value in new.items():
-        if old.get(source) == value or ids.get(source) != value:
+        if source in protected or old.get(source) == value or ids.get(source) != value:
             continue
         if source in old:
             restored[source] = old[source]
         else:
             restored.pop(source)
     if restored != ids:
-        restore["external_ids"] = restored
+        restore[key] = restored
 
 
 def _undo_record(proj, rec: dict) -> bool:
@@ -132,11 +134,25 @@ def _undo_record(proj, rec: dict) -> bool:
     with get_cache_lock(proj.id):
         current = _snapshot_project_meta(proj.meta)
         restore = {}
+        protected = set()
+        for site, field in STORE_FIELDS.items():
+            decision = (current.get("confirmed_store_ids") or {}).get(site)
+            origin = (current.get("id_sources") or {}).get(field)
+            if (decision != (after.get("confirmed_store_ids") or {}).get(site)
+                    or ("id_sources" in applied and origin != (after.get("id_sources") or {}).get(field))):
+                protected.update((site, field))
+        if any(current.get(k) != after.get(k) for k in _RELEASE_FIELDS if k in after):
+            protected.update(("vndb", *STORE_FIELDS, *STORE_FIELDS.values()))
+        if not protected and all(k in before and k in after for k in _RELEASE_FIELDS) and (
+            applied.intersection(_RELEASE_FIELDS) or (current.get("release_id") and "external_ids" in applied)
+        ):
+            restore.update((k, before[k]) for k in _RELEASE_FIELDS)
         for key in ("original_title", "developer", "rj_code", "steam_app_id", "aliases", "title_candidates"):
-            if key in applied and key in before and key in after and current[key] == after[key]:
+            if key not in protected and key in applied and key in before and key in after and current[key] == after[key]:
                 restore[key] = before[key]
-        if "external_ids" in applied and "external_ids" in before:
-            _restore_external_ids(before, after, current, restore)
+        for key in ("external_ids", "id_sources"):
+            if key in applied and key in before:
+                _restore_id_map(key, before, after, current, restore, protected)
         if "title_zh" in applied and "title_zh" in before and "title_zh" in after:
             # 旧 analytics 快照可能误收下载期间的手工清空。
             hand_edit = current["title_zh_kind"] == "manual" and (

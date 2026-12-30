@@ -15,6 +15,7 @@ from core.library.catalog_identity import (
 )
 from core.library.name_parser import normalize_title_key, parse_release_name
 from core.library.storage_migration import ensure_catalog_db_migrated
+from core.library.store_provenance import catalog_sources, id_sources as project_id_sources
 from core.storage_paths import get_catalog_db_path
 
 
@@ -30,6 +31,42 @@ def _dlsite_code(external_id: str) -> str:
     if external_id and parse_release_name(external_id)["rj_code"] == external_id:
         return external_id
     return ""
+
+
+def _external_ids(external_ids, rj, steam_app_id):
+    ext_map = {}
+    for raw_source, raw_id in [*(external_ids or {}).items(), ("dlsite", rj), ("steam", steam_app_id)]:
+        esrc = str(raw_source or "").strip().lower()
+        eid = external_id_key(esrc, str(raw_id or "").strip())
+        if not esrc or not eid:
+            continue
+        previous = ext_map.setdefault(esrc, eid)
+        if previous != eid:
+            raise ValueError(f"同一来源的作品编号冲突：{esrc}")
+    return ext_map
+
+
+def _resolve_owner(conn, ext_map):
+    """预检与事务内复核共用相同规则，补齐同一记录的其他编号。"""
+    owners = {gid for esrc, eid in ext_map.items() for gid in id_owners(conn, esrc, eid)}
+    if len(owners) > 1:
+        raise ValueError("作品编号分别指向多条目录记录，无法合并")
+    if owners:
+        gid = owners.pop()
+        prev = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
+        if prev is None:
+            raise ValueError("作品编号指向不存在的目录记录")
+        for esrc, known in ids_for_work(conn, prev).items():
+            if len(known) != 1:
+                raise ValueError(f"已登记的作品编号冲突：{esrc}")
+            registered_id = next(iter(known))
+            if esrc in ext_map and ext_map[esrc] != registered_id:
+                raise ValueError(f"已登记的作品编号冲突：{esrc}")
+            if esrc not in ext_map and id_owners(conn, esrc, registered_id) - {gid}:
+                raise ValueError(f"作品编号已属于其他目录记录：{esrc}")
+            ext_map[esrc] = registered_id
+        return prev
+    return None
 
 
 class GameCatalog:
@@ -88,6 +125,7 @@ class GameCatalog:
             "source": row["source"],
             "aliases": aliases,
             "external_ids": ext_ids,
+            "id_sources": catalog_sources(ext_ids, row["id_sources"]),
             "updated_at": row["updated_at"],
         }
 
@@ -159,6 +197,7 @@ class GameCatalog:
         source: str = "user",
         aliases: list[str] | None = None,
         external_ids: dict[str, str] | None = None,
+        id_sources: dict | None = None,
     ) -> dict:
         """写入或合并一部作品及其别名/外部 ID 映射。"""
         canon = str(canonical_title or "").strip() or str(title_zh or "").strip()
@@ -184,38 +223,15 @@ class GameCatalog:
             if cand:
                 all_aliases.append((cand, atype))
 
-        ext_map = {}
-        for raw_source, raw_id in [*(external_ids or {}).items(), ("dlsite", rj), ("steam", steam_app_id)]:
-            esrc = str(raw_source or "").strip().lower()
-            eid = external_id_key(esrc, str(raw_id or "").strip())
-            if not esrc or not eid:
-                continue
-            previous = ext_map.setdefault(esrc, eid)
-            if previous != eid:
-                raise ValueError(f"同一来源的作品编号冲突：{esrc}")
+        ext_map = _external_ids(external_ids, rj, steam_app_id)
         rj = rj or _dlsite_code(ext_map.get("dlsite", ""))
 
         self._ensure_init()
         with self._connect() as conn:
             # Serialize ownership checks and writes across catalog instances.
             conn.execute("BEGIN IMMEDIATE")
-            owners = {gid for esrc, eid in ext_map.items() for gid in id_owners(conn, esrc, eid)}
-            if len(owners) > 1:
-                raise ValueError("作品编号分别指向多条目录记录，无法合并")
-            if owners:
-                gid = owners.pop()
-                prev = conn.execute("SELECT * FROM catalog_games WHERE id = ?", (gid,)).fetchone()
-                if prev is None:
-                    raise ValueError("作品编号指向不存在的目录记录")
-                for esrc, known in ids_for_work(conn, prev).items():
-                    if len(known) != 1:
-                        raise ValueError(f"已登记的作品编号冲突：{esrc}")
-                    registered_id = next(iter(known))
-                    if esrc in ext_map and ext_map[esrc] != registered_id:
-                        raise ValueError(f"已登记的作品编号冲突：{esrc}")
-                    if esrc not in ext_map and id_owners(conn, esrc, registered_id) - {gid}:
-                        raise ValueError(f"作品编号已属于其他目录记录：{esrc}")
-                    ext_map[esrc] = registered_id
+            prev = _resolve_owner(conn, ext_map)
+            if prev:
                 rj = rj or prev["rj_code"] or _dlsite_code(ext_map.get("dlsite", ""))
             else:
                 prev = self._find_provisional_work(conn, canon, dev, bool(ext_map))
@@ -249,20 +265,23 @@ class GameCatalog:
                     gid = _make_work_id(f"{seed}:{suffix}")
                     suffix += 1
 
+            sources = catalog_sources(ext_map, prev["id_sources"] if prev else "{}", id_sources)
             conn.execute(
                 """
                 INSERT INTO catalog_games
                 (id, canonical_title, title_zh, developer, engine, rj_code, cover_url, source, updated_at,
-                 title_zh_kind, title_zh_source, title_zh_evidence)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 title_zh_kind, title_zh_source, title_zh_evidence, id_sources)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     canonical_title = excluded.canonical_title, title_zh = excluded.title_zh,
                     title_zh_kind = excluded.title_zh_kind, title_zh_source = excluded.title_zh_source,
                     title_zh_evidence = excluded.title_zh_evidence,
+                    id_sources = excluded.id_sources,
                     developer = excluded.developer, engine = excluded.engine, rj_code = excluded.rj_code,
                     cover_url = excluded.cover_url, source = excluded.source, updated_at = excluded.updated_at
                 """,
-                (gid, canon, tzh, dev, eng, rj, cov, src, now, kind, title_source, evidence),
+                (gid, canon, tzh, dev, eng, rj, cov, src, now, kind, title_source, evidence,
+                 json.dumps(sources, ensure_ascii=False)),
             )
 
             for cand, atype in all_aliases:
@@ -349,6 +368,13 @@ class GameCatalog:
                     out.append(work)
         return out
 
+    def check_project_ids(self, meta):
+        ids = _external_ids(meta.get("external_ids"), meta.get("rj_code"), meta.get("steam_app_id"))
+        if ids:
+            self._ensure_init()
+            with self._connect() as conn:
+                _resolve_owner(conn, ids)
+
     def record_from_project(self, proj) -> dict | None:
         """从已有 Project 沉淀作品名称/译名/别名/RJ 号到本地名称库。"""
         with getattr(proj, "write_scope", nullcontext)():
@@ -391,6 +417,7 @@ class GameCatalog:
                 source="local_project",
                 aliases=aliases,
                 external_ids=ext_ids,
+                id_sources=project_id_sources(m),
             )
 
     def count(self) -> int:

@@ -6,7 +6,7 @@ from urllib.request import Request
 
 from core.common import load_json
 from core.storage_paths import get_settings_path
-from .cover_candidates import cover_asset, image_url
+from .cover_candidates import card_score, cover_asset, image_url
 from .http_client import host_concurrency_slot, pooled_direct_request, run_source_tasks, source_circuit
 from .id_evidence import conflicts
 
@@ -30,8 +30,10 @@ def _vndb_cover(meta, timeout):
         width, height = dims if len(dims) == 2 else (None, None)
         asset = cover_asset(url, 'vndb', vn, role, width=width, height=height,
                             release_id=rid, reason='已核验 VNDB Windows 完整发行版')
+        languages = image.get('languages') or []
+        asset['cover_language'] = '/'.join(lang for lang in languages if isinstance(lang, str))
         assets.append({**asset, 'cover_edition_title': match['title']})
-    return sorted(assets, key=lambda asset: asset['cover_role'] != '发行版盒面')[:6]
+    return sorted(assets, key=lambda asset: card_score(meta, asset), reverse=True)[:6]
 
 
 def _grid_json(path, key, timeout):
@@ -83,9 +85,11 @@ def _grid_cover(meta, key, timeout):
         url = image.get('url') or ''
         if not image_url(url, 'steamgriddb.com'):
             continue
-        assets.append(cover_asset(url, 'steamgriddb', identifier, '社区封面', width=image.get('width'),
-                                  height=image.get('height'), reason='已绑定作品' if binding else '已核验 Steam AppID'))
-    return assets[:8]
+        asset = cover_asset(url, 'steamgriddb', str(image.get('id') or identifier), '社区封面',
+                            width=image.get('width'), height=image.get('height'),
+                            reason=f'已绑定作品 {binding}' if binding else f'已核验 Steam AppID {appid}')
+        assets.append(asset)
+    return sorted(assets, key=lambda asset: card_score(meta, asset), reverse=True)[:8]
 
 
 def lookup_cover_channels(meta, sources, timeout):

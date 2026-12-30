@@ -147,6 +147,8 @@ class Project(ProjectInstallations, ProjectCache):
             if claims:
                 reject_reserved_installations(self.projects_dir, installation_paths(m | updates) - installation_paths(m))
             self._prepare_installation_update(m, updates)
+            from .store_provenance import sync_identity
+            sync_identity(m, updates)
             from .cover_storage import identity_snapshot
             from .title_candidates import TITLE_FIELDS, next_title_revision
             if "title_zh_revision" in updates or any(k in updates and m.get(k) != updates[k] for k in TITLE_FIELDS) or (
@@ -171,11 +173,22 @@ class Project(ProjectInstallations, ProjectCache):
             self.save_meta(runtime_token=tok)
         return tok
 
-    def cover_path(self):
-        cov = self.meta.get("cover", "")
-        if not cov:
+    def cover_path(self, *, include_placeholder=False):
+        meta = self.meta
+        cov = meta.get("cover", "")
+        if not cov or os.path.basename(cov) != cov:
             return ""
         p = os.path.join(self.dir, cov)
+        if include_placeholder or meta.get('cover_source') == 'manual':
+            return p if os.path.isfile(p) else ''
+        from .cover_storage import is_auto_icon
+        digest = (meta.get('cover_evidence') or {}).get('sha256') or ''
+        if digest and digest == meta.get('placeholder_icon_sha256') and is_auto_icon(meta):
+            return ''
+        if (meta.get('engine') or '').startswith('rpgmaker'):
+            from .cover_extractor import is_rpgmaker_default_icon, RPGM_DEFAULT_ICON_SHA256_PREFIXES
+            if digest.startswith(RPGM_DEFAULT_ICON_SHA256_PREFIXES) or (not digest and is_rpgmaker_default_icon(p)):
+                return ''
         return p if os.path.isfile(p) else ""
 
     def extracted_sources(self) -> tuple[str, ...]:
@@ -223,18 +236,21 @@ class Project(ProjectInstallations, ProjectCache):
         adapter = BY_NAME.get(m.get("engine"))
         caps = adapter.get_capabilities(m.get("game_dir")) if adapter else {}
         block_reason = caps.get("mount_block_reason", "")
-        from .title_candidates import project_title_summary
+        from .title_candidates import display_original, project_title_summary
+        from .store_provenance import id_sources
         return {
             "id": self.id,
-            "name": m.get("name", self.id),
+            "name": display_original(m, "name") or self.id,
             **project_title_summary(m),
             "search_title_zh": str(m.get("search_title_zh") or ""),
             "internal_title": m.get("internal_title", ""),
-            "original_title": m.get("original_title", ""),
+            "original_title": display_original(m, "original_title"),
             "developer": m.get("developer", ""),
             "aliases": m.get("aliases") if isinstance(m.get("aliases"), list) else [],
             "rj_code": m.get("rj_code", ""),
             "steam_app_id": str(m.get("steam_app_id") or ""),
+            "id_sources": id_sources(m),
+            "release_links": m.get("release_links") or [],
             "installations": insts,
             "active_installation_id": active_inst_id,
             "version_count": len(insts),
@@ -437,9 +453,11 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
     return proj
 
 
-def list_project_objects():
+def list_project_objects(*, project_ids=None, records=None):
     projects = []
-    for record in iter_project_records(PROJECTS_DIR):
+    for record in records if records is not None else iter_project_records(PROJECTS_DIR):
+        if project_ids is not None and record.id not in project_ids:
+            continue
         try:
             projects.append(Project(record.id))
         except ProjectConflict:
@@ -447,7 +465,12 @@ def list_project_objects():
     return projects
 
 
-def list_projects():
-    out = [project.stats() for project in list_project_objects()]
+def list_projects(*, project_ids=None):
+    from .cover_storage import is_auto_icon, remember_shared_icons
+    records = list(iter_project_records(PROJECTS_DIR))
+    if any(is_auto_icon(r.meta) and (project_ids is None or r.id in project_ids) for r in records):
+        remember_shared_icons(records)
+    projects = list_project_objects(project_ids=project_ids, records=records)
+    out = [project.stats() for project in projects]
     out.sort(key=lambda x: max(x.get("last_launched_at", 0), x.get("updated_at", 0), x.get("created_at", 0)), reverse=True)
     return out

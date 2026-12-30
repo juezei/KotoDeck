@@ -7,6 +7,8 @@ export interface CoverAsset {
   cover_role?: string
   cover_release_id?: string
   cover_edition_title?: string
+  cover_language?: string
+  cover_title_visible?: boolean
   cover_width?: number | null
   cover_height?: number | null
   cover_reason?: string

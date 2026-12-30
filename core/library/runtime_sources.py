@@ -3,6 +3,7 @@ import hashlib
 import os
 from pathlib import Path
 import time
+import unicodedata
 
 from core.common import load_json, save_json, unique_source_texts
 from .extraction import transaction
@@ -176,6 +177,38 @@ def import_missed(proj, directory, *, installation=None, allow_inactive=False):
         return dict(imported=imported, repeated=len(texts) - imported, status='refreshed')
 
 
+def _ocr_key(text):
+    return ''.join(unicodedata.normalize('NFKC', text).casefold().split())
+
+
+def _ocr_candidates(queries, originals):
+    """Index only pending OCR keys. A single substitution leaves one half intact."""
+    keys = {_ocr_key(text) for text in queries}
+    if not keys:
+        return {}
+    halves = {}
+    for key in keys:
+        if 8 <= len(key) <= 512:
+            middle = len(key) // 2
+            halves.setdefault((len(key), 0, key[:middle]), set()).add(key)
+            halves.setdefault((len(key), 1, key[middle:]), set()).add(key)
+    exact, near = {}, {}
+    for text in originals:
+        key = _ocr_key(text)
+        if key in keys:
+            exact[key] = text if key not in exact else ''
+        if not 8 <= len(key) <= 512:
+            continue
+        middle = len(key) // 2
+        for part, fragment in enumerate((key[:middle], key[middle:])):
+            for candidate in halves.get((len(key), part, fragment), ()):
+                if candidate in exact or near.get(candidate) == '':
+                    continue
+                if sum(a != b for a, b in zip(key, candidate)) == 1:
+                    near[candidate] = text if candidate not in near else ''
+    return near | exact
+
+
 def _observation_rows(proj, data):
     events = [(source, region, text, info)
               for source, regions in data['observations'].items()
@@ -185,10 +218,9 @@ def _observation_rows(proj, data):
     original_sources = proj.extracted_sources()
     originals = set(original_sources)
     translated = proj.get_nonempty_cached_keys({item[2] for item in events})
-    normalized = {}
-    if any(source == 'ocr' and text not in originals and text not in translated for source, _, text, _ in events):
-        for text in original_sources:
-            normalized.setdefault(''.join(text.casefold().split()), text)
+    pending_ocr = {text for source, _, text, _ in events
+                   if source == 'ocr' and text not in originals and text not in translated}
+    normalized = _ocr_candidates(pending_ocr, original_sources)
     rows = []
     for source, region, text, info in events:
         if text in translated:
@@ -200,7 +232,7 @@ def _observation_rows(proj, data):
         else:
             status, action = 'missing_static', '静态未检出'
         review = status in ('ocr_review', 'missing_static')
-        similar = normalized.get(''.join(text.casefold().split()), '') if status == 'ocr_review' else ''
+        similar = normalized.get(_ocr_key(text), '') if status == 'ocr_review' else ''
         rows.append(dict(**{k: info[k] for k in ('first', 'last', 'count')},
                          installation=data['installation'], source=source, region=region, text=text,
                          status=status, action=action, similar=similar, review=review))

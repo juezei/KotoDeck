@@ -29,13 +29,12 @@ def position(entry, key, engine, scene, sequence, ordinal, *, ui=False, previous
     if raw == 'extend' and previous:
         role = previous
     if raw.startswith('unity_'):
-        kind, role = 'ui', '界面'
-        if entry.get('kind') in (None, 'unknown'):
+        kind, role = 'unknown', '未判定'
+        if raw != 'unity_text_asset' or entry.get('kind') in (None, 'unknown'):
             entry.setdefault('context_speaker', '未判定')
     elif raw.startswith(('godot_', 'mtool')):
         kind, role = 'unknown', '未判定'
-    if entry.get('kind') in ('dialogue', 'narration', 'choice', 'ui', 'system', 'unknown') and not (
-            raw.startswith('unity_') and entry['kind'] == 'unknown'):
+    if entry.get('kind') in ('dialogue', 'narration', 'choice', 'ui', 'system', 'unknown'):
         kind = entry['kind']
         role = role_of({**entry, 'type': kind}, kind == 'ui') if kind != 'unknown' else '未判定'
     file = (entry.get('file') or scene.get('file') or 'UI').replace(chr(92), '/')

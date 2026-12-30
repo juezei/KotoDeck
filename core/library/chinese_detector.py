@@ -5,7 +5,7 @@ import json
 import os
 import re
 
-from core.library.name_parser import normalize_title_key, parse_release_name
+from core.library.name_parser import normalize_title_key, parse_release_name, strip_channel_promo
 
 _STRUCTURAL_SUBDIRS = {
     "data", "www", "game", "app", "src", "files", "bin", "win64", "win32",
@@ -173,6 +173,9 @@ def _looks_like_chinese_text(text: str, min_zh_markers: int = 4) -> bool:
 
 
 def normalize_local_chinese_title(title: str) -> str:
+    cleaned = strip_channel_promo(title)
+    if cleaned != title:
+        return cleaned if is_real_chinese_title(cleaned) else ''
     match = re.fullmatch(r'(?:猩红|绯红)法则(?:\s*[vV]?\s*(\d+(?:\.\d+)+))?', title.strip())
     if not match:
         return title
@@ -188,8 +191,8 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
 
     from adapters import installation_titles
     info = installation_titles(norm_dir, eng)
-    title = str(info.get('title') or '').strip()
-    localized = info.get('localized')
+    title = strip_channel_promo(str(info.get('title') or '').strip())
+    localized = strip_channel_promo(str(info.get('localized') or '').strip())
     if localized and is_real_chinese_title(localized):
         return normalize_local_chinese_title(localized)
     system = info.get('system', {})
@@ -218,7 +221,7 @@ def extract_local_chinese_title(game_dir: str, engine: str = "") -> str:
         if not folder or is_container_or_noise_dir_name(folder):
             continue
         has_zh_tag = bool(_ZH_DIR_RE.search(folder))
-        cleaned = _TITLE_NOISE_TAG_RE.sub(" ", folder)
+        cleaned = _TITLE_NOISE_TAG_RE.sub(" ", strip_channel_promo(folder))
         parsed = parse_release_name(cleaned).get("canonical_name") or cleaned
         parsed = re.sub(r"\s+", " ", parsed).strip(" -_/")
         if (

@@ -1,4 +1,5 @@
 import type { WolfSummary } from './wolf'
+import type { StoreIdentity } from './identityReview'
 
 const DEFAULT_API_HOST = '127.0.0.1'
 const DEFAULT_API_PORT = 8765
@@ -62,6 +63,15 @@ export interface TitleProvenance {
   title_zh_evidence?: Array<{ source?: string; external_id?: string; locale?: string }>
 }
 
+export interface TitleUsageEvidence {
+  category?: 'guide' | 'review' | 'translation' | 'discussion'
+  locale?: string
+  excerpt?: string
+  url?: string
+  origin_url?: string
+  repost?: boolean
+}
+
 export interface TitleCandidate {
   id: string
   text: string
@@ -75,9 +85,12 @@ export interface TitleCandidate {
   relation: 'same' | 'uncertain' | 'conflict'
   reason: string
   confirmed: boolean
+  usage_evidence?: TitleUsageEvidence[]
+  searched_release_id?: string
 }
 
 export interface CoverageSummary {
+  by_kind?: Record<string, number>
   unity_text?: { unique: number; xunity: number; mtool: number; text_asset: number }
   total_positions?: number
   audit_missed?: number
@@ -112,7 +125,7 @@ export interface CoverageSummary {
   scan?: Record<string, unknown>
 }
 
-export interface ProjectSummary extends TitleProvenance {
+export interface ProjectSummary extends TitleProvenance, StoreIdentity {
   id: string
   name: string
   title_zh?: string
@@ -167,7 +180,7 @@ export interface ProjectSummary extends TitleProvenance {
   release_id?: string
   external_ids?: Record<string, string>
   cover_contain?: boolean
-  cover_evidence?: { source: string; external_id: string; release_id: string; role: string; language: string;
+  cover_evidence?: { source: string; external_id: string; release_id: string; edition?: string; role: string; language: string;
     width: number; height: number; sha256: string; reason: string; method: string }
   auth_cover_checked_at?: number
   updated_at?: number

@@ -21,6 +21,7 @@ from adapters.base import EngineAdapter
 from adapters.unity.bepinex_probe import probe_unity_bepinex_env
 from .localization import _parse_xunity_txt, _xunity_dictionaries, preview
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.text_evidence import classify_text
 
 OUT_REL = os.path.join("BepInEx", "Translation", "zh-CN", "Text", "NextTrans.txt")
 XUNITY_INI_REL = os.path.join("BepInEx", "config", "AutoTranslatorConfig.ini")
@@ -54,9 +55,7 @@ def _iter_json_strings(obj, out: list, path=(), speaker=None):
     if isinstance(obj, str):
         if _is_meaningful_unity_text(obj):
             key = next((part.casefold() for part in reversed(path) if isinstance(part, str)), '')
-            kind = {'dialogue': 'dialogue', 'narration': 'narration', 'choice': 'choice', 'choices': 'choice',
-                    'ui': 'ui', 'system': 'system'}.get(key, 'dialogue' if speaker and key in ('line', 'text') else 'unknown')
-            out.append(dict(text=obj.strip(), node=path, kind=kind, speaker=speaker if kind == 'dialogue' else None))
+            out.append(dict(text=obj.strip(), node=path, **classify_text(obj, key=key, speaker=speaker)))
     elif isinstance(obj, dict):
         name = obj.get('speaker')
         speaker = name.strip() if isinstance(name, str) and not _RE_SURROGATE.search(name) else None
@@ -86,7 +85,7 @@ def _extract_strings_from_text_asset(raw_text: str) -> list[dict]:
         if not s or s.startswith(("//", "#", ";", "/*", "*/")):
             continue
         if _is_meaningful_unity_text(s):
-            found.append(dict(text=s, line=line_no, kind='unknown'))
+            found.append(dict(text=s, line=line_no, **classify_text(s)))
     return found
 
 
@@ -270,7 +269,8 @@ class UnityAdapter(EngineAdapter):
             for idx, (src, _dst) in enumerate(_parse_xunity_txt(fp), 1):
                 if src not in seen:
                     seen.add(src)
-                    ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "unity_txt", "text": src, "dst": ""})
+                    ui_items.append({"id": f"{rel}:{idx}", "file": rel, "type": "unity_txt", "text": src,
+                                     "dst": "", **classify_text(src)})
 
         # 2. 扫描根目录的 ManualTransFile*.json（兼容 MTool 导出的 Unity 文本）
         for fn in sorted(os.listdir(root)):
@@ -281,7 +281,8 @@ class UnityAdapter(EngineAdapter):
                         if src.startswith("MTool_Meta_DO_NOT_REMOVE") or src in seen:
                             continue
                         seen.add(src)
-                        ui_items.append({"id": f"{fn}:{idx}", "file": fn, "type": "unity_mtool", "text": src, "dst": ""})
+                        ui_items.append({"id": f"{fn}:{idx}", "file": fn, "type": "unity_mtool", "text": src,
+                                         "dst": "", **classify_text(src)})
                         if isinstance(dst, str) and dst != src and src not in cache and not validate(src, dst, engine="unity"):
                             cache[src] = dst
                             imported_existing += 1

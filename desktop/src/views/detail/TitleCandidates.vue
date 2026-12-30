@@ -5,6 +5,8 @@ import { adoptProjectTitle } from '@/api/projectMetadata'
 import TitleProvenance from '@/components/TitleProvenance.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+import { rankCommunityTitles, titleRegions } from '@/utils/communityTitles'
+import TitleUsage from './TitleUsage.vue'
 
 const props = defineProps<{ project: ProjectSummary; candidates: TitleCandidate[] }>()
 const emit = defineEmits<{ adopted: [project: ProjectSummary] }>()
@@ -12,12 +14,22 @@ const app = useAppStore()
 const toast = useToastStore()
 const selected = ref<{ candidate: TitleCandidate; revision: string }>()
 const busy = ref(false)
-const items = computed(() => {
+const preferenceKey = 'kotodeck_community_title_region'
+const preference = ref('')
+try {
+  preference.value = localStorage.getItem(preferenceKey) || ''
+} catch { /* Use the session preference when storage is unavailable. */ }
+watch(preference, value => {
+  try { localStorage.setItem(preferenceKey, value) } catch { /* Keep the current selection. */ }
+})
+const ranked = computed(() => {
   const rows = new Map(props.candidates.map(item => [item.id, item]))
   for (const item of props.project.title_candidates || []) {
-    if (!rows.has(item.id) || item.confirmed) rows.set(item.id, item)
+    const searched = rows.get(item.id)
+    if (!searched || item.confirmed) rows.set(item.id, item)
+    else if (item.usage_evidence) rows.set(item.id, { ...searched, usage_evidence: item.usage_evidence })
   }
-  return Array.from(rows.values())
+  return rankCommunityTitles(Array.from(rows.values()), preference.value)
 })
 
 watch([() => props.project.id, () => props.project.active_installation_id || props.project.game_dir, () => props.project.release_id],
@@ -43,11 +55,19 @@ async function confirm() {
 </script>
 
 <template>
-  <section v-if="items.length" aria-label="译名候选" class="kt-border space-y-2 rounded-lg border p-3">
-    <h4 class="text-xs font-semibold">译名候选</h4>
+  <section v-if="ranked.rows.length" aria-label="译名候选" class="kt-border space-y-2 rounded-lg border p-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <h4 class="font-semibold">译名候选</h4>
+      <label v-if="ranked.summaries.size" class="kt-text-sec">社区用法偏好
+        <select v-model="preference" class="kt-elevated rounded p-1" aria-label="社区用法偏好">
+          <option value="">不限地区</option>
+          <option v-for="(label, key) in titleRegions" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
+    </div>
     <p v-if="project.title_machine_review" class="text-xs text-[var(--amber)]">历史机翻译名待复核，确认后可重新显示。</p>
     <ul class="max-h-64 space-y-2 overflow-y-auto">
-      <li v-for="item in items" :key="item.id" class="kt-border flex flex-wrap items-start justify-between gap-2 border-b p-2 text-xs">
+      <li v-for="item in ranked.rows" :key="item.id" class="kt-border flex flex-wrap items-start justify-between gap-2 border-b p-2 text-xs">
         <div class="min-w-0 flex-1">
           <p class="break-words font-semibold">{{ item.text }}</p>
           <TitleProvenance :item="{ title_zh_kind: item.kind, title_zh_source: item.source,
@@ -55,6 +75,8 @@ async function confirm() {
           <p class="kt-text-sec truncate" :title="item.edition">{{ item.release_id || item.edition || '发行版未标注' }}</p>
           <p v-if="item.original_text !== item.text" class="kt-text-sec truncate" :title="item.original_text">商店原文 {{ item.original_text }}</p>
           <p v-if="item.relation !== 'same'" class="break-words text-[var(--amber)]">{{ item.reason || '请核对候选所属发行版' }}</p>
+          <TitleUsage v-if="ranked.summaries.has(item.id)" :key="project.id + item.id" :project="project"
+            :item="item" :summary="ranked.summaries.get(item.id)" />
         </div>
         <div class="space-y-1 text-right">
           <p class="kt-text-sec">{{ item.confirmed ? '已确认' : '未确认' }}</p>

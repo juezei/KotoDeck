@@ -203,6 +203,7 @@ def _pick_best_candidate(results: list[dict], *, has_rj: bool, target_meta: dict
 def batch_scrape_projects(
     projects,
     *,
+    cover_portrait: bool = False,
     only_missing: bool = True,
     apply_cover: bool = True,
     sources: list[str] | None = None,
@@ -241,7 +242,7 @@ def batch_scrape_projects(
     for idx, proj in enumerate(targets, start=1):
         if stop_event and stop_event.is_set():
             break
-        m = proj.meta
+        m = {**proj.meta, 'cover_portrait': cover_portrait}
         from core.library.batch_scrape import _clean_scrape_query
         q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
@@ -275,16 +276,16 @@ def batch_scrape_projects(
                 })
             else:
                 record, applied_cover = _apply_batch_candidate(
-                    proj, ev["best"], apply_cover=apply_cover, confirmed=False, timeout=timeout, lookup_meta=m,
+                    proj, ev["best"], catalog=catalog, apply_cover=apply_cover, confirmed=False, timeout=timeout, lookup_meta=m,
                 )
                 cover.update(applied_cover)
                 if record:
-                    updated += 1
                     undo_records.append(record)
                     try:
                         catalog.record_from_project(proj)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        raise ValueError(f"项目已更新，可撤销。名称库写入失败：{exc}") from exc
+                    updated += 1
                     details.append({
                         "project_id": proj.id,
                         "name": proj.meta.get("title_zh") or pname,

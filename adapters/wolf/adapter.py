@@ -352,6 +352,11 @@ class WolfAdapter(EngineAdapter):
         }
         audit = {"missed_count": None, "failed_files": failed, "samples": failed[:50], "unread_archives": wolf_archives,
                  "audit_note": "可统计未读来源，尚无法核定漏句数"}
+        audit['gaps'] = [
+            dict(file=scene['file'], kind='unknown_event_page', count=scene['count'],
+                 reason='仅定位到文件内文本指令，事件与页归属未确认')
+            for scene in scenes
+        ]
         if not os.path.isdir(root):
             raise ValueError("游戏目录已移动或删除，请重新定位游戏目录后再提取")
         excluded = set()

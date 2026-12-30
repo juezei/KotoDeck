@@ -170,6 +170,7 @@ test('autoResolveMissingTitles 默认开启 bing_cover_fallback，且支持 forc
   await app.autoResolveMissingTitles()
   expect(mocks.translateLibraryTitles).toHaveBeenCalledTimes(1)
   expect(mocks.translateLibraryTitles).toHaveBeenNthCalledWith(1, {
+    only_requested_projects: true,
     project_ids: ['batch_new', 'existing_old'],
     force: false,
     use_online_db: true,
@@ -182,6 +183,7 @@ test('autoResolveMissingTitles 默认开启 bing_cover_fallback，且支持 forc
   await app.autoResolveMissingTitles({ forceRetryTitles: true })
   expect(mocks.translateLibraryTitles).toHaveBeenCalledTimes(2)
   expect(mocks.translateLibraryTitles).toHaveBeenNthCalledWith(2, {
+    only_requested_projects: true,
     project_ids: ['batch_new', 'existing_old'],
     force: false,
     use_online_db: true,
@@ -360,6 +362,7 @@ test('ScanModal 取消勾选 Bing 搜图兜底后，autoResolveMissingTitles 实
   })
   await app.autoResolveMissingTitles({ disableBingIds: ['no_bing_1'] })
   expect(mocks.translateLibraryTitles).toHaveBeenCalledWith({
+    only_requested_projects: true,
     project_ids: ['no_bing_1'],
     force: false,
     use_online_db: true,

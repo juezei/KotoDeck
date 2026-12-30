@@ -2,6 +2,7 @@
 from urllib.error import HTTPError
 
 from .cover_storage import cover_protected
+from .cover_download import InvalidCover
 from .id_evidence import conflicts
 
 _MESSAGES = {
@@ -10,7 +11,8 @@ _MESSAGES = {
     'no_result': '没有找到可用封面',
     'needs_review': '有封面待核验或存在身份冲突',
     'channel_unavailable': '封面渠道不可用或限流',
-    'download_failed': '封面下载或质检失败',
+    'download_failed': '封面下载失败',
+    'invalid_image': '图片质检失败',
     'manual_protected': '手选封面或手工清空受保护',
     'existing': '已有可用封面',
 }
@@ -53,4 +55,6 @@ def cover_download_outcome(proj, failures):
     if failures and all(isinstance(exc, HTTPError) and (exc.code == 429 or exc.code >= 500) for exc in failures):
         return cover_outcome('channel_unavailable', str(failures[-1]))
     reason = '；'.join(dict.fromkeys(str(exc) for exc in failures))
+    if failures and all(isinstance(exc, InvalidCover) for exc in failures):
+        return cover_outcome('invalid_image', reason)
     return cover_outcome('download_failed', reason)

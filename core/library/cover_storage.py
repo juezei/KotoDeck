@@ -54,7 +54,8 @@ def _remove_cover_file(project_dir: str, path: str) -> None:
 
 def identity_snapshot(meta):
     return tuple(meta.get(k) for k in ('active_installation_id', 'game_dir', 'engine', 'steam_app_id',
-                                       'rj_code', 'external_ids', 'release_id', 'confirmed_store_ids', 'steamgriddb_game_id'))
+                                       'rj_code', 'external_ids', 'release_id', 'release_links',
+                                       'confirmed_store_ids', 'steamgriddb_game_id'))
 
 
 def cover_protected(meta, has_cover=False):
@@ -87,14 +88,70 @@ def summarize_cover(meta, path, project_id, updated_at):
     }
 
 
+def is_auto_icon(meta):
+    return bool(meta.get('cover_is_icon') and (meta.get('cover_source') or 'icon') == 'icon')
+
+
+def _icon_digest(record):
+    path = record.cover_path()
+    if not path:
+        return ''
+    digest = (record.meta.get('cover_evidence') or {}).get('sha256')
+    if digest:
+        return digest
+    try:
+        with open(path, 'rb') as stream:
+            data = stream.read(MAX_COVER_BYTES + 1)
+        return hashlib.sha256(data).hexdigest() if 0 < len(data) <= MAX_COVER_BYTES else ''
+    except OSError:
+        return ''
+
+
+def remember_shared_icons(records):
+    """同引擎不同作品共用图标时保存摘要。另一项目换图后仍可独立判定。"""
+    from .name_parser import normalize_title_key
+    from .project import Project, ProjectConflict
+    groups = {}
+    known = set()
+    for record in records:
+        meta = record.meta
+        engine = meta.get('engine')
+        if meta.get('placeholder_icon_sha256'):
+            known.add((engine, meta['placeholder_icon_sha256']))
+        if is_auto_icon(meta) and (digest := _icon_digest(record)):
+            groups.setdefault((engine, digest), []).append(record)
+    for key, group in groups.items():
+        names = {normalize_title_key(r.meta.get('internal_title') or r.meta.get('original_title') or r.meta.get('name'))
+                 for r in group}
+        if key not in known and len(names - {''}) < 2:
+            continue
+        digest = key[1]
+        for record in group:
+            if record.meta.get('placeholder_icon_sha256') == digest:
+                continue
+            try:
+                with get_cache_lock(record.id):
+                    project = Project(record.id, must_exist=True)
+                    current = project.meta
+                    if not is_auto_icon(current) or any(current.get(k) != record.meta.get(k) for k in (
+                        'engine', 'cover', 'cover_revision', 'cover_evidence', 'lifecycle_generation'
+                    )):
+                        continue
+                    evidence = dict(current.get('cover_evidence') or {}, sha256=digest)
+                    project.save_meta(placeholder_icon_sha256=digest, cover_evidence=evidence)
+            except ProjectConflict:
+                continue
+
+
 def image_evidence(raw, source, candidate=None):
     from PIL import Image
+    from .cover_candidates import asset_identity
     row = candidate or {}
     with Image.open(io.BytesIO(raw)) as im:
         width, height = im.size
     site = row.get('cover_source') or row.get('source') or source
-    external = row.get('cover_external_id') or (row.get('external_ids') or {}).get(site) or row.get('external_id', '')
-    return dict(source=site, external_id=external, release_id=row.get('cover_release_id') or row.get('release_id', ''),
+    external, release, edition = asset_identity(row, site)
+    return dict(source=site, external_id=external, release_id=release, edition=edition,
                 role=row.get('cover_role') or '主图', language=row.get('cover_language', ''),
                 width=width, height=height, sha256=hashlib.sha256(raw).hexdigest(),
                 method='manual' if source == 'manual' else 'auto',
@@ -116,7 +173,10 @@ def publish_project_cover(
         if expected_identity is not None and identity_snapshot(meta) != expected_identity:
             raise ValueError('下载期间安装或发行版编号已改变')
         previous_source = str(meta.get("cover_source") or "").strip().lower()
-        old = proj.cover_path()
+        old = proj.cover_path(include_placeholder=True)
+        if is_icon and source != 'manual' and meta.get('placeholder_icon_sha256'):
+            if meta['placeholder_icon_sha256'] in ((evidence or {}).get('sha256'), hashlib.sha256(raw).hexdigest()):
+                return ''
         if source != "manual" and (cover_protected(meta, old) or proj.dir in _manual_downloads):
             raise ValueError("手动封面或手工清空受保护，已跳过自动替换")
         if expected_cover_revision is not None and (meta.get('cover_revision') or '') != expected_cover_revision:
@@ -160,7 +220,7 @@ def publish_project_cover(
 
 def delete_project_cover(proj, *, manual=True) -> None:
     with get_cache_lock(proj.id):
-        old = proj.cover_path()
+        old = proj.cover_path(include_placeholder=True)
         if not manual and (cover_protected(proj.meta, old) or proj.dir in _manual_downloads):
             return
         proj.save_meta(cover="", cover_is_icon=False, cover_source="manual_cleared" if manual else "",

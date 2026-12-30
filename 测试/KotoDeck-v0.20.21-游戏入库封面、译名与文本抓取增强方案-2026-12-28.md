@@ -25,6 +25,14 @@
 | P1 · 候选与卡片 | [部分实施] 安装原名、详情补证、发行版选择、同版图源和横竖预览已接入 | 社区惯用名使用证据、双布局人工验收、冷/热缓存批次观测。见 §4.3–5.4 |
 | P2 · 扩大文本范围 | [部分实施] Digital 字面消息、May Sky 只读预览、运行期来源与其他引擎审计已接入 | OCR 近似查漏、挂载定位、第二个可读 KAG 和 NScripter 方言样本。见 §6.2–6.5 |
 
+### v0.20.30 五项复核 · 2026-12-31
+
+- **作品身份 修复记录 [已修复·2026-12-31] · v0.20.30**　`identity.py` 增同批版本索引，`store_provenance.py` 记录编号来源，`test_installation_identity.py` 回放 Peeping Office Worker v1.1.2，`test_catalog_candidates.py` 验证洗脳学園双编号冲突。
+- **剧情结构 修复记录 [部分修复] · v0.20.30**　`compiled_cast.py` 与 `text_structure.py` 补静态可解别名和逐位置类型。`test_rpyc_reader.py`、`test_text_window_audit.py` 覆盖 Diya 与 Charlie。运行期赋值、Wolf 页和跨引擎独立源标注仍缺。
+- **重提保护 修复记录 [已修复·2026-12-31] · v0.20.30**　核对 `installations.py`、`extraction.py` 与 `runtime_sources.py`。`test_installation_snapshots.py` 覆盖 A→B→A、取消、中断、锁定与运行期句回并，继续使用安装级快照。
+- **候选与卡片 修复记录 [部分修复] · v0.20.30**　`cover_candidates.py`、`TitleUsage.vue` 补布局打分与人工用法依据。`test_cover_channels.py`、`communityTitles.test.ts` 核对 Summer Pockets 与蝴蝶汤。双布局实读和在线冷、热耗时缺观测。
+- **扩大文本范围 修复记录 [部分修复] · v0.20.30**　`runtime_sources.py`、`RuntimeObservationsPanel.vue` 补 OCR 提示和健康检查入口，`test_runtime_records.py` 回放 Charlie。缺第二款可读 KAG 和 NScripter 第二方言的独立源样本。
+
 ## 2. 本轮复测基线
 
 用仓库兼容性测试所用的 15 份免费游戏副本，在两个全新的临时数据根目录各跑一次。调用扫盘、批量入库和同步提取的 Python 处理函数，阻断联网，按实际识别的安装目录提取。两次均发现 15 款、新建 15 款、归并 0、失败 0，各游戏去重数相同。第二次前后比对样本目录内 5,366 个文件，路径、大小、修改时间均一致。在线站点单独用公开作品名和商店编号抽查。
@@ -79,6 +87,8 @@
 
 **实施记录 [已实施·2026-12-29]**　`local_anchors.py`、`id_evidence.py`、`identity.py`、`merge_guard.py` 与 `scrape_matcher.py` 按安装记录配置、文档、目录编号和出处。冲突经扫盘与单开待确认窗口列出，`catalog.py`、批量补名和 `cover_storage.py` 拦截回写，详情 `IdentityReviewPanel.vue` 可逐项确认。为兼容旧项目，单一线索保留在顶层供召回，独立记录确认状态。双编号回归依方案改为先待确认，明确确认 Steam 后再归并。`test_installation_identity.py` 多链接、单个他作链接、目录与 README 冲突 3/3 拦截，误并、错写均 0。
 
+**`4.1 修复记录 [已修复·2026-12-31] · v0.20.30**　`id_evidence.py`、`store_provenance.py` 分字段保留目录、配置、商店和手动来源。`catalog.py` 与 `routes_project_media.py`、`batch_scrape.py`、`analytics.py` 写前复用编号归属检查，事务内复核。单项冲突返回 409，批量返回失败原因，回写失败保留撤销。`test_catalog_candidates.py` 覆盖 RJ318008 / 3773380 分属两条记录、并发变更和 v2→v3 备份恢复。
+
 ### 4.2 修正本地译名误取与查询词损失
 
 | 复现与影响 | 改进方式 | 首批验收 |
@@ -91,6 +101,8 @@
 已有中文名会触发 `has_display_title`，`force` 可跳过部分封面冷却，无法纠正已占位的误名。建议为来源可疑的旧值增加“重新核对”预览，列出旧值、新值和出处，逐项采纳并支持撤销。[本地中文检测](../core/library/chinese_detector.py#L175) · [内部原名](../core/library/local_anchors.py#L158) · [查询清洗和写入保护](../core/library/batch_scrape_helpers.py#L32) · [补名分支](../core/library/title_translator.py#L225)
 
 **实施记录 [已实施·2026-12-29]**　`adapters/titles.py` 严格匹配标题字面量与相邻 old/new，`chinese_detector.py` 共用按字节限制 4 MiB 的完整 JSON 及显式语种。`batch_scrape_helpers.py` 保留原始字距和 Trial。`routes_project_media.py` 提供核对、采纳、撤销，手工值与主动清空受保护。菜单单独留空、调序两次均命中纸船夜航，日文和无依据纯汉字留空。身份、刮削、样本回放四组 44/44。
+
+**`4.2 修复记录 [已修复·2026-12-31] · v0.20.30**　`name_parser.py`、`chinese_detector.py`、`title_candidates.py`、`project.py` 在解析、查询和卡片回退时清理招揽语，保留原始证据与手工确认。`test_import_channel_metadata.py`、`test_batch_cover_recovery.py` 覆盖 BLACK SOULS II 的双连字符和空格旧值。
 
 ### 4.3 用安装内部标题提高正确候选的排名
 
@@ -107,6 +119,8 @@
 
 **实施记录 [已实施·2026-12-29]**　适配器共用轻量标题读取；旧 Ren’Py 支持 u 字面量与归档选项，RGSS 读 Game.ini，Tyrano 走 resources/app 资源根，May Sky 读 caption。metadata_lookup 按站先查主词，总计最多三个变体，有返回则保留命中词，汇总按站点与条目去重。15 款只读回归验证五款内部标题；三款换词后的在线 Top 3 为立项时抽样。
 
+**`4.3 修复记录 [已修复·2026-12-31] · v0.20.30**　沿用 `metadata_lookup.py` 的原名变体与站点内去重。`batch_scrape_helpers.py` 清理查询词，`identity.py` 结合内部标题召回同批版本。`test_release_evidence.py` 核对 The Witch’s House 与 MV 区分，`test_installation_identity.py` 核对 Peeping Office Worker 双向扫描及待确认。
+
 ### 4.4 站点已经搜到，为什么最后仍然没有中文名
 
 **Steam 先搜再查详情。** 实测 `Black Myth: Wukong` 前三条分别为游戏、音乐精选集、性能测试工具。搜索适配器对这三条都返回空开发商。当本地只提供原名和独立取得的开发商 `Game Science` 时，结果是 `needs_confirm`。用同 AppID 详情替换首条后，现有匹配器给出 `matched` 和“黑神话：悟空”。去掉本地开发商、换成其他开发商、标题末尾加 2，三组对照均仍需确认。该实验使用真实响应与构造的本地条件。[关键词实现](../core/library/steam_scraper.py#L137) · [详情实现](../core/library/steam_scraper.py#L60) · [Steam 2358720](https://store.steampowered.com/app/2358720/)
@@ -120,6 +134,8 @@
 另一个实样是 Butterfly Soup，Bangumi 有“蝴蝶汤”，VNDB 有“蝴蝶湯”，两站也都返回续作。建议只为已确认本篇建立简繁检索别名，保留实际写法和地区。两站同名可计为候选共识，自动标注“社区惯用名”还需要独立的中文使用证据。官译、社区候选和隐藏机翻检索词继续分开，手动决定优先。[Bangumi 242738](https://bgm.tv/subject/242738) · [VNDB v21875](https://vndb.org/v21875) · [桌面检索](../desktop/src/utils/projectSearch.ts#L27) · [译名出处](../desktop/src/components/TitleProvenance.vue)
 
 **实施记录 [部分实施]**　Steam 在有独立开发商证据时补查最多两条原名精确候选；Bangumi 补开发字段，并继续拦截错号、非游戏条目、续作及发行版冲突。官译按同号语言对照，社区译名可作出处明确的别名或由用户采纳。离线回放覆盖 Summer Pockets 及 Steam 补证。独立中文使用证据、地区写法的人工共识与惯用名对照集待补。
+
+**`4.4 修复记录 [部分修复] · v0.20.30**　`title_usage.py`、`TitleUsage.vue`、`communityTitles.ts` 支持带语境和地区的出处、原发链接及摘录去重，实际用法与独立出处分别计数。`test_title_usage.py` 用 Butterfly Soup 242738、v21875 和 #72 摘句测录入与撤回，`communityTitles.test.ts` 测地区排序。缺独立文章存档，自动采集、未注明原发的改写转载和人工共识待补。社区名与机翻仍需人工采纳。
 
 ### 4.5 跨站关联要落到发行版
 
@@ -135,6 +151,8 @@
 
 **实施记录 [已实施·2026-12-29]**　确认 VNDB 作品后按需列官方 Windows 完整发行，跳过补丁与试玩，可按语种过滤。条目带 release_id、站点、外链编号及冲突原因，用户确认后才绑定，提交前重新核对安装。回放区分 Summer Pockets 本篇与 REFLECTION BLUE，覆盖单站单值和跨版拒绝。
 
+**`4.5 修复记录 [已修复·2026-12-31] · v0.20.30**　`edition_lookup.py`、`store_provenance.py`、`scrape_matcher.py` 和 `batch_scrape_history.py` 区分同一发行记录与其他版本。已选发行号缺链接时拒绝自动跨店，撤销核对发行号、关联和后续人工决策。`test_release_evidence.py` 以 Summer Pockets r71942、r102263、r72534 及同版双店变体测重查、失效与撤销。
+
 ## 5. 封面获取与卡片显示
 
 ### 5.1 两类可以马上改的本地漏图
@@ -149,6 +167,8 @@
 
 **实施记录 [部分实施]**　Ren’Py 逐张质检排序前六个归档候选，Butterfly Soup 的纯色首图跳过，主菜单引用的透明标题层可预览。Tyrano 解析 Electron 资源根，两份样本的同摘要模板降级，近似图给核对提示。RPA 3.2 走共用读取；归档标题层与背景的自动配对尚未交付，通用模板库目前只覆盖已核验样本及现有 RPG Maker 规则。
 
+**`5.1 修复记录 [部分修复] · v0.20.30**　`cover_extractor.py`、`cover_storage.py`、`project.py` 屏蔽已知 RPG Maker 模板，保存共享图标摘要，补图后继续识别。`test_import_channel_metadata.py` 以ギャルベヤ和 3D魔方rmmv 名称测同图、手选与重开，`test_story_sources.py` 覆盖 RPA 3.2。现有归档缺图层坐标及组合顺序，透明标题和背景仍需手选，模板识别限已知摘要及可证实复用。
+
 ### 5.2 图源优先级与失败处理
 
 | 层级 | 可选图片 | 自动处理 |
@@ -162,6 +182,8 @@
 实现上先判断身份与图片用途，再在合格集合内部择优。保存可选的 `cover_evidence`，包含站点、条目 ID、发行版、用途、语言、原始尺寸、内容摘要、选择原因。来源与选择方式分开，例如“Steam 主图，由用户选定”。沿用临时文件、项目锁和 `expected_cover`，增加安装与编号快照复核。把证据和封面字段一起加入批量撤销，避免还原旧图后仍显示新出处。[选图排序](../core/library/metadata_selection.py#L16) · [提交保护](../core/library/cover_storage.py#L52) · [批量撤销](../core/library/batch_scrape_history.py#L15)
 
 **实施记录 [已实施·2026-12-29]**　同发行版候选、安装内图层和图标按出处展示。下载完成时在锁内复核当前封面、安装与身份，保留手选保护，并将图源、条目、发行版、用途、语言、尺寸、摘要及选择方式写入 cover_evidence。批量撤销一起恢复来源。15 款离线样本为 1 张本地主图、10 张图标、4 张留空，两个 Tyrano 模板均未自动采用。
+
+**`5.2 修复记录 [已修复·2026-12-31] · v0.20.30**　`cover_channels.py`、`metadata_selection.py`、`cover_storage.py`、`CoverProvenance.vue` 分别保留用途、版本、站点条目、发行名及采用原因，下载回退记录实际图片。`test_cover_channels.py`、`searchAndCoverEnhancements.test.ts` 覆盖 Steam 897220、RJ01055128、手选和撤销。
 
 ### 5.3 先验证一个低成本的裁切改动
 
@@ -180,11 +202,15 @@
 
 **实施记录 [部分实施]**　横卡采用 1.25 阈值，竖卡使用 1.42。画廊提供 16∶10 与 3∶4 预览，详情可设单游戏完整显示；Vitest 覆盖阈值和手选。尚未逐张验收 20 张风险图在桌面两种布局下的实际标题可读性，也未人工复核透明标题层的可读性。
 
+**`5.3 修复记录 [部分修复] · v0.20.30**　沿用 v0.20.25 卡片显示与 v0.20.27 候选入口。`coverLayout.ts`、`cover_candidates.py` 以 16∶10 和 3∶4 方向、裁切、有效像素及可用标题标记打分。`test_cover_channels.py` 核对同 AppID 横版大胶囊与竖图排序。缺实际标题边界，20 张双布局和透明图层实读待验。
+
 ### 5.4 减少重复查询和无声失败
 
 现有传输层有按主机限流、连接复用和熔断，本地图有补查冷却。建议单个入库和批量补全共用进行中的请求，按“来源、查询词或编号、地区语言、请求字段”合并。项目写入前按各自最新的安装、手工状态和编号重新匹配。命中、确无结果、网络故障、身份冲突、图像无效分别计数，只有临时故障自动退避重试。把 `needs_confirm` 结果接到现有批量预览，刷新时只更新受影响卡片。[传输层](../core/library/http_client.py#L13) · [冷却规则](../core/library/dlsite_cover_upgrader.py#L25) · [重试与刷新](../desktop/src/stores/appAutoMetadata.ts#L154)
 
 **实施记录 [部分实施]**　传输层合并完全相同的进行中请求，项目侧重新核对候选和写入状态。批量预览显示 needs_confirm，自动补全仅对标为暂时故障的项目再试，并保留刷新顺序。图像无效仍有与无需更新共用的状态，列表刷新仍走项目列表接口。缺逐卡增量刷新、完整失败分类和同批冷/热缓存 P50/P95。
+
+**`5.4 修复记录 [部分修复] · v0.20.30**　`cover_download.py`、`cover_report.py`、`BatchCoverReport.vue` 分列无效图、渠道失败和待核对。`routes_library.py`、`project.py`、`appAutoMetadata.ts` 支持只返回请求项目。`test_batch_cover_recovery.py`、`test_cover_channels.py`、`scanModal.test.ts` 核对未选项目跳过统计、质检失败与刷新。离线门禁缺在线同批冷、热 P50/P95 数据。
 
 ## 6. 文本抓取，优先补回已经能读到的剧情
 
@@ -215,6 +241,8 @@
 
 **实施记录 [已实施·2026-12-29]**　`adapters/renpy/script_index.py`、`rpyc_reader.py`、`extractor.py` 有界读包，先建立跨文件角色、别名和标签，再按相对路径优先散件与源码。`text_structure.py` 保留人物原写法、规范名、位置与顺序。`workbench_queries.py`、`SceneProofreader.vue`、`TextCoverage.vue` 提供跨场景人物过滤、上下句和来源审计，`translation_jobs.py` 让有归属的短句留在场景。实样 5,140 条，4,108 对白、876 旁白、109 选项、1 续句、379 UI，编译失败 5 个，补回 4 章，预告片排除，9 条编译差异仅供核对，源码疑似漏句 2。3,930/4,108（95.67%）有角色标识，含 NPC，178 条缺明确姓名保留未知。四章 Diya、DiyaT、cDiya 合计 845 处。位置覆盖非人工真值准确率。
 
+**`6.1 修复记录 [已修复·2026-12-31] · v0.20.30**　核对 `script_index.py` 的源码优先与 `rpyc_reader.py` 的编译回退。`compiled_cast.py`、`extractor.py` 补跨文件 Default、DynamicCharacter、插值与别名链。`test_rpyc_reader.py` 和 `test_story_sources.py` 覆盖 Diya、Ryo 的编译容器和 RPA 3.2。运行时表达式的限制见 `9。
+
 ### 6.2 旧版 Digital 的 142 条疑似漏抓可以逐条解释
 
 实样中有 141 处 `message` 和 1 处 `last_message` 跟单个引号字符串。`workbench.rpy` 的两个同名函数把参数传给 `ui.text`。只用现有 `parse_quoted_prefix` 解析字面量，要求无多余尾部且文本有意义，得到 142 条互异候选，与原 181 条无交集。**其中 26 条含旧式命名格式变量。** 合成验证中，`validate("Hello %(screen_name)s!", "你好！", engine="renpy")` 返回 `None`，而丢失 `[screen_name]` 会被拦截。[来源规则](../adapters/renpy/extractor.py#L269) · [控制符校验](../core/common.py#L114)
@@ -222,6 +250,8 @@
 先用受限 AST 检查本地定义中“文本参数直接流向显示函数”的模式，只接受固定字面量。将 `%(name)s`、`%s`、`%%`、常规百分数和现有方括号、花括号混合写成测试，再扩充 Ren’Py 专用保护和校验，覆盖批量、单句和回退翻译。在保护生效前只给预览。对无法静态判定的动态表达式报告位置。Digital 继续按 v0.20.21 的兼容性结果走离线提取、原版启动和 OCR。[旧版运行限制](../adapters/renpy/adapter.py#L52) · [运行兼容回归](../tests/test_adapter_renpy_compat.py)
 
 **实施记录 [已实施·2026-12-29]**　`extractor.py` 校验本地函数 AST 直接传参给 ui.text，限定单个字面量，动态表达式保留位置。`engine_tokens.py`、`common.py` 复用批量及单句占位保护。`test_story_sources.py` 逐条对照 Digital 141+1 条消息和 26 条含变量原文，内层 323、外层 443 条。混合占位删除 6/6 拦截。未声明发信人的消息按消息类型展示。
+
+**`6.2 修复记录 [已修复·2026-12-31] · v0.20.30**　沿用 `adapters/renpy/extractor.py` 的受限字面量提取及 `engine_tokens.py` 的占位保护。`test_story_sources.py` 的 controls 单测核对 Digital 格式变量，完整副本逐句用例按外部样本条件跳过。
 
 ### 6.3 NScripter 先支持可读的 `0.txt` 子集
 
@@ -232,6 +262,8 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 - 先做只读预览、校对和导出，保持现有 MTool 导入及 OCR。补一份不同编码或方言的可读样本后，再考虑默认启用。未支持的封包单独记录。
 
 **实施记录 [已实施·2026-12-29]**　`adapters/nscripter/preview.py`、`routes_translate.py`、`TextCoverage.vue` 新增手动只读预览、按人物浏览及带位置 JSON 导出。May Sky 1,244 处姓名标记，3,559 行逐行与源字节一致，3,320 条去重。编码失败逐行列出，命令、封包和不确定姓名留待核对。保留 MTool 和 OCR；未引入第二方言，预览不入付费队列。
+
+**`6.3 修复记录 [已修复·2026-12-31] · v0.20.30**　核对 `adapters/nscripter/preview.py`、`routes_translate.py` 与 `TextCoverage.vue` 的单方言只读预览范围。`test_adapter_kirikiri_and_nscripter.py` 覆盖 May Sky 的 0.txt、arc.nsa 布局和封包提示，外部逐行用例跳过。第二方言的样本缺口列在扩大文本范围项。
 
 ### 6.4 让重提、切版本和运行期查漏共用一套结果
 
@@ -247,6 +279,8 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 
 **实施记录 [部分实施] · 2026-12-29**　`installations.py`、`extraction.py` 与 `adapters/base.py` 在临时目录解析，按安装绑定文件、切换时复核指纹，项目锁内复查安装，以 CrossMediaJournal 提交原文、界面、审计、人设、新增词条和摘要。旧多安装归属不明时备份并提示。`runtime_sources.py` 合并历史 UI 漏句、Ren’Py 手动导入、启用的回环捕获和 Unity 文本。`live_ocr_storage.py` 按安装与区域另记次数，`pipeline.py` 大增量暂停核价。`test_installation_snapshots.py` 验证 A→B→A、重复导入、已译锁定、取消、提交中断、切换冲突，误串 0、重复新增 0、OCR A/B/A 为 2/1。运行期四类状态已记录，近似比对与挂载检查的独立跳转未完成。既有质量队列测试改为各安装显式提供各自文本。
 
+**`6.4 修复记录 [已修复·2026-12-31] · v0.20.30**　`runtime_sources.py` 在候选比较中归一全半角、大小写及空格，8–512 字单替换仅提示唯一近似项，保留精确词库键。`RuntimeObservationsPanel.vue`、`TabPipeline.vue`、`WorkbenchView.vue` 接通挂载健康检查。`test_runtime_records.py`、`runtimeObservations.test.ts`、`test_installation_snapshots.py` 覆盖 Charlie、歧义排除、跳转和安装隔离。
+
 ### 6.5 其他引擎的投入次序
 
 | 引擎 | 建议下一步 | 验收重点 |
@@ -259,6 +293,8 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 [MV/MZ 事件规则](../adapters/rpgmaker/adapter.py#L121) · [Tyrano 提取](../adapters/tyrano/adapter.py#L227) · [Unity 扫描上限](../adapters/unity/adapter.py#L26) · [Generic 扫描](../adapters/generic/text_scanner.py#L226) · [D3 研究](kotodeck-d3-engine-eval-2026-12-27.md)
 
 **实施记录 [部分实施] · 2026-12-29**　`adapters/{rpgmaker,rpgmaker_rgss,tyrano,unity,godot,generic,kirikiri}`、`wolf_extraction.py` 与 `text_structure.py` 共用位置计数和来源审计。15 个外部副本扫描后在临时项目只读提取，3D 魔方 208 UI，魔女之家 1,308 旁白与 6 选项，Sky Above 32 选项，Wordless 15 KS、48 脚本块、51 图片演出命令。Unity 7/7、27/27 资源文件扫描无明文。Godot 35/2,865 资源中 8/166 编译资源。KAG 5,157，选项分母零待测。Wolf 纯包未读，保留 OCR。授权集中无第二个可读 KAG 实样，局内画面及人工抽样待验。
+
+**`6.5 修复记录 [部分修复] · v0.20.30**　`adapters/wolf/binary_reader.py`、`adapter.py` 保留命令定位与明确署名。`unity/adapter.py`、`generic/text_scanner.py`、`text_evidence.py` 按结构、署名、菜单词分类，其余计未知。`test_adapter_wolf_language.py`、`test_extraction_162_167.py` 回放 SampleMapA 摘句和 #164、#165。缺 Wolf 事件页原始字节、第二款可读 KAG 和逐帧标注。
 
 ## 7. 如何验收改进
 
@@ -284,6 +320,8 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 
 **实施记录 [部分实施]**　合成反例验证误并、错写、手工值覆盖、串版本和重复新增均为 0。15 款只读自动回归合计 12,299 条去重原文，May Sky 的 3,559 行是另行只读预览。运行期独有原文在重提后仍可读取。1 万与 10 万词库的基准阈值通过。尚缺 30–50 款独立标注与保留集、每类至少 100 位置或全量的人工精确率与召回率、两种卡片布局的可读性、实际翻译报价与在线冷/热耗时。
 
+**`7.1 修复记录 [部分修复] · v0.20.30**　`scripts/audit_cover_title.py`、`test_cover_title_audit.py` 对 39 款按作品拆分开发 28、保留 11。已填充本地名称库前三召回（封面、译名）37/37、16/16。12 月 23 日历史快照可判定自动精确率 37/37、16/17，正确覆盖率 37/37、16/16。负例「時姦勇者」误写 1，未判定写入 2、12，缺历史排名和线上全量精确率。`test_text_window_audit.py` 在 Charlie、カルティベーター、HOME 摘句内精确与召回各为 2/2、1/1、1/1。完整源窗口、每类 100 处或全查、真实报价、线上耗时与实际卡片可读性仍缺独立观测。
+
 ### 7.2 实施边界和回归入口
 
 - 资源解析放在各引擎适配器，经 `adapters` 注册表或公开函数提供给 `core/library`。来源选择、候选核验、快照提交在 Python 业务层完成。沿用 Vue 现有扫盘待确认、封面画廊、译名出处和工作台提取区域。[架构](../docs/ARCHITECTURE.md) · [界面约束](../docs/UI_DESIGN.md)
@@ -291,6 +329,8 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 - 先给已有测试增加小型合成反例。站点回放只保留最小必要字段，发布门禁不依赖实时网站。授权原始脚本和封面留在仓库外。[身份与封面](../tests/test_metadata_recorded_samples.py) · [封面提交](../tests/test_cover_submission.py) · [译名来源](../tests/test_scraper_title_provenance.py) · [提取](../tests/test_offline_extract_upgrades.py) · [多版本](../tests/test_work_versions.py) · [连续 OCR](../tests/test_d2_live_ocr.py)
 
 **实施记录 [已实施·2026-12-29]**　解析归引擎层，业务和界面复用公开入口。文本模型增加可选位置与来源字段，旧快照继续可读，归属不明有备份和重提提示，既有词库键及统计字段保留。固定反例使用合成与离线回放，授权原始脚本、游戏和封面均留在仓库外。统一门禁覆盖任务契约、架构、Python、前端及 Rust。
+
+**`7.2 修复记录 [已修复·2026-12-31] · v0.20.30**　核对 `docs/DATA_MODEL.md` 和 `contracts/README.md`，增加可选证据和名称库迁移说明。`test_catalog_candidates.py` 覆盖中断恢复。完整门禁通过，架构扫描 228 文件、体积扫描 383 文件，超限 0。Python 670 项，641 通过、29 跳过，Vitest 37 文件 165/165，Playwright 7/7，vue-tsc、Vite 1,822 模块及 Cargo locked 通过。
 
 ## 8. v0.20.21 立项复核方法与当时未验项
 
@@ -340,6 +380,8 @@ for names in groups:
 ## 9. v0.20.22 文本规格对照（2026-12-29）
 
 **实施记录 [部分实施]**　统一位置字段和安装归属已落盘。全量词典支持人物、类型、场景和文件筛选，显示来源与位置。旧界面快照可按界面及文件筛选。场景校对保留上下句，Ren’Py 纯编译脚本解析接通字面别名链，合并时按角色定义归一。筛选仍使用显示角色，同名不同角色的稳定 speaker_id 筛选与统计待统一。保留未知人物，其他引擎逐款角色覆盖、OCR 独有句统一定位和缺口跳转仍待验收。[文本分段分人物设计规格](KotoDeck-文本分段分人物设计规格-2026-12-29.md)
+
+**`9 修复记录 [部分修复] · v0.20.30**　核对 `workbench_queries.py`、`TextCoverage.vue`、`RuntimeObservationsPanel.vue` 的人物筛选、位置和缺口，`compiled_cast.py` 补纯编译静态别名。`test_rpyc_reader.py`、`virtualDictTable.test.ts`、`runtimeObservations.test.ts` 覆盖同名区分、未知归属及观察入口。动态分支与循环无法静态确定，Wolf 页缺源证据，跨引擎及 OCR 独有句的完整位置对照仍缺独立标注。
 
 **实样口径**　Butterfly Soup 的 3,930 个已归属位置覆盖 16 个角色标识，4,108 个对白位置中 178 个仍未知。Digital 的 142 条可核对字面消息中有 26 条含旧格式变量。May Sky 的 3,559 行是预览范围，姓名标记不等同于已确认的逐句说话人。15 款副本的统计来自临时项目和源码位置，局内逐帧与存读档另行验收。
 

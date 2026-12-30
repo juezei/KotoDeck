@@ -6,6 +6,7 @@ from time import time_ns
 from .catalog_candidates import title_provenance
 from .chinese_detector import is_real_chinese_title, normalize_local_chinese_title
 from .project_cache import get_cache_lock
+from .name_parser import strip_channel_promo
 
 _MACHINE_SOURCES = {"llm", "google", "google_fallback", "machine", "machine_translation"}
 _MAX_PENDING = 80
@@ -72,10 +73,10 @@ def records_from_rows(meta, rows):
     records = []
     for row in rows:
         for variant in row_titles(row):
-            text = variant.get("text")
+            text = strip_channel_promo(str(variant.get("text") or ""))
             if not is_real_chinese_title(text) or is_polluted_dir_title(text, meta.get("game_dir") or ""):
                 continue
-            records.append(_candidate(variant, row, meta))
+            records.append(_candidate({**variant, 'text': text}, row, meta))
     return records
 
 
@@ -101,13 +102,29 @@ def title_records(meta):
     return list(rows.values())
 
 
+def display_original(meta, field):
+    value = str(meta.get(field) or '')
+    if meta.get(field + '_confirmed') or meta.get(field + '_source') == 'manual':
+        return value
+    if value == meta.get('title_zh') and title_is_protected(meta):
+        return value
+    return strip_channel_promo(value)
+
+
+def display_title(meta):
+    title = str(meta.get('title_zh') or '')
+    if needs_machine_review(meta):
+        return ''
+    if title_is_protected(meta):
+        return title
+    if meta.get('title_zh_kind') == 'local' or strip_channel_promo(title) != title:
+        return normalize_local_chinese_title(title)
+    return title
+
+
 def project_title_summary(meta):
     review = needs_machine_review(meta)
-    title = meta.get("title_zh", "")
-    if review:
-        title = ""
-    elif meta.get("title_zh_kind") == "local" and not title_is_protected(meta):
-        title = normalize_local_chinese_title(title or "")
+    title = display_title(meta)
     return {
         "title_zh": title,
         "title_zh_kind": meta.get("title_zh_kind", ""),
@@ -127,10 +144,12 @@ def merge_records(meta, records):
     for row in records:
         old = merged.get(row["id"])
         if not old or not old.get("confirmed"):
+            if old and "usage_evidence" in old:
+                row = {**row, "usage_evidence": old["usage_evidence"]}
             merged[row["id"]] = row
-    confirmed = [row for row in merged.values() if row["confirmed"]]
-    pending = [row for row in merged.values() if not row["confirmed"]]
-    saved = confirmed + pending[-_MAX_PENDING:]
+    retained = [row for row in merged.values() if row["confirmed"] or row.get("usage_evidence")]
+    pending = [row for row in merged.values() if not row["confirmed"] and not row.get("usage_evidence")]
+    saved = retained + pending[-_MAX_PENDING:]
     return {"title_candidates": saved} if saved != list(previous.values()) else {}
 
 
@@ -170,29 +189,51 @@ def adoption_patch(meta, item, *, evidence=None):
             "title_zh_confirmed": True, "title_zh_revision": next_title_revision(meta)}
 
 
-def adopt_title(proj, candidate_id, revision, *, confirm_identity=False):
+def _checked_candidate(meta, candidate_id, revision, confirm_identity):
     from .catalog import get_default_catalog
     from .catalog_candidates import confirmed_candidate
     from .id_evidence import conflicts
 
+    if revision != title_revision(meta):
+        raise ValueError("中文译名已变化，请重新核对后采用")
+    item = next((row for row in title_records(meta) if row["id"] == candidate_id), None)
+    if not item:
+        raise ValueError("译名候选已变化，请重新搜索")
+    site, external = item["source"], item["external_id"]
+    known = (meta.get("external_ids") or {}).get(site) or meta.get({"steam": "steam_app_id", "dlsite": "rj_code"}.get(site, ""))
+    if (conflicts(meta) or item["relation"] == "conflict" or (known and external and str(known) != external)
+            or (item["release_id"] and meta.get("release_id") and item["release_id"] != meta["release_id"])):
+        raise ValueError("候选与当前发行版有冲突，请先核对作品资料")
+    if item["relation"] != "same" and not confirm_identity:
+        raise ValueError("请确认候选属于当前发行版")
+    if item.get("provider") == "local":
+        confirmed_candidate(get_default_catalog(), {"source": "local", "external_id": item["provider_id"],
+                                                    "title_zh": item["text"]}, meta)
+    return item
+
+
+def adopt_title(proj, candidate_id, revision, *, confirm_identity=False):
     with get_cache_lock(proj.id):
         meta = proj.meta
-        if revision != title_revision(meta):
-            raise ValueError("中文译名已变化，请重新核对后采用")
-        item = next((row for row in title_records(meta) if row["id"] == candidate_id), None)
-        if not item:
-            raise ValueError("译名候选已变化，请重新搜索")
-        site, external = item["source"], item["external_id"]
-        known = (meta.get("external_ids") or {}).get(site) or meta.get({"steam": "steam_app_id", "dlsite": "rj_code"}.get(site, ""))
-        if (conflicts(meta) or item["relation"] == "conflict" or (known and external and str(known) != external)
-                or (item["release_id"] and meta.get("release_id") and item["release_id"] != meta["release_id"])):
-            raise ValueError("候选与当前发行版有冲突，请先核对作品资料")
-        if item["relation"] != "same" and not confirm_identity:
-            raise ValueError("请确认候选属于当前发行版")
-        if item.get("provider") == "local":
-            confirmed_candidate(get_default_catalog(), {"source": "local", "external_id": item["provider_id"],
-                                                        "title_zh": item["text"]}, meta)
+        item = _checked_candidate(meta, candidate_id, revision, confirm_identity)
         return proj.save_meta(**adoption_patch(meta, item))
+
+
+def update_title_usage(proj, body):
+    from .title_usage import edit_usage
+
+    with get_cache_lock(proj.id):
+        meta = proj.meta
+        item = _checked_candidate(meta, body.get("candidate_id"), body.get("title_revision"),
+                                  body.get("confirm_identity") is True)
+        if item.get("searched_release_id", "") != str(meta.get("release_id") or ""):
+            raise ValueError("发行版已变化，请重新搜索译名")
+        evidence = edit_usage(item, body)
+        if evidence == (item.get("usage_evidence") or []):
+            return
+        updated = {**item, "usage_evidence": evidence}
+        candidates = [updated if row["id"] == item["id"] else row for row in meta["title_candidates"]]
+        proj.save_meta(title_candidates=candidates, title_zh_revision=next_title_revision(meta))
 
 
 def title_outcome(meta, candidates=(), errors=None, *, conflict=False):

@@ -37,6 +37,34 @@ class TestWolfLanguageSelection(unittest.TestCase):
     def items(self):
         return json.loads(Path(self.proj.ui_path).read_text(encoding="utf-8"))["items"]
 
+    def test_message_signature_and_choice_source_without_page_evidence(self):
+        # SampleMapA 报告仅给出“何か食べ”摘句。署名形态来自 #164/#165，命令沿用仓库夹具。
+        def command(code, *values):
+            return struct.pack('<BIBB', 1, code, 2, len(values)) + b''.join(_lp_string(v) for v in values)
+
+        signed = 'アルロ\n「こんにちは」'
+        unsigned = ['何か食べ', '看板\n「南へ」', r'\cself[1]「こんにちは」', '「これは引用です」']
+        data = command(101, signed) + b''.join(command(101, msg) for msg in unsigned)
+        choices = command(102, '剣', 'アルロ「じゃあね」')
+        path = self.game / 'Data/MapData/SampleMapA.mps'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data + choices + command(101, signed)[:-1])
+        report = self.extract()['coverage_summary']
+        scene, = json.loads(Path(self.proj.contexts_path).read_text(encoding='utf-8'))['scenes']
+        entries = scene['entries']
+        self.assertEqual(report['by_speaker'], {'name:アルロ': 1})
+        self.assertEqual(report['unknown_speaker'], len(unsigned))
+        self.assertEqual(report['gaps'][0]['kind'], 'unknown_event_page')
+        self.assertEqual([e['text'] for e in entries], [signed, *unsigned, '剣', 'アルロ「じゃあね」'])
+        self.assertEqual(entries[0]['dialogue_text'], '「こんにちは」')
+        self.assertEqual(entries[0]['context_speaker'], '未知人物')
+        self.assertTrue(all(e['speaker_id'] is None for e in entries[1:]))
+        self.assertTrue(all(e['source']['event_id'] is None and e['source']['page'] is None for e in entries))
+        for i, row in enumerate(entries[-2:]):
+            source = row['source']
+            self.assertEqual((row['kind'], source['command'], source['parameter']), ('choice', 102, i))
+            self.assertEqual((source['node'], source['indent'], source['text_command']), (len(data), 2, 6))
+
     def test_manual_language_filters_before_limit_and_keeps_general_sources(self):
         self.write("Data/plain.txt", "Go!")
         self.write("Data/Chinese/A.txt", "你好")

@@ -8,7 +8,7 @@ from collections import Counter
 from adapters import get_adapter
 from core.common import load_json
 from core.identity import scan_games_root
-from core.library.cover_extractor import extract_and_save_auto_cover, local_art
+from core.library.cover_extractor import extract_and_save_auto_cover, is_rpgmaker_default_icon, local_art
 from core.library.local_anchors import extract_local_game_anchors
 from core.library.chinese_detector import extract_local_chinese_title
 from core.project import Project
@@ -31,6 +31,7 @@ class LibrarySources(unittest.TestCase):
                   'nscripter-maysky': 'May Sky', 'tyrano-christmas-eve': '文字の消えた聖夜に捧ぐ',
                   'tyrano-sky-above': 'The_Sky_Above'}
         covers = Counter()
+        stock_icons = 0
         templates = []
         for item in games:
             engine, path = item['engine'], item['game_dir']
@@ -50,6 +51,10 @@ class LibrarySources(unittest.TestCase):
                     self.assertEqual((art[0]['cover_role'], art[0]['cover_reason']), ('标题层', '主菜单引用'))
                     self.assertTrue(art[0]['external_id'].endswith('/gui/title.png'))
                 extract_and_save_auto_cover(project, path)
+                if name == 'rpgmv-3dcube' and any(is_rpgmaker_default_icon(Path(path) / rel)
+                                                for rel in ('www/icon/icon.png', 'icon/icon.png')):
+                    self.assertFalse(project.cover_path())
+                    stock_icons += 1
                 covers[project.meta.get('cover_source') or 'empty'] += 1
                 result = get_adapter(engine).extract(project, path)
                 self.assertEqual(project.stats()['total_unique'], expected.get(name, 0))
@@ -64,5 +69,5 @@ class LibrarySources(unittest.TestCase):
                     self.assertEqual(result['coverage_summary']['scan']['iscript_blocks'], 48)
         self.assertEqual(len(templates), 2)
         self.assertEqual(templates[0], templates[1])
-        self.assertEqual(covers, {'icon': 10, 'local': 1, 'empty': 4})
+        self.assertEqual(covers, {'icon': 10 - stock_icons, 'local': 1, 'empty': 4 + stock_icons})
         self.assertEqual(inventory(), before)

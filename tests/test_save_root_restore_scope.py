@@ -1,5 +1,6 @@
 """真实 Tyrano/RGSS 游戏树副本上的存档恢复范围回归。"""
 import hashlib
+import os
 import shutil
 import tempfile
 import unittest
@@ -11,10 +12,11 @@ from core.library.save_detection import detect_save_dirs
 from core.library.save_restore import SaveRestoreError
 from core.library.saves import create_backup, preview_restore_backup, restore_backup
 
+SAMPLE_ROOT = Path(os.environ.get("KOTODECK_REAL_SAMPLES", "D:/download/KotoDeck测试"))
 SAMPLES = (
-    (Path("D:/download/KotoDeck测试/tyrano-sky-above/The_Sky_Above_portuguese/resources/app"),
+    (SAMPLE_ROOT / "tyrano-sky-above/The_Sky_Above_portuguese/resources/app",
      "tyrano", "data/scenario/final1.ks", "tyrano/images/system/saveslot.png", "slot1.sav", "slot2.sav"),
-    (Path("D:/download/KotoDeck测试/rpgvx-witchhouse"), "rpgmaker_rgss",
+    (SAMPLE_ROOT / "rpgvx-witchhouse", "rpgmaker_rgss",
      "Game.ini", "Audio/BGM/Warehouse.ogg", "Save01.rvdata2", "Save02.rvdata2"),
 )
 

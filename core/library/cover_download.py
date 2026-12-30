@@ -7,6 +7,10 @@ from .cover_storage import MAX_COVER_BYTES
 from .http_client import detect_image_ext
 
 
+class InvalidCover(ValueError):
+    """The channel responded, but the returned artwork failed validation."""
+
+
 def download_cover_bytes(url: str, timeout: float, reject_low_quality: bool, *, read, steam_header, user_agent, exact_asset=False) -> tuple[bytes, str, str]:
     from core.library.import_hygiene import inspect_cover_quality
 
@@ -52,12 +56,12 @@ def download_cover_bytes(url: str, timeout: float, reject_low_quality: bool, *, 
         if last_err is not None:
             raise last_err
     if len(raw) > MAX_COVER_BYTES:
-        raise ValueError("远程封面体积超过 10MB 上限")
+        raise InvalidCover("远程封面体积超过 10MB 上限")
     ext = detect_image_ext(raw, ctype, url)
     if not ext:
-        raise ValueError("远程资源不是有效的图片格式")
+        raise InvalidCover("远程资源不是有效的图片格式")
     if reject_low_quality:
         q = inspect_cover_quality(raw)
         if not q.get("usable", True) or q.get("is_icon"):
-            raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
+            raise InvalidCover(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
     return raw, ext, url

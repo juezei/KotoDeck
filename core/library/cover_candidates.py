@@ -2,6 +2,13 @@
 import re
 from urllib.parse import urlsplit
 
+_STEAM_FORMATS = {
+    'capsule_616x353.jpg': ('商店大胶囊', 616, 353),
+    'header.jpg': ('商店横幅', 460, 215),
+    'library_600x900.jpg': ('商店竖图', 600, 900),
+    'capsule_231x87.jpg': ('商店小胶囊', 231, 87),
+}
+
 
 def image_url(url, domain):
     try:
@@ -22,7 +29,7 @@ def cover_asset(url, source, external_id, role, *, width=None, height=None, rele
                 cover_width=width, cover_height=height, cover_release_id=release_id, cover_reason=reason)
 
 
-def steam_cover_assets(appid, *urls):
+def steam_cover_assets(appid, *urls, edition=''):
     """Use known same-AppID formats and preserve published hashed paths when supplied."""
     if not re.fullmatch(r'[0-9]+', appid):
         return []
@@ -34,21 +41,97 @@ def steam_cover_assets(appid, *urls):
         if '/store_item_assets/' in parsed.path:
             root = parsed._replace(path=parsed.path.rsplit('/', 1)[0] + '/', query='', fragment='').geturl()
             break
-    filenames = {
-        'capsule_616x353.jpg': ('商店大胶囊', 616, 353),
-        'header.jpg': ('商店横幅', 460, 215),
-        'library_600x900.jpg': ('商店竖图', 600, 900),
-        'capsule_231x87.jpg': ('商店小胶囊', 231, 87),
-    }
     assets = []
-    for filename, (role, width, height) in filenames.items():
+    for filename, (role, width, height) in _STEAM_FORMATS.items():
         matching = next((url for url in supplied if urlsplit(url).path.endswith('/' + filename)), '')
         url = matching or root + filename
         assets.append(cover_asset(url, 'steam', appid, role, width=width, height=height))
     for url in supplied:
         if all(asset['cover_url'] != url for asset in assets):
             assets.append(cover_asset(url, 'steam', appid, '商店横幅'))
+    for asset in assets:
+        asset['cover_edition_title'] = edition
     return assets
+
+
+def store_url_fields(url):
+    """Recover store evidence for legacy direct links and CDN fallbacks only."""
+    path = urlsplit(url).path
+    app = re.search(r'/apps/(\d+)/', path)
+    if app and steam_image_url(url, app[1]):
+        for filename, (role, _, _) in _STEAM_FORMATS.items():
+            stem = filename.removesuffix('.jpg')
+            if re.search(rf'/{stem}(?:_\w+)?\.jpe?g$', path):
+                return dict(cover_source='steam', cover_external_id=app[1], cover_role=role)
+    code = re.search(r'/([RVB]J\d{6,8})_img_main\.', path, re.I)
+    if code and image_url(url, 'dlsite.jp'):
+        return dict(cover_source='dlsite', cover_external_id=code[1].upper(), cover_role='主图')
+    return {}
+
+
+def card_score(meta, asset):
+    """Estimate thumbnail readability from format, usable pixels and the CoverImage crop."""
+    role = asset.get('cover_role')
+    if role == '商店小胶囊':
+        return -1
+    portrait = meta.get('cover_portrait') is True
+    target = 3 / 4 if portrait else 16 / 10
+    width, height = asset.get('cover_width'), asset.get('cover_height')
+    visible = asset.get('cover_title_visible')
+    # Store capsules and fronts are designed for a title. Unknown artwork has weaker evidence.
+    title = 1.0 if role in ('商店大胶囊', '商店横幅', '商店竖图', '发行版盒面') else 0.5
+    if isinstance(visible, bool):
+        title = float(visible)
+    if not all(type(value) is int and 0 < value <= 65535 for value in (width, height)):
+        return 20 * title
+    ratio = width / height
+    mismatch = max(ratio / target, target / ratio)
+    # Containment shrinks lettering. A centered crop can clip letters near the edges.
+    contain = meta.get('cover_contain') or mismatch > 1.15
+    title_scale = 1 / mismatch if contain else max(0, 1 - 2 * (1 - 1 / mismatch))
+    usable_width = min(width, height * target)
+    orientation = 30 if (width < height) == portrait else 0
+    resolution = 15 * min(usable_width / 600, 1)
+    return orientation + 25 / mismatch + resolution + 30 * title * title_scale
+
+
+def asset_identity(row, source):
+    """Keep evidence scoped to the image, even when another row supplied the metadata."""
+    same_source = not row.get('source') or source == row['source']
+    external = row.get('cover_external_id') or (row.get('external_id') if same_source else '')
+    external = external or (row.get('external_ids') or {}).get(source)
+    if not external and source == 'dlsite':
+        external = row.get('rj_code')
+    if not external and source == 'steam':
+        external = row.get('steam_app_id')
+    edition = row.get('cover_edition_title')
+    if not edition and same_source and source in ('steam', 'dlsite'):
+        edition = row.get('original_title') or row.get('canonical_title')
+    release = row.get('cover_release_id') or (row.get('release_id') if same_source else '')
+    return str(external or ''), release or '', edition or ''
+
+
+def asset_fields(row):
+    source = row.get('cover_source') or row.get('source', '')
+    external, release, edition = asset_identity(row, source)
+    role = row.get('cover_role') or ('主图' if row.get('cover_url') else '')
+    fields = cover_asset(row.get('cover_url', ''), source, external, role,
+                         width=row.get('cover_width'), height=row.get('cover_height'),
+                         release_id=release, reason=row.get('cover_reason', ''))
+    fields.update(cover_edition_title=edition, cover_language=row.get('cover_language', ''))
+    if isinstance(row.get('cover_title_visible'), bool):
+        fields['cover_title_visible'] = row['cover_title_visible']
+    return fields
+
+
+def ranked_candidate(meta, row):
+    """Manual lists retain all options, including images excluded from automatic use."""
+    if row.get('cover_assets'):
+        assets = sorted(row['cover_assets'], key=lambda asset: card_score(meta, asset), reverse=True)
+        return {**row, **asset_fields({**row, **assets[0]}), 'cover_assets': assets}
+    if row.get('cover_url'):
+        return {**row, **asset_fields(row)}
+    return row
 
 
 def expand_cover_rows(rows):

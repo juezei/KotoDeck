@@ -32,7 +32,7 @@ from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.library.title_candidates import project_title_outcome, remember_title_rows, title_report, title_revision
 
 
-def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
+def auto_apply_best_online_match(proj, *, timeout: float = 5.0, cover_portrait: bool = False) -> bool:
     """无真实封面（无图或仅 EXE 图标兜底）时，后台静默检索并自动应用唯一高置信度最佳匹配。"""
     try:
         if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
@@ -46,7 +46,7 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         has_real_zh = has_display_title(proj.meta)
         if not need_auth_cover and has_real_zh:
             return False
-        searched_meta = proj.meta
+        searched_meta = {**proj.meta, 'cover_portrait': cover_portrait}
         q, rj = _clean_scrape_query(searched_meta)
         if not q and not rj:
             return False
@@ -71,7 +71,7 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         with get_cache_lock(proj.id):
             if identity_snapshot(proj.meta) != identity_snapshot(searched_meta):
                 return False
-            patch, before = apply_safe_meta_patch(proj, best, searched_meta=searched_meta, apply_cover=True, allow_upgrade_local=True)
+            patch, before = apply_safe_meta_patch(proj, best, catalog=catalog, searched_meta=searched_meta, apply_cover=True, allow_upgrade_local=True)
             expected_identity = identity_snapshot(proj.meta)
         cov_ok = bool(patch["cover_url"]) and _download_best_cover(
             proj, patch["cover_url"], ev, timeout=8.0, before=before, expected_identity=expected_identity,
@@ -88,6 +88,7 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
 def preview_batch_scrape(
     projects,
     *,
+    cover_portrait: bool = False,
     only_missing: bool = True,
     apply_cover: bool = True,
     sources: list[str] | None = None,
@@ -113,7 +114,7 @@ def preview_batch_scrape(
     ordered_items: list[dict | None] = [None] * total
 
     def _run_one(idx: int, proj):
-        m = proj.meta
+        m = {**proj.meta, 'cover_portrait': cover_portrait}
         q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
         try:
@@ -226,7 +227,7 @@ def preview_batch_scrape(
     }
 
 
-def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirmed: bool, timeout: float, download_fn=None,
+def _apply_batch_candidate(proj, candidate: dict, *, catalog, apply_cover: bool, confirmed: bool, timeout: float, download_fn=None,
                            lookup_meta=None):
     """两个批量入口共用写入和撤销快照，网络等待不占用项目锁。"""
     with get_cache_lock(proj.id):
@@ -236,7 +237,7 @@ def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirme
         if ((lookup_meta is not None and identity_snapshot(current) != identity_snapshot(lookup_meta))
                 or (token and token != cover_lookup_token(current))):
             return None, cover_outcome('needs_review', '查询期间安装或编号已改变') if apply_cover else {}
-        patch, before = apply_safe_meta_patch(proj, candidate, searched_meta=lookup_meta, apply_cover=apply_cover, confirmed=confirmed)
+        patch, before = apply_safe_meta_patch(proj, candidate, catalog=catalog, searched_meta=lookup_meta, apply_cover=apply_cover, confirmed=confirmed)
         expected_identity = identity_snapshot(proj.meta)
         applied_at_ns = time.time_ns()
         had_cover = bool(proj.cover_path())
@@ -257,7 +258,7 @@ def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirme
                     added_cover = download_cover_to_project(
                         proj, asset_url, timeout=timeout, reject_low_quality=True,
                         cover_source=source if source and source != 'manual' else 'online', preserve_previous=True,
-                        candidate={**candidate, **asset}, expected_cover=str(before.get('cover') or ''),
+                        candidate=asset, expected_cover=str(before.get('cover') or ''),
                         expected_identity=expected_identity, expected_cover_revision=before.get('cover_revision') or '',
                     )
             except Exception as exc:
@@ -306,15 +307,15 @@ def apply_batch_scrape_plan(
             searched_meta = proj.meta
             cand = confirmed_candidate(catalog, cand, searched_meta)
             record, cover = _apply_batch_candidate(
-                proj, cand, apply_cover=apply_cover, confirmed=True, timeout=timeout, download_fn=download_fn, lookup_meta=searched_meta,
+                proj, cand, catalog=catalog, apply_cover=apply_cover, confirmed=True, timeout=timeout, download_fn=download_fn, lookup_meta=searched_meta,
             )
             if record:
-                updated += 1
                 undo_records.append(record)
                 try:
                     catalog.record_from_project(proj)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    raise ValueError(f"项目已更新，可撤销。名称库写入失败：{exc}") from exc
+                updated += 1
                 details.append({
                     "project_id": pid,
                     "name": proj.meta.get("title_zh") or pname,

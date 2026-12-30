@@ -17,11 +17,21 @@ from core.library.import_hygiene import normalize_cover_bytes
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.metadata_selection import collect_external_ids, sync_edited_store_ids
 from core.library.project_cache import get_cache_lock
+from core.library.store_provenance import apply_candidate_sources, validate_store_ids
 from core.library.title_candidates import (
     adopt_title, adoption_patch, manual_title_patch, needs_machine_review, records_from_rows, remember_title_rows,
-    title_is_protected, title_revision,
+    title_is_protected, title_revision, update_title_usage,
 )
 from core.project import Project
+
+
+def _record_identity(handler, proj):
+    try:
+        get_default_catalog().record_from_project(proj)
+    except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+        handler._send_json(409, {"error": f"项目已保存，名称库写入失败：{exc}", "project": proj.stats()})
+        return False
+    return True
 
 
 def _save_manual_cover(proj: Project, raw: bytes, ext: str = "") -> str:
@@ -53,7 +63,14 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         return True
     if action == "edition-options":
         from core.library.edition_lookup import select_release
-        handler._send_json(200, select_release(proj, body))
+        try:
+            result = select_release(proj, body, catalog=get_default_catalog())
+            if result.get('project'):
+                if not _record_identity(handler, proj):
+                    return True
+            handler._send_json(200, result)
+        except ValueError as exc:
+            handler._send_json(409, {"error": str(exc)})
         return True
     if action == "local-art":
         from core.library.cover_extractor import local_art
@@ -82,14 +99,18 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
     if action == "review-identity":
         from core.library.id_evidence import review_identity
         try:
-            handler._send_json(200, review_identity(proj, body))
+            result = review_identity(proj, body, catalog=get_default_catalog())
+            if body.get('decision') == 'confirm':
+                if not _record_identity(handler, proj):
+                    return True
+            handler._send_json(200, result)
         except ValueError as exc:
             handler._send_json(409, {"error": str(exc)})
         return True
     if action == "metadata-search":
         from core.library.batch_scrape import rank_metadata_results_for_project
         from core.library.batch_scrape_helpers import strip_engine_query_prefix
-        m = proj.meta
+        m = {**proj.meta, 'cover_portrait': body.get('cover_portrait') is True}
         raw_q = strip_engine_query_prefix(body.get("query"))
         default_q = strip_engine_query_prefix((m.get("internal_title") or m.get("original_title") or m.get("name") or m.get("title_zh") or "").strip())
         q = raw_q or default_q
@@ -113,10 +134,13 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         handler._send_json(200, res)
         return True
 
-    if action == "adopt-title":
+    if action in ("adopt-title", "title-usage"):
         try:
-            adopt_title(proj, body.get("candidate_id"), body.get("title_revision"),
-                        confirm_identity=body.get("confirm_identity") is True)
+            if action == "title-usage":
+                update_title_usage(proj, body)
+            else:
+                adopt_title(proj, body.get("candidate_id"), body.get("title_revision"),
+                            confirm_identity=body.get("confirm_identity") is True)
         except ValueError as exc:
             handler._send_json(409, {"error": str(exc)})
             return True
@@ -139,13 +163,11 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         tzh = str(body.get("title_zh") or "").strip()
         orig = str(body.get("original_title") or body.get("canonical_title") or "").strip()
         dev = str(body.get("developer") or "").strip()
-        rj = str(body.get("rj_code") or "").strip().upper()
         if orig:
             upd["original_title"] = orig
+            upd["original_title_confirmed"] = True
         if dev:
             upd["developer"] = dev
-        if rj:
-            upd["rj_code"] = rj
 
         aliases = list(m.get("aliases") or [])
         for al in body.get("aliases") or []:
@@ -158,7 +180,13 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if aliases:
             upd["aliases"] = aliases
 
-        selected_ids = collect_external_ids([body])
+        try:
+            selected_ids = collect_external_ids([body])
+            validate_store_ids(m, selected_ids)
+            collect_external_ids([m, body])
+        except ValueError as exc:
+            handler._send_json(409, {"error": str(exc)})
+            return True
         with get_cache_lock(proj.id):
             current = proj.meta
             if submitted_cover_token and submitted_cover_token != cover_lookup_token(current):
@@ -177,17 +205,21 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
                 if title and title["kind"] != "machine" and title["relation"] != "conflict":
                     upd.update(adoption_patch(current, title, evidence=body["title_zh_evidence"]))
             if selected_ids:
+                apply_candidate_sources(m, upd, body, selected_ids, confirmed=True)
                 previous = proj.meta.get("external_ids")
                 upd["external_ids"] = {**(previous if isinstance(previous, dict) else {}), **selected_ids}
                 upd['confirmed_store_ids'] = {**m.get('confirmed_store_ids', {}), **{
                     s: k for s, k in selected_ids.items() if s in ('steam', 'dlsite')}}
-                if any(m.get('external_ids', {}).get(s) != k for s, k in selected_ids.items() if s in ('steam', 'dlsite', 'vndb')):
-                    upd['release_id'] = ''
                 if "steam" in selected_ids:
                     upd["steam_app_id"] = selected_ids["steam"]
                 if "dlsite" in selected_ids:
                     upd["rj_code"] = selected_ids["dlsite"]
             if upd:
+                try:
+                    get_default_catalog().check_project_ids(proj.meta | upd)
+                except ValueError as exc:
+                    handler._send_json(409, {"error": str(exc)})
+                    return True
                 proj.save_meta(**upd)
             cover_meta = proj.meta
 
@@ -203,10 +235,8 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             except Exception as e:
                 cover_error = str(e)
 
-        try:
-            get_default_catalog().record_from_project(proj)
-        except Exception:
-            pass
+        if not _record_identity(handler, proj):
+            return True
 
         handler._send_json(
             200,
@@ -231,13 +261,22 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             upd["search_title_zh_source"] = "manual"
         if "original_title" in body:
             upd["original_title"] = str(body["original_title"] or "").strip()
+        for field in ("name", "original_title"):
+            if field in upd and upd[field] != proj.meta.get(field):
+                upd[field + "_confirmed"] = bool(upd[field])
         if "developer" in body:
             upd["developer"] = str(body["developer"] or "").strip()
         if "rj_code" in body:
             upd["rj_code"] = str(body["rj_code"] or "").strip().upper()
+            if upd["rj_code"] and not re.fullmatch(r"[RVB]J[0-9]{6,8}", upd["rj_code"]):
+                handler._send_json(400, {"error": "请输入有效的 RJ、VJ 或 BJ 作品号"})
+                return True
         if "steam_app_id" in body:
             raw_aid = str(body["steam_app_id"] or "").strip()
-            upd["steam_app_id"] = raw_aid if raw_aid.isdigit() else ""
+            if raw_aid and not re.fullmatch(r"[1-9][0-9]*", raw_aid):
+                handler._send_json(400, {"error": "Steam AppID 应为正整数"})
+                return True
+            upd["steam_app_id"] = raw_aid
         if "aliases" in body and isinstance(body["aliases"], list):
             seen_a, clean_a = set(), []
             for a in body["aliases"]:
@@ -272,9 +311,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             upd["backup_on_exit"] = None if v_bk is None else bool(v_bk)
         if "play_status" in body and body["play_status"] in ("unplayed", "playing", "completed", "dropped"):
             upd["play_status"] = body["play_status"]
-        if new_engine:
-            proj.set_engine(new_engine)
-        if upd or "title_zh" in body:
+        if upd or "title_zh" in body or new_engine:
             with get_cache_lock(proj.id):
                 if "title_zh" in body:
                     current = proj.meta
@@ -282,20 +319,25 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
                     if not title or title != current.get("title_zh") or needs_machine_review(current):
                         upd.update(manual_title_patch(current, title))
                 if "steam_app_id" in upd or "rj_code" in upd:
-                    if any(field in upd and upd[field] != proj.meta.get(field, '') for field in ('rj_code', 'steam_app_id')):
-                        upd['release_id'] = ''
                     sync_edited_store_ids(proj.meta, upd)
                     decisions = dict(proj.meta.get("confirmed_store_ids") or {})
                     for field, site in (("rj_code", "dlsite"), ("steam_app_id", "steam")):
                         if field in upd:
                             decisions[site] = upd[field]
                     upd["confirmed_store_ids"] = decisions
-                proj.save_meta(**upd)
-            if any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "steam_app_id", "developer")):
-                try:
-                    get_default_catalog().record_from_project(proj)
-                except Exception:
-                    pass
+                record = any(k in upd for k in ("name", "title_zh", "original_title", "aliases", "rj_code", "steam_app_id", "developer"))
+                if record:
+                    try:
+                        get_default_catalog().check_project_ids(proj.meta | upd)
+                    except ValueError as exc:
+                        handler._send_json(409, {"error": str(exc)})
+                        return True
+                if new_engine:
+                    proj.set_engine(new_engine)
+                if upd:
+                    proj.save_meta(**upd)
+            if record and not _record_identity(handler, proj):
+                return True
         handler._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
         return True
 

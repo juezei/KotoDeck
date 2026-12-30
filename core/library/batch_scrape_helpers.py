@@ -5,8 +5,9 @@ from core.library.cover_storage import identity_snapshot
 from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
 from core.library.cover_storage import cover_protected
 from core.library.metadata_selection import collect_external_ids
-from core.library.name_parser import parse_release_name
+from core.library.name_parser import parse_release_name, strip_channel_promo
 from core.library.project_cache import get_cache_lock
+from core.library.store_provenance import apply_candidate_sources, validate_store_ids
 from core.library.title_candidates import (
     adoption_patch, merge_records, needs_machine_review, records_from_rows, title_is_protected, title_revision,
 )
@@ -38,7 +39,7 @@ def _clean_scrape_query(meta: dict) -> tuple[str, str]:
     gdir = str(meta.get("game_dir") or "").strip()
     raw_q = ""
     for k in ("internal_title", "original_title", "name", "title_zh"):
-        v = str(meta.get(k) or "").strip()
+        v = strip_channel_promo(str(meta.get(k) or "").strip())
         if v and not is_polluted_dir_title(v, gdir):
             raw_q = v
             break
@@ -48,7 +49,7 @@ def _clean_scrape_query(meta: dict) -> tuple[str, str]:
         rj = str(parsed["rj_code"]).upper()
     clean_q = strip_engine_query_prefix((parsed.get("canonical_name") or raw_q).strip())
     stripped = re.sub(r"\s+", " ", _SCRAPE_BRACKET_NOISE_RE.sub(" ", clean_q)).strip()
-    if raw_q and raw_q == meta.get("internal_title"):
+    if raw_q and raw_q == strip_channel_promo(str(meta.get("internal_title") or "").strip()):
         return raw_q, rj
     return (stripped or clean_q or raw_q), rj
 
@@ -61,13 +62,15 @@ def query_variants(meta):
 
 
 def has_display_title(meta: dict) -> bool:
-    title = str(meta.get("title_zh") or "").strip()
+    from .title_candidates import display_title
+    title = display_title(meta).strip()
     return title_is_protected(meta) or bool(
-        title and not needs_machine_review(meta) and not is_polluted_dir_title(title, str(meta.get("game_dir") or ""))
+        title and not is_polluted_dir_title(title, str(meta.get("game_dir") or ""))
     )
 
 
 def save_missing_display_title(proj, title: str, *, source: str, kind: str, searched_meta=None) -> bool:
+    title = strip_channel_promo(title or '')
     with get_cache_lock(proj.id):
         meta = proj.meta
         if searched_meta is not None and (identity_snapshot(meta) != identity_snapshot(searched_meta)
@@ -81,7 +84,7 @@ def save_missing_display_title(proj, title: str, *, source: str, kind: str, sear
         return True
 
 
-def apply_safe_meta_patch(proj, candidate: dict, *, searched_meta=None, **options) -> tuple[dict, dict]:
+def apply_safe_meta_patch(proj, candidate: dict, *, searched_meta=None, catalog=None, **options) -> tuple[dict, dict]:
     with get_cache_lock(proj.id):
         before = proj.meta
         if searched_meta is not None and identity_snapshot(before) != identity_snapshot(searched_meta):
@@ -92,8 +95,13 @@ def apply_safe_meta_patch(proj, candidate: dict, *, searched_meta=None, **option
         patch = compute_safe_meta_patch(proj, candidate, allow_title=allow_title, **options)
         if searched_meta is not None and before.get("cover_revision") != searched_meta.get("cover_revision"):
             patch["cover_url"] = ""
+        if catalog is not None:
+            catalog.check_project_ids(before | patch["meta_updates"])
         if patch["meta_updates"]:
             saved = proj.save_meta(**patch["meta_updates"])
+            for key in ("release_id", "release_links", "id_sources"):
+                if saved.get(key) != before.get(key):
+                    patch["meta_updates"][key] = saved.get(key)
             if "title_zh" in patch["meta_updates"]:
                 patch["meta_updates"]["title_zh_revision"] = saved["title_zh_revision"]
         return patch, before
@@ -122,7 +130,7 @@ def compute_safe_meta_patch(
     related = {**candidate, "relation": candidate.get("relation") or ("same" if not confirmed else "uncertain")}
     records = records_from_rows(m, [related])
     upd = merge_records(m, records)
-    cand_zh = str(candidate.get("title_zh") or "").strip()
+    cand_zh = strip_channel_promo(str(candidate.get("title_zh") or "").strip())
     kind = candidate.get("title_zh_kind")
     if (allow_title and not has_display_title(m) and not needs_machine_review(m)
             and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir)
@@ -140,9 +148,11 @@ def compute_safe_meta_patch(
     if not candidate.get('cover_only') and not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():
         upd["developer"] = str(candidate["developer"]).strip()
     # 在项目锁内重新检查预览后出现的冲突，保留其他来源及历史扩展字段。
-    if collect_external_ids([candidate]):
+    incoming = collect_external_ids([candidate])
+    if incoming:
+        validate_store_ids(m, incoming)
         ids = collect_external_ids([m, candidate])
-        for site in pending_sites(m) - collect_external_ids([candidate]).keys():
+        for site in pending_sites(m) - incoming.keys():
             ids.pop(site, None)
         current = m.get("external_ids") if isinstance(m.get("external_ids"), dict) else {}
         merged = current | ids
@@ -151,6 +161,8 @@ def compute_safe_meta_patch(
         for key, source in (("rj_code", "dlsite"), ("steam_app_id", "steam")):
             if source in ids and not str(m.get(key) or "").strip():
                 upd[key] = ids[source]
+        if not candidate.get("cover_only"):
+            apply_candidate_sources(m, upd, candidate, incoming, confirmed=confirmed)
 
     existing_aliases = list(m.get("aliases") or [])
     new_aliases = list(existing_aliases)
@@ -182,10 +194,11 @@ def compute_safe_meta_patch(
 def rank_metadata_results_for_project(meta: dict, results: list[dict]) -> list[dict]:
     """手选保留全部候选与原始字段，只有核验通过的行标为同一作品。"""
     from core.library.scrape_matcher import evaluate_candidate_rows
+    from core.library.cover_candidates import ranked_candidate
 
     target = meta if isinstance(meta, dict) else {}
     rows, _ = evaluate_candidate_rows(target, results or [], has_rj=bool(target.get("rj_code")))
     return [
-        {**row["raw"], "relation": row["relation"], "match_score": row["score"], "reasons": row["reasons"]}
+        {**ranked_candidate(target, row["raw"]), "relation": row["relation"], "match_score": row["score"], "reasons": row["reasons"]}
         for row in rows
     ]

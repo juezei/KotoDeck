@@ -5,6 +5,7 @@ import unicodedata
 
 from core.library.chinese_detector import is_polluted_dir_title
 from core.library.metadata_selection import collect_external_ids, merge_verified_metadata, project_steam_id
+from core.library.store_provenance import release_conflict
 
 _RJ_RE = re.compile(r"\b([RVB]J\d{6,8})\b", re.I)
 _VERSION_RE = re.compile(r"(?:^|[\s_\-\[(（])(?:ver\.?|v)\s*\d+(?:\.\d+)*[a-z]?(?=$|[\s_\-\])）])", re.I)
@@ -367,6 +368,8 @@ def evaluate_candidate_rows(target_meta: dict | None, results: list[dict], *, ha
             rel = dict(relation='conflict', score=0, reasons=['发行版或续作标识不一致'])
         if item_copy.get('ineligible'):
             rel = dict(relation='conflict', score=0, reasons=[item_copy['ineligible']])
+        if reason := release_conflict(target_meta, cid):
+            rel = dict(relation='conflict', score=0, reasons=[reason])
         if not target_id["bases"] and not target_id["rj_code"] and not target_id["steam_app_id"]:
             rel = {"relation": "uncertain", "score": 50, "reasons": ["当前项目缺少作品名称和编号"]}
         if item_copy.get("source") in {"local", "bing_img"} and rel["relation"] == "same":
@@ -440,14 +443,17 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
         return {"status": "empty", "best": None, "accepted": [], "candidates": [], "conflicts": []}
     ranked, accepted = evaluate_candidate_rows(target_meta, results, has_rj=has_rj)
 
+    from .cover_candidates import ranked_candidate
+
     def _pack_cand(r: dict) -> dict:
-        it = r["item"]
+        it = ranked_candidate(target_meta or {}, r["item"])
         return {
             "source": str(it.get("source") or ""),
             "matched_query": it.get("matched_query", ""), "release_id": it.get("release_id", ""),
             "external_id": str(it.get("external_id") or ""),
             "steam_app_id": r["identity"]["steam_app_id"],
             "external_ids": it.get("external_ids") or {},
+            "id_sources": it.get("id_sources") or {},
             "title_zh": str(it.get("title_zh") or ""),
             "title_zh_kind": str(it.get("title_zh_kind") or ""),
             "title_zh_source": str(it.get("title_zh_source") or ""),
@@ -470,6 +476,7 @@ def evaluate_scrape_candidates(target_meta: dict | None, results: list[dict], *,
     return {
         "status": "matched" if verified else ("needs_confirm" if ranked else "empty"),
         "best": merge_verified_metadata(target_meta or {}, verified) if verified else None,
+        "cover_portrait": (target_meta or {}).get('cover_portrait') is True,
         "accepted": verified,
         "candidates": [_pack_cand(r) for r in ranked[:6]],
         "conflicts": [_pack_cand(r) for r in ranked if r["relation"] == "conflict"][:6],

@@ -40,6 +40,20 @@ beforeEach(() => {
   mocks.fetchQaReport.mockResolvedValue({ summary: null, counts: {}, issues: [] })
 })
 
+test('NTRaholic 缺少结构的运行期词典同时显示来源和未判定位置数', () => {
+  const wrapper = mount(TextCoverage, { props: { project: {
+    id: 'unity', name: 'NTRaholic', engine: 'unity', game_dir: 'game',
+    coverage_summary: {
+      dialogue: 0, narration: 0, choices: 0, system: 0, continuation: 0, messages: 0, ui: 0,
+      total_positions: 4836, actors: {}, source_counts: {}, missed: null, by_kind: { unknown: 4836 },
+      unity_text: { unique: 4836, xunity: 4836, mtool: 0, text_asset: 0 },
+    },
+  } } })
+  expect(wrapper.text()).toContain('未判定 4836')
+  expect(wrapper.text()).toContain('XUnity 运行期词典 4836')
+  expect(wrapper.text()).not.toContain('未提取到可翻译文本')
+})
+
 test.each([142, 0])('覆盖提示按可翻译位置判断（消息 %i 条）', (messages) => {
   const wrapper = mount(TextCoverage, {
     props: {

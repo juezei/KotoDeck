@@ -95,7 +95,7 @@ def scrape_steam_by_appid(app_id: str, *, get_json_fn, timeout: float = 6.0) -> 
     header_img = _norm_url(data_zh.get("header_image") or data_zh.get("capsule_image") or "")
     if not steam_image_url(header_img, aid):
         header_img = ""
-    assets = steam_cover_assets(aid, header_img, _norm_url(data_zh.get('capsule_image')))
+    assets = steam_cover_assets(aid, header_img, _norm_url(data_zh.get('capsule_image')), edition=name_orig)
     if header_img and not re.search(rf"/steam/apps/{re.escape(aid)}/[0-9a-f]{{40}}/", header_img, re.I):
         cover = f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/capsule_616x353.jpg"
     else:
@@ -202,6 +202,6 @@ def fetch_steam_candidates(
             "developer": "",
             "aliases": aliases,
             "cover_url": cover,
-            "cover_assets": steam_cover_assets(aid, cover, tiny_img),
+            "cover_assets": steam_cover_assets(aid, cover, tiny_img, edition=name_orig),
         })
     return out

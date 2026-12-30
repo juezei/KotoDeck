@@ -84,6 +84,26 @@ class BatchCoverRecoveryTests(unittest.TestCase):
         self.media = f"/api/projects/{self.proj.id}/cover"
         self.enterContext(patch.dict(os.environ, {"NO_PROXY": "127.0.0.1"}))
 
+    def test_incremental_title_response_skips_unrelated_project_stats(self):
+        other = project.Project('other')
+        other.save_meta(name='Peeping Office Worker', engine='unity')
+        request = dict(project_ids=[self.proj.id], use_online_db=False, fill_search_title_zh=False)
+        route = '/api/library/translate-titles'
+        self.assertEqual(len(self.request(route, request)['projects']), 2)
+        with patch.object(project.Project, 'stats', autospec=True, side_effect=project.Project.stats) as stats:
+            result = self.request(route, dict(request, only_requested_projects=True))
+            self.assertEqual([p['id'] for p in result['projects']], [self.proj.id])
+            self.assertEqual({c.args[0].id for c in stats.call_args_list}, {self.proj.id})
+
+    def test_auto_fill_cleans_old_black_souls_title_and_respects_manual_confirmation(self):
+        title = 'BLACK SOULS II 简体中文版--更多游戏，欢…'
+        self.proj.save_meta(title_zh=title, title_zh_kind='local', title_zh_source='game_files')
+        self.assertEqual(self.request('/api/library/auto-fill-covers', {})['result']['titles_fixed'], 1)
+        self.assertEqual(self.proj.meta['title_zh'], '')
+        self.proj.save_meta(title_zh=title, title_zh_confirmed=True)
+        self.assertEqual(self.request('/api/library/auto-fill-covers', {})['result']['titles_fixed'], 0)
+        self.assertEqual(self.proj.meta['title_zh'], title)
+
     def request(self, path, payload=None, status=200):
         headers = {"X-NT-Token": app.API_TOKEN, "Content-Type": "application/json"}
         with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)) as conn:

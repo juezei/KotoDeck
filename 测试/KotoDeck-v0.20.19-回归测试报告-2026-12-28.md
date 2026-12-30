@@ -179,6 +179,18 @@
 | 跨商店发行版关联 | 仍残留 | 无 VNDB 发行记录/官方链接关联逻辑，各商店编号独立核验（147 已回写 AppID/external_ids，关联沉淀改善但无发行版关系模型） |
 | 桌面证据交互 | 部分补 | TitleProvenance 已在批量预览、ProjectInfoModal、ProjectMetadataLookup、CoverScrapeGallery、DetailOverviewTab 展示译名性质/来源；封面用途/发行版证据仍无展示（与用途字段残留叠加） |
 
+### v0.20.30 专项修复记录 · 2026-12-31
+
+逐项核对 v0.20.25 的统一卡片显示和 v0.20.26 改动随 v0.20.27 交付的同版渠道、译名候选确认及回写保护。本轮沿用这些入口。旧库冲突清单继续由 `CatalogConflicts.vue` 和 `catalog.list_conflicts` 提供，`test_catalog_candidates.py` 覆盖历史冲突。
+
+- **卡片方向与标题可见性修复记录 [部分修复]**　`core/library/cover_candidates.py`、`metadata_selection.py`、`steam_scraper.py` 和 `desktop/src/api/coverLayout.ts` 将布局传入检索、预览和自动选图，按方向、裁切、有效像素、用途和可用的 `cover_title_visible` 证据打分。`test_cover_channels.py`、`searchAndCoverEnhancements.test.ts` 回放 Summer Pockets 897220，横卡首选 616×353、竖卡首选 600×900。缺标题区域标注时仅能估算，20 张风险图双布局可读性待核。
+- **图片用途、发行版、来源条目 ID 修复记录 [已修复·2026-12-31]**　`cover_channels.py`、`cover_candidates.py`、`cover_storage.py`、`metadata_scraper.py` 和 `batch_scrape.py` 将 `cover_role`、`cover_release_id`、`cover_external_id`、`cover_edition_title` 贯通到实际采用图的 `cover_evidence`。`test_cover_channels.py` 对照 r71942、r102263 和 RJ01055128，覆盖首选失败回退、手选与撤销。
+- **社区惯用名修复记录 [部分修复]**　`title_usage.py`、`title_candidates.py`、`routes_project_media.py` 和 `TitleUsage.vue` 支持录入攻略、评测、汉化与讨论的链接、摘录、地区和原发。`communityTitles.ts` 按简繁及地区排序，对原发、同站和重复摘录去重。有实际用法且至少两个独立出处才提示惯用名候选。社区与机翻均须人工确认。`test_title_usage.py`、`communityTitles.test.ts` 用 Butterfly Soup 的 Bangumi 242738、VNDB v21875 和报告摘句核查。独立文章存档不足，自动采集和无原发标记的改写转载识别待补。
+- **标注集与三项指标修复记录 [部分修复]**　`tests/fixtures/metadata/cover_title_samples.json` 按作品拆分 39 款（开发 28、保留 11），取自 12 月 23 日接口对照报告、对照清单和测试输出。`scripts/audit_cover_title.py`、`tests/test_cover_title_audit.py` 以原目录名查询预填的隔离名称库，当前本地前三召回为封面 37/37、译名 16/16，保留集 11/11、7/7。历史自动写入中可判定的精确率为 37/37、16/17（94.12%），保留集 11/11、7/8。正确覆盖率为 37/37、16/16。译名应留空却写入「時姦勇者」1 例。封面 2 款、译名 22 款缺独立真值，分别含 2、12 次未判定写入。历史候选顺序未归档，线上前三召回、全部写入精确率与新版本线上覆盖率待核。
+- **编号逐字段出处修复记录 [已修复·2026-12-31]**　`store_provenance.py`、`id_evidence.py`、`catalog.py`、`storage_migration.py`、`IdentityReviewPanel.vue` 为 RJ 和 Steam 分别保存 `id_sources`，旧值无证据时显示未知。名称库 v3 迁移先备份。`routes_project_media.py`、`batch_scrape_helpers.py`、`batch_scrape.py`、`analytics.py` 写前查归属，冲突返回 409 或批量失败，写后并发冲突报告部分写入并保留撤销。`test_catalog_candidates.py`、`test_metadata_recorded_samples.py`、`identityReview.test.ts` 用洗脳学園 RJ318008 / 3773380 覆盖两种出处、分属两条记录、重载、人工确认、迁移中断和回滚。
+- **跨商店发行版关联修复记录 [已修复·2026-12-31]**　`edition_lookup.py`、`store_provenance.py`、`scrape_matcher.py` 对照官方 Windows 完整发行外链，区分同版 `same_release` 与其他版 `related`。已有发行号但缺同版证据时拦截第二商店编号。`batch_scrape_history.py` 同时快照发行号、关联与出处，保护后续确认。`test_release_evidence.py` 以 v20424 的 r71942、r102263（3418570）及 r72534（VJ013550）核对跨版、旧项目缺关系、同记录双店变体、撤销及重新确认。
+- **桌面证据交互修复记录 [已修复·2026-12-31]**　`CoverProvenance.vue`、`CoverOptions.vue`、`CoverScrapeGallery.vue`、`ProjectMetadataLookup.vue`、`BatchScrapePreviewPanel.vue` 和 `DetailOverviewTab.vue` 复用同一证据展示，覆盖已选图、搜索、画廊及批量预览。`searchAndCoverEnhancements.test.ts` 核对用途、发行名、来源编号及缺字段回退。
+
 ## 候选新问题
 ### B-1【低】DLsite 官译未列举发行版前缀仍保留
 探针：zh_CN 字段「【英文版】退货兔子4」「【DLsite版】退货兔子4」原样作 title_zh；metadata_scraper.py:105 前缀正则仅列日文/日语/日本語/简繁中文/中文版。中文名带英文版前缀场景罕见，属显示质量，可扩正则或通用【*版】剥离（注意防误剥作品名本身含）。

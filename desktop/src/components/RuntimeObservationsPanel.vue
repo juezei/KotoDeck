@@ -5,8 +5,8 @@ import { isTauriRuntime } from '@/api/overlay'
 import type { RuntimeObservation } from '@/api/runtimeObservations'
 import { isPendingObservation, OBSERVATION_PAGE_SIZE, useRuntimeObservations } from '@/composables/useRuntimeObservations'
 
-const props = defineProps<{ projectId: string; installation?: string; installationLabel?: string; engine?: string }>()
-const emit = defineEmits<{ project: [project: ProjectSummary]; task: [id: string] }>()
+const props = defineProps<{ projectId: string; installation?: string; installationLabel?: string; engine?: string; canInspectMount?: boolean }>()
+const emit = defineEmits<{ project: [project: ProjectSummary]; task: [id: string]; openHealth: [] }>()
 const {
   page, offset, busy, locked, error, notice, selected, quote, review, clearing, ocr,
   read, startOcr, toggleSelection, estimate, submit, confirmReview,
@@ -93,6 +93,8 @@ function refresh() {
             <p class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{{ row.text }}</p>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span :class="row.review ? 'text-[var(--amber)]' : 'kt-text-sec'">{{ row.action }}</span>
+              <button v-if="row.status === 'check_mount' && canInspectMount" type="button"
+                :class="actionClass" :disabled="locked" @click="emit('openHealth')">查看挂载检查</button>
               <label v-if="isPendingObservation(row)" class="inline-flex items-center gap-1.5">
                 <input type="checkbox" class="accent-[var(--accent)]" :disabled="locked" :checked="selected.has(row.text)"
                   @change="toggleSelection(row, ($event.target as HTMLInputElement).checked)" />

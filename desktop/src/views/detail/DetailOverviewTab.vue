@@ -35,6 +35,7 @@ const searchTitleZhInput = ref('')
 const originalTitleInput = ref('')
 const developerInput = ref('')
 const rjCodeInput = ref('')
+const steamInput = ref('')
 const aliasesInput = ref('')
 const noteInput = ref('')
 const playStatus = ref<PlayStatusKey>('unplayed')
@@ -63,6 +64,7 @@ function syncFromProject(p: ProjectSummary) {
   originalTitleInput.value = p.original_title || ''
   developerInput.value = p.developer || ''
   rjCodeInput.value = p.rj_code || ''
+  steamInput.value = p.steam_app_id || ''
   aliasesInput.value = (p.aliases || []).join(', ')
   noteInput.value = p.note || ''
   playStatus.value = normalizePlayStatus(p.play_status)
@@ -89,6 +91,7 @@ async function handleSaveMeta() {
       original_title: originalTitleInput.value.trim(),
       developer: developerInput.value.trim(),
       ...(rjCodeInput.value !== (props.project.rj_code || '') && { rj_code: rjCodeInput.value.trim().toUpperCase() }),
+      ...(steamInput.value !== (props.project.steam_app_id || '') && { steam_app_id: steamInput.value.trim() }),
       aliases,
       note: noteInput.value,
       engine: engineInput.value,
@@ -310,7 +313,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             <button v-if="!titleZhInput && !project.title_zh_confirmed && !clearTitle" type="button"
               class="kt-text-sec mt-1 text-xs hover:underline" @click="clearTitle = true">保存后留空</button>
             <p v-if="clearTitle && !titleZhInput" class="kt-text-sec mt-1 text-xs">保存后，自动补全会保留空白。</p>
-            <IdentityReviewPanel :id="project.id" :installation="project.active_installation_id" />
+            <IdentityReviewPanel :id="project.id" :installation="project.active_installation_id" :project="project" />
             <TitleProvenance v-if="project.title_zh && titleZhInput === project.title_zh" :item="project" />
           </div>
           <div>
@@ -321,7 +324,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
             <label class="kt-text-sec mb-1 block text-xs">默认显示名 / 目录简称</label>
             <input v-model="nameInput" type="text" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
           </div>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-2 lg:grid-cols-3">
             <div>
               <label class="kt-text-sec mb-1 block text-xs">开发商 / 社团</label>
               <input v-model="developerInput" type="text" placeholder="社团名" class="kt-border w-full rounded-lg border bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
@@ -330,6 +333,9 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
               <label class="kt-text-sec mb-1 block text-xs">作品号（RJ/VJ）</label>
               <input v-model="rjCodeInput" type="text" placeholder="RJ01234567" class="kt-border w-full rounded-lg border bg-transparent px-2.5 py-1.5 font-mono text-sm uppercase outline-none focus:border-[var(--accent)]" />
             </div>
+            <label class="kt-text-sec text-xs">Steam AppID
+              <input v-model="steamInput" inputmode="numeric" class="kt-border mt-1 w-full rounded-lg border bg-transparent px-2.5 py-1.5 font-mono text-sm outline-none focus:border-[var(--accent)]" />
+            </label>
           </div>
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">

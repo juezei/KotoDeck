@@ -272,7 +272,7 @@ def auto_find_cover_image(gdir, engine):
     return find_plain_cover_image(gdir, engine)
 
 
-def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
+def ensure_auto_cover(proj, gdir, *, auto_scrape=False, cover_portrait=False):
     """若项目尚无封面，静默从游戏目录提取；入库开启 auto_scrape 时后台自动补齐在线封面与默认中文译名。"""
     try:
         from core.library.cover_extractor import extract_and_save_auto_cover
@@ -289,7 +289,7 @@ def ensure_auto_cover(proj, gdir, *, auto_scrape=False):
                     if os.environ.get("KOTODECK_DISABLE_AUTO_SCRAPE") == "1":
                         return
                     from core.library.batch_scrape import auto_apply_best_online_match
-                    auto_apply_best_online_match(proj)
+                    auto_apply_best_online_match(proj, cover_portrait=cover_portrait)
                 except Exception as exc:
                     _LOG.warning("后台补齐封面/译名失败 (%s): %s", proj.id, exc)
 

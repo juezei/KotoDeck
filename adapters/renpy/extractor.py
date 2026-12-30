@@ -225,6 +225,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
         from .script_index import script_index
         sources = script_index(game_dir)[0]
     chars, v2c = collect_characters(sources)
+    source_vars = set(chars)
     for char in compiled:
         chars.setdefault(char['var'], char)
     by_name = {}
@@ -240,6 +241,10 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
     for old in old_glossary or ():
         if old.get('var') in chars:
             char = chars[old['var']]
+            # Rebuild compiled aliases from current declarations. Manual aliases
+            # are applied separately in normalize_cast, including edited cards.
+            if old['var'] not in source_vars:
+                continue
             for alias in old.get('aliases') or ():
                 if alias not in char['aliases']:
                     char['aliases'].append(alias)

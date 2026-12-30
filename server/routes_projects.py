@@ -184,7 +184,8 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
                 })
                 return True
         proj = open_or_create_project(gdir, ad.name, exe_path=exe_path)
-        _ensure_auto_cover(proj, gdir, auto_scrape=bool(body.get("auto_scrape", False)))
+        _ensure_auto_cover(proj, gdir, auto_scrape=bool(body.get("auto_scrape", False)),
+                           cover_portrait=body.get('cover_portrait') is True)
         save_settings_fn({"last_project_id": proj.id})
         handler._send_json(200, {"project": proj.stats(), **hints})
         return True

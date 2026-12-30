@@ -88,6 +88,22 @@ _NOISE_TOKENS = {
 }
 
 
+_CHANNEL_PROMO = re.compile(
+    r"(?:(?<![-—－_|｜])[-—－_|｜]{2,}|[|｜【\[]|(?<!\s)\s)\s*更多(?:精彩)?(?:游戏|遊戲)"
+    r"(?=\s*(?:[，,：:！!。…]|欢迎?|歡迎|请|請|关注|關注|加群|$))"
+)
+_LANGUAGE_BEFORE_PROMO = re.compile(r"(?:简体|簡體|繁体|繁體)?中文版\s*$")
+
+
+def strip_channel_promo(title: str) -> str:
+    """在拆分目录分隔符前移除渠道招揽语，保留作品本身的副标题。"""
+    match = _CHANNEL_PROMO.search(title)
+    if not match:
+        return title
+    prefix = title[:match.start()].rstrip()
+    return _LANGUAGE_BEFORE_PROMO.sub('', prefix).rstrip(' -_—－')
+
+
 def normalize_title_key(text: str) -> str:
     """将游戏标题/别名规整为用于精确比对的键（保留数字续作号，去除空格与符号）。"""
     if not isinstance(text, str):
@@ -159,7 +175,8 @@ def parse_release_name(raw_name: str) -> dict:
         }
 
     rj_code = ""
-    m_rj = _RE_RJ.search(original)
+    work = strip_channel_promo(original)
+    m_rj = _RE_RJ.search(work)
     if m_rj:
         rj_code = m_rj.group(1).upper()
 
@@ -182,7 +199,7 @@ def parse_release_name(raw_name: str) -> dict:
             return " "
         return m.group(0)
 
-    work = _RE_BRACKET.sub(_repl_bracket, original)
+    work = _RE_BRACKET.sub(_repl_bracket, work)
     work = _RE_TRAILING_LAYER_NOISE.sub(" ", work)
     if rj_code:
         work = _RE_RJ.sub(" ", work)

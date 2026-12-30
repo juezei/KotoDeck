@@ -6,7 +6,8 @@ const props = defineProps<{ items: BatchCoverReportItem[] }>()
 const rows = computed(() => props.items.filter(item => item.cover_status))
 const labels: Record<NonNullable<BatchCoverReportItem['cover_status']>, string> = {
   ready: '已核验候选', applied: '已采用', no_result: '无结果', needs_review: '待核验或冲突',
-  channel_unavailable: '渠道不可用或限流', download_failed: '下载或质检失败', manual_protected: '手选保护', existing: '已有封面',
+  channel_unavailable: '渠道不可用或限流', download_failed: '下载失败', invalid_image: '图片质检失败',
+  manual_protected: '手选保护', existing: '已有封面',
 }
 const summary = computed(() => {
   const counts = new Map<string, number>()

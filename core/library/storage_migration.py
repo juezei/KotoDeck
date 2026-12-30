@@ -13,7 +13,7 @@ from typing import Callable
 from core.common import load_json, save_json
 
 CACHE_DB_SCHEMA_VERSION = 2
-CATALOG_DB_SCHEMA_VERSION = 2
+CATALOG_DB_SCHEMA_VERSION = 3
 _CATALOG_MIGRATION_LOCK = threading.Lock()
 PROJECT_META_SCHEMA_VERSION = 2
 RULES_SCHEMA_VERSION = 2
@@ -258,7 +258,7 @@ def ensure_cache_db_migrated(
 
 
 def ensure_catalog_db_migrated(db_path: str, step_hook: Callable[[str], None] | None = None) -> dict:
-    """检查并迁移本地游戏名称库 game_catalog.db（0 -> 1 -> 2）。"""
+    """检查并迁移本地游戏名称库 game_catalog.db（0 -> 1 -> 2 -> 3）。"""
 
     def _migrate(conn: sqlite3.Connection, cur_ver: int) -> None:
         if cur_ver < 1:
@@ -322,6 +322,16 @@ def ensure_catalog_db_migrated(db_path: str, step_hook: Callable[[str], None] | 
                 conn.execute("PRAGMA user_version = 2")
             if step_hook:
                 step_hook("catalog_db:v2")
+        if cur_ver < 3:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("PRAGMA user_version").fetchone()[0] >= 3:
+                    return
+                conn.execute("ALTER TABLE catalog_games ADD COLUMN id_sources TEXT NOT NULL DEFAULT '{}'")
+                _record_schema_migration(conn, 2, 3, "preserve store number provenance")
+                conn.execute("PRAGMA user_version = 3")
+            if step_hook:
+                step_hook("catalog_db:v3")
 
     # 并发刮削可能从多个 GameCatalog 实例同时首次打开同一个旧库。
     with _CATALOG_MIGRATION_LOCK:

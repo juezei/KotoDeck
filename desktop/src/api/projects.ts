@@ -6,6 +6,7 @@ import {
   type TitleDisplayMode,
 } from './client'
 import type { TrashMatch } from './projectTrash'
+import { coverSearchBody } from './coverLayout'
 
 export function getProjectDisplayTitle(p: ProjectSummary, mode?: TitleDisplayMode): string {
   const m = mode || getActiveTitleDisplayMode()
@@ -245,7 +246,7 @@ export function openProject(payload: {
     engine?: string
   }>('/api/projects/open', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: coverSearchBody(payload),
   })
 }
 

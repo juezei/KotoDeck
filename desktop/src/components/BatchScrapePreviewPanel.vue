@@ -4,6 +4,7 @@ import { AlertTriangle } from 'lucide-vue-next'
 import type { BatchScrapePreviewResult, ScrapeCandidate } from '@/api/batchScrape'
 import { getTaskPercent, type TaskItem } from '@/api/projects'
 import TitleProvenance from '@/components/TitleProvenance.vue'
+import CoverProvenance from '@/components/CoverProvenance.vue'
 
 const props = defineProps<{
   preview: BatchScrapePreviewResult | null
@@ -146,6 +147,7 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
               将补全：{{ Object.keys(item.proposed).concat(item.cover_url ? ['cover'] : []).join('、') }}
               （{{ item.selected.title_zh || item.selected.original_title }}）
               <TitleProvenance v-if="item.proposed.title_zh" :item="item.selected" />
+              <CoverProvenance :item="item.selected" />
             </span>
           </div>
           <label class="inline-flex shrink-0 cursor-pointer items-center gap-1">
@@ -196,6 +198,7 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
               <span class="min-w-0 flex-1">
                 <strong>{{ cand.title_zh || cand.original_title }}</strong>
                 <TitleProvenance v-if="cand.title_zh" :item="cand" />
+                <CoverProvenance :item="cand" />
                 <span class="text-zinc-400"> · {{ cand.source }} · 分数 {{ cand.score }}{{ cand.developer ? ` · ${cand.developer}` : '' }}</span>
                 <span v-if="cand.reasons.length" class="block text-[10px] text-amber-600 dark:text-amber-400">
                   {{ cand.reasons.join('；') }}

@@ -65,6 +65,14 @@
 - 搜索结果和项目摘要可返回 `title_candidates`，含候选原写法、来源、语言、发行版、身份关系和确认状态。`POST /api/projects/{id}/adopt-title` 接受 `candidate_id`、`title_revision` 和可选的 `confirm_identity`。待核验候选须确认属于当前发行版，存在明确冲突或版本已变的候选会被拒绝。采用译名只写译名及其依据。批量结果的 `title_report` 分别计数 `matched`、`needs_confirm`、`blank`，并附逐项原因。
 - `GET /api/projects/trash` 为每条记录返回 `trash_revision`。`POST /api/projects/trash/batch-restore` 和 `POST /api/projects/trash/permanent-delete` 均接收 `items`，每项含 `project_id` 和 `trash_revision`。恢复相似作品可逐项带 `confirm_similar: true`。彻底删除另须带顶层 `confirm_permanent_delete: true`。响应返回 `succeeded`、`failed` 和逐项 `results`，失败项带 `code`、`error`、`retryable`。
 
+### v0.20.30 增量
+
+- 扫盘同批的 `upgrade_candidate` 可在目标尚未入库时返回空 `matched_project_id` 和候选名称。批量导入按选中目录重新匹配，待确认项使用实际项目 ID。
+- 元数据检索、批量预览、单开和补全请求可带 `cover_portrait: true`。素材按 `cover_role`、`cover_release_id`、`cover_edition_title`、`cover_external_id` 展示，`cover_title_visible` 为可选布尔值。批量封面状态增加 `invalid_image`。`POST /api/library/translate-titles` 携带非空 `project_ids` 和 `only_requested_projects: true` 时只返回请求范围的项目摘要。
+- 项目、候选与编号核对可返回 `id_sources`，按 `rj_code` 和 `steam_app_id` 标明值、来源和确认方式。发行版选项及项目可带 `release_links`，区分 `same_release` 与 `related`。选择时重查外链，编号或安装冲突返回 409。
+- `POST /api/projects/{id}/title-usage` 接收 `candidate_id`、`title_revision`、`confirm_identity` 和 `evidence`（类别、语言地区、摘录、URL、可选原发 URL）或 `remove_url`，返回更新后的 `project`。候选变更、冲突及无效证据返回 409。社区和机器候选均须显式采用。
+- `coverage_summary.by_kind.unknown` 统计证据不足的原文位置。Wolf 指令来源可含 `command`、`text_command`、`parameter`，无法核实事件页时保留空编号和 `unknown_event_page` 缺口。
+
 ## 5. 运行期查漏
 
 `POST /api/projects/{id}/runtime-observations` 读取或操作当前安装。读列表时省略 `op` 或使用 `list`，`offset` 默认 0，每页 50 行，按末次检测时间倒序。可传列表返回的 `installation` 校验当前安装。其余操作和收录均需传 `installation`。安装已切换、OCR 会话过期或选句变更返回 409，参数无效返回 400。

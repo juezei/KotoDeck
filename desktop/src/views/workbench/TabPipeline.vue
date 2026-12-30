@@ -37,7 +37,7 @@ import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary; observationsDisabled?: boolean }>()
-defineEmits<{ toggleOverlay: [] }>()
+defineEmits<{ toggleOverlay: []; openHealth: [] }>()
 
 const app = useAppStore()
 const toast = useToastStore()
@@ -301,6 +301,7 @@ async function handleCancelActive() {
 
     <div v-if="showRuntimeObservations" id="workbench-runtime-observations" class="kt-surface kt-border rounded-xl border p-3">
       <RuntimeObservationsPanel :project-id="project.id" :installation="project.active_installation_id"
+        :can-inspect-mount="caps.canMount" @open-health="$emit('openHealth')"
         :installation-label="activeInstallation?.custom_label || activeInstallation?.label" :engine="project.engine"
         @project="app.upsertProject" @task="watchTask($event, '运行期选句翻译', undefined, true)" />
     </div>

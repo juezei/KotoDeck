@@ -1,0 +1,862 @@
+[
+  {
+    "id": "dec23-01",
+    "split": "dev",
+    "original": "30 Days of Work",
+    "logo": "职场的30天",
+    "sha256": "372b1bf699914efbddf56d8b381b561059c3968e98ce994b283a3161af987fea",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4065090/e44a1267578fbcdea5e7e86ee1228b3b16506ab8/header_schinese.jpg?t=1780020314",
+    "checklist_title": "职场的30天",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "职场的30天"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/30_Days_of_Work_30529e/meta.json",
+      "cover": "372b1bf699914efbddf56d8b381b561059c3968e98ce994b283a3161af987fea",
+      "title": "职场的30天",
+      "aliases": [
+        "职场的30天"
+      ],
+      "folder": "30 Days of Work"
+    }
+  },
+  {
+    "id": "dec23-02",
+    "split": "holdout",
+    "original": "Alien Tenant Wants Horny Energy",
+    "logo": "商店街的外星房客想要色色能量",
+    "sha256": "2357abef1b3dde8d113446e613f43042c19b6ed272fc9893779a76abef2fe1b0",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5157760/ede3cddcb6921378ff4e0c329b5dd4a810a77424/header_alt_assets_0_schinese.jpg?t=1797585859",
+    "checklist_title": "商店街的外星房客想要色色能量",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "商店街的外星房客想要色色能量"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Alien_Tenant_Wants_Horny_Energy_bca68d/meta.json",
+      "cover": "2357abef1b3dde8d113446e613f43042c19b6ed272fc9893779a76abef2fe1b0",
+      "title": "商店街的外星房客想要色色能量",
+      "aliases": [
+        "商店街的外星房客想要色色能量"
+      ],
+      "folder": "Alien Tenant Wants Horny Energy"
+    }
+  },
+  {
+    "id": "dec23-03",
+    "split": "dev",
+    "original": "AV Director Life!",
+    "logo": "AV导演 LIFE!",
+    "sha256": "3b52bc9fbea3817bb87a59259cd8b9eaab9a6cc73626c2bd30751112aff2fcba",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3181220/cc985b327dfde9328009ccf7ddf340eb21cf6d5a/header_schinese.jpg?t=1792138672",
+    "checklist_title": "AV导演生活！",
+    "cover_review": "AV导演 LIFE! 与原名及清单的中英用词相符",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/AV_Director_Life_d57f80/meta.json",
+      "cover": "3b52bc9fbea3817bb87a59259cd8b9eaab9a6cc73626c2bd30751112aff2fcba",
+      "title": "AV导演生活！",
+      "aliases": [
+        "AV导演生活！"
+      ],
+      "folder": "AV Director Life!"
+    }
+  },
+  {
+    "id": "dec23-04",
+    "split": "dev",
+    "original": "Dusk City",
+    "logo": "Dusk City",
+    "sha256": "69ddc2ba33b192019cbc2bb787adc668b1690a2027ce273337906ede7bbab7e4",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2973120/capsule_616x353.jpg",
+    "checklist_title": "黄昏之城",
+    "cover_review": "胶囊图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Dusk_City_80e679/meta.json",
+      "cover": "69ddc2ba33b192019cbc2bb787adc668b1690a2027ce273337906ede7bbab7e4",
+      "title": "黄昏之城",
+      "aliases": [
+        "黄昏之城"
+      ],
+      "folder": "Dusk City"
+    }
+  },
+  {
+    "id": "dec23-05",
+    "split": "dev",
+    "original": "Fallen Brand New World",
+    "logo": "Fallen / Brand New World",
+    "sha256": "449fc99a3a1ee8529f7ec2fc7f9cf707732a989c28ad09eea987f125286d5cb3",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3561400/7af5093e1084a64bd69718c1b0514434aaf46ac2/header.jpg?t=1758251264",
+    "checklist_title": "堕落：崭新世界",
+    "cover_review": "图题为原名分行",
+    "title_answers": [
+      "堕落：崭新世界"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:277",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Fallen_Brand_New_World_601476/meta.json",
+      "cover": "449fc99a3a1ee8529f7ec2fc7f9cf707732a989c28ad09eea987f125286d5cb3",
+      "title": "堕落：崭新世界",
+      "aliases": [
+        "堕落者"
+      ],
+      "folder": "Fallen  Brand New World"
+    }
+  },
+  {
+    "id": "dec23-06",
+    "split": "dev",
+    "original": "Fox Sex Farm",
+    "logo": "狐娘的性♥农场",
+    "sha256": "46798af42e804fa0dabfbf19aa130201b6f14120a7e047e5239720773221a275",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3122920/header_schinese.jpg?t=1793349219",
+    "checklist_title": "狐娘的性爱农场",
+    "cover_review": "图题与清单相符，心形符号处用字待核",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Fox_Sex_Farm_d9af2d/meta.json",
+      "cover": "46798af42e804fa0dabfbf19aa130201b6f14120a7e047e5239720773221a275",
+      "title": "狐娘的性爱农场",
+      "aliases": [
+        "狐娘的性爱农场"
+      ],
+      "folder": "Fox Sex Farm"
+    }
+  },
+  {
+    "id": "dec23-07",
+    "split": "holdout",
+    "original": "Happy Island Fantasy",
+    "logo": "Happy Island Fantasy",
+    "sha256": "c5bd577026070aefd44722cfc6899a0cabaddb98c91c68f021dc1356eb9a5885",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3668560/0631204f5032fc62a32b73b659429468d2cb75fe/header.jpg?t=1779413496",
+    "checklist_title": "快乐岛幻想",
+    "cover_review": "图题与原名一致",
+    "title_answers": [
+      "快乐岛幻想"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:277",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Happy_Island_Fantasy_dca03f/meta.json",
+      "cover": "c5bd577026070aefd44722cfc6899a0cabaddb98c91c68f021dc1356eb9a5885",
+      "title": "快乐岛幻想",
+      "aliases": [
+        "幸福岛幻想",
+        "快乐岛幻想"
+      ],
+      "folder": "Happy Island Fantasy"
+    }
+  },
+  {
+    "id": "dec23-08",
+    "split": "dev",
+    "original": "Immoral Bathhouse",
+    "logo": "背德浴场",
+    "sha256": "c833c300a1d04f9a910cdb35fbb4994ec3bbae112f95a14f1c21e3b5515b20a7",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3734630/5b09e73473ad32a0955e345eef589a12da94cb6c/header_schinese.jpg?t=1796313165",
+    "checklist_title": "背德浴场",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "背德浴场"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Immoral-Bathhouse_d929e0/meta.json",
+      "cover": "c833c300a1d04f9a910cdb35fbb4994ec3bbae112f95a14f1c21e3b5515b20a7",
+      "title": "背德浴场",
+      "aliases": [
+        "背德浴场"
+      ],
+      "folder": "Immoral-Bathhouse"
+    }
+  },
+  {
+    "id": "dec23-09",
+    "split": "dev",
+    "original": "Lifeguard Holic",
+    "logo": "救生员狂热",
+    "sha256": "f95d56c1e36302a7918649fb62e79818103f1a48f1c80f83b41a35b9cbabec0a",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4090260/5ead338b12a6094a6c970ebbb0d35552aadba34f/header_schinese.jpg?t=1792139383",
+    "checklist_title": "救生员狂热",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "救生员狂热"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Lifeguard_Holic_3168c7/meta.json",
+      "cover": "f95d56c1e36302a7918649fb62e79818103f1a48f1c80f83b41a35b9cbabec0a",
+      "title": "救生员狂热",
+      "aliases": [
+        "救生员狂热"
+      ],
+      "folder": "Lifeguard Holic"
+    }
+  },
+  {
+    "id": "dec23-10",
+    "split": "dev",
+    "original": "Living With SIster Monochrome Fantasy",
+    "logo": "Living With Sister Monochrome Fantasy",
+    "sha256": "3ffd61e1889e0209393dd91a7ede518be4111c7d6a07e94f7941317c1ca12135",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2429860/capsule_616x353.jpg",
+    "checklist_title": "与妹妹的黑白日常",
+    "cover_review": "胶囊图题与原名大小写差异",
+    "title_answers": [
+      "与妹妹的黑白日常"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:324",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Living_With_SIster_Monochrome_Fa_592d3d/meta.json",
+      "cover": "3ffd61e1889e0209393dd91a7ede518be4111c7d6a07e94f7941317c1ca12135",
+      "title": "与妹妹的黑白日常",
+      "aliases": [
+        "妹相随～黑白世界的缤纷冒险～",
+        "与妹妹的黑白日常"
+      ],
+      "folder": "Living With SIster Monochrome Fantasy"
+    }
+  },
+  {
+    "id": "dec23-11",
+    "split": "holdout",
+    "original": "Love Confessions on the Adventure",
+    "logo": "冒险途中全员告白",
+    "sha256": "321404e003afba6bf77918f2b8a5c7ccabd3261029ae082d23f8608e1d416c6e",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3633750/ab0f12fd2370fc749880680a8c47ded536f22e98/header_schinese.jpg?t=1797535230",
+    "checklist_title": "冒险途中全员告白",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "冒险途中全员告白"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Love_Confessions_on_the_Adventur_61b459/meta.json",
+      "cover": "321404e003afba6bf77918f2b8a5c7ccabd3261029ae082d23f8608e1d416c6e",
+      "title": "冒险途中全员告白",
+      "aliases": [
+        "冒險途中全員告白",
+        "冒险途中全员告白"
+      ],
+      "folder": "Love Confessions on the Adventure"
+    }
+  },
+  {
+    "id": "dec23-13",
+    "split": "dev",
+    "original": "Mad Island",
+    "logo": "Mad Island",
+    "sha256": "f06f1c95532dd6e9aed6e027bbd6b965abd07929b5e6f1c17fa79dd0ad9619b4",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2739590/capsule_616x353.jpg",
+    "checklist_title": "疯狂岛",
+    "cover_review": "胶囊图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Mad_Island_00f42c/meta.json",
+      "cover": "f06f1c95532dd6e9aed6e027bbd6b965abd07929b5e6f1c17fa79dd0ad9619b4",
+      "title": "疯狂岛",
+      "aliases": [
+        "疯狂岛"
+      ],
+      "folder": "Mad Island"
+    }
+  },
+  {
+    "id": "dec23-14",
+    "split": "holdout",
+    "original": "Peeping Dorm Manager",
+    "logo": "偷窥宿管员",
+    "sha256": "8b1ccfaa5c57f80438ba0447126a15e6fbb057745e7d85b6cb2f31c192866af3",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2273420/ed89658e90ec268de6c44f55e6290bf4c87885e6/header_schinese.jpg?t=1769048992",
+    "checklist_title": "偷窥宿管员",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "偷窥宿管员"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Peeping_Dorm_Manager_074c5b/meta.json",
+      "cover": "8b1ccfaa5c57f80438ba0447126a15e6fbb057745e7d85b6cb2f31c192866af3",
+      "title": "偷窥宿管员",
+      "aliases": [
+        "管理员的窥视",
+        "偷窥宿管员"
+      ],
+      "folder": "Peeping Dorm Manager"
+    }
+  },
+  {
+    "id": "dec23-15",
+    "split": "holdout",
+    "original": "Peeping Office Worker",
+    "logo": "办公室的窥视",
+    "sha256": "1ea455b2067b186c76429a765a6909d68998ffd533ec4c27c35db134cb835aac",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3651540/d119c68bb14f6ff4d4b878fa6156f631788defe4/header_schinese.jpg?t=1797569852",
+    "checklist_title": "办公室的窥视",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "办公室的窥视"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Peeping_Office_Worker_7c3e17/meta.json",
+      "cover": "1ea455b2067b186c76429a765a6909d68998ffd533ec4c27c35db134cb835aac",
+      "title": "办公室的窥视",
+      "aliases": [
+        "办公室的窥视"
+      ],
+      "folder": "Peeping Office Worker v1.1.2"
+    }
+  },
+  {
+    "id": "dec23-16",
+    "split": "dev",
+    "original": "Rebirth Pub",
+    "logo": "Rebirth Pub",
+    "sha256": "b8cb549eb494907902ab0596449f0b217f9b37e42c192be2b1400ae333230e21",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3236900/5271cf9176887f414901e485bcda2699f7d136a3/header.jpg?t=1796036338",
+    "checklist_title": "重生酒馆",
+    "cover_review": "图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Rebirth_Pub_974276/meta.json",
+      "cover": "b8cb549eb494907902ab0596449f0b217f9b37e42c192be2b1400ae333230e21",
+      "title": "重生酒馆",
+      "aliases": [
+        "重生酒馆"
+      ],
+      "folder": "Rebirth Pub"
+    }
+  },
+  {
+    "id": "dec23-17",
+    "split": "dev",
+    "original": "Self Defense Dojo",
+    "logo": "Self Defense Dojo",
+    "sha256": "904e3129f45cff1e261f3f86c4c56774b69b23a5fec2579e8eb8e0d004a3b188",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2534120/capsule_616x353.jpg",
+    "checklist_title": "防身术道场",
+    "cover_review": "胶囊图题与原名一致",
+    "title_answers": [
+      "防身术道场"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:277",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/PC_Self_Defense_Dojo_10ea83/meta.json",
+      "cover": "904e3129f45cff1e261f3f86c4c56774b69b23a5fec2579e8eb8e0d004a3b188",
+      "title": "防身术道场",
+      "aliases": [
+        "防身术道场"
+      ],
+      "folder": "【PC】Self Defense Dojo"
+    }
+  },
+  {
+    "id": "dec23-18",
+    "split": "dev",
+    "original": "Sex, Secrets & Used Tech",
+    "logo": "Sex, Secrets & Used Tech",
+    "sha256": "02296ed97cb563ffa0d3b6ba5012023a276b4c0e0d211b074fad339aee177168",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3576350/367ed33546b647dd0387fc03e221e5093a9b455e/header.jpg?t=1797243936",
+    "anchor": "3576350",
+    "checklist_title": "修干嘛？二手3C店的闇营业",
+    "cover_review": "同 AppID，图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Sex_Secrets_Used_Tech_c13cdc/meta.json",
+      "cover": "02296ed97cb563ffa0d3b6ba5012023a276b4c0e0d211b074fad339aee177168",
+      "title": "修干嘛？二手3C店的闇营业",
+      "aliases": [
+        "修干嘛？二手3C店的闇营业"
+      ],
+      "folder": "Sex, Secrets & Used Tech"
+    }
+  },
+  {
+    "id": "dec23-19",
+    "split": "dev",
+    "original": "Sickly Days and Summer Traces",
+    "logo": "哥哥与…乡间生活",
+    "sha256": "18c268ce26c15edc55632ef7a56a86dba9728eced99a9e322737bcbf7e6ac339",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3682050/ea25fdf7319fe1bfcda9b9239199aef0e06bce51/header_schinese.jpg?t=1751094481",
+    "checklist_title": "痴情哥哥与病弱妹妹的乡间生活",
+    "cover_review": null,
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/Sickly_Days_and_Summer_Traces_5677e8/meta.json",
+      "cover": "18c268ce26c15edc55632ef7a56a86dba9728eced99a9e322737bcbf7e6ac339",
+      "title": "痴情哥哥与病弱妹妹的乡间生活",
+      "aliases": [
+        "痴情哥哥与病弱妹妹的乡间生活"
+      ],
+      "folder": "Sickly Days and Summer Traces"
+    }
+  },
+  {
+    "id": "dec23-20",
+    "split": "holdout",
+    "original": "The Censor DX Edition",
+    "logo": "社群审查",
+    "sha256": "d792518ccbcf3ab7cb6eb01c21e8c22768f2984b6107bff513c37c2ef312f4ba",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2755480/d723ae377e875c6c76deeddfa22d036eb55fa90f/header_schinese.jpg?t=1792139626",
+    "anchor": "2755480",
+    "checklist_title": "社群审查 DX",
+    "cover_review": "同 AppID，中文图题与清单主标题一致",
+    "title_answers": [
+      "社群审查 DX"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:336",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/The_Censor_DX_Edition_cd0c6e/meta.json",
+      "cover": "d792518ccbcf3ab7cb6eb01c21e8c22768f2984b6107bff513c37c2ef312f4ba",
+      "title": "社群审查 DX",
+      "aliases": [
+        "社群审查 DX",
+        "社群审查 DX - ArtBook",
+        "社群审查 DX - Soundtrack"
+      ],
+      "folder": "The Censor DX Edition"
+    }
+  },
+  {
+    "id": "dec23-21",
+    "split": "dev",
+    "original": "【REDACTED】：Sex CP 069",
+    "logo": "SEXCP-069",
+    "sha256": "3db224c75cfac07b7c6b14c3736909fa15a39d23ae075732fb7a96dfbc54e0b6",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3586530/41c4b62bbcc498b8d33ff727c9d2161f800e31a6/header_schinese.jpg?t=1765479569",
+    "checklist_title": "【删减内容】：SexCP-069",
+    "cover_review": "图题保留原名专有编号 SEXCP-069",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/REDACTED_SexCP-069_2ae812/meta.json",
+      "cover": "3db224c75cfac07b7c6b14c3736909fa15a39d23ae075732fb7a96dfbc54e0b6",
+      "title": "【删减内容】：SexCP-069",
+      "aliases": [
+        "【删减内容】：SexCP-069"
+      ],
+      "folder": "【REDACTED】：SexCP-069"
+    }
+  },
+  {
+    "id": "dec23-27",
+    "split": "holdout",
+    "original": "Hとメイドと無人島",
+    "logo": "Hとメイドと無人島",
+    "sha256": "54a78e4c3a2b4a68a883dbc9e191734748c6dedf6138ff623c4f6eada7b19b02",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01325000/RJ01324539_img_main.jpg",
+    "anchor": "RJ01324539",
+    "checklist_title": "H与女仆与无人岛",
+    "cover_review": "同 RJ 主图，图题与原名一致",
+    "title_answers": [
+      "H与女仆与无人岛"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:333",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/H_無人島_c42a08/meta.json",
+      "cover": "54a78e4c3a2b4a68a883dbc9e191734748c6dedf6138ff623c4f6eada7b19b02",
+      "title": "H与女仆与无人岛",
+      "aliases": [
+        "H与女仆与无人岛"
+      ],
+      "folder": "Hとメイドと無人島"
+    }
+  },
+  {
+    "id": "dec23-29",
+    "split": "dev",
+    "original": "MY PLACE IS CURSED",
+    "logo": "MY PLACE IS CURSED",
+    "sha256": "eaef7860f3fa6db1f572d8613a84ffd7764f3cf8e56aa711d0af48ca2108f7fd",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3201440/91f97c7c0b1d4c9c6a1619f7db22e2a48ff79634/header.jpg?t=1782583749",
+    "checklist_title": "我的地方被诅咒了",
+    "cover_review": "图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/MY_PLACE_IS_CURSED_d4e5a7/meta.json",
+      "cover": "eaef7860f3fa6db1f572d8613a84ffd7764f3cf8e56aa711d0af48ca2108f7fd",
+      "title": null,
+      "search_title_zh": "我的地方被诅咒了",
+      "folder": "MY PLACE IS CURSED"
+    }
+  },
+  {
+    "id": "dec23-31",
+    "split": "dev",
+    "original": "The Pet Whisperer",
+    "logo": "宠物…养记",
+    "sha256": "73d66b3698c1c600a29dc3421962de78b5942e7cf06717fef05d85333dcffcc1",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3834980/80260b3466ba50b94615178e1ed325b348fa45f0/header_schinese.jpg?t=1763029961",
+    "checklist_title": "宠物语者",
+    "cover_review": null,
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/The_Pet_Whisperer_fec443/meta.json",
+      "cover": "73d66b3698c1c600a29dc3421962de78b5942e7cf06717fef05d85333dcffcc1",
+      "title": null,
+      "search_title_zh": "宠物语者",
+      "folder": "The Pet Whisperer"
+    }
+  },
+  {
+    "id": "dec23-32",
+    "split": "dev",
+    "original": "The Shimmering Horizon and Cursed Blacksmith",
+    "logo": "苍色之光与魔剑锻造师",
+    "sha256": "8a920cbcfc104a807bf6b7e1ba175cbeba9d4fb0f9e94c68ca65a68c940cb87a",
+    "url": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1414910/a01310128a6070598ca7a8267e86acb75d98fc29/header_schinese.jpg?t=1786962055",
+    "checklist_title": "苍色之光与魔剑锻造师",
+    "cover_review": "中文图题与对照清单一致",
+    "title_answers": [
+      "苍色之光与魔剑锻造师"
+    ],
+    "title_evidence": "Steam 简中横幅完整图题与对照清单一致",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/The_Shimmering_Horizon_and_Curse_8af415/meta.json",
+      "cover": "8a920cbcfc104a807bf6b7e1ba175cbeba9d4fb0f9e94c68ca65a68c940cb87a",
+      "title": "苍色之光与魔剑锻造师",
+      "aliases": [
+        "苍色之光与魔剑锻造师v1.04_build_25120703",
+        "苍色之光与魔剑锻造师"
+      ],
+      "folder": "The Shimmering Horizon and Cursed Blacksmith"
+    }
+  },
+  {
+    "id": "dec23-34",
+    "split": "dev",
+    "original": "【魔改版】あまえんぼ",
+    "logo": "あまえんぼ",
+    "sha256": "322ca0d432a29386410131a3ab5037cf0e72139c91e942e1e6c0504652296906",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ259000/RJ258362_img_main.jpg",
+    "anchor": "RJ258362",
+    "checklist_title": "夏日狂想曲",
+    "cover_review": "同 RJ 主图，图题为本篇，区别于冬篇",
+    "title_answers": [
+      "夏日狂想曲"
+    ],
+    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:321",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/魔改版_ba770c/meta.json",
+      "cover": "322ca0d432a29386410131a3ab5037cf0e72139c91e942e1e6c0504652296906",
+      "title": "夏日狂想曲",
+      "aliases": [
+        "夏日狂想曲+ v2.02 魔改101",
+        "夏日狂想曲"
+      ],
+      "folder": "【魔改版】あまえんぼ"
+    }
+  },
+  {
+    "id": "dec23-35",
+    "split": "dev",
+    "original": "あ、幽霊",
+    "logo": "あ、幽霊",
+    "sha256": "e42285efc2479d82b7942dc8ef39a2cde99b3151a725ac129060297a284b8dd7",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01399000/RJ01398124_img_main.jpg",
+    "anchor": "RJ01398124",
+    "checklist_title": "啊，鬼",
+    "cover_review": "同 RJ 主图，图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/幽霊_64c320/meta.json",
+      "cover": "e42285efc2479d82b7942dc8ef39a2cde99b3151a725ac129060297a284b8dd7",
+      "title": null,
+      "search_title_zh": "啊，幽灵",
+      "folder": "あ、幽霊"
+    }
+  },
+  {
+    "id": "dec23-36",
+    "split": "dev",
+    "original": "あまえんぼ冬",
+    "logo": "あまえんぼ冬",
+    "sha256": "8175cead854f3f893b206f75a7441a2dffc7e9b10a07e4a9808e99a8c3d417b7",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01044000/RJ01043101_img_main.jpg",
+    "anchor": "RJ01043101",
+    "checklist_title": "冬日狂想曲",
+    "cover_review": "同 RJ 主图，图题明确为冬篇",
+    "title_answers": [
+      "冬日狂想曲"
+    ],
+    "title_evidence": "测试/KotoDeck-入库封面与中文译名专项研究.md:100",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/冬_7324ee/meta.json",
+      "cover": "8175cead854f3f893b206f75a7441a2dffc7e9b10a07e4a9808e99a8c3d417b7",
+      "title": "冬日狂想曲",
+      "folder": "あまえんぼ冬"
+    }
+  },
+  {
+    "id": "dec23-37",
+    "split": "dev",
+    "original": "アルミオシオンの医術師",
+    "logo": "アルミオシオンの医術師",
+    "sha256": "39ea62abf9d8b306d2738c86cddc6a602ec76f6bd303dcf419b725962e2845fc",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01550000/RJ01549336_img_main.jpg",
+    "anchor": "RJ01549336",
+    "checklist_title": "阿米奥西翁的药师",
+    "cover_review": "同 RJ 主图，图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/医術師_9d7c45/meta.json",
+      "cover": "39ea62abf9d8b306d2738c86cddc6a602ec76f6bd303dcf419b725962e2845fc",
+      "title": "阿尔米奥西翁的医术师",
+      "aliases": [
+        "アルミオシオンの医術師 ver1.16",
+        "阿尔米奥西翁的医术师"
+      ],
+      "folder": "アルミオシオンの医術師"
+    }
+  },
+  {
+    "id": "dec23-38",
+    "split": "dev",
+    "original": "カルティベーター ～引退騎士とモン娘のにぎやか開拓記～",
+    "logo": "カルティベーター",
+    "sha256": "9ef96f55f145d3adc66d47661616c0d4773baa8aefb5dbf41718615b7bb7f618",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ329000/RJ328940_img_main.jpg",
+    "anchor": "RJ328940",
+    "checklist_title": "修真者～退役骑士与魔物少女的生动创业故事～",
+    "cover_review": "同 RJ 主图，主标题一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/引退騎士_娘_開拓記_8ae6b8/meta.json",
+      "cover": "9ef96f55f145d3adc66d47661616c0d4773baa8aefb5dbf41718615b7bb7f618",
+      "title": null,
+      "search_title_zh": "魔女者~引退骑士与兽娘的热闹开拓记~",
+      "folder": "カルティベーター ～引退騎士とモン娘のにぎやか開拓記～"
+    }
+  },
+  {
+    "id": "dec23-39",
+    "split": "holdout",
+    "original": "シークレット・シェア〜2人の女王様による絶対支配の7日間〜",
+    "logo": "シークレット シェア",
+    "sha256": "2088b1291d12cc2bc761c4337134e23353d76e81b3e6201a3fb619b4d32372e9",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01516000/RJ01515755_img_main.jpg",
+    "anchor": "RJ01515755",
+    "checklist_title": "秘密分享～7天两位女王的绝对统治～",
+    "cover_review": "同 RJ 主图，主标题分隔符差异",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/2人_女王様_絶対支配_7日間_78b26c/meta.json",
+      "cover": "2088b1291d12cc2bc761c4337134e23353d76e81b3e6201a3fb619b4d32372e9",
+      "title": null,
+      "search_title_zh": "秘密分享~两位女王大人绝对支配的7天~",
+      "aliases": [
+        "シークレット・シェア〜2人の女王様による絶対支配の7日間〜(ver.1.00)"
+      ],
+      "folder": "シークレット・シェア〜2人の女王様による絶対支配の7日間〜"
+    }
+  },
+  {
+    "id": "dec23-40",
+    "split": "dev",
+    "original": "フォレスティア～ちいさな町の牧場ライフ～",
+    "logo": "Forestia",
+    "sha256": "01db67b9e33eb184940ce11e9b43ed3a9d6a9b461f106c61c8678b0bef015249",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01272000/RJ01271506_img_main.jpg",
+    "anchor": "RJ01271506",
+    "checklist_title": "Forestia～小镇的农场生活～",
+    "cover_review": "同 RJ 主图，英文图题与清单主标题一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/町_牧場_a99e30/meta.json",
+      "cover": "01db67b9e33eb184940ce11e9b43ed3a9d6a9b461f106c61c8678b0bef015249",
+      "title": "Forestia～小镇的牧场生活～",
+      "aliases": [
+        "Forestia～小镇的牧场生活～"
+      ],
+      "folder": "フォレスティア～ちいさな町の牧場ライフ～"
+    }
+  },
+  {
+    "id": "dec23-41",
+    "split": "dev",
+    "original": "小悪魔スマホ ～ 美人エロ姉妹とボクのイチャイチャハーレム",
+    "logo": "小悪魔スマホ",
+    "sha256": "c5a7f50a494af79cfd543018385870e15a6917623acfba2ecde1cbd23e36feb6",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01320000/RJ01319586_img_main.jpg",
+    "anchor": "RJ01319586",
+    "checklist_title": "小恶魔智能手机～我的调情后宫与美丽的色情姐妹",
+    "cover_review": "同 RJ 主图，主标题一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/小悪魔_美人_姉妹_62345c/meta.json",
+      "cover": "c5a7f50a494af79cfd543018385870e15a6917623acfba2ecde1cbd23e36feb6",
+      "title": null,
+      "search_title_zh": "小恶魔手机~美女色情姊妹和我的调情后宫",
+      "folder": "小悪魔スマホ ～ 美人エロ姉妹とボクのイチャイチャハーレム"
+    }
+  },
+  {
+    "id": "dec23-42",
+    "split": "holdout",
+    "original": "時姦勇者",
+    "logo": "時姦勇者",
+    "sha256": "df5c0baaf016ec21a288e9f0cea5b0dd38dcb6aac55743281c0b2ee904c906a8",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01443000/RJ01442791_img_main.jpg",
+    "anchor": "RJ01442791",
+    "checklist_title": "時姦勇者",
+    "cover_review": "同 RJ 主图，日文图题一致",
+    "title_answers": [],
+    "title_evidence": "测试/KotoDeck-入库封面与中文译名专项研究.md:99 仅日文原名与旧库字段，本次应留空",
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/時姦勇者_fbd9d5/meta.json",
+      "cover": "df5c0baaf016ec21a288e9f0cea5b0dd38dcb6aac55743281c0b2ee904c906a8",
+      "title": "時姦勇者",
+      "folder": "時姦勇者"
+    }
+  },
+  {
+    "id": "dec23-50",
+    "split": "holdout",
+    "original": "NTRサッカー",
+    "logo": "NTRサッカー",
+    "sha256": "6becbf2c26fe77981cea4ace31518f56b8b2e142ccc230494561369095988c5e",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01410000/RJ01409387_img_main.jpg",
+    "anchor": "RJ01409387",
+    "checklist_title": "NTR足球",
+    "cover_review": "同 RJ 主图，图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/NTR_de314b/meta.json",
+      "cover": "6becbf2c26fe77981cea4ace31518f56b8b2e142ccc230494561369095988c5e",
+      "title": null,
+      "search_title_zh": "NTR足球",
+      "folder": "NTRサッカー"
+    }
+  },
+  {
+    "id": "dec23-56",
+    "split": "dev",
+    "original": "ギャルベヤ！～学校最寄りのギャルのたまり場～",
+    "logo": "ギャルベヤ！ Ver.2.1",
+    "sha256": "38648987aee5209d17d06ebd9e6a3dd5f49782cbe15e31bd28c146a44ea94f86",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01465000/RJ01464588_img_main.jpg",
+    "anchor": "RJ01464588",
+    "checklist_title": "加尔贝亚！ ～学校附近的Gyaru聚会场所～",
+    "cover_review": "同 RJ 主图，图题含 Ver.2.1",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/学校最寄_場_00e898/meta.json",
+      "cover": "38648987aee5209d17d06ebd9e6a3dd5f49782cbe15e31bd28c146a44ea94f86",
+      "title": null,
+      "search_title_zh": "辣妹房！~学校附近的辣妹们的聚集地~",
+      "aliases": [
+        "ギャルベヤ!?~学校最寄りのギャルのたまり場~"
+      ],
+      "folder": "ギャルベヤ！～学校最寄りのギャルのたまり場～"
+    }
+  },
+  {
+    "id": "dec23-58",
+    "split": "dev",
+    "original": "存在感薄い妹との簡単生活",
+    "logo": "存在感…妹…簡単生活",
+    "sha256": "83917d45787f9ef26f7efc1db6c5d7bcc2bc0856852dd78c80d0437837377cf5",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01176000/RJ01175290_img_main.jpg",
+    "anchor": "RJ01175290",
+    "checklist_title": "和一个没什么存在感的妹妹过着轻松的生活",
+    "cover_review": "同 RJ 主图，图题片段与原名相符",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/PC_存在感薄_妹_簡単生活_139f49/meta.json",
+      "cover": "83917d45787f9ef26f7efc1db6c5d7bcc2bc0856852dd78c80d0437837377cf5",
+      "title": "【附带DLsite专属特典】和存在感薄弱的妹妹一起的简单生活",
+      "aliases": [
+        "【PC】存在感薄い妹との簡単生活",
+        "【附带DLsite专属特典】和存在感薄弱的妹妹一起的简单生活"
+      ],
+      "folder": "【PC】存在感薄い妹との簡単生活"
+    }
+  },
+  {
+    "id": "dec23-60",
+    "split": "dev",
+    "original": "清掃員伝説EX",
+    "logo": "清掃員伝説EX",
+    "sha256": "2937a8c348cb8f5837e375effb5349c234d04904b4b3b8cc19822f48b5f3c47b",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01761000/RJ01760920_img_main.jpg",
+    "anchor": "RJ01760920",
+    "checklist_title": "清掃員伝説EX",
+    "cover_review": "同 RJ 主图，图题明确为 EX",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/清掃員伝説EX_910e5a/meta.json",
+      "cover": "2937a8c348cb8f5837e375effb5349c234d04904b4b3b8cc19822f48b5f3c47b",
+      "title": "清洁工传说EX",
+      "aliases": [
+        "清掃員伝説",
+        "清洁工传说EX"
+      ],
+      "folder": "清掃員伝説"
+    }
+  },
+  {
+    "id": "dec23-61",
+    "split": "holdout",
+    "original": "神彩の乙女 ～売れすぎた彩視る商人～",
+    "logo": "神彩の乙女",
+    "sha256": "dad7de4c2d315e9482d61dc71f184e88bd25598a3c8bbe2850a5f9a380d991e9",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01167000/RJ01166703_img_main.jpg",
+    "anchor": "RJ01166703",
+    "checklist_title": "神色少女～卖得太多的彩色商人～",
+    "cover_review": "同 RJ 主图，主标题一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/神彩_乙女_売_彩視_商人_9f8b09/meta.json",
+      "cover": "dad7de4c2d315e9482d61dc71f184e88bd25598a3c8bbe2850a5f9a380d991e9",
+      "title": null,
+      "search_title_zh": "神彩少女~卖过头的彩商人~",
+      "folder": "神彩の乙女 ～売れすぎた彩視る商人～"
+    }
+  },
+  {
+    "id": "dec23-62",
+    "split": "dev",
+    "original": "若山先生のNTR教室",
+    "logo": "若山先生のNTR教室",
+    "sha256": "e1f4a35b70d7fa1ff5590ac4a1f56e0ca32cca82fdc36f40d7f1107599f3cf58",
+    "url": "https://img.dlsite.jp/modpub/images2/work/doujin/RJ01517000/RJ01516172_img_main.jpg",
+    "anchor": "RJ01516172",
+    "checklist_title": "若山老师的NTR教室",
+    "cover_review": "同 RJ 主图，图题与原名一致",
+    "title_answers": null,
+    "title_evidence": null,
+    "observed": {
+      "source": "封面名字对照/测试输出/projects/若山先生_NTR教室_067b53/meta.json",
+      "cover": "e1f4a35b70d7fa1ff5590ac4a1f56e0ca32cca82fdc36f40d7f1107599f3cf58",
+      "title": null,
+      "search_title_zh": "若山老师的NTR教室",
+      "folder": "若山先生のNTR教室"
+    }
+  }
+]

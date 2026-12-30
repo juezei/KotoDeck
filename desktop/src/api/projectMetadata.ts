@@ -1,7 +1,9 @@
 import { apiRequest, type ProjectSummary, type TitleCandidate, type TitleProvenance } from './client'
 import type { CoverAsset } from './projectCovers'
+import type { ReleaseLink, StoreIdentity } from './identityReview'
+import { coverSearchBody } from './coverLayout'
 
-export interface MetadataCandidate extends TitleProvenance, Partial<CoverAsset> {
+export interface MetadataCandidate extends TitleProvenance, Partial<CoverAsset>, StoreIdentity {
   source: 'local' | 'dlsite' | 'bangumi' | 'vndb' | string
   external_id: string
   rj_code?: string
@@ -38,7 +40,7 @@ export function searchProjectMetadata(
     cover_lookup_token?: string
   }>(`/api/projects/${encodeURIComponent(projectId)}/metadata-search`, {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: coverSearchBody(payload),
   })
 }
 
@@ -114,7 +116,7 @@ export function startBatchScrape(payload: {
 } = {}) {
   return apiRequest<{ task_id: string }>('/api/library/batch-scrape', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: coverSearchBody(payload),
   })
 }
 
@@ -253,6 +255,12 @@ const COVER_SOURCE_LABELS: Record<string, string> = {
   remote: '在线封面',
 }
 
+export function coverChannelLabel(source: string) {
+  if (source === 'local') return '本地'
+  if (source === 'bing_img') return 'Bing 搜图'
+  return COVER_SOURCE_LABELS[source] || source
+}
+
 export function getCoverSourceLabel(
   project?: Pick<ProjectSummary, 'cover' | 'has_cover' | 'cover_source' | 'cover_is_icon' | 'cover_evidence'> | null
 ): string {
@@ -339,6 +347,7 @@ export function describeMountResponse(
 }
 
 export interface ReleaseChoice {
+  release_links?: ReleaseLink[]
   release_id: string
   languages: string[]
   site: string

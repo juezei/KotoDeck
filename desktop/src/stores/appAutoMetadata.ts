@@ -180,6 +180,7 @@ export function createAutoTitleResolver(deps: {
           try {
             const r = await translateLibraryTitles({
               project_ids: batch,
+              only_requested_projects: true,
               force: false,
               use_online_db: true,
               bing_cover_fallback: useBing,

@@ -4,11 +4,13 @@ import { Check, Globe, Image as ImageIcon, Loader2, Search } from 'lucide-vue-ne
 import type { ProjectSummary, TitleCandidate } from '@/api/client'
 import { applyProjectMetadata, searchProjectMetadata, type MetadataCandidate } from '@/api/projects'
 import type { CoverAsset } from '@/api/projectCovers'
+import { coverChannelLabel as sourceLabel } from '@/api/projectMetadata'
 import { setProjectCoverData } from '@/api/libraryOrg'
 import { useAppStore } from '@/stores/app'
 import { cleanQueryTitle } from '@/utils/metadataQuery'
 import { useToastStore } from '@/stores/toast'
 import CoverImage from '@/components/CoverImage.vue'
+import CoverProvenance from '@/components/CoverProvenance.vue'
 import CoverOptions from './CoverOptions.vue'
 import TitleProvenance from '@/components/TitleProvenance.vue'
 import TitleCandidates from './TitleCandidates.vue'
@@ -58,23 +60,6 @@ function toggleExperimentalBing() {
   enableExperimentalBing.value = !enableExperimentalBing.value
 }
 
-function sourceLabel(src: string): string {
-  const m: Record<string, string> = {
-    local: '本地库',
-    ymgal: '月幕',
-    bangumi: 'Bangumi',
-    bing_img: 'Bing 搜图',
-    steam: 'Steam',
-    dlsite: 'DLsite',
-    vndb: 'VNDB',
-    booth: 'Booth',
-    itchio: 'itch.io',
-    steamgriddb: 'SteamGridDB',
-    vndb_release: 'VNDB 发行版',
-  }
-  return m[src] || src
-}
-
 function itemKey(item: MetadataCandidate) {
   return [item.source, item.external_id, item.release_id].join(':')
 }
@@ -83,8 +68,9 @@ function activeAsset(item: MetadataCandidate): CoverAsset {
   return item.cover_assets?.find(asset => asset.cover_url === selectedArt.value[itemKey(item)])
     ?? item.cover_assets?.[0]
     ?? { cover_url: item.cover_url || '', cover_source: item.cover_source || item.source,
-      cover_external_id: item.cover_external_id, cover_role: item.cover_role || '主图',
-      cover_release_id: item.cover_release_id, cover_edition_title: item.cover_edition_title,
+      cover_external_id: item.cover_external_id ?? item.external_id, cover_role: item.cover_role || '主图',
+      cover_language: item.cover_language,
+      cover_release_id: item.cover_release_id ?? item.release_id, cover_edition_title: item.cover_edition_title,
       cover_width: item.cover_width, cover_height: item.cover_height, cover_reason: item.cover_reason }
 }
 
@@ -341,15 +327,7 @@ watch(
               {{ item.title_zh || item.original_title || item.canonical_title }}
             </p>
             <p v-if="!item.cover_only" class="kt-text-muted text-[11px]">{{ item.external_id }} · {{ item.matched_query || query }}</p>
-            <p v-if="activeAsset(item).cover_url" class="kt-text-muted text-[11px]">
-              {{ activeAsset(item).cover_role }} · {{ activeAsset(item).cover_release_id || item.release_id || '发行版未标注' }}
-              <span v-if="activeAsset(item).cover_edition_title"> · {{ activeAsset(item).cover_edition_title }}</span>
-              <span v-if="activeAsset(item).cover_width && activeAsset(item).cover_height"> · {{ activeAsset(item).cover_width }}×{{ activeAsset(item).cover_height }}</span>
-              <span v-if="activeAsset(item).cover_reason"> · {{ activeAsset(item).cover_reason }}</span>
-            </p>
-            <p v-if="activeAsset(item).cover_url && activeAsset(item).cover_source" class="kt-text-muted text-[11px]">
-              {{ sourceLabel(activeAsset(item).cover_source || '') }}<span v-if="activeAsset(item).cover_external_id"> · {{ activeAsset(item).cover_external_id }}</span>
-            </p>
+            <CoverProvenance :item="activeAsset(item)" expanded />
             <label v-if="(item.cover_assets?.length ?? 0) > 1" class="kt-text-sec flex flex-wrap items-center gap-1 pt-1">
               封面素材
               <select :value="activeAsset(item).cover_url" class="kt-surface kt-border min-w-0 rounded border px-1 py-0.5"
@@ -404,7 +382,8 @@ watch(
                 :disabled="Boolean(applyingKey)"
                 title="使用此样品 CG 作为封面"
                 class="kt-border aspect-video overflow-hidden rounded border hover:border-[var(--accent)] disabled:opacity-50"
-                @click="handleApplyCoverOnly(item, { cover_role: '样品图', cover_url: su })"
+                @click="handleApplyCoverOnly(item, { cover_role: '样品图', cover_url: su,
+                  cover_edition_title: item.cover_edition_title, cover_release_id: item.cover_release_id })"
               >
                 <img :src="su" :alt="`${item.original_title || item.title_zh} 样品图 ${si + 1}`" referrerpolicy="no-referrer" class="h-full w-full object-cover" />
               </button>

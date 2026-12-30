@@ -1,6 +1,7 @@
 """Ren'Py .rpyc / .rpa 安全反序列化与提取单元测试（覆盖 Pickle v5、defaultdict、Revertable 容器与 PyExpr）。"""
 from collections import OrderedDict, defaultdict
 import os
+from pathlib import Path
 import pickle
 import struct
 import tempfile
@@ -9,6 +10,9 @@ import unittest
 import zlib
 
 from adapters.renpy.rpyc_reader import _unpickle_rpyc_stmts, extract_from_rpyc_and_rpa
+from adapters import get_adapter
+from core.common import load_json, save_json
+from core.project import Project
 
 
 def _build_rpc2_bytes(payload_obj, *, protocol: int = 5) -> bytes:
@@ -37,7 +41,7 @@ def _write_rpa3(path: str, members: dict[str, bytes], *, key: int = 0x42424242) 
         f.write(f"RPA-3.0 {idx_off:016x} {key:08x}\n".encode("ascii"))
 
 
-def _make_fake_renpy_pickle_bytes() -> bytes:
+def _make_fake_renpy_pickle_bytes(*, definitions=None, speakers=(), python='') -> bytes:
     """使用临时伪造模块构造真实 Ren'Py 8.x 风格的 .rpyc 字节（含 defaultdict/Revertable/PyExpr）。"""
     import sys
 
@@ -64,11 +68,27 @@ def _make_fake_renpy_pickle_bytes() -> bytes:
         def __init__(self, source):
             self.source = source
 
+        def __getstate__(self):
+            if isinstance(self.source, PyExpr):
+                return 1, self.source, ('vars.rpy', 1), 'eval', 3
+            return self.__dict__
+
     class Define:
         def __init__(self, varname, source, linenumber=1):
             self.varname = varname
             self.code = PyCode(source)
             self.linenumber = linenumber
+
+    class Default(Define):
+        pass
+
+    class Init:
+        def __init__(self, block):
+            self.block = block
+
+    class Python:
+        def __init__(self, source):
+            self.code = PyCode(source)
 
     class Say:
         def __init__(self, who, what, linenumber=10):
@@ -108,6 +128,9 @@ def _make_fake_renpy_pickle_bytes() -> bytes:
         ("PyExpr", PyExpr),
         ("PyCode", PyCode),
         ("Define", Define),
+        ("Default", Default),
+        ("Init", Init),
+        ("Python", Python),
         ("Say", Say),
         ("Menu", Menu),
         ("SLDisplayable", SLDisplayable),
@@ -145,6 +168,12 @@ def _make_fake_renpy_pickle_bytes() -> bytes:
                 linenumber=5,
             ),
         ]
+        if definitions is not None:
+            block = [(Default if default else Define)(var, PyExpr(source), n)
+                     for n, (var, source, default) in enumerate(definitions, 1)]
+            if python:
+                block.append(Python(python))
+            stmts = [Init(block), Label('start', [Say(who, 'Hello.', n) for n, who in enumerate(speakers, 1)])]
         return _build_rpc2_bytes((meta, stmts), protocol=5)
     finally:
         for k, v in saved.items():
@@ -155,6 +184,60 @@ def _make_fake_renpy_pickle_bytes() -> bytes:
 
 
 class TestRpycReader(unittest.TestCase):
+    def compiled_project(self, declarations, speakers, *, python=''):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        game = root / 'novel/game'
+        game.mkdir(parents=True)
+        _write_rpa3(game / 'archive.rpa', {
+            'story.rpyc': _make_fake_renpy_pickle_bytes(definitions=[], speakers=speakers),
+            'vars.rpyc': _make_fake_renpy_pickle_bytes(definitions=declarations, python=python),
+        })
+        project = Project('story', projects_dir=root / 'projects')
+        project.save_meta(engine='renpy', game_dir=str(game.parent))
+        return project
+
+    def test_compiled_dynamic_variants_and_default_across_files(self):
+        # Butterfly Soup #160 的变量和 Goddesses' Whim #162 的默认名，复用仓库 RPC2 容器。
+        speakers = ['Diya', 'DiyaT', 'cDiya', 'alias', 'mc']
+        project = self.compiled_project([
+            ('DiyaT', 'Character("[diyaName!t]")', False),
+            ('Diya', 'DynamicCharacter("diyaName")', False),
+            ('cDiya', 'Character("diyaName", dynamic=True)', False),
+            ('diyaName', '_("Diya")', True), ('alias', 'via', False), ('via', 'Diya', False),
+            ('mc_name', '"Ryo"', True),
+        ], speakers, python='mc = Character(mc_name)')
+        save_json(project.glossary_path, [dict(var='diyaName', name='diyaName', style='保留编辑')])
+        for _ in range(2):
+            report = get_adapter('renpy').extract(project, project.meta['game_dir'])['coverage_summary']
+            self.assertEqual(report['by_speaker'], {'Diya': 4, 'mc': 1})
+            self.assertEqual(report['speaker_names'], {'Diya': 'Diya', 'mc': 'Ryo'})
+            entries = load_json(project.contexts_path)['scenes'][0]['entries']
+            self.assertEqual([e['speaker_raw'] for e in entries], speakers)
+            self.assertEqual([e['context_speaker'] for e in entries],
+                             ['diyaName', '[diyaName!t]', 'diyaName', 'diyaName', '未知人物'])
+            cards = {c['speaker_id']: c for c in load_json(project.glossary_path)}
+            self.assertEqual(cards['Diya']['style'], '保留编辑')
+            self.assertEqual(set(cards['Diya']['aliases']), {'DiyaT', 'cDiya', 'alias', 'via'})
+
+    def test_compiled_unresolvable_speakers_do_not_inherit_names(self):
+        speakers = ['mc', 'stale', 'cycle', 'expr', 'conditional', 'Diya if flag else mc', 'index', 'missing',
+                    'dynamic', 'str_alias']
+        project = self.compiled_project([
+            ('Diya', 'Character("Diya")', False), ('mc', 'Character(mc_name)', False),
+            ('mc_name', '"Ryo"', True), ('mc_name', '"Diya"', True),
+            ('cycle', 'next_alias', False), ('next_alias', 'cycle', False),
+            ('expr', 'DynamicCharacter("get_name()")', False),
+            ('conditional', 'Character("Diya") if flag else mc', False),
+            ('index', 'Character("[names[i]]")', False), ('missing', 'DynamicCharacter("minName")', False),
+            ('str_alias', '"[Diya]"', False), ('dynamic', 'Character("Diya")', False),
+        ], speakers, python='stale = Character(get_name())\nif condition:\n    dynamic = unknown')
+        save_json(project.glossary_path, [dict(var='Diya', name='Diya', aliases=['stale'])])
+        report = get_adapter('renpy').extract(project, project.meta['game_dir'])['coverage_summary']
+        self.assertEqual(report['unknown_speaker'], len(speakers))
+        self.assertEqual([s['name'] for s in report['unknown_samples']], speakers)
+        self.assertEqual(load_json(project.glossary_path), [])
+        self.assertEqual(project.extracted_sources(), ('Hello.',))
+
     def test_unpickle_renpy8_pickle5_defaultdict_revertable_and_pyexpr(self):
         raw_rpyc = _make_fake_renpy_pickle_bytes()
         stmts = _unpickle_rpyc_stmts(raw_rpyc)

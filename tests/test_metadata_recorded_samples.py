@@ -173,6 +173,11 @@ class MetadataRecordedSampleTests(unittest.TestCase):
         meta = Project(project.id, projects_dir=root).meta
         self.assertEqual(meta["steam_app_id"], appid)
         self.assertEqual(meta["external_ids"], {"steam": appid, "dlsite": target["rj_code"]})
+        sources = meta["id_sources"]
+        self.assertEqual(sources["steam_app_id"]["source"], "steam")
+        self.assertEqual(sources["rj_code"]["source"], "dlsite")
+        self.assertEqual(sources["steam_app_id"]["method"], "verified")
+        self.assertEqual(catalog.lookup_by_external_id("steam", appid)["id_sources"], sources)
         self.assertEqual(catalog.lookup_by_external_id("steam", appid)["rj_code"], target["rj_code"])
         with patch("core.library.metadata_scraper.scrape_steam_by_appid", return_value=[steam]) as direct:
             search_metadata(query=target["original_title"], sources=["steam"], target_meta=meta)

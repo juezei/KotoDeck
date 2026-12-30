@@ -310,6 +310,20 @@ console.log(JSON.stringify([requests, displayed]));
         proc = subprocess.run(args, capture_output=True, encoding='utf-8', check=True, timeout=10)
         return json.loads(proc.stdout)
 
+    def test_charlie_ocr_suggests_one_unambiguous_match_without_changing_the_key(self):
+        from core.library.runtime_sources import record
+        original = "Charlie's parents' house always smelled of reheated coffee and machine oil."
+        observed = original.replace('oil.', 'oi1．')
+        ambiguous = 'Charlie always said no, and always ended up saying yes.'
+        sources = [original, ambiguous, ambiguous.replace('yes.', 'yes?')]
+        save_json(self.project.ui_path, {'items': [{'text': src} for src in sources]})
+        record(self.project, [observed, ambiguous.replace('yes.', 'yes!')], 'ocr')
+        rows = {row['text']: row for row in self.op('list')[1]['items']}
+        self.assertEqual(rows[observed]['similar'], original)
+        self.assertEqual(rows[observed]['status'], 'ocr_review')
+        self.assertFalse(rows[ambiguous.replace('yes.', 'yes!')]['similar'])
+        self.assertNotIn(observed, self.project.extracted_sources())
+
     def test_local_ocr_session_stability_dedup_and_clear(self):
         img = Image.new('L', (32, 16), color=255)
         image = io.BytesIO()

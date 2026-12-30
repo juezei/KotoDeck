@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
 import { ApiError, getTranslationProgress, type ProjectSummary } from '@/api/client'
 import { verifiedOfficial } from '@/api/chineseLocalization'
+import { coverLayout } from '@/api/coverLayout'
 import {
   fetchSmartCollections,
   translateLibraryTitles,
@@ -68,7 +69,8 @@ const activeCollection = ref<SmartCollectionItem | null>(null)
 const smartCollections = ref<SmartCollectionItem[]>([])
 const batchMode = ref(false)
 const selectedBatchIds = ref<string[]>([])
-const portraitMode = ref(false)
+const portraitMode = ref(coverLayout.portrait)
+watch(portraitMode, value => { coverLayout.portrait = value }, { flush: 'sync' })
 const DRAWER_COLLAPSE_KEY = 'kotodeck_library_drawer_collapsed_v1'
 function readInitialDrawerCollapsed(): boolean {
   if (typeof window === 'undefined') return false

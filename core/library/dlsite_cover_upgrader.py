@@ -108,7 +108,7 @@ def upgrade_jp_covers_from_dlsite(
             download_cover_to_project(proj, str(best_dl["cover_url"]), timeout=timeout, reject_low_quality=True,
                                       cover_source="dlsite", candidate=best_dl, expected_identity=identity_snapshot(m),
                                       expected_cover=m.get('cover') or '', expected_cover_revision=m.get('cover_revision') or '')
-            apply_safe_meta_patch(proj, best_dl, searched_meta=m, apply_cover=False)
+            apply_safe_meta_patch(proj, best_dl, catalog=catalog, searched_meta=m, apply_cover=False)
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             catalog.record_from_project(proj)
             upgraded += 1
