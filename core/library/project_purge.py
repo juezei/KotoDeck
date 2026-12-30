@@ -20,7 +20,7 @@ from .storage_migration import HigherVersionDataError, PROJECT_META_SCHEMA_VERSI
 
 _PROJECT_FILES = frozenset({
     "meta.json", "translation_cache.json", "glossary.json", "terms.json", "rules.json",
-    "failed_items.json", "google_fallback.json", "qa_report.json", "review.csv",
+    "failed_items.json", "google_fallback.json", "qa_report.json",
     "images_ocr.json", "ocr_regions.json", "ocr_history.json", "quality_queue.json", "polished_keys.json",
     "prompt_runs.json", "usage_ledger.json", "name_locks.json", "name_conflicts.json", "scene_summaries.json",
     ".migration_journal.json", "cache.db", "history.db", "text_coverage.json", "runtime_records.json",
@@ -42,9 +42,21 @@ def _unsafe(path):
     return ProjectConflict(f"路径包含链接、重解析点或已变更：{path}。请核对路径后重试", "purge_unsafe_path")
 
 
+def _windows_long_path(path, existing):
+    """Expand 8.3 names without resolving junctions, including for a missing leaf."""
+    import ctypes
+
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = ctypes.windll.kernel32.GetLongPathNameW(str(existing), buffer, len(buffer))
+    if not 0 < length < len(buffer):
+        raise _unsafe(path)
+    return Path(buffer.value) / path.relative_to(existing)
+
+
 def checked_path(path):
     """Use the lexical path for lstat and require the same final path."""
     path = Path(os.path.abspath(path))
+    existing = None
     for segment in (*reversed(path.parents), path):
         try:
             info = segment.lstat()
@@ -52,9 +64,15 @@ def checked_path(path):
             continue
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise _unsafe(segment)
-    if canonical_path(path) != os.path.normcase(str(path)):
+        existing = segment
+    resolved = Path(os.path.realpath(path))
+    expected = path
+    if os.name == "nt" and existing is not None and resolved != path:
+        expected = _windows_long_path(path, existing)
+    if resolved != expected:
         raise _unsafe(path)
-    return path
+    # Match Project.dir and the active writer registry even under a short TEMP root.
+    return resolved
 
 
 def validate_trash_project_id(project_id):
