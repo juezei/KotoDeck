@@ -24,6 +24,7 @@ import TextFilters from './TextFilters.vue'
 import TextCoverage from './TextCoverage.vue'
 import DictPagination from './DictPagination.vue'
 import type { SpeakerOption } from '@/api/workbench'
+import type { SceneTarget } from '@/api/scenes'
 import VirtualDictTable from '@/views/workbench/VirtualDictTable.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -41,7 +42,7 @@ const viewMode = ref<ViewMode>('dict')
 const queueRevision = ref(0)
 const memorySrc = ref('')
 const target = ref<DictEntry>()
-const sceneTarget = ref<{ scene: number; entry: number }>()
+const sceneTarget = ref<SceneTarget>()
 const positions = ref(false)
 let requestId = 0
 
@@ -447,7 +448,7 @@ onMounted(() => {
       @retranslate="handleRetranslate"
       @inspect-history="(src) => { historyInspectSrc = src; viewMode = 'history' }"
       @load-more="handleLoadMore"
-      @locate="(scene, entry) => { switchMode('scene'); sceneTarget = { scene, entry } }"
+      @locate="(scene, entry, sceneId, positionId) => { switchMode('scene'); sceneTarget = { scene, entry, sceneId, positionId } }"
     />
 
     <DictPagination

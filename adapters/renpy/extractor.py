@@ -256,6 +256,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
         stats["ui_text"] += 1
     def _extract_file(lines, rel):
         cur_lbl = parent_lbl = None
+        label_explicit = False
         cur_ents, bstack, skip_until = [], [], -1
         py_buf, py_start_ln = [], 0
 
@@ -274,7 +275,8 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     for i, entry in enumerate(old_entries):
                         entry.update(context_prev_src=old_entries[i - 1]['text'] if i else '',
                                      context_next_src=old_entries[i + 1]['text'] if i + 1 < len(old_entries) else '')
-                contexts.append({"scene_id": f"{rel}::{cur_lbl}", "file": rel, "label": cur_lbl, "count": len(cur_ents), "entries": cur_ents})
+                contexts.append({"scene_id": f"{rel}::{cur_lbl}", "file": rel, "label": cur_lbl,
+                                 "label_explicit": label_explicit, "count": len(cur_ents), "entries": cur_ents})
             cur_ents = []
 
         def add_ent(ln, kind, txt, spk_var=None, spk=None):
@@ -307,6 +309,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     flush()
                     lbl = ml.group(1)
                     cur_lbl = f"{parent_lbl}{lbl}" if (lbl.startswith(".") and parent_lbl) else lbl
+                    label_explicit = True
                     if not lbl.startswith("."):
                         parent_lbl = lbl
                     if ind == 0:

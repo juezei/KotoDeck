@@ -186,6 +186,7 @@ class _Parser:
         self.hint_ids = Counter()
         self.scenes = []
         self.label = "start"
+        self.label_explicit = False
         self.label_line = 0
         self.scene = None
         self.labels = Counter()
@@ -214,7 +215,8 @@ class _Parser:
         if self.scene is None:
             self.scene = {
                 "scene_id": extra_id, "file": self.path,
-                "label": self.label, "line": self.label_line, "count": 0, "entries": [],
+                "label": self.label, "label_explicit": self.label_explicit,
+                "line": self.label_line, "count": 0, "entries": [],
             }
             self.scenes.append(self.scene)
         if not supplemental and self.scene["scene_id"] == extra_id:
@@ -339,7 +341,9 @@ class _Parser:
                 self.segment.line_break = True
             elif kind == "label":
                 self.flush()
-                self.label = raw[1:].partition("|")[0].strip() or f"line-{line}"
+                label = raw[1:].partition("|")[0].strip()
+                self.label = label or f"line-{line}"
+                self.label_explicit = bool(label)
                 self.label_line = line
                 self.scene = None
                 self.speaker = None

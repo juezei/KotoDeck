@@ -16,6 +16,7 @@ export interface DictEntry {
   scene_index?: number
   entry_index?: number
   position_id?: string
+  scene_id?: string
   qa_issues?: string[]
   [key: string]: unknown
 }
@@ -173,65 +174,6 @@ export function saveRules(projectId: string, rules: ProjectRules) {
   )
 }
 
-export interface SceneSummary {
-  chapter?: string | null
-  index: number
-  id: string
-  file: string
-  label: string
-  total: number
-  translated: number
-  qa_count: number
-}
-
-export interface SceneEntry {
-  dialogue_text?: string | null
-  actor_filter?: string
-  origin?: string
-  position?: number | string
-  sequence?: number
-  file?: string
-  branch?: string
-  kind?: string
-  speaker_raw?: string
-  index: number
-  id: string
-  speaker: string
-  type: string
-  src: string
-  prev_src: string
-  next_src: string
-  dst: string
-  global_dst: string
-  context_dst: string
-  context_hash: string
-  has_context_override: boolean
-  locked: boolean
-  qa_detail: string
-}
-
-export function fetchProjectScenes(projectId: string, q = '', page = 1, size = 100, speakerId = '') {
-  const qs = new URLSearchParams({ page: String(page), size: String(size) })
-  if (q) qs.set('q', q)
-  if (speakerId) qs.set('speaker_id', speakerId)
-  return apiRequest<{ total: number; page: number; size: number; roles?: Record<string, number>; speakers?: SpeakerOption[]; scenes: SceneSummary[] }>(
-    `/api/projects/${encodeURIComponent(projectId)}/scenes?${qs.toString()}`
-  )
-}
-
-export function fetchSceneEntries(
-  projectId: string,
-  sceneIndex: number,
-  params: { q?: string; only_issues?: boolean } = {}
-) {
-  const qs = new URLSearchParams({ scene_index: String(sceneIndex) })
-  if (params.q) qs.set('q', params.q)
-  if (params.only_issues) qs.set('only_issues', '1')
-  return apiRequest<{ scene: SceneSummary; items: SceneEntry[] }>(
-    `/api/projects/${encodeURIComponent(projectId)}/scene-entries?${qs.toString()}`
-  )
-}
-
 export function saveContextOverride(
   projectId: string,
   payload: {
@@ -311,10 +253,10 @@ export function batchReplaceTranslations(
   )
 }
 
-export function retranslateSingleLine(projectId: string, src: string, oldDst = '', kind?: 'proofread') {
+export function retranslateSingleLine(projectId: string, src: string, oldDst = '', kind?: 'proofread', installationId?: string) {
   return apiRequest<{ ok: boolean; src: string; dst: string; project?: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/live-retranslate`,
-    { method: 'POST', body: JSON.stringify({ src, old_dst: oldDst, prompt_kind: kind }) }
+    { method: 'POST', body: JSON.stringify({ src, old_dst: oldDst, prompt_kind: kind, installation_id: installationId }) }
   )
 }
 

@@ -121,6 +121,7 @@ def _walk_plugin_args(obj, out):
 
 
 def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None, speakers=None):
+    literals = []
     start = 0
     speaker = None
     face = None
@@ -170,6 +171,8 @@ def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None, speakers
                 if _meaningful(ch):
                     entries.append({"id": f"{scene_id}:{idx}#c{ci}", "type": "choice", "node": idx,
                                     "speaker_var": None, "speaker": None, "text": ch, "dst": ""})
+                elif isinstance(ch, str) and ch.strip().isdecimal():
+                    literals.append(dict(id=f'{scene_id}:{idx}#c{ci}', text=ch, node=idx, before=len(entries)))
         elif code in (320, 324, 325):
             flush_buf(idx)
             if len(params) > 1 and isinstance(params[1], str) and _meaningful(params[1]):
@@ -219,6 +222,7 @@ def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None, speakers
         else:
             flush_buf(idx)
     flush_buf(len(cmds or []))
+    return literals
 
 
 class RPGMakerAdapter(EngineAdapter):
@@ -287,6 +291,13 @@ class RPGMakerAdapter(EngineAdapter):
         faces = {}
         actors_data = read_data('Actors.json', [])
         speakers = EventSpeakers(actors_data)
+        def add_event(commands, file, sid, label, **metadata):
+            entries = []
+            literals = _extract_event_list(commands, sid, entries, faces, gaps, speakers)
+            if entries or literals:
+                scenes.append(dict(scene_id=sid, file=file, label=label or sid, entries=entries,
+                                   count=len(entries), literal_choices=literals, **metadata))
+
         for actor in actors_data:
             if isinstance(actor, dict) and actor.get('faceName') and actor.get('name'):
                 face = (actor['faceName'], actor.get('faceIndex', 0))
@@ -301,11 +312,8 @@ class RPGMakerAdapter(EngineAdapter):
                     if not isinstance(ev, dict):
                         continue
                     for pi, pg in enumerate(ev.get("pages") or []):
-                        ents = []
-                        sid = f"{fn}::ev{ev.get('id')}_p{pi}"
-                        _extract_event_list(pg.get("list"), sid, ents, faces, gaps, speakers)
-                        if ents:
-                            scenes.append({"scene_id": sid, "file": fn, "label": f"ev{ev.get('id')}_p{pi}", "count": len(ents), "entries": ents})
+                        label = f"ev{ev.get('id')}_p{pi}"
+                        add_event(pg.get('list'), fn, f'{fn}::{label}', label, event_name=ev.get('name'))
 
         mi_path = os.path.join(ddir, "MapInfos.json")
         if os.path.exists(mi_path):
@@ -318,11 +326,8 @@ class RPGMakerAdapter(EngineAdapter):
             for ev in read_data('CommonEvents.json', []):
                 if not isinstance(ev, dict):
                     continue
-                ents = []
                 sid = f"CommonEvents.json::ce{ev.get('id')}"
-                _extract_event_list(ev.get("list"), sid, ents, faces, gaps, speakers)
-                if ents:
-                    scenes.append({"scene_id": sid, "file": "CommonEvents.json", "label": ev.get("name") or sid, "count": len(ents), "entries": ents})
+                add_event(ev.get('list'), 'CommonEvents.json', sid, ev.get('name'))
 
         tr_path = os.path.join(ddir, "Troops.json")
         if os.path.exists(tr_path):
@@ -330,11 +335,8 @@ class RPGMakerAdapter(EngineAdapter):
                 if not isinstance(tr, dict):
                     continue
                 for pi, pg in enumerate(tr.get("pages") or []):
-                    ents = []
                     sid = f"Troops.json::tr{tr.get('id')}_p{pi}"
-                    _extract_event_list(pg.get("list"), sid, ents, faces, gaps, speakers)
-                    if ents:
-                        scenes.append({"scene_id": sid, "file": "Troops.json", "label": tr.get("name") or sid, "count": len(ents), "entries": ents})
+                    add_event(pg.get('list'), 'Troops.json', sid, tr.get('name'))
 
         # 2. 数据库与系统词条
         db_files = ("Actors.json", "Classes.json", "Skills.json", "Items.json", "Weapons.json", "Armors.json", "Enemies.json", "States.json")

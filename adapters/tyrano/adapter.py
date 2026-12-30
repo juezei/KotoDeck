@@ -145,6 +145,7 @@ class TyranoAdapter(EngineAdapter):
 
     def _parse_ks_lines(self, lines: list[str], rel: str, old_g: dict, chars: dict, scenes: list):
         cur_label = "start"
+        label_explicit = False
         speaker = None
         in_script = False
         ents = []
@@ -156,6 +157,7 @@ class TyranoAdapter(EngineAdapter):
                     "scene_id": f"{rel}::{cur_label}",
                     "file": rel,
                     "label": cur_label,
+                    "label_explicit": label_explicit,
                     "count": len(ents),
                     "entries": ents,
                 })
@@ -179,6 +181,7 @@ class TyranoAdapter(EngineAdapter):
             if ml:
                 flush_scene()
                 cur_label = ml.group(1)
+                label_explicit = True
                 speaker = None
                 continue
 

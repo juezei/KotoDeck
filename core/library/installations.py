@@ -24,6 +24,12 @@ def compute_game_fingerprint(game_dir, engine_name):
 
 
 class ProjectInstallations:
+    def active_installation_id(self, meta):
+        if meta.get('active_installation_id'):
+            return meta['active_installation_id']
+        installs = self.get_installations()
+        return installs[0]['id'] if installs else ''
+
     def _preserve_unknown_snapshot(self):
         from .storage_migration import backup_file_consistent
         meta = self.meta
@@ -65,6 +71,7 @@ class ProjectInstallations:
             meta['runtime_loopback_ambiguous'] = True
         if moved or engine_changed:
             from core.ocr.runtime_observer import reset_runtime_ocr
+            meta['installation_revision'] = int(meta.get('installation_revision') or 0) + 1
             reset_runtime_ocr(self.dir)
 
     def extraction_info(self, meta):
