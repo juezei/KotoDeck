@@ -17,6 +17,7 @@ import {
   createAutoTitleResolver,
   isTauriDesktop,
   loadProjectsSnapshot,
+  mergeProjectTitle,
   mergeProjectsInPlace,
   saveProjectsSnapshot,
 } from '@/stores/appAutoMetadata'
@@ -224,7 +225,7 @@ export const useAppStore = defineStore('app', () => {
   const { rememberBingIds, autoResolveMissingTitles } = createAutoTitleResolver({
     projects,
     batchImporting,
-    setProjects,
+    mergeProjects,
     bumpCoverRev,
     refreshProjects: (opts) => refreshProjects(opts),
   })
@@ -239,11 +240,11 @@ export const useAppStore = defineStore('app', () => {
     try {
       const res = await fetchProjects()
       const incoming = res.projects || []
-      projects.value =
-        opts?.preserveOrder && projects.value.length > 0
-          ? mergeProjectsInPlace(projects.value, incoming, { dropMissing: true })
-          : incoming
-      saveProjectsSnapshot(projects.value)
+      if (opts?.preserveOrder) {
+        mergeProjects(incoming, { dropMissing: true })
+      } else {
+        setProjects(incoming)
+      }
       if (!didAutoFillCovers && projects.value.length > 0) {
         didAutoFillCovers = true
         autoFillLibraryCovers()
@@ -388,20 +389,26 @@ export const useAppStore = defineStore('app', () => {
   function upsertProject(proj: ProjectSummary) {
     const idx = projects.value.findIndex((p) => p.id === proj.id)
     if (idx >= 0) {
-      projects.value[idx] = proj
+      projects.value[idx] = mergeProjectTitle(projects.value[idx], proj)
     } else {
       projects.value.unshift(proj)
     }
     saveProjectsSnapshot(projects.value)
+    return projects.value[idx >= 0 ? idx : 0]
   }
 
   function setProjects(list: ProjectSummary[]) {
-    projects.value = list
+    const current = new Map(projects.value.map(p => [p.id, p]))
+    projects.value = list.map(p => {
+      const previous = current.get(p.id)
+      return previous ? mergeProjectTitle(previous, p) : p
+    })
     saveProjectsSnapshot(projects.value)
   }
 
-  function mergeProjects(list: ProjectSummary[]) {
-    setProjects(mergeProjectsInPlace(projects.value, list))
+  function mergeProjects(list: ProjectSummary[], opts?: { dropMissing?: boolean }) {
+    projects.value = mergeProjectsInPlace(projects.value, list, opts)
+    saveProjectsSnapshot(projects.value)
   }
 
   return {

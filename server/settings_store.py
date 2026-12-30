@@ -1,11 +1,14 @@
 """服务端配置存储与密钥脱敏模块（从 server/app.py 解耦）。"""
 import os
+import threading
 import uuid
+from contextlib import contextmanager
 
 from core.common import DEFAULT_UPDATE_REPO, load_dotenv, load_json, save_json
 from core.storage_paths import get_saves_dir, get_settings_path
 
 SETTINGS_PATH = get_settings_path()
+_SETTINGS_WRITE_LOCK = threading.RLock()
 
 
 def mask_secret(val) -> str:
@@ -26,6 +29,7 @@ def public_settings(st: dict) -> dict:
     pub["default_save_backup_dir"] = os.path.abspath(get_saves_dir())
     pub["api_key"] = mask_secret(st.get("api_key", ""))
     pub["webdav_pass"] = mask_secret(st.get("webdav_pass", ""))
+    pub['steamgriddb_api_key'] = '****' if st.get('steamgriddb_api_key') else ''
     profs = []
     for p in st.get("llm_profiles") or []:
         cp = dict(p)
@@ -119,6 +123,7 @@ def load_settings(settings_path: str = None) -> dict:
         "webdav_url": s.get("webdav_url") or "",
         "webdav_user": s.get("webdav_user") or "",
         "webdav_pass": s.get("webdav_pass") or "",
+        "steamgriddb_api_key": str(s.get('steamgriddb_api_key') or '').strip(),
         "webdav_dir": s.get("webdav_dir") or "NextTrans_Saves",
         "update_source": s.get("update_source") or "github",
         "update_repo": s.get("update_repo") or DEFAULT_UPDATE_REPO,
@@ -146,6 +151,27 @@ def load_settings(settings_path: str = None) -> dict:
 
 def save_settings(patch: dict, settings_path: str = None) -> dict:
     path = settings_path or SETTINGS_PATH
+    with _SETTINGS_WRITE_LOCK:
+        return _save_settings(patch, path)
+
+
+@contextmanager
+def guard_save_backup_dir(load_settings_fn):
+    """Keep the configured backup directory stable during project deletion."""
+    with _SETTINGS_WRITE_LOCK:
+        yield load_settings_fn().get("save_backup_dir")
+
+
+def forget_last_project(project_id, settings_path, *, check_path, write_json):
+    with _SETTINGS_WRITE_LOCK:
+        path = check_path(settings_path)
+        settings = load_json(path, {})
+        if isinstance(settings, dict) and os.path.normcase(str(settings.get("last_project_id") or "")) == os.path.normcase(project_id):
+            del settings["last_project_id"]
+            write_json(path, settings)
+
+
+def _save_settings(patch, path):
     cur = load_settings(path)
     old_prof_keys = {p["id"]: p.get("api_key", "") for p in cur.get("llm_profiles") or []}
     keys = (
@@ -158,12 +184,19 @@ def save_settings(patch: dict, settings_path: str = None) -> dict:
         "context_mode", "fallback_profile_id", "minimize_to_tray", "hotkey_ocr",
         "title_display_mode", "ui_language", "auto_translate_titles",
         "cloud_provider", "webdav_url", "webdav_user", "webdav_pass", "webdav_dir",
+        "steamgriddb_api_key",
         "update_source", "update_repo", "update_manifest_url",
         "update_channel", "auto_check_update", "update_proxy_prefix",
     )
     for k in keys:
         if k in patch and patch[k] is not None:
-            if k in ("api_key", "webdav_pass") and is_masked(patch[k]):
+            if k in ("api_key", "webdav_pass", "steamgriddb_api_key") and is_masked(patch[k]):
+                continue
+            if k == 'steamgriddb_api_key':
+                value = str(patch[k]).strip()
+                if len(value) > 256 or any(ch.isspace() or not ch.isascii() or not ch.isprintable() for ch in value):
+                    raise ValueError('SteamGridDB API Key 格式无效')
+                cur[k] = value
                 continue
             if k == "llm_profiles" and isinstance(patch[k], list):
                 merged_profs = []

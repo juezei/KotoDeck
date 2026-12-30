@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import logging
 import os
+import secrets
 import threading
 import time
 import urllib.parse
@@ -18,6 +19,7 @@ from .storage_migration import PROJECT_META_SCHEMA_VERSION, check_json_schema_ve
 INSTALLATION_OWNERSHIP_LOCK = threading.RLock()
 _LOG = logging.getLogger(__name__)
 _ACTIVE_WRITES = {}
+_PURGED_PROJECT_EPOCHS = {}
 
 
 class ProjectConflict(RuntimeError):
@@ -40,6 +42,27 @@ def require_active(project_id, meta, generation=None):
 
 def canonical_path(path):
     return os.path.normcase(os.path.realpath(path))
+
+
+def project_epoch(directory):
+    return _PURGED_PROJECT_EPOCHS.get(canonical_path(directory), 0)
+
+
+def invalidate_purged_project(directory):
+    _PURGED_PROJECT_EPOCHS[canonical_path(directory)] = project_epoch(directory) + 1
+
+
+def project_has_writes(directory):
+    return bool(_ACTIVE_WRITES.get(directory))
+
+
+def trash_revision(meta):
+    return meta.get("trash_revision") or f"{meta.get('trashed_at', 0)}:{meta.get('lifecycle_generation', 0)}"
+
+
+def require_trash_revision(record, revision):
+    if not record or not record.meta.get("trashed_at") or trash_revision(record.meta) != revision:
+        raise ProjectConflict("回收记录已变更，请刷新回收站后核对", "trash_record_changed")
 
 
 @contextmanager
@@ -97,6 +120,7 @@ class ProjectRecord:
         return {**{key: meta[key] for key in keys if key in meta}, "id": self.id,
                 "name": meta.get("name") or self.id, "engine": meta.get("engine") or "unknown",
                 "game_dir": meta.get("game_dir") or "", "trashed_at": meta["trashed_at"],
+                "trash_revision": trash_revision(meta), "purge_started": bool(meta.get("purge_started")),
                 "has_cover": bool(cover), "cover": os.path.basename(cover),
                 "cover_url": f"/api/projects/{urllib.parse.quote(self.id)}/trash-cover" if cover else ""}
 
@@ -196,7 +220,7 @@ def trash_project(project_id, root, is_running, has_running_task):
             meta = record.meta
             if meta.get("trashed_at"):
                 return {"project_id": project_id, "trashed_at": meta["trashed_at"]}
-            if _ACTIVE_WRITES.get(record.directory) or has_running_task(project_id) or is_running(project_id, meta):
+            if project_has_writes(record.directory) or has_running_task(project_id) or is_running(project_id, meta):
                 raise ProjectConflict("游戏或项目任务正在运行，请结束后再移出", "project_busy", project_id=project_id)
             if recover_interrupted_journal(record.directory)["recovered"]:
                 record = read_project_record(project_id, root)
@@ -205,6 +229,7 @@ def trash_project(project_id, root, is_running, has_running_task):
                 meta = record.meta
             check_json_schema_version(meta, "meta.json", PROJECT_META_SCHEMA_VERSION)
             meta["trashed_at"] = int(time.time())
+            meta["trash_revision"] = secrets.token_hex(16)
             meta["lifecycle_generation"] = meta.get("lifecycle_generation", 0) + 1
             save_json(os.path.join(record.directory, "meta.json"), meta)
             return {"project_id": project_id, "trashed_at": meta["trashed_at"]}
@@ -212,14 +237,18 @@ def trash_project(project_id, root, is_running, has_running_task):
         lock.release()
 
 
-def restore_project(project_id, root, *, confirm_similar=False):
+def restore_project(project_id, root, *, confirm_similar=False, revision=None):
     from .project import validate_project_id
     pid = validate_project_id(project_id, projects_dir=root)
     with get_cache_lock(pid), INSTALLATION_OWNERSHIP_LOCK:
         record = read_project_record(pid, root)
+        if revision is not None:
+            require_trash_revision(record, revision)
         if not record or not record.meta.get("trashed_at"):
             return
         meta = record.meta
+        if meta.get("purge_started"):
+            raise ProjectConflict("该项目的彻底删除已开始，请在回收站完成删除", "purge_in_progress")
         paths = record.paths
         similar = []
         for other in iter_project_records(root):
@@ -238,4 +267,5 @@ def restore_project(project_id, root, *, confirm_similar=False):
                                   conflicting_projects=similar)
         check_json_schema_version(meta, "meta.json", PROJECT_META_SCHEMA_VERSION)
         del meta["trashed_at"]
+        meta.pop("trash_revision", None)
         save_json(os.path.join(record.directory, "meta.json"), meta)

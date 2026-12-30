@@ -58,6 +58,13 @@
 - `POST /api/library/chinese-localization-migration` 接受 `action` 为 `preview`、`apply` 或 `rollback`，应用须带 `preview_token`，回退须带 `migration_id`。响应逐项报告已更新、未变化或冲突。项目和安装摘要开放 `chinese_localization`，含存在性、来源、核验状态和证据。
 - `POST /api/projects/{id}/chinese-localization` 按 `installation_id` 分页预览原文与安装内译文。`action: review` 按指定安装保存人工核验结论及依据。
 
+### B 版增量
+
+- `POST /api/projects/{id}/metadata-search` 可带 `include_cover_channels: true`，响应可包含 `cover_assets`、`cover_source_errors` 和 `cover_lookup_token`。素材可带渠道、发行版、尺寸和素材类型。采用搜索中的封面时，客户端回传 `cover_lookup_token`，由后端检查当前安装身份和封面版本。
+- `POST /api/projects/{id}/cover` 的 `action: restore_auto` 解除手工清空保护，`action: bind_steamgriddb` 用 `game_id` 保存 SteamGridDB 作品绑定。手动移除封面记为手工清空。批量封面结果用 `cover_status`、`cover_reason` 和可选的 `cover_source_errors` 报告各项目状态。
+- 搜索结果和项目摘要可返回 `title_candidates`，含候选原写法、来源、语言、发行版、身份关系和确认状态。`POST /api/projects/{id}/adopt-title` 接受 `candidate_id`、`title_revision` 和可选的 `confirm_identity`。待核验候选须确认属于当前发行版，存在明确冲突或版本已变的候选会被拒绝。采用译名只写译名及其依据。批量结果的 `title_report` 分别计数 `matched`、`needs_confirm`、`blank`，并附逐项原因。
+- `GET /api/projects/trash` 为每条记录返回 `trash_revision`。`POST /api/projects/trash/batch-restore` 和 `POST /api/projects/trash/permanent-delete` 均接收 `items`，每项含 `project_id` 和 `trash_revision`。恢复相似作品可逐项带 `confirm_similar: true`。彻底删除另须带顶层 `confirm_permanent_delete: true`。响应返回 `succeeded`、`failed` 和逐项 `results`，失败项带 `code`、`error`、`retryable`。
+
 ## 5. 基线与跨版本升级
 
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。

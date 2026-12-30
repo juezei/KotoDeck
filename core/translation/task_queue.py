@@ -161,4 +161,18 @@ class TaskQueueStore:
             return True
 
 
+    def remove_project(self, project_id: str, *, check_path, write_json) -> None:
+        pid = os.path.normcase(project_id)
+        with self._lock:
+            path = check_path(self.path)
+            raw = load_json(path, {})
+            items = raw.get("items") if isinstance(raw, dict) else None
+            if not isinstance(items, list):
+                return
+            keep = [item for item in items if not isinstance(item, dict)
+                    or os.path.normcase(str(item.get("project_id") or "")) != pid]
+            if len(keep) != len(items):
+                write_json(path, {**raw, "updated_at": int(time.time()), "items": keep})
+
+
 DEFAULT_TASK_QUEUE = TaskQueueStore()

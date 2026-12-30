@@ -4,6 +4,7 @@ import urllib.parse
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_real_chinese_title
 from core.library.name_parser import normalize_title_key
+from core.library.title_candidates import localized_title
 
 
 def _norm_url(u: str) -> str:
@@ -34,19 +35,20 @@ def fetch_vndb_candidates(query: str, *, post_json_fn, timeout: float = 8.0, lim
         vid = str(it.get("id") or "").strip()
         title_en = str(it.get("title") or "").strip()
         alt = str(it.get("alttitle") or "").strip()
-        title_zh = locale = ""
+        titles = []
         aliases = []
         for t in it.get("titles") or []:
             if not isinstance(t, dict):
                 continue
             tt = str(t.get("title") or "").strip()
-            lang = str(t.get("lang") or "").strip().lower()
+            lang = str(t.get("lang") or "").strip()
             if not tt:
                 continue
             if tt not in aliases:
                 aliases.append(tt)
-            if not title_zh and lang in ("zh-hans", "zh", "zh-hant") and is_real_chinese_title(tt):
-                title_zh, locale = tt, lang
+            if lang.lower() in ("zh-hans", "zh", "zh-hant", "zh-cn", "zh-tw") and is_real_chinese_title(tt):
+                titles.append(localized_title(tt, source="vndb", language=lang, kind="community",
+                                              edition=title_en or alt, external_id=vid))
         if title_en and title_en not in aliases:
             aliases.append(title_en)
         if alt and alt not in aliases:
@@ -62,8 +64,9 @@ def fetch_vndb_candidates(query: str, *, post_json_fn, timeout: float = 8.0, lim
                 "source": "vndb",
                 "external_id": vid,
                 "rj_code": "",
-                "title_zh": title_zh,
-                **({"title_zh_kind": "community", "title_zh_locale": locale} if title_zh else {}),
+                "title_zh": titles[0]["text"] if titles else "",
+                **({"title_zh_kind": "community", "title_zh_locale": titles[0]["language"],
+                    "title_candidates": titles} if titles else {}),
                 "original_title": alt or title_en,
                 "canonical_title": title_en or alt,
                 "developer": " / ".join(devs[:2]),

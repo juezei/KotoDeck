@@ -34,7 +34,7 @@ test('旧库与机翻有独立标识，出处随译名更新', async () => {
   const label = mount(TitleProvenance, { props: { item: { source: 'local', external_id: 'work_old' } } })
   expect(label.text()).toBe('译名性质未知 · 本地名称库 · work_old')
   await label.setProps({ item: { title_zh_kind: 'machine', title_zh_source: 'llm' } })
-  expect(label.text()).toBe('机翻 · llm')
+  expect(label.text()).toBe('机翻 · AI 生成')
   await label.setProps({ item: { title_zh_kind: 'official', source: 'steam', external_id: '3773380' } })
   expect(label.text()).toBe('官译 · Steam · 3773380')
   label.unmount()

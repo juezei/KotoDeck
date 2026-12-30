@@ -1,4 +1,5 @@
 """统一后台任务中心（支持任务分类、所属游戏、进度规范化、同项目互斥、取消与历史列表）。"""
+import os
 import threading
 import time
 import uuid
@@ -203,8 +204,17 @@ def get_task(tid: str):
 
 
 def has_running_project_task(project_id):
+    pid = os.path.normcase(project_id)
     with TASKS_LOCK:
-        return any(t["project_id"] == project_id and t["status"] == "running" for t in TASKS.values())
+        return any(os.path.normcase(t["project_id"]) == pid and t["status"] == "running" for t in TASKS.values())
+
+
+def forget_project_tasks(project_id):
+    pid = os.path.normcase(project_id)
+    with TASKS_LOCK:
+        for tid, task in list(TASKS.items()):
+            if os.path.normcase(task["project_id"]) == pid and task["status"] != "running":
+                del TASKS[tid]
 
 
 def list_tasks(project_id: str = "", limit: int = 50) -> list[dict]:

@@ -368,12 +368,12 @@ test('TabExport 导出 MTool JSON 支持 include_empty 并在 Toast 中提示真
   wExport.unmount()
 })
 
-test('SettingsView 将 minimize_to_tray 同步给 Tauri 原生层，且开启机翻兜底时触发未译标题补全', async () => {
+test('SettingsView 同步托盘设置，历史自动机翻开关不再触发译名补全', async () => {
   const overlayApi = await import('@/api/overlay')
   vi.spyOn(systemApi, 'fetchSettings').mockResolvedValue({
     settings: {
       minimize_to_tray: true,
-      auto_translate_titles: false,
+      auto_translate_titles: true,
     } as systemApi.AppSettings,
   })
   vi.spyOn(systemApi, 'fetchLlmPresets').mockResolvedValue({ presets: [] })
@@ -389,17 +389,14 @@ test('SettingsView 将 minimize_to_tray 同步给 Tauri 原生层，且开启机
   await flushPromises()
 
   expect(overlayApi.syncMinimizeToTray).toHaveBeenCalledWith(true)
-  expect(wrapper.text()).toContain('允许使用 AI / 在线机翻自动兜底')
+  expect(wrapper.text()).not.toContain('允许使用 AI / 在线机翻自动兜底')
 
   const checkboxes = wrapper.findAll('input[type="checkbox"]')
-  // 第 1 个复选框为 auto_translate_titles，最后 1 个为 minimize_to_tray
-  await checkboxes[0].setValue(true)
   await checkboxes[checkboxes.length - 1].setValue(false)
   await wrapper.get('button').trigger('click')
   await flushPromises()
 
   expect(overlayApi.syncMinimizeToTray).toHaveBeenLastCalledWith(false)
-  expect(app.autoTranslateTitles).toBe(true)
-  expect(retrySpy).toHaveBeenCalledWith({ forceRetryTitles: true })
+  expect(retrySpy).not.toHaveBeenCalled()
   wrapper.unmount()
 })

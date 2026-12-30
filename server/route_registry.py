@@ -4,7 +4,7 @@ import urllib.error
 import urllib.parse
 
 from core.library.project_lifecycle import project_write_activity
-from server.routes_trash import handle_trash_get, handle_trash_post
+from server.routes_trash import handle_trash_batch_post, handle_trash_get, handle_trash_post
 
 _ROUTES_LOCK = threading.Lock()
 _ROUTES_CACHE = None
@@ -135,7 +135,7 @@ def dispatch_get(
             if not rt["project_dir_exists"](pid):
                 handler._send_json(404, {"error": f"项目不存在：{pid}"})
                 return True
-            proj = rt["Project"](pid)
+            proj = rt["Project"](pid, must_exist=True)
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
             return True
@@ -173,11 +173,15 @@ def dispatch_post(
     *,
     load_settings_fn,
     save_settings_fn,
+    settings_path,
     live_lock,
     live_recent,
     live_overrides,
 ) -> bool:
     rt = _import_routes()
+    if handle_trash_batch_post(handler, path, body, load_settings_fn=load_settings_fn, settings_path=settings_path, live_lock=live_lock,
+                               live_recent=live_recent, live_overrides=live_overrides):
+        return True
     if rt["handle_ocr_post"](handler, path, body, load_settings_fn=load_settings_fn):
         return True
     if rt["handle_runtime_post"](handler, path, body, load_settings_fn=load_settings_fn, live_lock=live_lock, live_recent=live_recent):
@@ -204,7 +208,7 @@ def dispatch_post(
         if not rt["project_dir_exists"](pid):
             handler._send_json(404, {"error": f"项目不存在：{pid}"})
             return True
-        proj = rt["Project"](pid)
+        proj = rt["Project"](pid, must_exist=True)
         with project_write_activity(proj):
             return _dispatch_project_post(handler, rt, proj, action, body, load_settings_fn=load_settings_fn,
                                           save_settings_fn=save_settings_fn, live_lock=live_lock,

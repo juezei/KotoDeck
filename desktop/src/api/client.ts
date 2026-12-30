@@ -62,6 +62,21 @@ export interface TitleProvenance {
   title_zh_evidence?: Array<{ source?: string; external_id?: string; locale?: string }>
 }
 
+export interface TitleCandidate {
+  id: string
+  text: string
+  original_text: string
+  source: string
+  language: string
+  edition: string
+  external_id: string
+  release_id: string
+  kind: string
+  relation: 'same' | 'uncertain' | 'conflict'
+  reason: string
+  confirmed: boolean
+}
+
 export interface CoverageSummary {
   unity_text?: { unique: number; xunity: number; mtool: number; text_asset: number }
   total_positions?: number
@@ -101,6 +116,10 @@ export interface ProjectSummary extends TitleProvenance {
   id: string
   name: string
   title_zh?: string
+  title_zh_confirmed?: boolean
+  title_zh_revision?: string
+  title_machine_review?: boolean
+  title_candidates?: TitleCandidate[]
   search_title_zh?: string
   original_title?: string
   developer?: string
@@ -143,6 +162,8 @@ export interface ProjectSummary extends TitleProvenance {
   has_cover?: boolean
   cover_is_icon?: boolean
   cover_source?: string
+  cover_manually_cleared?: boolean
+  steamgriddb_game_id?: string
   release_id?: string
   external_ids?: Record<string, string>
   cover_contain?: boolean

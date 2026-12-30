@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Eye, Globe, Languages, Loader2, Play, RotateCcw, Square, X } from 'lucide-vue-next'
 import BatchScrapePreviewPanel from '@/components/BatchScrapePreviewPanel.vue'
+import BatchCoverReport from '@/components/BatchCoverReport.vue'
 import CatalogConflicts from '@/components/CatalogConflicts.vue'
+import TitleBatchReport from '@/components/TitleBatchReport.vue'
 import {
   applyBatchScrape,
   fetchBatchScrapeHistory,
@@ -11,6 +13,8 @@ import {
   type BatchScrapeHistoryItem,
   type BatchScrapePreviewResult,
   type ScrapeCandidate,
+  type BatchCoverReportItem,
+  type TitleBatchReport as TitleReport,
 } from '@/api/batchScrape'
 import { hasRealChineseTitle, translateLibraryTitles } from '@/api/libraryOrg'
 import { cancelTask, startBatchScrape, type TaskItem } from '@/api/projects'
@@ -35,6 +39,7 @@ const selectedSources = ref<string[]>([
   'vndb',
   'booth',
   'itchio',
+  'steamgriddb',
 ])
 
 const running = ref(false)
@@ -44,9 +49,12 @@ const undoing = ref(false)
 const translatingZh = ref(false)
 const taskId = ref('')
 const taskState = ref<TaskItem | null>(null)
+const coverReport = ref<BatchCoverReportItem[]>([])
+const titleReport = ref<TitleReport>()
 const preview = ref<BatchScrapePreviewResult | null>(null)
 const pickedCandidates = ref<Record<string, ScrapeCandidate | null>>({})
 const history = ref<BatchScrapeHistoryItem[]>([])
+const legacyMachineTitles = computed(() => app.projects.filter(project => project.title_machine_review))
 let unsub: (() => void) | null = null
 
 const sourceOptions = [
@@ -58,13 +66,15 @@ const sourceOptions = [
   { key: 'vndb', label: 'VNDB', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
   { key: 'booth', label: 'Booth.pm', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
   { key: 'itchio', label: 'itch.io', tag: '需代理', tagClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+  { key: 'steamgriddb', label: 'SteamGridDB', tag: '可选', tagClass: 'kt-text-muted' },
 ]
 
 const missingCount = computed(() =>
-  app.projects.filter((p) => !hasRealChineseTitle(p.title_zh) || !(p.cover || p.has_cover)).length
+  app.projects.filter(p => (!p.title_zh_confirmed && !hasRealChineseTitle(p.title_zh)) ||
+    (!p.cover_manually_cleared && !(p.cover || p.has_cover))).length
 )
 const missingZhCount = computed(() =>
-  app.projects.filter((p) => !hasRealChineseTitle(p.title_zh)).length
+  app.projects.filter(p => !p.title_zh_confirmed && !hasRealChineseTitle(p.title_zh)).length
 )
 const latestUndoable = computed(() => history.value.find((h) => !h.undone) || null)
 const selectedApplyList = computed(() => {
@@ -98,6 +108,8 @@ function toggleSource(key: string) {
 
 async function handlePreview() {
   previewing.value = true
+  coverReport.value = []
+  titleReport.value = undefined
   preview.value = null
   pickedCandidates.value = {}
   try {
@@ -107,6 +119,7 @@ async function handlePreview() {
       sources: selectedSources.value,
     })
     preview.value = res.preview
+    coverReport.value = res.preview.items
     const init: Record<string, ScrapeCandidate | null> = {}
     for (const it of res.preview.items) {
       init[it.project_id] = it.status === 'ready' && it.selected ? it.selected : null
@@ -128,10 +141,12 @@ async function handleApplyPreview() {
   applying.value = true
   try {
     const res = await applyBatchScrape({ items: list, apply_cover: applyCover.value })
+    preview.value = null
+    coverReport.value = res.result.details || []
+    titleReport.value = res.result.title_report
     await app.refreshProjects({ preserveOrder: true })
     app.bumpCoverRev()
     await refreshHistory()
-    preview.value = null
     if (!res.result.failed) clearPendingMetadata(list.map(item => item.project_id))
     if (res.result.failed) {
       const failed = res.result.details?.find((item) => item.status === 'failed')
@@ -148,9 +163,11 @@ async function handleApplyPreview() {
 
 async function handleBatchTranslateTitles() {
   translatingZh.value = true
+  titleReport.value = undefined
   try {
     const res = await translateLibraryTitles({ force: !onlyMissing.value, use_online_db: true })
     if (res.projects) app.mergeProjects(res.projects)
+    titleReport.value = res.result.title_report
     const pendingItems = res.result.needs_confirm_items || []
     if (pendingItems.length > 0) {
       preview.value = {
@@ -200,6 +217,8 @@ async function handleUndo() {
 
 async function handleStart() {
   running.value = true
+  coverReport.value = []
+  titleReport.value = undefined
   taskState.value = null
   preview.value = null
   try {
@@ -217,13 +236,11 @@ async function handleStart() {
       },
       async (finalTask) => {
         taskState.value = finalTask
-        running.value = false
-        await app.refreshProjects()
-        app.bumpCoverRev()
-        await refreshHistory()
         if (finalTask.status === 'done') {
           const r = (finalTask.result || {}) as Record<string, unknown>
+          titleReport.value = r.title_report as TitleReport | undefined
           const rawDetails = Array.isArray(r.details) ? r.details : []
+          coverReport.value = rawDetails
           const pendingItems = rawDetails.filter(
             (d): d is NonNullable<BatchScrapePreviewResult['items'][number]> =>
               Boolean(d && typeof d === 'object' && (d as Record<string, unknown>).status === 'needs_confirm')
@@ -252,6 +269,10 @@ async function handleStart() {
         } else {
           toast.error(finalTask.error || '批量刮削失败')
         }
+        running.value = false
+        await app.refreshProjects()
+        app.bumpCoverRev()
+        await refreshHistory()
       }
     )
   } catch (err) {
@@ -274,6 +295,11 @@ function onEscKey(e: KeyboardEvent) {
     e.preventDefault()
     emit('close')
   }
+}
+
+function reviewTitle(id: string) {
+  app.openWorkbench(id, 'overview')
+  emit('close')
 }
 
 onMounted(() => {
@@ -322,7 +348,7 @@ onBeforeUnmount(() => {
               中文游戏名智能补全（当前缺中文名 {{ missingZhCount }} 款）
             </div>
             <div class="text-[11px] kt-text-sec">
-              仅匹配内置公认译名与 Steam/DLsite/Bangumi/月幕权威中文名与封面，未命中则保留原名不做机翻
+              已核验的商店译名可补齐空缺，社区译名可在详情逐条确认。
             </div>
           </div>
           <button
@@ -348,6 +374,18 @@ onBeforeUnmount(() => {
           </label>
         </div>
 
+        <TitleBatchReport v-if="preview?.title_report" :report="preview.title_report" preview @review="reviewTitle" />
+        <TitleBatchReport v-if="titleReport" :report="titleReport" @review="reviewTitle" />
+        <details v-if="legacyMachineTitles.length" class="kt-border rounded-lg border p-3">
+          <summary class="cursor-pointer">历史机翻译名待复核 {{ legacyMachineTitles.length }} 款</summary>
+          <ul class="mt-2 max-h-48 overflow-y-auto">
+            <li v-for="item in legacyMachineTitles" :key="item.id">
+              <button type="button" class="max-w-full truncate p-1 text-[var(--accent)]" @click="reviewTitle(item.id)">
+                {{ item.original_title || item.name }}
+              </button>
+            </li>
+          </ul>
+        </details>
         <CatalogConflicts />
         <div class="space-y-1.5">
           <span class="text-zinc-500">启用数据源</span>
@@ -380,6 +418,7 @@ onBeforeUnmount(() => {
           @pick="(pid, cand) => { pickedCandidates[pid] = cand }"
           @batch-pick="(updates) => { pickedCandidates = { ...pickedCandidates, ...updates } }"
         />
+        <BatchCoverReport :items="coverReport" />
       </div>
 
       <footer class="kt-border flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">

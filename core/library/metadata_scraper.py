@@ -15,7 +15,7 @@ from core.library.catalog_candidates import local_candidate
 from core.library.extra_scrapers import build_scrape_query_variants as _query_variants
 from core.library.game_inspector import is_likely_japanese_title, is_real_chinese_title
 from core.library.metadata_selection import project_steam_id
-from core.library.http_client import detect_image_ext as _detect_image_ext, run_source_tasks, source_circuit, urlopen_read_with_retry
+from core.library.http_client import run_source_tasks, source_circuit, urlopen_read_with_retry
 
 _REPO_URL = urllib.parse.urlunsplit(("https", "github.com", "/juezei/KotoDeck", "", ""))
 USER_AGENT = f"juezei/KotoDeck/{APP_VERSION} ({_REPO_URL})"
@@ -74,6 +74,7 @@ def _normalize_url(u: str) -> str:
 def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     """按 DLsite 作品号（RJ/VJ/BJ）抓取官方公开 JSON 元数据。"""
     from core.library.name_parser import normalize_title_key
+    from core.library.title_candidates import localized_title
 
     if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
         return []
@@ -102,7 +103,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
 
     work_name = str(data.get("work_name") or "").strip()
     maker = str(data.get("maker_name") or "").strip()
-    title_zh = title_locale = ""
+    titles = []
     # product.json 会在没有中文标题时回退到原名。
     base_code = data.get("workno") or data.get("product_id")
     if work_name and base_code == code:
@@ -121,9 +122,10 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
                     cand_zh = str(localized.get("work_name") or "").strip()
                     cand_title = _DLSITE_EDITION_PREFIX.sub("", cand_zh).strip()
                     if is_real_chinese_title(cand_title) and normalize_title_key(cand_title) != original_key:
-                        title_zh = cand_title
-                        title_locale = locale.replace("_", "-")
-                        break
+                        label = _DLSITE_EDITION_PREFIX.match(cand_zh)
+                        titles.append(localized_title(cand_title, source="dlsite", kind="official",
+                                                      original_text=cand_zh, language=locale.replace("_", "-"),
+                                                      edition=label[0] if label else work_name, external_id=code))
             except Exception:
                 continue
     img_main = data.get("image_main") if isinstance(data.get("image_main"), dict) else {}
@@ -140,15 +142,16 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
             if len(sample_covers) >= 4:
                 break
 
-    aliases = [x for x in (code, work_name, title_zh) if x]
+    aliases = [x for x in (code, work_name, *(title["text"] for title in titles)) if x]
     return [
         {
             "source": "dlsite",
             **({"ineligible": "商店返回编号缺失或不一致"} if base_code != code else {}),
             "external_id": code,
             "rj_code": code,
-            "title_zh": title_zh,
-            **({"title_zh_kind": "official", "title_zh_locale": title_locale} if title_zh else {}),
+            "title_zh": titles[0]["text"] if titles else "",
+            **({"title_zh_kind": "official", "title_zh_locale": titles[0]["language"],
+                "title_candidates": titles} if titles else {}),
             "original_title": work_name,
             "canonical_title": work_name,
             "developer": maker,
@@ -322,6 +325,7 @@ def _fetch_steam_header_image(app_id: str, timeout: float = 4.0) -> str:
 def search_metadata(
     query: str = "", rj_code: str = "", sources: list[str] | None = None,
     catalog=None, timeout: float = 8.0, *, target_meta: dict | None = None, tiered: bool = False,
+    include_cover_channels: bool = False,
 ) -> dict:
     """聚合本地名称库与外部多源（Steam / DLsite / VNDB / Bangumi）候选元数据。"""
     q = str(query or "").strip()
@@ -394,12 +398,20 @@ def search_metadata(
         run_source_tasks(tasks, results, errors)
         results = enrich(results, target_meta or {}, errors, timeout)
 
-    return {"results": results, "errors": errors, "query": q, "rj_code": rj}
+    response = {"results": results, "errors": errors, "query": q, "rj_code": rj}
+    if include_cover_channels:
+        from .cover_channels import lookup_cover_channels, merge_release_art
+        cover_sources = set(wanted) | ({'steamgriddb'} if sources is None else set())
+        assets, cover_errors = lookup_cover_channels(target_meta or {}, cover_sources, timeout)
+        response.update(results=merge_release_art(target_meta or {}, results, assets), cover_source_errors=cover_errors,
+                        cover_assets=[asset for asset in assets if asset['cover_source'] == 'steamgriddb'])
+    return response
 
 
 def download_cover_to_project(
     proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False,
     cover_source: str = "", preserve_previous: bool = False, expected_cover: str | None = None, candidate=None,
+    expected_identity=None, expected_cover_revision=None,
 ) -> str:
     """下载并发布唯一命名的封面，可为批量撤销保留被替换的图标文件。"""
     from core.library.cover_storage import pending_cover_download, publish_project_cover
@@ -409,77 +421,43 @@ def download_cover_to_project(
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
     source = str(cover_source).strip().lower() or "remote"
+    from .cover_candidates import image_url, steam_image_url
+    from .cover_download import download_cover_bytes
     from .cover_storage import identity_snapshot, image_evidence
     from .import_hygiene import normalize_cover_bytes
     snapshot = proj.meta
+    asset = candidate or {}
+    asset_source = asset.get('cover_source')
+    asset_id = str(asset.get('cover_external_id') or '')
+    if asset_id and asset_source == 'steam' and not steam_image_url(url, asset_id):
+        raise ValueError('封面地址与 Steam AppID 不一致')
+    asset_domain = {'vndb': 'vndb.org', 'steamgriddb': 'steamgriddb.com'}.get(asset_source) if asset_id else None
+    if asset_domain and not image_url(url, asset_domain):
+        raise ValueError('封面地址与来源不一致')
+    if source != 'manual' and expected_cover_revision is None:
+        expected_cover_revision = snapshot.get('cover_revision') or ''
     with pending_cover_download(proj, source) as token:
         if expected_cover is None:
             expected_cover = snapshot.get("cover") or ""
-        raw, ext, final_url = _download_cover_bytes(url, timeout, reject_low_quality)
+        raw, ext, final_url = download_cover_bytes(
+            url, timeout, reject_low_quality, read=_urlopen_read, steam_header=_fetch_steam_header_image,
+            user_agent=USER_AGENT, exact_asset=bool(asset_id),
+        )
         row = dict(candidate or {})
         row.setdefault('release_id', snapshot.get('release_id', ''))
         row.setdefault('external_ids', snapshot.get('external_ids') or {})
         if app := re.search(r'/apps/(\d+)/', final_url):
             row.setdefault('external_id', app[1])
         normalized, ext = normalize_cover_bytes(raw, ext)
+        if asset_id and asset_source == 'steam' and not steam_image_url(final_url, asset_id):
+            raise ValueError('封面地址与 Steam AppID 不一致')
+        if asset_domain and not image_url(final_url, asset_domain):
+            raise ValueError('封面跳转地址与来源不一致')
         evidence = image_evidence(raw, source, row)
         raw = normalized
         return publish_project_cover(
             proj, raw, ext, source=source, remote_url=final_url, preserve_previous=preserve_previous,
             expected_cover=expected_cover, download_token=token, evidence=evidence,
-            expected_identity=identity_snapshot(snapshot),
+            expected_identity=identity_snapshot(snapshot) if expected_identity is None else expected_identity,
+            expected_cover_revision=expected_cover_revision,
         )
-
-
-def _download_cover_bytes(url: str, timeout: float, reject_low_quality: bool) -> tuple[bytes, str, str]:
-    from core.library.import_hygiene import inspect_cover_quality
-
-    m_tiny = re.search(r"/steam/apps/(\d+)/[^?]*capsule_(?:231x87|sm_120)", url, re.I)
-    if m_tiny:
-        url = _fetch_steam_header_image(m_tiny.group(1), timeout=min(timeout, 5.0)) or url
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
-    try:
-        raw, ctype, _ = _urlopen_read(req, timeout=timeout, max_bytes=MAX_COVER_BYTES + 1)
-    except urllib.error.HTTPError as e:
-        if getattr(e, "code", 0) != 404:
-            raise
-        m_cap = re.search(r"/steam/apps/(\d+)/capsule_616x353\.jpg", url, re.I)
-        m_aid = re.search(r"/steam/apps/(\d+)/header\.jpg", url, re.I)
-        fallbacks: list[str] = []
-        if m_cap:
-            aid = m_cap.group(1)
-            fallbacks.append(f"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{aid}/header.jpg")
-            alt = _fetch_steam_header_image(aid, timeout=min(timeout, 5.0))
-            if alt:
-                fallbacks.append(alt)
-        elif m_aid:
-            alt = _fetch_steam_header_image(m_aid.group(1), timeout=min(timeout, 5.0))
-            if alt:
-                fallbacks.append(alt)
-        raw = b""
-        ctype = ""
-        last_err = e
-        for fb in dict.fromkeys(u for u in fallbacks if u and u != url):
-            try:
-                raw, ctype, _ = _urlopen_read(
-                    urllib.request.Request(fb, headers={"User-Agent": USER_AGENT}),
-                    timeout=timeout,
-                    max_bytes=MAX_COVER_BYTES + 1,
-                )
-                url = fb
-                last_err = None
-                break
-            except urllib.error.HTTPError as fb_err:
-                last_err = fb_err
-        if last_err is not None:
-            raise last_err
-    if len(raw) > MAX_COVER_BYTES:
-        raise ValueError("远程封面体积超过 10MB 上限")
-    ext = _detect_image_ext(raw, ctype, url)
-    if not ext:
-        raise ValueError("远程资源不是有效的图片格式")
-    if reject_low_quality:
-        q = inspect_cover_quality(raw)
-        if not q.get("usable", True) or q.get("is_icon"):
-            raise ValueError(f"远程封面质量不达标（{q.get('width')}x{q.get('height')}, {q.get('reason') or 'low_res'}）")
-    return raw, ext, url

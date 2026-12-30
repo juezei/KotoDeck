@@ -1,6 +1,7 @@
-import { apiRequest, type ProjectSummary, type TitleProvenance } from './client'
+import { apiRequest, type ProjectSummary, type TitleCandidate, type TitleProvenance } from './client'
+import type { CoverAsset } from './projectCovers'
 
-export interface MetadataCandidate extends TitleProvenance {
+export interface MetadataCandidate extends TitleProvenance, Partial<CoverAsset> {
   source: 'local' | 'dlsite' | 'bangumi' | 'vndb' | string
   external_id: string
   rj_code?: string
@@ -11,11 +12,12 @@ export interface MetadataCandidate extends TitleProvenance {
   canonical_title?: string
   developer?: string
   aliases?: string[]
-  cover_url?: string
   sample_covers?: string[]
   release_id?: string
   matched_query?: string
-  cover_role?: string
+  cover_assets?: CoverAsset[]
+  cover_only?: boolean
+  cover_lookup_token?: string
   relation?: 'same' | 'uncertain' | 'conflict' | string
   match_score?: number
   reasons?: string[]
@@ -23,13 +25,17 @@ export interface MetadataCandidate extends TitleProvenance {
 
 export function searchProjectMetadata(
   projectId: string,
-  payload: { query?: string; rj_code?: string; sources?: string[] }
+  payload: { query?: string; rj_code?: string; sources?: string[]; include_cover_channels?: boolean }
 ) {
   return apiRequest<{
     results: MetadataCandidate[]
+    title_candidates?: TitleCandidate[]
     errors: Record<string, string>
     query: string
     rj_code: string
+    cover_assets?: CoverAsset[]
+    cover_source_errors?: Record<string, string>
+    cover_lookup_token?: string
   }>(`/api/projects/${encodeURIComponent(projectId)}/metadata-search`, {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -38,7 +44,7 @@ export function searchProjectMetadata(
 
 export function applyProjectMetadata(
   projectId: string,
-  payload: MetadataCandidate & { apply_cover?: boolean }
+  payload: MetadataCandidate & { apply_cover?: boolean; apply_title?: boolean }
 ) {
   return apiRequest<{
     result: { ok: boolean; cover?: string; cover_error?: string }
@@ -47,6 +53,13 @@ export function applyProjectMetadata(
     method: 'POST',
     body: JSON.stringify(payload),
   })
+}
+
+export function adoptProjectTitle(projectId: string, candidateId: string, titleRevision: string, confirmIdentity: boolean) {
+  return apiRequest<{ project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/adopt-title`,
+    { method: 'POST', body: JSON.stringify({ candidate_id: candidateId, title_revision: titleRevision, confirm_identity: confirmIdentity }) },
+  )
 }
 
 export interface LibraryAnalytics {
@@ -226,8 +239,10 @@ const COVER_SOURCE_LABELS: Record<string, string> = {
   manual: '手动锁定',
   dlsite: 'DLsite',
   steam: 'Steam',
+  steamgriddb: 'SteamGridDB',
   bangumi: 'Bangumi',
   vndb: 'VNDB',
+  vndb_release: 'VNDB 发行版',
   ymgal: '月幕',
   booth: 'Booth',
   itchio: 'itch.io',
@@ -239,10 +254,17 @@ const COVER_SOURCE_LABELS: Record<string, string> = {
 }
 
 export function getCoverSourceLabel(
-  project?: Pick<ProjectSummary, 'cover' | 'has_cover' | 'cover_source' | 'cover_is_icon'> | null
+  project?: Pick<ProjectSummary, 'cover' | 'has_cover' | 'cover_source' | 'cover_is_icon' | 'cover_evidence'> | null
 ): string {
   if (!project || !(project.cover || project.has_cover)) return '无封面'
   const src = String(project.cover_source || '').trim().toLowerCase()
+  const evidenceSource = project.cover_evidence?.source?.trim().toLowerCase()
+  const channel = src === 'manual' ? evidenceSource : src || evidenceSource
+  const artwork = channel === 'vndb' && project.cover_evidence?.release_id ? 'vndb_release' : channel
+  if (artwork === 'steamgriddb' || artwork === 'vndb_release') {
+    const label = COVER_SOURCE_LABELS[artwork]
+    return src === 'manual' ? `手动锁定 · ${label}` : label
+  }
   if (src && COVER_SOURCE_LABELS[src]) return COVER_SOURCE_LABELS[src]
   return project.cover_is_icon ? 'EXE 图标' : '本地封面'
 }

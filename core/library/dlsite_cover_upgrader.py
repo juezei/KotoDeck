@@ -5,6 +5,7 @@ import time
 
 from core.library.batch_scrape_helpers import _clean_scrape_query, apply_safe_meta_patch
 from core.library.catalog import get_default_catalog
+from core.library.cover_storage import cover_protected, identity_snapshot
 from core.library.game_inspector import is_likely_japanese_title
 from core.library.metadata_selection import select_cover_priority as select_cover_priority
 from core.library.scrape_matcher import evaluate_scrape_candidates
@@ -34,8 +35,7 @@ def cover_upgrade_flags(
     m = proj.meta
     cov_path = proj.cover_path()
     has_cov = bool(cov_path)
-    cur_src = str(m.get("cover_source") or "").strip().lower()
-    if has_cov and cur_src == "manual":
+    if cover_protected(m, has_cov):
         return False, False, False
     is_icon = bool(m.get("cover_is_icon", False))
     has_remote = bool(str(m.get("cover_url_remote") or "").strip())
@@ -71,7 +71,7 @@ def upgrade_jp_covers_from_dlsite(
     for proj in projects:
         m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
         cur_src = str(m.get("cover_source") or "").strip().lower()
-        if cur_src == "manual" and proj.cover_path():
+        if cover_protected(m, proj.cover_path()):
             skipped_manual += 1
             continue
         if cur_src == "dlsite":
@@ -105,8 +105,10 @@ def upgrade_jp_covers_from_dlsite(
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             continue
         try:
-            download_cover_to_project(proj, str(best_dl["cover_url"]), timeout=timeout, reject_low_quality=True, cover_source="dlsite", candidate=best_dl)
-            apply_safe_meta_patch(proj, best_dl, apply_cover=False)
+            download_cover_to_project(proj, str(best_dl["cover_url"]), timeout=timeout, reject_low_quality=True,
+                                      cover_source="dlsite", candidate=best_dl, expected_identity=identity_snapshot(m),
+                                      expected_cover=m.get('cover') or '', expected_cover_revision=m.get('cover_revision') or '')
+            apply_safe_meta_patch(proj, best_dl, searched_meta=m, apply_cover=False)
             proj.save_meta(dlsite_upgrade_checked_at=now_ts)
             catalog.record_from_project(proj)
             upgraded += 1
@@ -131,7 +133,7 @@ _DLSITE_IDLE_EVENT.set()
 def _is_dlsite_upgrade_candidate(proj) -> bool:
     m = proj.meta if isinstance(getattr(proj, "meta", None), dict) else {}
     cur_src = str(m.get("cover_source") or "").strip().lower()
-    if cur_src == "dlsite" or (cur_src == "manual" and proj.cover_path()):
+    if cur_src == "dlsite" or cover_protected(m, proj.cover_path()):
         return False
     raw_title, rj = _clean_scrape_query(m)
     if not raw_title:

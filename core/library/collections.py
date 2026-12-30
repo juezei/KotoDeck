@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from functools import wraps
 import math
 import os
 import shutil
+import threading
 import time
 import uuid
 
@@ -15,6 +17,7 @@ from core.library.saves import list_backups
 COLLECTIONS_FILENAME = "_smart_collections.json"
 VALID_PLAY_STATUSES = ("unplayed", "playing", "completed", "dropped")
 VALID_TRANSLATION_MODES = ("auto", "pack_only")
+_COLLECTION_WRITE_LOCK = threading.Lock()
 
 BUILTIN_COLLECTIONS = (
     {"id": "builtin:all", "name": "全部游戏", "builtin": True, "rules": {}},
@@ -59,7 +62,7 @@ def match_project_rules(stats: dict, rules: dict, *, now_ts: int | None = None) 
 
     # 手动加入的项目 ID 列表（支持与动态规则二选一或组合）
     manual_ids = rules.get("project_ids")
-    if isinstance(manual_ids, list) and len(manual_ids) > 0:
+    if isinstance(manual_ids, list) and (manual_ids or rules.get("manual_selection_empty") is True):
         allowed = {str(x).strip() for x in manual_ids if str(x).strip()}
         if str(stats.get("id") or "").strip() not in allowed:
             return False
@@ -166,6 +169,15 @@ def _has_filter(rules: dict) -> bool:
     return False
 
 
+def _serialize_collection_write(fn):
+    @wraps(fn)
+    def locked(*args, **kwargs):
+        with _COLLECTION_WRITE_LOCK:
+            return fn(*args, **kwargs)
+    return locked
+
+
+@_serialize_collection_write
 def save_custom_collection(name: str, rules: dict, *, collection_id: str = "", projects_dir: str | None = None) -> dict:
     clean_name = str(name or "").strip()
     if not clean_name:
@@ -211,6 +223,7 @@ def save_custom_collection(name: str, rules: dict, *, collection_id: str = "", p
     return saved
 
 
+@_serialize_collection_write
 def delete_custom_collection(collection_id: str, *, projects_dir: str | None = None) -> dict:
     cid = str(collection_id or "").strip()
     if not cid or cid.startswith("builtin:"):
@@ -221,6 +234,29 @@ def delete_custom_collection(collection_id: str, *, projects_dir: str | None = N
         raise ValueError(f"未找到智能集合：{cid}")
     _save_custom_collections(nxt, projects_dir)
     return {"ok": True, "deleted": cid}
+
+
+@_serialize_collection_write
+def remove_project_from_collections(project_id, *, projects_dir, check_path, write_json):
+    path = check_path(_collections_path(projects_dir))
+    raw = load_json(path, {})
+    items = raw.get("collections") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return
+    changed = False
+    for collection in items:
+        rules = collection.get("rules") if isinstance(collection, dict) else None
+        ids = rules.get("project_ids") if isinstance(rules, dict) else None
+        if not isinstance(ids, list):
+            continue
+        remaining = [pid for pid in ids if os.path.normcase(str(pid).strip()) != os.path.normcase(project_id)]
+        if len(remaining) != len(ids):
+            rules["project_ids"] = remaining
+            if not remaining:
+                rules["manual_selection_empty"] = True
+            changed = True
+    if changed:
+        write_json(path, {**raw, "updated_at": int(time.time())})
 
 
 def batch_organize_projects(

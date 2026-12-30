@@ -54,6 +54,22 @@ export function applyPrivacyDom(on: boolean) {
   }
 }
 
+export function mergeProjectTitle(current: ProjectSummary, incoming: ProjectSummary): ProjectSummary {
+  const revision = current.title_zh_revision || ''
+  const nextRevision = incoming.title_zh_revision || ''
+  const isNewer = revision.length > nextRevision.length ||
+    (revision.length === nextRevision.length && revision > nextRevision)
+  if (!isNewer) return incoming
+
+  const { title_zh, title_zh_kind, title_zh_source, title_zh_evidence, title_zh_locale,
+    title_zh_confirmed, title_zh_revision, title_machine_review } = current
+  const sameScope = (current.active_installation_id || current.game_dir) ===
+    (incoming.active_installation_id || incoming.game_dir) && (current.release_id || '') === (incoming.release_id || '')
+  return { ...incoming, title_zh, title_zh_kind, title_zh_source, title_zh_evidence, title_zh_locale,
+    title_zh_confirmed, title_zh_revision, title_machine_review,
+    ...(sameScope && current.title_candidates !== undefined ? { title_candidates: current.title_candidates } : {}) }
+}
+
 export function mergeProjectsInPlace(
   current: ProjectSummary[],
   incoming: ProjectSummary[],
@@ -66,7 +82,7 @@ export function mergeProjectsInPlace(
   for (const cur of current) {
     const next = incomingById.get(cur.id)
     if (next) {
-      merged.push(next)
+      merged.push(mergeProjectTitle(cur, next))
       existingIds.add(cur.id)
     } else if (!opts?.dropMissing) {
       merged.push(cur)
@@ -94,7 +110,7 @@ export function clearPendingMetadata(ids: string[]) {
 export function createAutoTitleResolver(deps: {
   projects: Ref<ProjectSummary[]>
   batchImporting: Ref<boolean>
-  setProjects: (list: ProjectSummary[]) => void
+  mergeProjects: (list: ProjectSummary[]) => void
   bumpCoverRev: () => void
   refreshProjects: (opts?: { preserveOrder?: boolean }) => Promise<void>
 }) {
@@ -135,33 +151,32 @@ export function createAutoTitleResolver(deps: {
     if (autoTranslating || deps.batchImporting.value) return
     const nowSec = Date.now() / 1000
     const AUTH_COVER_COOLDOWN_SEC = 7 * 86400
-    const missingIds = deps.projects.value
-      .filter((p) => {
-        if (autoTranslatedIds.has(p.id)) return false
-        const covSrc = String(p.cover_source || '').trim().toLowerCase()
-        const checkedAt = Number(p.auth_cover_checked_at || 0)
-        const needLocalUpgrade =
-          covSrc === 'local' && (!checkedAt || nowSec - checkedAt >= AUTH_COVER_COOLDOWN_SEC)
-        return (
-          !(p.cover || p.has_cover) ||
-          Boolean(p.cover_is_icon) ||
-          needLocalUpgrade ||
-          !hasRealChineseTitle(p.title_zh)
-        )
-      })
-      .map((p) => p.id)
+    const isCoverCleared = (p: ProjectSummary) => p.cover_manually_cleared || p.cover_source === 'manual_cleared'
+    const needsMetadata = (p: ProjectSummary) => {
+      const covSrc = String(p.cover_source || '').trim().toLowerCase()
+      const checkedAt = Number(p.auth_cover_checked_at || 0)
+      const needLocalUpgrade = covSrc === 'local' && (!checkedAt || nowSec - checkedAt >= AUTH_COVER_COOLDOWN_SEC)
+      const needsCover = !isCoverCleared(p) && (!(p.cover || p.has_cover) || p.cover_is_icon || needLocalUpgrade)
+      const needsTitle = !p.title_zh_confirmed && !p.title_machine_review && !hasRealChineseTitle(p.title_zh)
+      return needsCover || needsTitle
+    }
+    const missingIds = deps.projects.value.filter(p => !autoTranslatedIds.has(p.id) && needsMetadata(p)).map(p => p.id)
     if (missingIds.length === 0) return
 
     autoTranslating = true
     for (const id of missingIds) autoTranslatedIds.add(id)
     try {
       const CHUNK = 4
-      const retryWithBing: string[] = []
-      const retryNoBing: string[] = []
-      const runGroup = async (ids: string[], useBing: boolean, collectRetry: boolean) => {
-        const retryBucket = useBing ? retryWithBing : retryNoBing
-        for (let i = 0; i < ids.length; i += CHUNK) {
-          const batch = ids.slice(i, i + CHUNK)
+      const retryIds = new Set<string>()
+      const runBatches = async (ids: string[], collectRetry: boolean) => {
+        const waiting = new Set(ids)
+        while (waiting.size > 0) {
+          const ready = deps.projects.value.filter(p => waiting.has(p.id) && needsMetadata(p))
+          if (ready.length === 0) break
+          const canUseBing = (p: ProjectSummary) => !isCoverCleared(p) && !disabledBingIds.has(p.id)
+          const useBing = ready.some(canUseBing)
+          const batch = ready.filter(p => canUseBing(p) === useBing).slice(0, CHUNK).map(p => p.id)
+          for (const id of batch) waiting.delete(id)
           try {
             const r = await translateLibraryTitles({
               project_ids: batch,
@@ -172,7 +187,8 @@ export function createAutoTitleResolver(deps: {
             clearPendingMetadata(batch)
             for (const row of r?.result?.needs_confirm_items || []) pendingById.set(row.project_id, row)
             if (Array.isArray(r?.projects)) {
-              deps.setProjects(mergeProjectsInPlace(deps.projects.value, r.projects.filter(p => batch.includes(p.id))))
+              const liveIds = new Set(deps.projects.value.map(p => p.id))
+              deps.mergeProjects(r.projects.filter(p => batch.includes(p.id) && liveIds.has(p.id)))
               if ((r.result?.covers_updated || 0) > 0) deps.bumpCoverRev()
             }
             if (r?.result?.dlsite_bg_upgrade_scheduled) {
@@ -184,8 +200,8 @@ export function createAutoTitleResolver(deps: {
             }
             const retrySet = new Set(collectRetry && Array.isArray(r?.result?.retryable_ids) ? r.result.retryable_ids : [])
             for (const id of batch) {
-              if (retrySet.has(id) && !retryBucket.includes(id)) retryBucket.push(id)
-              else if (!retrySet.has(id)) {
+              if (retrySet.has(id)) retryIds.add(id)
+              else {
                 pendingBingFallbackIds.delete(id)
                 disabledBingIds.delete(id)
               }
@@ -198,15 +214,12 @@ export function createAutoTitleResolver(deps: {
             }
           }
         }
+        for (const id of waiting) autoTranslatedIds.delete(id)
       }
-      const withBingIds = missingIds.filter((id) => !disabledBingIds.has(id))
-      const noBingIds = missingIds.filter((id) => disabledBingIds.has(id))
-      if (withBingIds.length > 0) await runGroup(withBingIds, true, true)
-      if (noBingIds.length > 0) await runGroup(noBingIds, false, true)
-      if (retryWithBing.length > 0 || retryNoBing.length > 0) {
+      await runBatches(missingIds, true)
+      if (retryIds.size > 0) {
         await new Promise((resolve) => setTimeout(resolve, 1500))
-        if (retryWithBing.length > 0) await runGroup(retryWithBing, true, false)
-        if (retryNoBing.length > 0) await runGroup(retryNoBing, false, false)
+        await runBatches([...retryIds], false)
       }
     } finally {
       autoTranslating = false

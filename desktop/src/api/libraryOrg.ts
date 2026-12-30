@@ -84,8 +84,8 @@ export function autoFillLibraryCovers() {
   }>('/api/library/auto-fill-covers', { method: 'POST', body: JSON.stringify({}) })
 }
 
-export function setProjectCoverData(projectId: string, payload: {
-  data_b64?: string; cover_url?: string; source?: string; external_id?: string
+export function setProjectCoverData(projectId: string, payload: Partial<import('./projectCovers').CoverAsset> & {
+  data_b64?: string; cover_url?: string; source?: string; external_id?: string; cover_lookup_token?: string
 }) {
   return apiRequest<{ result: { cover: string }; project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/cover`,
@@ -134,6 +134,7 @@ export interface TranslateTitlesResult {
   failed: number
   retryable_ids?: string[]
   outcomes?: Record<string, number>
+  title_report?: import('./batchScrape').TitleBatchReport
   dlsite_bg_upgrade_scheduled?: boolean
   items: Array<{ project_id: string; title_zh: string; source: string }>
 }

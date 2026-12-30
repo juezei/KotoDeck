@@ -504,7 +504,7 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         self.assertEqual(code_apply, 200)
         self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "")
 
-        # 4. /api/library/translate-titles：优先命中权威库公认译名，未命中回退 LLM/在线翻译，保留 original_title
+        # 官方译名可补齐，机翻只记录待确认候选。
         p_steam = Project("winter_mem_test")
         p_steam.save_meta(name="Winter Memories", original_title="Winter Memories", engine="rpgmaker", steam_app_id="2495450")
 
@@ -545,13 +545,26 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
                 },
             )
         res_tr = json.loads(body_tr.decode("utf-8"))["result"]
-        self.assertEqual(res_tr["updated"], 2)
+        self.assertEqual(res_tr["updated"], 1)
         self.assertEqual(Project("winter_mem_test").meta.get("title_zh"), "冬日狂想曲")
         self.assertEqual(Project("winter_mem_test").meta.get("title_zh_kind"), "official")
         self.assertEqual(Project("winter_mem_test").meta.get("original_title"), "Winter Memories")
-        self.assertEqual(Project("fallen_en_test").meta.get("title_zh"), "堕落：崭新世界")
-        self.assertEqual(Project("fallen_en_test").meta.get("title_zh_kind"), "machine")
-        self.assertEqual(Project("fallen_en_test").meta.get("original_title"), "Fallen / Brand New World")
+        fallen = Project("fallen_en_test")
+        self.assertEqual(fallen.stats()["title_zh"], "")
+        candidate, = fallen.stats()["title_candidates"]
+        self.assertEqual((candidate["text"], candidate["kind"], candidate["source"], candidate["confirmed"]),
+                         ("堕落：崭新世界", "machine", "google", False))
+        self.assertEqual(fallen.meta.get("original_title"), "Fallen / Brand New World")
+        report = res_tr["title_report"]
+        self.assertEqual((report["matched"], report["needs_confirm"], report["blank"]), (1, 1, 0))
+        path = "/api/projects/fallen_en_test"
+        adoption = {"candidate_id": candidate["id"], "title_revision": fallen.stats()["title_zh_revision"]}
+        self.assertEqual(self._request("POST", path + "/adopt-title", adoption)[0], 200)
+        self.assertEqual(fallen.meta["title_zh"], "堕落：崭新世界")
+        self.assertTrue(fallen.meta["title_zh_confirmed"])
+        self.assertEqual(self._request("POST", path + "/update-meta", {"title_zh": ""})[0], 200)
+        self.assertEqual(self._request("POST", path + "/adopt-title", adoption)[0], 409)
+        self.assertEqual(Project(fallen.id).meta["title_zh"], "")
 
     def test_unity_binary_bundle_version_from_ggm_and_unityfs_lz4(self):
         import struct

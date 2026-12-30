@@ -9,10 +9,12 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 import core.common as common
 import core.project as project
 from core.library.catalog import GameCatalog
+from core.library.cover_storage import cover_lookup_token, delete_project_cover
 from core.library.storage_migration import ensure_catalog_db_migrated
 from server.app import API_TOKEN, Handler
 
@@ -128,6 +130,33 @@ class CatalogCandidateTests(unittest.TestCase):
         self.assertEqual(proj.meta["title_zh"], "")
         self.request("projects/second/update-meta", {"steam_app_id": ""})
         self.assertNotIn("steam", proj.meta["external_ids"])
+
+    def test_stale_metadata_apply_keeps_client_cover_token_after_local_candidate_reload(self):
+        url = "https://example.com/cover.png"
+        source = self.make_project("source", "Moon", title_zh="月之物语", developer="Studio",
+                                   cover_url_remote=url, external_ids={"steam": "12345"})
+        work = self.catalog.record_from_project(source)
+        target = self.make_project("target", "Moon")
+        token = cover_lookup_token(target.meta)
+        payload = {"source": "local", "external_id": work["id"], "cover_lookup_token": token,
+                   "apply_cover": True, "apply_title": False}
+        from core.library.catalog_candidates import confirmed_candidate
+
+        def late_catalog_lookup(catalog, candidate, meta):
+            resolved = confirmed_candidate(catalog, candidate, meta)
+            resolved.pop("cover_lookup_token", None)
+            delete_project_cover(target)
+            return resolved
+
+        with patch("server.routes_project_media.confirmed_candidate", side_effect=late_catalog_lookup), patch(
+            "server.routes_project_media.download_cover_to_project",
+        ) as download:
+            response = self.request("projects/target/metadata-apply", payload, status=409)
+        self.assertIn("封面已更改", response["error"])
+        download.assert_not_called()
+        self.assertFalse(target.meta.get("developer"))
+        self.assertFalse(target.meta.get("external_ids"))
+        self.assertEqual(target.meta["cover_source"], "manual_cleared")
 
     def test_pollution_after_preview_blocks_batch_single_and_cover_only(self):
         title = "ヒプノワーカー～催◯アプリでやりたい放題～"

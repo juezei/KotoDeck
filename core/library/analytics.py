@@ -5,9 +5,12 @@ from datetime import date, datetime, timedelta
 from core.library.batch_scrape import _apply_batch_candidate, _save_batch_history
 from core.library.batch_scrape_helpers import has_display_title
 from core.library.batch_scrape_history import batch_writer
+from core.library.cover_report import cover_lookup_outcome, cover_outcome
+from core.library.cover_storage import cover_lookup_token
 from core.library.catalog import get_default_catalog
 from core.library.metadata_scraper import search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
+from core.library.title_candidates import project_title_outcome, remember_title_rows, title_report, title_revision
 
 _MAX_DAILY_DAYS = 400
 
@@ -219,6 +222,7 @@ def batch_scrape_projects(
     total = len(targets)
     updated = skipped = failed = needs_confirm = 0
     details = []
+    title_details = []
     undo_records = []
     catalog = get_default_catalog()
 
@@ -243,13 +247,20 @@ def batch_scrape_projects(
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
 
         try:
-            agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout, target_meta=m)
+            agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout, target_meta=m,
+                                  include_cover_channels=apply_cover)
             ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
+            cover = cover_lookup_outcome(proj, agg, ev, apply_cover)
+            remember_title_rows(proj, m, ev["candidates"])
             if ev["status"] == "empty":
                 skipped += 1
-                details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "未找到候选"})
+                details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "未找到候选", **cover})
             elif ev["status"] == "needs_confirm":
                 needs_confirm += 1
+                for candidate in ev['candidates']:
+                    candidate['title_revision'] = title_revision(m)
+                    if candidate.get('cover_url'):
+                        candidate['cover_lookup_token'] = cover_lookup_token(m)
                 top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
                 details.append({
                     "project_id": proj.id,
@@ -260,11 +271,13 @@ def batch_scrape_projects(
                     "cover_url": "",
                     "candidates": ev["candidates"],
                     "conflicts": ev["conflicts"],
+                    **cover,
                 })
             else:
-                record = _apply_batch_candidate(
-                    proj, ev["best"], apply_cover=apply_cover, confirmed=False, timeout=timeout,
+                record, applied_cover = _apply_batch_candidate(
+                    proj, ev["best"], apply_cover=apply_cover, confirmed=False, timeout=timeout, lookup_meta=m,
                 )
+                cover.update(applied_cover)
                 if record:
                     updated += 1
                     undo_records.append(record)
@@ -277,13 +290,20 @@ def batch_scrape_projects(
                         "name": proj.meta.get("title_zh") or pname,
                         "status": "updated",
                         "fields": record["applied_fields"],
+                        **cover,
                     })
                 else:
                     skipped += 1
-                    details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "无需更新"})
+                    details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "无需更新", **cover})
+            title_details.append(project_title_outcome(
+                proj, ev["candidates"], agg.get("errors"), conflict=ev["status"] == "needs_confirm",
+                adopted="title_zh" in details[-1].get("fields", []),
+            ))
         except Exception as e:
             failed += 1
-            details.append({"project_id": proj.id, "name": pname, "status": "failed", "reason": str(e)})
+            cover = cover_outcome('channel_unavailable', str(e)) if apply_cover else {}
+            details.append({"project_id": proj.id, "name": pname, "status": "failed", "reason": str(e), **cover})
+            title_details.append(project_title_outcome(proj, errors={"查询": str(e)}))
 
         if progress_cb:
             pct = int(round(idx / total * 100)) if total > 0 else 100
@@ -308,5 +328,6 @@ def batch_scrape_projects(
         "skipped": skipped,
         "failed": failed,
         "cancelled": bool(stop_event and stop_event.is_set()),
-        "details": details[:100],
+        "details": details,
+        "title_report": title_report(title_details),
     }

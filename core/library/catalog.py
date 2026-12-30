@@ -354,13 +354,14 @@ class GameCatalog:
         with getattr(proj, "write_scope", nullcontext)():
             m = proj.meta
             from .id_evidence import conflicts, pending_sites
+            from .title_candidates import needs_machine_review
             if conflicts(m) or pending_sites(m):
                 return None
             original = str(m.get("original_title") or "").strip()
             name = str(m.get("name") or "").strip()
             tzh = (m.get("title_zh") or "").strip()
             aliases = list(m.get("aliases") or [])
-            if m.get("title_zh_kind") == "machine" and tzh:
+            if needs_machine_review(m):
                 machine_key = normalize_title_key(tzh) or tzh
                 aliases = [a for a in aliases if (normalize_title_key(a) or str(a).strip()) != machine_key]
                 if (normalize_title_key(original) or original) == machine_key:

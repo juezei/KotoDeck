@@ -62,17 +62,21 @@ test('回收站支持按真实样本原名搜索，恢复冲突可核对并保�
     game_dir: 'D:/Telegram Desktop/My Bully is My Lover/【PC】My Bully is My Lover',
     engine: 'renpy', total_lines: 34849,
   }
+  const trashed = { ...project, trashed_at: 1798560300, trash_revision: 'bully-revision' }
   let restored = false
   await mockBackend(page)
   await page.route('**/api/projects**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/projects') return route.fulfill({ json: { projects: restored ? [project] : [] } })
-    if (path === '/api/projects/trash') return route.fulfill({ json: { projects: restored ? [] : [{ ...project, trashed_at: 1798560300 }] } })
+    if (path === '/api/projects/trash') return route.fulfill({ json: { projects: restored ? [] : [trashed] } })
+    if (path === '/api/projects/trash/batch-restore') {
+      expect(route.request().postDataJSON().items).toEqual([
+        { project_id: project.id, trash_revision: trashed.trash_revision, confirm_similar: true },
+      ])
+      restored = true
+      return route.fulfill({ json: { results: [{ project_id: project.id, ok: true, project }], succeeded: 1, failed: 0 } })
+    }
     if (path.endsWith('/restore')) {
-      if (route.request().postDataJSON()?.confirm_similar) {
-        restored = true
-        return route.fulfill({ json: { project } })
-      }
       return route.fulfill({ status: 409, json: {
         code: 'restore_similar_conflict', error: '请核对同一作品的其他安装',
         conflicting_projects: [{ id: 'other', name: 'My Bully v2.4', game_dir: 'D:/Games/My Bully v2.4' }],
@@ -97,4 +101,51 @@ test('回收站支持按真实样本原名搜索，恢复冲突可核对并保�
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('img', { name: project.title_zh }).first()).toBeVisible()
+})
+
+test('批量彻底删除需要二次确认，部分失败后仅重试失败项', async ({ page }) => {
+  const projects = [
+    { id: 'first', name: 'First Game', trash_revision: 'first-revision' },
+    { id: 'second', name: 'Second Game', trash_revision: 'second-revision' },
+  ].map(project => ({ ...project, engine: 'renpy', trashed_at: 1798560300 }))
+  const requests: Array<{ confirm_permanent_delete: boolean; items: Array<{ project_id: string; trash_revision: string }> }> = []
+  await mockBackend(page)
+  await page.route('**/api/projects/trash', route => route.fulfill({ json: { projects } }))
+  await page.route('**/api/projects/trash/permanent-delete', route => {
+    requests.push(route.request().postDataJSON())
+    if (requests.length === 1) return route.fulfill({ json: {
+      results: [
+        { project_id: 'first', ok: true },
+        { project_id: 'second', ok: false, error: '项目归档文件被占用', code: 'purge_failed', retryable: true, purge_started: true },
+      ],
+      succeeded: 1, failed: 1,
+    } })
+    return route.fulfill({ json: { results: [{ project_id: 'second', ok: true }], succeeded: 1, failed: 0 } })
+  })
+
+  await page.goto('/')
+  await expect(page.getByText(/后端已连接/)).toBeVisible()
+  await page.getByRole('button', { name: '更多操作' }).click()
+  await page.getByRole('button', { name: '回收站' }).click()
+  const dialog = page.getByRole('dialog', { name: '回收站' })
+  await dialog.getByLabel('全选当前结果').check()
+  await dialog.getByRole('button', { name: '批量彻底删除' }).click()
+  await expect(dialog.getByRole('heading', { name: '确认彻底删除 2 项' })).toBeVisible()
+  expect(requests).toHaveLength(0)
+
+  await dialog.getByRole('button', { name: '确认彻底删除', exact: true }).click()
+  await expect(dialog.getByText('彻底删除成功 1 项，失败 1 项')).toBeVisible()
+  expect(requests[0]).toMatchObject({ confirm_permanent_delete: true, items: [
+    { project_id: 'first', trash_revision: 'first-revision' },
+    { project_id: 'second', trash_revision: 'second-revision' },
+  ] })
+  await expect(dialog.getByRole('button', { name: '彻底删除 First Game' })).toHaveCount(0)
+  await expect(dialog.getByText('项目归档文件被占用')).toBeVisible()
+  await dialog.getByRole('button', { name: '重试彻底删除' }).click()
+  expect(requests).toHaveLength(1)
+  await dialog.getByRole('button', { name: '确认彻底删除', exact: true }).click()
+  await expect(dialog.getByText('回收站是空的')).toBeVisible()
+  expect(requests[1]).toMatchObject({ confirm_permanent_delete: true, items: [
+    { project_id: 'second', trash_revision: 'second-revision' },
+  ] })
 })

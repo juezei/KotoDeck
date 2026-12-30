@@ -64,4 +64,5 @@ def confirmed_candidate(catalog, candidate: dict, meta: dict) -> dict:
         for known in (project_ids.get(source), anchors.get(source)):
             if known and external_id_key(source, str(known).strip()) != value:
                 raise ValueError("本地候选与项目编号冲突，请核对作品资料")
-    return current
+    return {**current, **{key: candidate[key] for key in ('cover_lookup_token', 'title_revision', 'relation', 'ineligible')
+                          if key in candidate}}

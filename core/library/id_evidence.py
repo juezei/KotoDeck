@@ -58,6 +58,7 @@ def review_identity(proj, body):
     from .chinese_detector import extract_local_chinese_title
     from .project_cache import get_cache_lock
     from .metadata_selection import sync_edited_store_ids
+    from .title_candidates import title_is_protected
     with get_cache_lock(proj.id):
         meta = proj.meta
         key = meta.get('active_installation_id', '')
@@ -67,10 +68,11 @@ def review_identity(proj, body):
         rows = evidence(meta)
         old = meta.get('title_zh', '')
         proposal = extract_local_chinese_title(directory, engine)
-        allow = meta.get('title_zh_kind', '') in ('', 'local') and not conflicts(meta)
+        allow = not title_is_protected(meta) and meta.get('title_zh_kind', '') in ('', 'local') and not conflicts(meta)
         repair = allow and old != proposal and (proposal or old in ('开始游戏', '开始遊戲', '新游戏', '設定'))
         previous = meta.get('title_review_undo', {})
-        undo = previous.get('installation') == key and previous.get('new') == old and meta.get('title_zh_source') == 'local_review'
+        undo = (not title_is_protected(meta) and previous.get('installation') == key and previous.get('new') == old
+                and meta.get('title_zh_source') == 'local_review')
         action = body.get('decision')
         if not action:
             return dict(installation=key, old=old, proposed=proposal, can_repair=bool(repair), can_undo=undo,

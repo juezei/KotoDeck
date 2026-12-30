@@ -9,6 +9,8 @@ const kinds: Record<string, string> = {
 const sources: Record<string, string> = {
   local: '本地名称库', game_files: '游戏文件', local_name: '目录名', manual: '手工输入',
   steam: 'Steam', dlsite: 'DLsite', bangumi: 'Bangumi', vndb: 'VNDB', ymgal: '月幕',
+  llm: 'AI 生成', google: 'Google 翻译', google_fallback: '在线翻译', search_title_zh: '历史检索词', machine: '历史机翻',
+  youdao: '有道翻译', mymemory: 'MyMemory',
 }
 const description = computed(() => {
   const item = props.item

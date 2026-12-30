@@ -246,6 +246,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         )
         from core.library.import_hygiene import inspect_cover_quality
         from core.library.project_cache import get_cache_lock
+        from core.library.title_candidates import needs_machine_review, title_is_protected
         filled = titles_fixed = 0
         for p in list_project_objects():
             m = p.meta
@@ -258,9 +259,9 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                     if (unusable or not cov_p) and gdir and extract_and_save_auto_cover(p, gdir, replace_existing=unusable):
                         filled += 1
                     elif unusable:
-                        delete_project_cover(p)
+                        delete_project_cover(p, manual=False)
                 cur_zh = str(m.get("title_zh") or "").strip()
-                if m.get("title_zh_kind") != "manual" and cur_zh and (
+                if not title_is_protected(m) and not needs_machine_review(m) and cur_zh and (
                     not is_real_chinese_title(cur_zh) or is_polluted_dir_title(cur_zh, gdir)
                 ):
                     known_zh = lookup_known_chinese_title(m.get("original_title", ""), m.get("name", ""))
@@ -290,17 +291,11 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         if id_filter is not None:
             projs = [p for p in projs if p.id in id_filter]
         st = load_settings_fn() if callable(load_settings_fn) else {}
-        allow_mt = (
-            bool(body.get("allow_machine_translate"))
-            if "allow_machine_translate" in body
-            else bool(st.get("auto_translate_titles", False))
-        )
         res = resolve_chinese_titles(
             projs,
             settings_cfg=st,
             force=force,
             use_online_db=use_online_db,
-            allow_machine_translate=allow_mt,
             bing_cover_fallback=bing_cover_fallback,
             fill_search_title_zh=fill_search_title_zh,
         )

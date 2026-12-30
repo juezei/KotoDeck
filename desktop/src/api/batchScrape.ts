@@ -1,4 +1,13 @@
 import { apiRequest, type TitleProvenance } from './client'
+import type { CoverAsset } from './projectCovers'
+
+export interface BatchCoverReportItem {
+  project_id: string
+  name: string
+  cover_status?: 'ready' | 'applied' | 'no_result' | 'needs_review' | 'channel_unavailable' | 'download_failed' | 'manual_protected' | 'existing'
+  cover_reason?: string
+  cover_source_errors?: Record<string, string>
+}
 
 export interface CatalogConflict {
   id: string
@@ -10,7 +19,7 @@ export function fetchCatalogConflicts() {
   return apiRequest<{ conflicts: CatalogConflict[] }>('/api/library/catalog/conflicts')
 }
 
-export interface ScrapeCandidate extends TitleProvenance {
+export interface ScrapeCandidate extends TitleProvenance, CoverAsset {
   source: string
   external_id: string
   steam_app_id?: string
@@ -19,16 +28,14 @@ export interface ScrapeCandidate extends TitleProvenance {
   original_title: string
   developer: string
   rj_code: string
-  cover_url: string
+  cover_lookup_token?: string
   aliases: string[]
   relation: 'same' | 'uncertain' | 'conflict'
   score: number
   reasons: string[]
 }
 
-export interface BatchScrapePreviewItem {
-  project_id: string
-  name: string
+export interface BatchScrapePreviewItem extends BatchCoverReportItem {
   status: 'ready' | 'needs_confirm' | 'skipped' | 'failed'
   reason: string
   selected?: ScrapeCandidate
@@ -47,6 +54,14 @@ export interface BatchScrapePreviewResult {
   cancelled: boolean
   source_errors?: Record<string, string>
   items: BatchScrapePreviewItem[]
+  title_report?: TitleBatchReport
+}
+
+export interface TitleBatchReport {
+  matched: number
+  needs_confirm: number
+  blank: number
+  items: Array<{ project_id: string; name: string; status: 'matched' | 'needs_confirm' | 'blank'; reason: string }>
 }
 
 export interface BatchScrapeHistoryItem {
@@ -80,7 +95,8 @@ export function applyBatchScrape(payload: {
       updated: number
       skipped: number
       failed: number
-      details: Array<Record<string, unknown>>
+      details: Array<BatchCoverReportItem & { status: string; reason?: string }>
+      title_report?: TitleBatchReport
     }
   }>('/api/library/batch-scrape/apply', {
     method: 'POST',

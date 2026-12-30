@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from core.library.chinese_detector import is_real_chinese_title
 from core.library.game_inspector import is_likely_japanese_title
+from core.library.title_candidates import row_titles
 
 _COVER_ORDER = {
     "ja": ("dlsite", "steam", "bangumi", "vndb", "ymgal", "booth", "itchio"),
@@ -25,22 +26,26 @@ def select_cover_priority(meta: dict) -> dict[str, int]:
 
 
 def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
+    from .cover_candidates import expand_cover_rows
     priority = select_cover_priority(meta)
     release = meta.get('release_id')
     def eligible(row):
         if not row.get('cover_url') or row.get('source') not in priority:
             return False
-        if row.get('cover_role', '主图') not in ('主图', '商店横幅', '商店竖图'):
+        role = row.get('cover_role', '主图')
+        if role not in ('主图', '商店横幅', '商店竖图', '商店大胶囊', '数字发行图', '发行版盒面'):
             return False
-        if release and row.get('release_id') != release:
+        asset_release = row.get('cover_release_id') or row.get('release_id')
+        if release and asset_release != release:
             source = row.get('source')
-            if row.get('release_id') or source not in ('steam', 'dlsite'):
+            if asset_release or source not in ('steam', 'dlsite'):
                 return False
             return bool(row.get('external_id') and (meta.get('external_ids') or {}).get(source) == row['external_id'])
         return True
     return sorted(
-        filter(eligible, rows),
-        key=lambda row: (row['source'] not in ('steam', 'dlsite'), priority[row['source']]),
+        filter(eligible, expand_cover_rows(rows)),
+        key=lambda row: (not bool(release and row.get('cover_release_id') == release),
+                         row['source'] not in ('steam', 'dlsite'), priority[row['source']]),
     )
 
 
@@ -80,6 +85,7 @@ def _choose_title(rows: list[dict]) -> tuple[dict, list[str]]:
             "title_zh": official["title_zh"],
             "title_zh_source": official["source"],
             "title_zh_kind": "official",
+            "title_zh_locale": official.get("title_zh_locale") or "",
             "title_zh_evidence": [_title_evidence(official)],
         }
     else:
@@ -136,12 +142,13 @@ def collect_external_ids(rows: list[dict]) -> dict[str, str]:
 
 
 def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
-    best = dict(rows[0])
+    metadata_rows = [row for row in rows if not row.get('cover_only')]
+    best = dict(metadata_rows[0] if metadata_rows else rows[0])
     best["external_ids"] = collect_external_ids(rows)
     if "steam" in best["external_ids"]:
         best["steam_app_id"] = best["external_ids"]["steam"]
     aliases = []
-    for row in rows:
+    for row in metadata_rows:
         for field in ("developer", "original_title", "rj_code"):
             if not best.get(field) and row.get(field):
                 best[field] = row[field]
@@ -149,12 +156,26 @@ def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
 
     for field in ("title_zh_kind", "title_zh_source", "title_zh_locale", "title_zh_evidence"):
         best.pop(field, None)
-    title, alternative_names = _choose_title(rows)
+    title, alternative_names = _choose_title(metadata_rows)
     best.update(title)
-    best["aliases"] = list(dict.fromkeys(aliases + alternative_names))
+    best["title_candidates"] = [v for row in rows for v in row_titles(row)]
+    best["aliases"] = list(dict.fromkeys(aliases + alternative_names + [row["text"] for row in best["title_candidates"]]))
 
     covers = verified_cover_rows(meta, rows)
     cover = covers[0] if covers else {}
     best["cover_url"] = cover.get("cover_url", "")
     best["cover_source"] = cover.get("source", "")
+    best['cover_only'] = not metadata_rows
+    best['cover_assets'] = []
+    seen_urls = set()
+    for row in covers:
+        if row['cover_url'] in seen_urls:
+            continue
+        seen_urls.add(row['cover_url'])
+        best['cover_assets'].append({
+            **{key: value for key, value in row.items() if key.startswith('cover_') and key != 'cover_assets'},
+            'cover_source': row['source'],
+        })
+    for key in ('cover_external_id', 'cover_release_id', 'cover_role', 'cover_reason'):
+        best[key] = cover.get(key) or ''
     return best

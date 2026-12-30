@@ -1,10 +1,15 @@
 """C1 批量元数据刮削辅助：查询词清洗、无损字段补丁计算与候选相关性重排。"""
 import re
 
+from core.library.cover_storage import identity_snapshot
 from core.library.game_inspector import is_polluted_dir_title, is_real_chinese_title
+from core.library.cover_storage import cover_protected
 from core.library.metadata_selection import collect_external_ids
 from core.library.name_parser import parse_release_name
 from core.library.project_cache import get_cache_lock
+from core.library.title_candidates import (
+    adoption_patch, merge_records, needs_machine_review, records_from_rows, title_is_protected, title_revision,
+)
 
 _SCRAPE_BRACKET_NOISE_RE = re.compile(
     r"[\[(（【][^\]\)）】]*(?:dl|汉化|漢化|中文|官中|机翻|精翻|无修|無修|步兵|修正|魔改|整合|完整版|正式版|体験版|体验版|pc|win|steam|patch|ver\.?\d|v\d)[^\]\)）】]*[\])）】]",
@@ -57,15 +62,18 @@ def query_variants(meta):
 
 def has_display_title(meta: dict) -> bool:
     title = str(meta.get("title_zh") or "").strip()
-    return meta.get("title_zh_kind") == "manual" or bool(
-        title and not is_polluted_dir_title(title, str(meta.get("game_dir") or ""))
+    return title_is_protected(meta) or bool(
+        title and not needs_machine_review(meta) and not is_polluted_dir_title(title, str(meta.get("game_dir") or ""))
     )
 
 
-def save_missing_display_title(proj, title: str, *, source: str, kind: str) -> bool:
+def save_missing_display_title(proj, title: str, *, source: str, kind: str, searched_meta=None) -> bool:
     with get_cache_lock(proj.id):
         meta = proj.meta
-        if has_display_title(meta) or not is_real_chinese_title(title) or is_polluted_dir_title(
+        if searched_meta is not None and (identity_snapshot(meta) != identity_snapshot(searched_meta)
+                                          or title_revision(meta) != title_revision(searched_meta)):
+            return False
+        if kind != "local" or has_display_title(meta) or needs_machine_review(meta) or not is_real_chinese_title(title) or is_polluted_dir_title(
             title, str(meta.get("game_dir") or "")
         ):
             return False
@@ -73,12 +81,21 @@ def save_missing_display_title(proj, title: str, *, source: str, kind: str) -> b
         return True
 
 
-def apply_safe_meta_patch(proj, candidate: dict, **options) -> tuple[dict, dict]:
+def apply_safe_meta_patch(proj, candidate: dict, *, searched_meta=None, **options) -> tuple[dict, dict]:
     with get_cache_lock(proj.id):
         before = proj.meta
-        patch = compute_safe_meta_patch(proj, candidate, **options)
+        if searched_meta is not None and identity_snapshot(before) != identity_snapshot(searched_meta):
+            raise ValueError("查询期间作品或发行版已变化，请重新搜索")
+        revision = title_revision(before)
+        allow_title = (searched_meta is None or revision == title_revision(searched_meta)) and candidate.get(
+            "title_revision", revision) == revision
+        patch = compute_safe_meta_patch(proj, candidate, allow_title=allow_title, **options)
+        if searched_meta is not None and before.get("cover_revision") != searched_meta.get("cover_revision"):
+            patch["cover_url"] = ""
         if patch["meta_updates"]:
-            proj.save_meta(**patch["meta_updates"])
+            saved = proj.save_meta(**patch["meta_updates"])
+            if "title_zh" in patch["meta_updates"]:
+                patch["meta_updates"]["title_zh_revision"] = saved["title_zh_revision"]
         return patch, before
 
 
@@ -89,6 +106,7 @@ def compute_safe_meta_patch(
     apply_cover: bool = True,
     allow_upgrade_local: bool = False,
     confirmed: bool = False,
+    allow_title: bool = True,
 ) -> dict:
     """仅补全缺失字段，绝不覆盖用户已手工填写的非空字段；默认不覆盖本地已有封面（权威库自动升级时可显式开启）。"""
     m = proj.meta
@@ -101,16 +119,25 @@ def compute_safe_meta_patch(
     if conflicts(m) and not confirmed:
         return {"meta_updates": {}, "cover_url": ""}
     gdir = str(m.get("game_dir") or "").strip()
-    upd: dict = {}
+    related = {**candidate, "relation": candidate.get("relation") or ("same" if not confirmed else "uncertain")}
+    records = records_from_rows(m, [related])
+    upd = merge_records(m, records)
     cand_zh = str(candidate.get("title_zh") or "").strip()
-    if not has_display_title(m) and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir):
-        upd["title_zh"] = cand_zh
-        upd["title_zh_source"] = str(candidate.get("title_zh_source") or candidate.get("source") or "")
-        upd["title_zh_kind"] = str(candidate.get("title_zh_kind") or ("manual" if confirmed else ""))
-        upd["title_zh_evidence"] = candidate.get("title_zh_evidence") or []
-    if not (m.get("original_title") or "").strip() and (candidate.get("original_title") or "").strip():
+    kind = candidate.get("title_zh_kind")
+    if (allow_title and not has_display_title(m) and not needs_machine_review(m)
+            and is_real_chinese_title(cand_zh) and not is_polluted_dir_title(cand_zh, gdir)
+            and (confirmed or kind == "official")):
+        if confirmed:
+            record = next((row for row in records if row["text"] == cand_zh), None)
+            if record and record["kind"] != "machine" and record["relation"] != "conflict":
+                upd.update(adoption_patch({**m, **upd}, record, evidence=candidate.get("title_zh_evidence")))
+        else:
+            upd.update(title_zh=cand_zh, title_zh_source=candidate.get("title_zh_source") or candidate.get("source") or "",
+                       title_zh_kind=kind, title_zh_locale=candidate.get("title_zh_locale") or "",
+                       title_zh_evidence=candidate.get("title_zh_evidence") or [])
+    if not candidate.get("cover_only") and not (m.get("original_title") or "").strip() and (candidate.get("original_title") or "").strip():
         upd["original_title"] = str(candidate["original_title"]).strip()
-    if not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():
+    if not candidate.get('cover_only') and not (m.get("developer") or "").strip() and (candidate.get("developer") or "").strip():
         upd["developer"] = str(candidate["developer"]).strip()
     # 在项目锁内重新检查预览后出现的冲突，保留其他来源及历史扩展字段。
     if collect_external_ids([candidate]):
@@ -138,7 +165,7 @@ def compute_safe_meta_patch(
 
     cover_url = ""
     has_cov = bool(proj.cover_path())
-    is_manual_cover = has_cov and str(m.get("cover_source") or "").strip().lower() == "manual"
+    is_manual_cover = cover_protected(m, has_cov)
     is_local_cover = (
         has_cov and not is_manual_cover and not bool(m.get("cover_is_icon", False))
         and not str(m.get("cover_url_remote") or "").strip()

@@ -3,7 +3,7 @@
 免费翻译通道顺序（合并批量请求降低限流，逐级熔断自动回退）：
   Google Translate (批量) -> 有道移动免 Key (m.youdao.com 批量) -> MyMemory 免 Key (批量)
 
-仅写入 meta.json 的 search_title_zh 字段供中文检索使用，绝不展示在界面、绝不写入 title_zh / aliases / game_catalog.db。
+仅写入 meta.json 的 search_title_zh，供中文检索及详情页核对候选。
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from core.library.cover_storage import identity_snapshot
 from core.library.game_inspector import (
     is_likely_japanese_title,
     is_polluted_dir_title,
@@ -21,6 +22,7 @@ from core.library.game_inspector import (
 )
 from core.library.http_client import source_circuit, urlopen_read_with_retry
 from core.library.project_cache import get_cache_lock
+from core.library.title_candidates import title_is_protected, title_revision
 
 _BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -169,16 +171,16 @@ def _free_translate_group(
     lang: str,
     timeout: float,
     google_translate_fn,
-) -> list[str]:
+) -> list[tuple[str, str]]:
     """对同语种的一组标题依次尝试 Google -> 有道 -> MyMemory 免 Key 批量翻译。"""
-    results = [""] * len(texts)
+    results = [("", "")] * len(texts)
     providers = (
         ("google", lambda batch: _batch_google_translate(batch, google_translate_fn=google_translate_fn, timeout=timeout)),
         ("youdao", lambda batch: _batch_youdao_translate(batch, lang=lang, timeout=timeout)),
         ("mymemory", lambda batch: _batch_mymemory_translate(batch, lang=lang, timeout=max(timeout, 6.0))),
     )
-    for _name, fn in providers:
-        pending_idx = [i for i, v in enumerate(results) if not is_real_chinese_title(v)]
+    for source, fn in providers:
+        pending_idx = [i for i, (text, _) in enumerate(results) if not text]
         if not pending_idx:
             break
         for off in range(0, len(pending_idx), _FREE_BATCH_CHUNK):
@@ -189,7 +191,7 @@ def _free_translate_group(
                 for pos, idx in enumerate(sub_idx):
                     cand = clean_search_title(translated[pos])
                     if is_real_chinese_title(cand):
-                        results[idx] = cand
+                        results[idx] = (cand, source)
     return results
 
 
@@ -239,21 +241,24 @@ def _llm_generate_search_titles_batch(items: list[dict], cfg: dict, *, call_llm_
 
 def _needs_search_title(meta: dict) -> bool:
     return (
-        meta.get("search_title_zh_kind") != "manual"
+        not title_is_protected(meta)
+        and meta.get("search_title_zh_kind") != "manual"
         and not str(meta.get("search_title_zh") or "").strip()
         and not is_real_chinese_title(meta.get("title_zh") or "")
     )
 
 
-def _save_search_title(proj, candidate: str) -> bool:
+def _save_search_title(proj, candidate: str, source: str, searched_meta: dict) -> bool:
     # 翻译期间不占锁。与 update-meta 共用项目锁，在落盘时重读手工值和清空标记。
     with get_cache_lock(proj.id):
         meta = proj.meta
-        if not _needs_search_title(meta) or not is_real_chinese_title(candidate):
+        if (identity_snapshot(meta) != identity_snapshot(searched_meta)
+                or title_revision(meta) != title_revision(searched_meta)
+                or not _needs_search_title(meta) or not is_real_chinese_title(candidate)):
             return False
         if is_polluted_dir_title(candidate, str(meta.get("game_dir") or "")):
             return False
-        proj.save_meta(search_title_zh=candidate, search_title_zh_kind="auto")
+        proj.save_meta(search_title_zh=candidate, search_title_zh_kind="auto", search_title_zh_source=source)
         return True
 
 
@@ -280,8 +285,8 @@ def fill_hidden_search_title_zh(
     clean_q = decircle_censored_jp(q)
     lang = "ja" if is_likely_japanese_title(clean_q, rj_code=str(m.get("rj_code") or "")) else "en"
     res = _free_translate_group([clean_q], lang=lang, timeout=timeout, google_translate_fn=google_translate_fn)
-    cand = res[0] if res else ""
-    return cand if _save_search_title(proj, cand) else ""
+    cand, source = res[0] if res else ("", "")
+    return cand if _save_search_title(proj, cand, source, m) else ""
 
 
 def fill_hidden_search_titles_batch(
@@ -295,12 +300,13 @@ def fill_hidden_search_titles_batch(
     """批量补全隐藏式 search_title_zh：有可用 LLM 优先批量 LLM，未命中或无 Key 时走多通道免 Key 批量翻译。"""
     from core.library.extra_scrapers import decircle_censored_jp
 
-    targets = [(proj, info) for proj, info in pending_items or [] if _needs_search_title(proj.meta)]
+    targets = [(proj, info, meta) for proj, info in pending_items or []
+               if _needs_search_title(meta := info.get("searched_meta") or proj.meta)]
     if not targets:
         return 0
 
     updated = 0
-    remaining: list[tuple[object, str, str]] = []
+    remaining: list[tuple[object, str, str, dict]] = []
     llm_map: dict[str, str] = {}
     if has_usable_llm(settings_cfg):
         if call_llm_fn is None:
@@ -308,41 +314,38 @@ def fill_hidden_search_titles_batch(
             call_llm_fn = _tt.call_llm
         try:
             llm_map = _llm_generate_search_titles_batch(
-                [info for _, info in targets],
+                [info for _, info, _ in targets],
                 settings_cfg or {},
                 call_llm_fn=call_llm_fn,
             )
         except Exception:
             llm_map = {}
 
-    for proj, info in targets:
-        m = proj.meta
-        if not _needs_search_title(m):
-            continue
+    for proj, info, m in targets:
         cand = llm_map.get(proj.id, "")
         if cand and not is_polluted_dir_title(cand, str(m.get("game_dir") or "")):
-            updated += int(_save_search_title(proj, cand))
+            updated += int(_save_search_title(proj, cand, "llm", m))
         else:
             raw_t = str(info.get("raw_title") or m.get("original_title") or m.get("name") or "").strip()
             if raw_t:
                 clean_q = decircle_censored_jp(raw_t)
                 lang = "ja" if is_likely_japanese_title(clean_q, rj_code=str(info.get("rj_code") or m.get("rj_code") or "")) else "en"
-                remaining.append((proj, clean_q, lang))
+                remaining.append((proj, clean_q, lang, m))
 
     if remaining:
         if google_translate_fn is None:
             from core.library import title_translator as _tt
             google_translate_fn = _tt.google_translate
         for lang in ("ja", "en"):
-            grp = [(p, q) for p, q, l in remaining if l == lang]
+            grp = [(p, q, m) for p, q, l, m in remaining if l == lang]
             if not grp:
                 continue
             translated = _free_translate_group(
-                [q for _, q in grp],
+                [q for _, q, _ in grp],
                 lang=lang,
                 timeout=timeout,
                 google_translate_fn=google_translate_fn,
             )
-            for (proj, _), cand in zip(grp, translated):
-                updated += int(_save_search_title(proj, cand))
+            for (proj, _, meta), (cand, source) in zip(grp, translated):
+                updated += int(_save_search_title(proj, cand, source, meta))
     return updated

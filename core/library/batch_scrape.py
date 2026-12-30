@@ -24,9 +24,12 @@ from core.library.batch_scrape_history import (
 )
 from core.library.catalog import get_default_catalog
 from core.library.catalog_candidates import confirmed_candidate
+from core.library.cover_report import cover_download_outcome, cover_lookup_outcome, cover_outcome
+from core.library.cover_storage import cover_lookup_token, identity_snapshot
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.project_cache import get_cache_lock
 from core.library.scrape_matcher import evaluate_scrape_candidates
+from core.library.title_candidates import project_title_outcome, remember_title_rows, title_report, title_revision
 
 
 def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
@@ -43,7 +46,8 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
         has_real_zh = has_display_title(proj.meta)
         if not need_auth_cover and has_real_zh:
             return False
-        q, rj = _clean_scrape_query(proj.meta)
+        searched_meta = proj.meta
+        q, rj = _clean_scrape_query(searched_meta)
         if not q and not rj:
             return False
         catalog = get_default_catalog()
@@ -52,18 +56,26 @@ def auto_apply_best_online_match(proj, *, timeout: float = 5.0) -> bool:
             rj_code=rj,
             catalog=catalog,
             timeout=timeout,
-            target_meta=proj.meta,
+            target_meta=searched_meta,
+            include_cover_channels=bool(need_auth_cover and searched_meta.get('release_id')),
         )
         errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
-        ev = evaluate_scrape_candidates(proj.meta, agg.get("results") or [], has_rj=bool(rj))
+        ev = evaluate_scrape_candidates(searched_meta, agg.get("results") or [], has_rj=bool(rj))
+        remember_title_rows(proj, searched_meta, ev["candidates"])
         best = ev.get("best")
         if not best:
             if is_local_cover and not errs:
                 proj.save_meta(auth_cover_checked_at=time.time())
             hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0)))
             return hidden_ok
-        patch, _ = apply_safe_meta_patch(proj, best, apply_cover=True, allow_upgrade_local=True)
-        cov_ok = bool(patch["cover_url"]) and _download_best_cover(proj, patch["cover_url"], ev, timeout=8.0)
+        with get_cache_lock(proj.id):
+            if identity_snapshot(proj.meta) != identity_snapshot(searched_meta):
+                return False
+            patch, before = apply_safe_meta_patch(proj, best, searched_meta=searched_meta, apply_cover=True, allow_upgrade_local=True)
+            expected_identity = identity_snapshot(proj.meta)
+        cov_ok = bool(patch["cover_url"]) and _download_best_cover(
+            proj, patch["cover_url"], ev, timeout=8.0, before=before, expected_identity=expected_identity,
+        )
         if not cov_ok and is_local_cover and not errs:
             proj.save_meta(auth_cover_checked_at=time.time())
         hidden_ok = bool(fill_hidden_search_title_zh(proj, q, timeout=min(timeout, 4.0))) if not has_display_title(proj.meta) else False
@@ -105,10 +117,15 @@ def preview_batch_scrape(
         q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
         try:
-            search_options = {"target_meta": m} if search_fn is None else {}
+            search_options = {"target_meta": m, 'include_cover_channels': apply_cover} if search_fn is None else {}
             agg = do_search(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout, **search_options)
             errs = agg.get("errors") if isinstance(agg.get("errors"), dict) else {}
             ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
+            cover = cover_lookup_outcome(proj, agg, ev, apply_cover)
+            for candidate in ev['candidates']:
+                candidate['title_revision'] = title_revision(m)
+                if candidate.get('cover_url'):
+                    candidate['cover_lookup_token'] = cover_lookup_token(m)
             if ev["status"] == "empty":
                 if errs:
                     err_summary = "；".join(f"{k}: {v}" for k, v in errs.items())
@@ -118,7 +135,7 @@ def preview_batch_scrape(
                 return idx, pname, errs, {
                     "project_id": proj.id, "name": pname, "status": "skipped",
                     "reason": reason, "proposed": {}, "cover_url": "",
-                    "candidates": [], "conflicts": [],
+                    "candidates": [], "conflicts": [], **cover,
                 }
             if ev["status"] == "needs_confirm":
                 top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
@@ -127,9 +144,12 @@ def preview_batch_scrape(
                     "project_id": proj.id, "name": pname, "status": "needs_confirm",
                     "reason": reason_txt,
                     "proposed": {}, "cover_url": "",
-                    "candidates": ev["candidates"], "conflicts": ev["conflicts"],
+                    "candidates": ev["candidates"], "conflicts": ev["conflicts"], **cover,
                 }
             best = ev["best"]
+            best['title_revision'] = title_revision(m)
+            if best.get('cover_url'):
+                best['cover_lookup_token'] = cover_lookup_token(m)
             patch = compute_safe_meta_patch(proj, best, apply_cover=apply_cover)
             if patch["meta_updates"] or patch["cover_url"]:
                 return idx, pname, errs, {
@@ -139,19 +159,20 @@ def preview_batch_scrape(
                     "proposed": patch["meta_updates"],
                     "cover_url": patch["cover_url"],
                     "candidates": ev["candidates"],
-                    "conflicts": ev["conflicts"],
+                    "conflicts": ev["conflicts"], **cover,
                 }
             return idx, pname, errs, {
                 "project_id": proj.id, "name": pname, "status": "skipped",
                 "reason": "已有手工字段或封面，无需更新",
                 "proposed": {}, "cover_url": "",
-                "candidates": ev["candidates"], "conflicts": ev["conflicts"],
+                "candidates": ev["candidates"], "conflicts": ev["conflicts"], **cover,
             }
         except Exception as e:
             return idx, pname, {}, {
                 "project_id": proj.id, "name": pname, "status": "failed",
                 "reason": str(e), "proposed": {}, "cover_url": "",
                 "candidates": [], "conflicts": [],
+                **(cover_outcome('channel_unavailable', str(e)) if apply_cover else {}),
             }
 
     workers = min(4, max(1, total))
@@ -164,6 +185,12 @@ def preview_batch_scrape(
             futs.append(pool.submit(_run_one, idx, proj))
         for fut in as_completed(futs):
             idx, pname, errs, item = fut.result()
+            item["title_outcome"] = project_title_outcome(
+                targets[idx], item["candidates"], errs or ({"查询": item["reason"]} if item["status"] == "failed" else {}),
+                conflict=item["status"] == "needs_confirm",
+            )
+            if item["proposed"].get("title_zh"):
+                item["title_outcome"].update(status="matched", reason="已核验译名，可安全补齐")
             ordered_items[idx] = item
             for sk, sv in (errs or {}).items():
                 source_errors.setdefault(sk, str(sv))
@@ -195,36 +222,56 @@ def preview_batch_scrape(
         "cancelled": bool(stop_event and stop_event.is_set()),
         "source_errors": source_errors,
         "items": items,
+        "title_report": title_report([item["title_outcome"] for item in items]),
     }
 
 
-def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirmed: bool, timeout: float, download_fn=None):
+def _apply_batch_candidate(proj, candidate: dict, *, apply_cover: bool, confirmed: bool, timeout: float, download_fn=None,
+                           lookup_meta=None):
     """两个批量入口共用写入和撤销快照，网络等待不占用项目锁。"""
     with get_cache_lock(proj.id):
         proj.assert_active()
-        patch, before = apply_safe_meta_patch(proj, candidate, apply_cover=apply_cover, confirmed=confirmed)
+        current = proj.meta
+        token = candidate.get('cover_lookup_token')
+        if ((lookup_meta is not None and identity_snapshot(current) != identity_snapshot(lookup_meta))
+                or (token and token != cover_lookup_token(current))):
+            return None, cover_outcome('needs_review', '查询期间安装或编号已改变') if apply_cover else {}
+        patch, before = apply_safe_meta_patch(proj, candidate, searched_meta=lookup_meta, apply_cover=apply_cover, confirmed=confirmed)
+        expected_identity = identity_snapshot(proj.meta)
         applied_at_ns = time.time_ns()
         had_cover = bool(proj.cover_path())
     updates = patch["meta_updates"]
     url = patch["cover_url"]
     added_cover = ""
+    cover = cover_lookup_outcome(proj, {}, {'best': candidate}, apply_cover)
     if url:
-        source = str(candidate.get("cover_source") or candidate.get("source") or "online").strip().lower()
-        try:
-            if download_fn:
-                added_cover = download_fn(proj, url, timeout=timeout)
-            else:
-                added_cover = download_cover_to_project(
-                    proj, url, timeout=timeout, reject_low_quality=True,
-                    cover_source=source if source and source != "manual" else "online",
-                    preserve_previous=True, candidate=candidate, expected_cover=str(before.get("cover") or ""),
-                )
-        except Exception:
-            # 封面失败时仍需为已保存的文字和编号提供撤销记录。
-            added_cover = ""
+        failures = []
+        assets = [] if download_fn else candidate.get('cover_assets') or []
+        for asset in assets or [candidate]:
+            asset_url = asset.get('cover_url') or url
+            source = str(asset.get('cover_source') or candidate.get('source') or 'online').strip().lower()
+            try:
+                if download_fn:
+                    added_cover = download_fn(proj, asset_url, timeout=timeout)
+                else:
+                    added_cover = download_cover_to_project(
+                        proj, asset_url, timeout=timeout, reject_low_quality=True,
+                        cover_source=source if source and source != 'manual' else 'online', preserve_previous=True,
+                        candidate={**candidate, **asset}, expected_cover=str(before.get('cover') or ''),
+                        expected_identity=expected_identity, expected_cover_revision=before.get('cover_revision') or '',
+                    )
+            except Exception as exc:
+                # Preserve the undo record for metadata committed before downloading the cover.
+                failures.append(exc)
+            if added_cover:
+                break
+            current = proj.meta
+            if current.get('cover_revision') != before.get('cover_revision') or identity_snapshot(current) != expected_identity:
+                break
+        cover = cover_outcome('applied') if added_cover else cover_download_outcome(proj, failures)
     if updates or added_cover:
-        return _batch_record(proj, before, updates, str(added_cover or ""), applied_at_ns, had_cover)
-    return None
+        return _batch_record(proj, before, updates, str(added_cover or ""), applied_at_ns, had_cover), cover
+    return None, cover
 
 
 @batch_writer()
@@ -241,6 +288,7 @@ def apply_batch_scrape_plan(
     catalog = get_default_catalog()
     updated = skipped = failed = 0
     details = []
+    title_details = []
     undo_records = []
 
     for sel in selections or []:
@@ -255,9 +303,10 @@ def apply_batch_scrape_plan(
 
         pname = (proj.meta.get("title_zh") or proj.meta.get("name") or proj.id).strip()
         try:
-            cand = confirmed_candidate(catalog, cand, proj.meta)
-            record = _apply_batch_candidate(
-                proj, cand, apply_cover=apply_cover, confirmed=True, timeout=timeout, download_fn=download_fn,
+            searched_meta = proj.meta
+            cand = confirmed_candidate(catalog, cand, searched_meta)
+            record, cover = _apply_batch_candidate(
+                proj, cand, apply_cover=apply_cover, confirmed=True, timeout=timeout, download_fn=download_fn, lookup_meta=searched_meta,
             )
             if record:
                 updated += 1
@@ -271,13 +320,17 @@ def apply_batch_scrape_plan(
                     "name": proj.meta.get("title_zh") or pname,
                     "status": "updated",
                     "fields": record["applied_fields"],
+                    **cover,
                 })
             else:
                 skipped += 1
-                details.append({"project_id": pid, "name": pname, "status": "skipped", "reason": "无需更新或封面下载失败"})
+                details.append({"project_id": pid, "name": pname, "status": "skipped", "reason": "无需更新", **cover})
+            title_details.append(project_title_outcome(proj, adopted=bool(record and "title_zh" in record["applied_fields"])))
         except Exception as e:
             failed += 1
-            details.append({"project_id": pid, "name": pname, "status": "failed", "reason": str(e)})
+            cover = cover_outcome('needs_review', str(e)) if apply_cover else {}
+            details.append({"project_id": pid, "name": pname, "status": "failed", "reason": str(e), **cover})
+            title_details.append(project_title_outcome(proj, errors={"应用": str(e)}))
 
     batch_id = _save_batch_history(undo_records, projects_dir=projects_dir)
     return {
@@ -287,4 +340,5 @@ def apply_batch_scrape_plan(
         "skipped": skipped,
         "failed": failed,
         "details": details,
+        "title_report": title_report(title_details),
     }

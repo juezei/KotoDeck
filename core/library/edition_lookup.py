@@ -7,18 +7,24 @@ from .project_cache import get_cache_lock
 from .scrape_matcher import extract_work_identity, parse_work_title
 
 
-def release_options(meta, language=''):
+def release_options(meta, language='', *, release_id='', timeout=8.0):
     from .metadata_scraper import _http_post_json
     vn = (meta.get('external_ids') or {}).get('vndb', '')
     if not re.fullmatch(r'v\d+', str(vn)) or conflicts(meta):
         raise ValueError('请先核对编号并确认 VNDB 作品')
     target = extract_work_identity(meta)
-    payload = dict(filters=['vn', '=', ['id', '=', vn]], results=100,
-                   fields='id,title,platforms,official,patch,languages.lang,vns.id,vns.rtype,extlinks.url')
+    filters = ['vn', '=', ['id', '=', vn]]
+    fields = 'id,title,platforms,official,patch,languages.lang,vns.id,vns.rtype,extlinks.url'
+    if release_id:
+        filters = ['and', ['id', '=', release_id], filters]
+        fields += ',images.url,images.dims,images.type,images.languages'
+    payload = dict(filters=filters, results=1 if release_id else 100, fields=fields)
     rows = []
     for page in range(1, 11):
-        response = _http_post_json('https://api.vndb.org/kana/release', {**payload, 'page': page})
+        response = _http_post_json('https://api.vndb.org/kana/release', {**payload, 'page': page}, timeout=timeout)
         for item in response.get('results', []):
+            if release_id and item['id'] != release_id:
+                continue
             if (not item.get('official') or item.get('patch') is not False or 'win' not in item.get('platforms', [])
                     or not any(v['id'] == vn and v['rtype'] == 'complete' for v in item.get('vns', []))):
                 continue
@@ -41,8 +47,11 @@ def release_options(meta, language=''):
                     current = target['steam_app_id'] if site == 'steam' else target['rj_code']
                     if current != key:
                         reason = '商店或编号不一致'
-                rows.append(dict(vn=vn, release_id=item['id'], title=item['title'], languages=languages,
-                                 site=site, external_id=key, reason=reason))
+                row = dict(vn=vn, release_id=item['id'], title=item['title'], languages=languages,
+                           site=site, external_id=key, reason=reason)
+                if release_id:
+                    row['images'] = item.get('images') or []
+                rows.append(row)
         if not response.get('more'):
             return rows
     raise ValueError('发行条目超过查询上限，需人工核对')

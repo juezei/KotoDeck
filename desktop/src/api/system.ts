@@ -50,6 +50,7 @@ export interface LlmProfile {
 }
 
 export interface AppSettings {
+  steamgriddb_api_key?: string
   engine: string
   protocol: string
   api_base: string

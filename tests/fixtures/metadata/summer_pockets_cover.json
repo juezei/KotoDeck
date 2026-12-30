@@ -1,0 +1,24 @@
+{
+  "recorded_from": ["https://api.vndb.org/kana/release", "https://store.steampowered.com/api/appdetails?appids=897220&l=english&cc=US&filters=basic,developers"],
+  "steam": {
+    "897220": {"success": true,"data": {
+      "name": "Summer Pockets", "steam_appid": 897220,
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/897220/header.jpg?t=1732683225",
+      "capsule_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/897220/capsule_231x87.jpg?t=1732683225"
+    }}
+  },
+  "vndb": {"more": false,"results": [
+    {
+      "id": "r71942", "title": "Summer Pockets", "official": true, "patch": false, "platforms": ["win"],
+      "languages": [{"lang": "en"}, {"lang": "zh-Hans"}], "vns": [{"id": "v20424", "rtype": "complete"}],
+      "extlinks": [{"url": "https://store.steampowered.com/app/897220/"}],
+      "images": [{"dims": [600,900], "languages": null, "type": "dig", "url": "https://t.vndb.org/cv/08/75908.jpg"}]
+    },
+    {
+      "id": "r102263", "title": "Summer Pockets REFLECTION BLUE", "official": true, "patch": false, "platforms": ["win"],
+      "languages": [{"lang": "en"}, {"lang": "ja"}, {"lang": "zh-Hans"}], "vns": [{"id": "v20424", "rtype": "complete"}],
+      "extlinks": [{"url": "https://store.steampowered.com/app/3418570/"}],
+      "images": [{"dims": [600,900], "languages": null, "type": "dig", "url": "https://t.vndb.org/cv/03/110503.jpg"}]
+    }
+  ]}
+}

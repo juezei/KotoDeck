@@ -48,7 +48,7 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
                 st = load_settings_fn()
                 pid = st.get("last_project_id") or "_xunity_default"
             try:
-                proj = Project(pid)
+                proj = Project(pid, allow_scratch=True)
             except ValueError as e:
                 handler._send_json(400, {"error": str(e)})
                 return True
@@ -72,7 +72,7 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
         pid = (params.get("project_id") or [""])[0].strip()
         if pid:
             try:
-                proj = Project(pid)
+                proj = Project(pid, allow_scratch=True)
             except ValueError as e:
                 handler._send_json(400, {"error": str(e)})
                 return True
@@ -96,7 +96,7 @@ def handle_runtime_get(handler, path, qs, *, load_settings_fn, live_lock, live_o
             handler._send_json(400, {"error": "missing project_id"})
             return True
         try:
-            proj = Project(pid)
+            proj = Project(pid, allow_scratch=True)
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
             return True
@@ -122,7 +122,7 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
         pid = (body.get("project_id") or "").strip()
         if pid:
             try:
-                proj = Project(pid)
+                proj = Project(pid, allow_scratch=True)
             except ValueError as e:
                 handler._send_json(400, {"error": str(e)})
                 return True
@@ -131,8 +131,8 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
         items = body.get("items") or []
         if pid and isinstance(items, list):
             now = time.time()
-            with live_lock:
-                lst = live_recent.setdefault(pid, [])
+            with proj.write_scope(), live_lock:
+                lst = live_recent.setdefault(proj.id, [])
                 for it in items:
                     if isinstance(it, dict) and isinstance(it.get("src"), str) and it["src"].strip():
                         s = it["src"]
@@ -152,7 +152,7 @@ def handle_runtime_post(handler, path, body, *, load_settings_fn, live_lock, liv
             handler._send_json(400, {"error": "missing project_id or texts"})
             return True
         try:
-            proj = Project(pid)
+            proj = Project(pid, allow_scratch=True)
         except ValueError as e:
             handler._send_json(400, {"error": str(e)})
             return True

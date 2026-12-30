@@ -288,6 +288,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self, path, body,
                 load_settings_fn=_load_settings,
                 save_settings_fn=_save_settings,
+                settings_path=SETTINGS_PATH,
                 live_lock=LIVE_LOCK,
                 live_recent=LIVE_RECENT,
                 live_overrides=LIVE_OVERRIDES,

@@ -12,7 +12,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from core.library.batch_scrape_helpers import apply_safe_meta_patch
 from core.library.catalog import GameCatalog
@@ -23,6 +23,8 @@ from core.library.name_parser import normalize_title_key
 from core.library.project import Project
 from core.library.scrape_matcher import evaluate_scrape_candidates
 from core.library.title_translator import resolve_chinese_titles
+from core.library.title_candidates import adopt_title, manual_title_patch, remember_title_rows, title_revision
+from server.routes_project_media import handle_project_media_post
 
 
 # #43 洗脳学園。两个编号、开发商、译名和 DLsite 主图均来自同一项目快照。
@@ -61,6 +63,97 @@ _WINTER = {
 
 
 class MetadataRecordedSampleTests(unittest.TestCase):
+    def test_recorded_bully_title_survives_background_lookups(self):
+        # Local project PC_My_Bully_is_My_Lover_18d2e8, from the read-only metadata snapshot.
+        project = Project("bully", projects_dir=self.enterContext(TemporaryDirectory()))
+        project.save_meta(name="My Bully is My Lover", original_title="My Bully is My Lover", title_zh="我的爱人是霸凌女")
+        with patch("core.library.title_translator.search_metadata", return_value={"results": [], "errors": {}}):
+            result = resolve_chinese_titles([project])
+        self.assertEqual(project.stats()["title_zh"], "我的爱人是霸凌女")
+        self.assertEqual(result["title_report"]["matched"], 1)
+
+    def test_verified_release_title_only_adoption_and_late_clear(self):
+        root = self.enterContext(TemporaryDirectory())
+        project = Project("academy", projects_dir=root)
+        project.save_meta(**_BRAINWASHING_ACADEMY, note="保留", cover_source="manual")
+        # Use the recorded DLsite name and treat this lookup as the explicitly selected edition.
+        rows = [{**_BRAINWASHING_ACADEMY_CANDIDATE, "relation": "same", "title_zh_kind": "official",
+                 "title_zh_locale": "zh-CN"}]
+        candidate, = remember_title_rows(project, project.meta, rows)
+        with self.assertRaisesRegex(ValueError, "译名已变化"):
+            adopt_title(project, candidate["id"], "stale")
+        adopt_title(project, candidate["id"], title_revision(project.meta))
+        fresh = Project(project.id, projects_dir=root)
+        self.assertEqual(fresh.meta["title_zh"], rows[0]["title_zh"])
+        self.assertEqual(fresh.meta["title_candidates"], [{**candidate, "confirmed": True}])
+        self.assertEqual((fresh.meta["note"], fresh.meta["cover_source"], fresh.meta["steam_app_id"]),
+                         ("保留", "manual", "3773380"))
+        self.assertNotIn("external_ids", fresh.meta)
+
+        revision = title_revision(fresh.meta)
+        fresh.save_meta(**manual_title_patch(fresh.meta, ""))
+        apply_safe_meta_patch(fresh, rows[0], apply_cover=False)
+        self.assertEqual(fresh.stats()["title_zh"], "")
+        self.assertTrue(fresh.stats()["title_zh_confirmed"])
+        with self.assertRaisesRegex(ValueError, "译名已变化"):
+            adopt_title(fresh, candidate["id"], revision)
+
+    def test_pending_store_response_cannot_apply_after_installation_switch(self):
+        root = self.enterContext(TemporaryDirectory())
+        project = Project("winter", projects_dir=root)
+        project.save_meta(name="Winter Memories", original_title="あまえんぼ冬", rj_code="RJ01043101",
+                          active_installation_id="winter-store")
+
+        def late_search(**_kwargs):
+            project.save_meta(active_installation_id="winter-local")
+            return {"results": [{**_WINTER, "title_zh_kind": "official", "title_zh_locale": "zh-CN"}], "errors": {}}
+
+        with patch("core.library.title_translator.search_metadata", side_effect=late_search):
+            result = resolve_chinese_titles([project])
+        self.assertFalse(project.stats()["title_zh"])
+        self.assertEqual(project.stats()["title_candidates"], [])
+        self.assertIn("发行版已变化", result["title_report"]["items"][0]["reason"])
+
+    def test_old_adoption_request_cannot_change_display_title_after_revision_changes(self):
+        root = self.enterContext(TemporaryDirectory())
+        row = {**_BRAINWASHING_ACADEMY_CANDIDATE, "relation": "same", "title_zh_kind": "official"}
+        changes = (
+            {"title_zh": "官方新譯名", "title_zh_kind": "official"},
+            {"active_installation_id": "different-installation"},
+            {"release_id": "r2"},
+        )
+        for index, change in enumerate(changes):
+            with self.subTest(change=change):
+                project = Project(f"title-{index}", projects_dir=root)
+                project.save_meta(**_BRAINWASHING_ACADEMY, active_installation_id="original", release_id="r1")
+                candidate, = remember_title_rows(project, project.meta, [row])
+                revision = title_revision(project.meta)
+                project.save_meta(**change)
+                before = project.meta
+                handler = Mock()
+                handle_project_media_post(handler, project, "", "adopt-title", {"candidate_id": candidate["id"],
+                                          "title_revision": revision})
+                self.assertEqual(handler._send_json.call_args.args[0], 409)
+                self.assertEqual(project.meta, before)
+                self.assertEqual(project.stats()["title_zh"], change.get("title_zh", ""))
+
+    def test_historical_machine_titles_require_review_except_when_confirmed(self):
+        root = self.enterContext(TemporaryDirectory())
+        title = "冬日狂想曲"
+        review = Project("legacy", projects_dir=root)
+        accepted = Project("confirmed", projects_dir=root)
+        for project, confirmed in ((review, False), (accepted, True)):
+            project.save_meta(original_title="Winter Memories", title_zh=title, title_zh_kind="machine",
+                              title_zh_source="llm", title_zh_confirmed=confirmed)
+        self.assertTrue(review.stats()["title_machine_review"])
+        self.assertFalse(review.stats()["title_zh"])
+        self.assertEqual(review.meta["title_zh"], title)
+        candidate, = review.stats()["title_candidates"]
+        adopt_title(review, candidate["id"], title_revision(review.meta))
+        self.assertEqual(review.stats()["title_zh"], title)
+        self.assertEqual(accepted.stats()["title_zh"], title)
+        self.assertFalse(accepted.stats()["title_machine_review"])
+
     def test_verified_store_ids_survive_project_reload_catalog_and_direct_lookup(self):
         root = self.enterContext(TemporaryDirectory())
         catalog = GameCatalog(str(Path(root) / "game_catalog.db"))

@@ -191,7 +191,7 @@ def handle_queue_post(handler, path: str, body: dict, *, load_settings_fn, queue
         if not item:
             handler._send_json(404, {"error": f"未找到队列任务：{qid}"})
             return True
-        proj = Project(item["project_id"])
+        proj = Project(item["project_id"], must_exist=True)
         st = load_settings_fn()
         merged_body = dict(item.get("payload") or {})
         if "budget_limit_cny" in body and body.get("budget_limit_cny") is not None:
@@ -202,6 +202,9 @@ def handle_queue_post(handler, path: str, body: dict, *, load_settings_fn, queue
             return True
         try:
             with project_write_activity(proj):
+                if not qstore.get(qid):
+                    handler._send_json(404, {"error": f"未找到队列任务：{qid}"})
+                    return True
                 tid, _ = start_queued_translation(
                     proj, item["action"], merged_body, cfg, st,
                     title=f"续传 · {item.get('title') or item['action']}",

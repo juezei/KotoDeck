@@ -2,17 +2,25 @@
 import base64
 import binascii
 import os
+import re
 import sqlite3
 
 from adapters import BY_NAME
 from core.library.catalog import get_default_catalog
 from core.library.catalog_candidates import confirmed_candidate
-from core.library.cover_storage import MAX_COVER_BYTES, delete_project_cover, publish_project_cover
+from core.library.cover_storage import (
+    MAX_COVER_BYTES, cover_lookup_token, delete_project_cover, identity_snapshot,
+    publish_project_cover, restore_automatic_cover,
+)
 from core.library.game_inspector import is_real_chinese_title
 from core.library.import_hygiene import normalize_cover_bytes
 from core.library.metadata_scraper import download_cover_to_project, search_metadata
 from core.library.metadata_selection import collect_external_ids, sync_edited_store_ids
 from core.library.project_cache import get_cache_lock
+from core.library.title_candidates import (
+    adopt_title, adoption_patch, manual_title_patch, needs_machine_review, records_from_rows, remember_title_rows,
+    title_is_protected, title_revision,
+)
 from core.project import Project
 
 
@@ -49,22 +57,27 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         return True
     if action == "local-art":
         from core.library.cover_extractor import local_art
-        from core.library.cover_storage import image_evidence, identity_snapshot
+        from core.library.cover_storage import image_evidence
         meta = proj.meta
+        token = cover_lookup_token(meta)
+        if body.get('cover_lookup_token') and body['cover_lookup_token'] != token:
+            handler._send_json(409, {'error': '安装或封面设置已改变，请重新搜索'})
+            return True
         options = []
-        for candidate in local_art(gdir, meta.get('engine')):
+        for candidate in local_art(meta.get('game_dir') or gdir, meta.get('engine')):
             image = candidate['raw']
             evidence = image_evidence(image, 'manual', candidate)
             raw, ext = normalize_cover_bytes(image, candidate['ext'])
             if body.get('digest') == evidence['sha256']:
                 publish_project_cover(proj, raw, ext, source='manual', evidence=evidence,
-                                      expected_identity=identity_snapshot(meta))
+                                      expected_identity=identity_snapshot(meta),
+                                      expected_cover_revision=meta.get('cover_revision') or '')
                 handler._send_json(200, dict(project=proj.stats(), items=[]))
                 return True
             options.append(dict(**evidence, preview='data:image/' + ext[1:] + ';base64,' + base64.b64encode(raw).decode()))
         if body.get('digest'):
             raise ValueError('本地图候选已改变')
-        handler._send_json(200, dict(items=options))
+        handler._send_json(200, dict(items=options, cover_lookup_token=token))
         return True
     if action == "review-identity":
         from core.library.id_evidence import review_identity
@@ -89,30 +102,44 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             sources=sources,
             catalog=get_default_catalog(),
             target_meta=m if use_anchor else None,
+            include_cover_channels=bool(body.get('include_cover_channels')),
         )
         res["results"] = rank_metadata_results_for_project(m, res.get("results") or [])
+        for row in res["results"]:
+            row["title_revision"] = title_revision(m)
+        if body.get('include_cover_channels'):
+            res['cover_lookup_token'] = cover_lookup_token(m)
+        res["title_candidates"] = remember_title_rows(proj, m, res["results"])
         handler._send_json(200, res)
         return True
 
-    if action == "metadata-apply" or (action == "cover" and body.get("cover_url") and body.get("source") == "local"):
+    if action == "adopt-title":
         try:
-            candidate = confirmed_candidate(get_default_catalog(), body, proj.meta)
+            adopt_title(proj, body.get("candidate_id"), body.get("title_revision"),
+                        confirm_identity=body.get("confirm_identity") is True)
         except ValueError as exc:
             handler._send_json(409, {"error": str(exc)})
             return True
-        body = {**candidate, "apply_cover": body.get("apply_cover", True)}
+        handler._send_json(200, {"result": {"ok": True}, "project": proj.stats()})
+        return True
+
+    submitted_cover_token = body.get("cover_lookup_token")
+    if action == "metadata-apply" or (action == "cover" and body.get("cover_url") and body.get("source") == "local"):
+        selected_meta = proj.meta
+        try:
+            candidate = confirmed_candidate(get_default_catalog(), body, selected_meta)
+        except ValueError as exc:
+            handler._send_json(409, {"error": str(exc)})
+            return True
+        body = {**candidate, "apply_cover": body.get("apply_cover", True), "apply_title": body.get("apply_title", True)}
 
     if action == "metadata-apply":
-        m = proj.meta
+        m = selected_meta
         upd = {}
         tzh = str(body.get("title_zh") or "").strip()
         orig = str(body.get("original_title") or body.get("canonical_title") or "").strip()
         dev = str(body.get("developer") or "").strip()
         rj = str(body.get("rj_code") or "").strip().upper()
-        if tzh and is_real_chinese_title(tzh):
-            upd["title_zh"] = tzh
-            for key in ("title_zh_kind", "title_zh_source", "title_zh_evidence"):
-                upd[key] = body[key]
         if orig:
             upd["original_title"] = orig
         if dev:
@@ -133,6 +160,22 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
 
         selected_ids = collect_external_ids([body])
         with get_cache_lock(proj.id):
+            current = proj.meta
+            if submitted_cover_token and submitted_cover_token != cover_lookup_token(current):
+                handler._send_json(409, {'error': '安装或封面已更改，请重新搜索'})
+                return True
+            if identity_snapshot(m) != identity_snapshot(current):
+                handler._send_json(409, {"error": "作品或发行版已变化，请重新核对"})
+                return True
+            if body["apply_title"] and "title_revision" in body and body["title_revision"] != title_revision(current):
+                handler._send_json(409, {"error": "中文译名已变化，请重新核对后采用"})
+                return True
+            if (body["apply_title"] and title_revision(m) == title_revision(current) and not current.get("title_zh")
+                    and not title_is_protected(current) and is_real_chinese_title(tzh)):
+                rows = records_from_rows(current, [body])
+                title = next((row for row in rows if row["text"] == tzh), None)
+                if title and title["kind"] != "machine" and title["relation"] != "conflict":
+                    upd.update(adoption_patch(current, title, evidence=body["title_zh_evidence"]))
             if selected_ids:
                 previous = proj.meta.get("external_ids")
                 upd["external_ids"] = {**(previous if isinstance(previous, dict) else {}), **selected_ids}
@@ -146,13 +189,17 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
                     upd["rj_code"] = selected_ids["dlsite"]
             if upd:
                 proj.save_meta(**upd)
+            cover_meta = proj.meta
 
         cover_downloaded = ""
         cover_error = ""
         cover_url = str(body.get("cover_url") or "").strip()
         if bool(body.get("apply_cover", True)) and cover_url:
             try:
-                cover_downloaded = download_cover_to_project(proj, cover_url, cover_source="manual", candidate=body)
+                cover_downloaded = download_cover_to_project(
+                    proj, cover_url, cover_source="manual", candidate=body, expected_identity=identity_snapshot(cover_meta),
+                    expected_cover=cover_meta.get('cover') or '', expected_cover_revision=cover_meta.get('cover_revision') or '',
+                )
             except Exception as e:
                 cover_error = str(e)
 
@@ -178,14 +225,10 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         upd = {}
         if "name" in body and str(body["name"]).strip():
             upd["name"] = str(body["name"]).strip()
-        if "title_zh" in body and (not body["title_zh"] or str(body["title_zh"]).strip() != proj.meta.get("title_zh")):
-            upd["title_zh"] = str(body["title_zh"] or "").strip()
-            upd["title_zh_kind"] = "manual"
-            upd["title_zh_source"] = "manual"
-            upd["title_zh_evidence"] = []
         if "search_title_zh" in body:
             upd["search_title_zh"] = str(body["search_title_zh"] or "").strip()[:120]
             upd["search_title_zh_kind"] = "manual"
+            upd["search_title_zh_source"] = "manual"
         if "original_title" in body:
             upd["original_title"] = str(body["original_title"] or "").strip()
         if "developer" in body:
@@ -231,8 +274,13 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             upd["play_status"] = body["play_status"]
         if new_engine:
             proj.set_engine(new_engine)
-        if upd:
+        if upd or "title_zh" in body:
             with get_cache_lock(proj.id):
+                if "title_zh" in body:
+                    current = proj.meta
+                    title = str(body["title_zh"] or "").strip()
+                    if not title or title != current.get("title_zh") or needs_machine_review(current):
+                        upd.update(manual_title_patch(current, title))
                 if "steam_app_id" in upd or "rj_code" in upd:
                     if any(field in upd and upd[field] != proj.meta.get(field, '') for field in ('rj_code', 'steam_app_id')):
                         upd['release_id'] = ''
@@ -256,12 +304,34 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         return True
 
     if action == "cover":
+        if body.get('action') == 'bind_steamgriddb':
+            binding = str(body.get('game_id') or '').strip()
+            if binding and not re.fullmatch(r'[1-9][0-9]{0,11}', binding):
+                raise ValueError('SteamGridDB 作品 ID 应为正整数')
+            with get_cache_lock(proj.id):
+                proj.save_meta(steamgriddb_game_id=binding)
+            handler._send_json(200, {'result': {'ok': True}, 'project': proj.stats()})
+            return True
+        if body.get('action') == 'restore_auto':
+            if restore_automatic_cover(proj):
+                from .project_helpers import ensure_auto_cover
+                ensure_auto_cover(proj, gdir, auto_scrape=True)
+            handler._send_json(200, {'result': {'ok': True}, 'project': proj.stats()})
+            return True
         if body.get("action") == "delete":
             delete_project_cover(proj)
             handler._send_json(200, {"result": {"deleted": True}, "project": proj.stats()})
             return True
         if body.get("cover_url"):
-            fname = download_cover_to_project(proj, str(body.get("cover_url")).strip(), cover_source="manual", candidate=body)
+            snapshot = proj.meta
+            if submitted_cover_token and submitted_cover_token != cover_lookup_token(snapshot):
+                handler._send_json(409, {'error': '安装或封面已更改，请重新搜索'})
+                return True
+            fname = download_cover_to_project(
+                proj, str(body.get("cover_url")).strip(), cover_source="manual", candidate=body,
+                expected_identity=identity_snapshot(snapshot), expected_cover=snapshot.get('cover') or '',
+                expected_cover_revision=snapshot.get('cover_revision') or '',
+            )
             handler._send_json(200, {"result": {"cover": fname}, "project": proj.stats()})
             return True
         if body.get("data_b64"):

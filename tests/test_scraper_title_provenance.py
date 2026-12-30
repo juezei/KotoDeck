@@ -8,8 +8,8 @@ from core.library import extra_scrapers, metadata_scraper, steam_scraper, vndb_b
 
 # Steam appdetails and storesearch responses for AppIDs 845880 and 2358720.
 _STEAM_NAMES = {
-    845880: {"schinese": "東方紅輝心", "english": "Touhou: Scarlet Curiosity", "japanese": "東方紅輝心"},
-    2358720: {"schinese": "黑神话：悟空", "english": "Black Myth: Wukong", "japanese": "黒神話：悟空"},
+    845880: {"schinese": "東方紅輝心", "tchinese": "東方紅輝心", "english": "Touhou: Scarlet Curiosity", "japanese": "東方紅輝心"},
+    2358720: {"schinese": "黑神话：悟空", "tchinese": "黑神話：悟空", "english": "Black Myth: Wukong", "japanese": "黒神話：悟空"},
 }
 
 # DLsite /maniax/api/=/product.json, recorded for RJ01055128.
@@ -55,7 +55,7 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
         def get_json(url, *, timeout):
             query = parse_qs(urlsplit(url).query)
             aid, lang = query["appids"][0], query["l"][0]
-            return {aid: {"success": True, "data": {"name": _STEAM_NAMES[int(aid)][lang]}}}
+            return {aid: {"success": True, "data": {"steam_appid": int(aid), "type": "game", "name": _STEAM_NAMES[int(aid)][lang]}}}
 
         fallback, = steam_scraper.scrape_steam_by_appid("845880", get_json_fn=get_json)
         self.assert_no_chinese_title(fallback)
@@ -66,6 +66,17 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
         self.assertEqual(official["title_zh"], "黑神话：悟空")
         self.assertEqual(official["title_zh_kind"], "official")
         self.assertEqual(official["title_zh_locale"], "zh-CN")
+        self.assertEqual([(row["text"], row["language"], row["external_id"]) for row in official["title_candidates"]],
+                         [("黑神话：悟空", "zh-CN", "2358720"), ("黑神話：悟空", "zh-TW", "2358720")])
+
+        def mismatched_traditional(url, *, timeout):
+            response = get_json(url, timeout=timeout)
+            if "l=tchinese" in url:
+                response["2358720"]["data"]["steam_appid"] = 845880
+            return response
+
+        official, = steam_scraper.scrape_steam_by_appid("2358720", get_json_fn=mismatched_traditional)
+        self.assertEqual([row["language"] for row in official["title_candidates"]], ["zh-CN"])
 
     def test_steam_search_matches_localized_names_by_appid(self):
         for term, aid in (("Touhou", 845880), ("Black Myth: Wukong", 2358720)):
@@ -82,6 +93,7 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
                     self.assertEqual(candidate["title_zh"], "黑神话：悟空")
                     self.assertEqual(candidate["title_zh_kind"], "official")
                     self.assertEqual(candidate["title_zh_locale"], "zh-CN")
+                    self.assertEqual([row["language"] for row in candidate["title_candidates"]], ["zh-CN", "zh-TW"])
 
     def test_steam_search_missing_same_appid_in_japanese_response(self):
         responses = [
@@ -113,6 +125,9 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
                 self.assertEqual(candidate["original_title"], _DLSITE_NAMES[""])
                 self.assertEqual(candidate["rj_code"], _DLSITE_CODE)
                 self.assertEqual(candidate["cover_url"], "https:" + _DLSITE_COVER)
+                expected = ("zh_CN", "zh_TW") if preferred_locale == "zh_CN" else ("zh_TW",)
+                self.assertEqual([(row["language"], row["original_text"], row["edition"]) for row in candidate["title_candidates"]],
+                                 [(locale.replace("_", "-"), _DLSITE_NAMES[locale], "【日文版】") for locale in expected])
 
     def test_dlsite_rejects_unchanged_original_and_edition_prefix(self):
         # Synthetic fallback for a kanji-only original, with and without the site's edition label.
@@ -210,6 +225,7 @@ class ScraperTitleProvenanceTests(unittest.TestCase):
         self.assert_no_chinese_title(fallback)
         self.assertEqual(translated["title_zh"], "夏日口袋：夏日绚烂之中")
         self.assertEqual(translated["title_zh_kind"], "community")
+        self.assertEqual([(row["language"], row["external_id"]) for row in translated["title_candidates"]], [("zh-Hans", "v50957")])
 
     def test_ymgal_uses_subtitle_and_keeps_kanji_original(self):
         with patch.object(extra_scrapers, "_http_get_text_retry", return_value=_YMGAL_HTML):

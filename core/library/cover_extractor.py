@@ -5,7 +5,7 @@ import io
 import re
 from pathlib import Path
 
-from .cover_storage import identity_snapshot, image_evidence
+from .cover_storage import cover_protected, identity_snapshot, image_evidence
 
 from core.library.cover_storage import MAX_COVER_BYTES, is_sample_image, publish_project_cover
 from core.library.import_hygiene import inspect_cover_quality, normalize_cover_bytes
@@ -105,16 +105,19 @@ def find_plain_cover_image(gdir: str, engine: str, *, include_icons: bool = True
     if not gdir or not os.path.isdir(gdir):
         return ""
     cands: list[tuple[int, int, str]] = []
+    root = Path(gdir).resolve()
 
     def add(p: str, prio: int):
         if p and os.path.isfile(p) and p.lower().endswith(IMG_EXTS):
             if is_sample_image(os.path.basename(p)) or (not include_icons and is_icon_like_path(p)):
                 return
             try:
+                if not Path(p).resolve().is_relative_to(root):
+                    return
                 sz = os.path.getsize(p)
                 if 1024 <= sz <= MAX_EMBEDDED_COVER_BYTES:
                     cands.append((prio, -sz, p))
-            except OSError:
+            except (OSError, RuntimeError):
                 pass
 
     eng = (engine or "").lower()
@@ -255,6 +258,7 @@ def _local_art(raw, name, language='', reference=False):
 
 def local_art(directory, engine):
     from adapters import list_rpa_images, read_rpa_member, resolve_tyrano_root
+    yield from trusted_local_art(directory, engine)
     if engine == 'tyrano':
         base = Path(resolve_tyrano_root(directory))
         for folder in ('bgimage', 'image'):
@@ -330,7 +334,7 @@ def extract_and_save_auto_cover(
     existing = proj.cover_path()
     if existing and not (replace_existing or (replace_default_icon and is_rpgmaker_default_icon(existing))):
         return ""
-    if existing and str(meta.get("cover_source") or "").strip().lower() == "manual":
+    if cover_protected(meta, existing):
         if replace_existing:
             raise ValueError("当前使用手动封面，已跳过自动替换")
         return ""
@@ -347,7 +351,14 @@ def extract_and_save_auto_cover(
         return publish_project_cover(
             proj, raw, ext, source="icon" if is_icon else "local", is_icon=is_icon,
             expected_cover=expected_cover, evidence=info, expected_identity=identity_snapshot(meta),
+            expected_cover_revision=meta.get('cover_revision') or '',
         )
+
+    for candidate in trusted_local_art(gdir, eng):
+        if candidate['cover_role'] == '主图' and candidate['cover_reason'] != '与通用模板相似，请核对':
+            fname = _publish_candidate(candidate['raw'], candidate['ext'], is_icon=False, detail=candidate)
+            if fname:
+                return fname
 
     # 1. 优先非图标类真实标题图（不让 icon.png / window_icon.png 或纯色占位图抢占封面）
     found_real = find_plain_cover_image(gdir, eng, include_icons=False)
@@ -405,3 +416,37 @@ def extract_and_save_auto_cover(
         return _publish_candidate(icon_png, ".png", is_icon=True)
 
     return ""
+
+
+def trusted_local_art(directory, engine):
+    """Named cover files or titles referenced by the selected installation's configuration."""
+    import json
+
+    if not directory:
+        return
+    root = Path(directory).resolve()
+    candidates = [(root / name, '安装根目录封面') for name in ('cover.jpg', 'folder.jpg')]
+    if engine and engine.startswith('rpgmaker'):
+        for base in (root / 'www', root, root / 'resources/app/src', root / 'resources/app/www'):
+            config = base / 'data/System.json'
+            try:
+                if not config.resolve().is_relative_to(root) or config.stat().st_size > 2 << 20:
+                    continue
+                title = json.loads(config.read_text(encoding='utf-8-sig')).get('title1Name')
+            except (OSError, ValueError, AttributeError):
+                continue
+            if not isinstance(title, str) or not title or re.search(r'[/\\:]', title) or _is_rpgm_stock_title(title):
+                continue
+            candidates.extend((base / 'img/titles1' / (title + ext), 'System.json 标题图引用') for ext in IMG_EXTS)
+    for path, reason in candidates:
+        try:
+            if not path.resolve().is_relative_to(root) or is_sample_image(path.name):
+                continue
+            with path.open('rb') as source:
+                raw = source.read(MAX_COVER_BYTES + 1)
+        except (OSError, RuntimeError):
+            continue
+        if len(raw) <= MAX_COVER_BYTES and (art := _local_art(raw, path.relative_to(root).as_posix())):
+            if art['cover_role'] == '主图' and art['cover_reason'] == '安装内候选':
+                art['cover_reason'] = reason
+            yield art

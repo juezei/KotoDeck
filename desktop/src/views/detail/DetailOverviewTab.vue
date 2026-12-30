@@ -14,7 +14,7 @@ import {
   setProjectCover,
   updateProjectMeta,
 } from '@/api/projects'
-import { captureProjectCover, setProjectCoverData, translateLibraryTitles } from '@/api/libraryOrg'
+import { captureProjectCover, setProjectCoverData } from '@/api/libraryOrg'
 import { PLAY_STATUS_LIST, normalizePlayStatus, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -30,6 +30,7 @@ const toast = useToastStore()
 
 const nameInput = ref('')
 const titleZhInput = ref('')
+const clearTitle = ref(false)
 const searchTitleZhInput = ref('')
 const originalTitleInput = ref('')
 const developerInput = ref('')
@@ -44,44 +45,20 @@ const redetectingEngine = ref(false)
 const coverUrlInput = ref('')
 const savingMeta = ref(false)
 const coverBusy = ref(false)
-const translatingTitle = ref(false)
+const gallery = ref<InstanceType<typeof CoverScrapeGallery>>()
 const metaOpen = ref(false)
 const coverPanelOpen = ref(false)
 const coverSourceLabel = computed(() => getCoverSourceLabel(props.project))
 
-const SOURCE_NAMES: Record<string, string> = {
-  game_files: '游戏内置配置', local_name: '目录中文名', steam: 'Steam 官方简中',
-  dlsite: 'DLsite 官方中文', bangumi: 'Bangumi 番组计划', vndb: 'VNDB 中文条目',
-  local: '本地名称库', llm: 'AI 玩家社区公认译名', google_fallback: '在线译名补全',
-}
-
-async function handleAutoTranslateTitle() {
-  translatingTitle.value = true
-  try {
-    const res = await translateLibraryTitles({
-      project_ids: [props.project.id],
-      force: true,
-      use_online_db: true,
-    })
-    if (res.projects) app.setProjects(res.projects)
-    const hit = res.result.items?.[0]
-    if (hit?.title_zh) {
-      titleZhInput.value = hit.title_zh
-      const srcText = SOURCE_NAMES[hit.source] || hit.source
-      toast.success(`已获取中文译名「${hit.title_zh}」（来源：${srcText}）`)
-    } else {
-      toast.info('暂未获取到有效中文译名，可手动输入后保存')
-    }
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '获取中文译名失败')
-  } finally {
-    translatingTitle.value = false
-  }
+function showTitleCandidates() {
+  coverPanelOpen.value = true
+  if (!props.project.title_candidates?.length) void gallery.value?.searchTitles()
 }
 
 function syncFromProject(p: ProjectSummary) {
   nameInput.value = p.name || ''
   titleZhInput.value = p.title_zh || ''
+  clearTitle.value = false
   searchTitleZhInput.value = p.search_title_zh || ''
   originalTitleInput.value = p.original_title || ''
   developerInput.value = p.developer || ''
@@ -105,7 +82,7 @@ async function handleSaveMeta() {
     const aliases = aliasesInput.value.split(/[,，\n]+/).map((x) => x.trim()).filter(Boolean)
     const res = await updateProjectMeta(props.project.id, {
       name: nameInput.value.trim() || titleZhInput.value.trim(),
-      ...(titleZhInput.value !== (props.project.title_zh || '') && { title_zh: titleZhInput.value.trim() }),
+      ...((clearTitle.value || titleZhInput.value !== (props.project.title_zh || '')) && { title_zh: titleZhInput.value.trim() }),
       ...(searchTitleZhInput.value !== (props.project.search_title_zh || '') && {
         search_title_zh: searchTitleZhInput.value.trim(),
       }),
@@ -277,7 +254,7 @@ async function handleClearCover() {
     const res = await deleteProjectCover(props.project.id)
     if (res.project) app.upsertProject(res.project)
     app.bumpCoverRev()
-    toast.success('已清除封面')
+    toast.success('已手工清空封面')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '清除封面失败')
   } finally {
@@ -322,17 +299,17 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
               <label class="kt-text-sec text-xs">中文译名（游戏库优先显示）</label>
               <button
                 type="button"
-                :disabled="translatingTitle"
-                title="自动检索 Steam/DLsite/Bangumi 公认译名或调用 AI 生成自然中文名"
                 class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/12 disabled:opacity-50"
-                @click="handleAutoTranslateTitle"
+                @click="showTitleCandidates"
               >
-                <Loader2 v-if="translatingTitle" class="h-3 w-3 animate-spin" />
-                <Sparkles v-else class="h-3 w-3" />
-                <span>{{ translatingTitle ? '获取中...' : '智能获取中文名' }}</span>
+                <Sparkles class="h-3 w-3" />
+                <span>{{ project.title_machine_review ? '复核历史机翻译名' : '查看译名候选' }}</span>
               </button>
             </div>
             <input v-model="titleZhInput" type="text" placeholder="例如：冬日狂想曲" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]" />
+            <button v-if="!titleZhInput && !project.title_zh_confirmed && !clearTitle" type="button"
+              class="kt-text-sec mt-1 text-xs hover:underline" @click="clearTitle = true">保存后留空</button>
+            <p v-if="clearTitle && !titleZhInput" class="kt-text-sec mt-1 text-xs">保存后，自动补全会保留空白。</p>
             <IdentityReviewPanel :id="project.id" :installation="project.active_installation_id" />
             <TitleProvenance v-if="project.title_zh && titleZhInput === project.title_zh" :item="project" />
           </div>
@@ -433,10 +410,10 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
           <button type="button" :disabled="coverBusy" title="弹出全屏框选遮罩，截取正在运行的游戏标题画面设为手动锁定封面" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50" @click="handleCaptureCover">
             <Camera class="h-3.5 w-3.5 text-[var(--emerald)]" /><span>框选截屏设封面</span>
           </button>
-          <button type="button" :disabled="coverBusy" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50" @click="handleAutoExtractCover">
+          <button type="button" :disabled="coverBusy || project.cover_manually_cleared" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50" @click="handleAutoExtractCover">
             <Sparkles class="h-3.5 w-3.5 text-[var(--amber)]" /><span>提取目录/EXE图</span>
           </button>
-          <button type="button" :disabled="coverBusy || !(project.cover || project.has_cover)" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40" @click="handleClearCover">
+          <button type="button" :disabled="coverBusy || project.cover_manually_cleared" class="kt-border inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[var(--rose)] hover:bg-[var(--rose)]/10 disabled:opacity-40" @click="handleClearCover">
             <Trash2 class="h-3.5 w-3.5" /><span>清除封面</span>
           </button>
           <div class="flex min-w-[220px] flex-1 gap-1.5">
@@ -447,7 +424,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', onWindowPaste))
           </div>
         </div>
 
-        <CoverScrapeGallery :project="project" @applied="syncFromProject" />
+        <CoverScrapeGallery ref="gallery" :project="project" @applied="syncFromProject" />
       </div>
     </details>
   </div>

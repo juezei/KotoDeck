@@ -9,13 +9,16 @@ import uuid
 from core.common import load_json, save_json
 import core.library.project as project_mod
 from core.library.project_cache import get_cache_lock
+from core.library.project_lifecycle import ProjectConflict
+from core.library.title_candidates import TITLE_FIELDS
 from core.storage_paths import get_batch_scrape_history_dir
 
 BATCH_SCRAPE_HISTORY_DIR = "batch_scrape_history"
 META_FIELDS = (
     "title_zh", "original_title", "developer", "rj_code", "steam_app_id", "external_ids", "aliases", "cover",
 )
-_TITLE_FIELDS = ("title_zh", "title_zh_kind", "title_zh_source", "title_zh_evidence")
+_TITLE_FIELDS = (*TITLE_FIELDS, "title_zh_revision")
+META_FIELDS += ("title_candidates",)
 _COVER_FIELDS = ("cover", "cover_source", "cover_url_remote", "cover_is_icon", "cover_evidence")
 _COVER_DEFAULTS = {"cover": "", "cover_source": "", "cover_url_remote": "", "cover_is_icon": False, "cover_evidence": {}}
 _UNDO_LOCK = threading.Lock()
@@ -38,6 +41,34 @@ def batch_writer():
 
 def _history_dir(projects_dir: str | None = None) -> str:
     return get_batch_scrape_history_dir(projects_dir or project_mod.PROJECTS_DIR)
+
+
+@contextmanager
+def purge_history_scope():
+    # Undo also acquires the history lock before any project lock.
+    if not _UNDO_LOCK.acquire(blocking=False):
+        raise ProjectConflict("批量刮削历史正在更新，请稍后重试", "purge_history_busy")
+    try:
+        if _active_batches:
+            raise ProjectConflict("批量刮削正在写入历史，请完成后重试", "purge_history_busy")
+        yield
+    finally:
+        _UNDO_LOCK.release()
+
+
+def remove_project_history(project_id, *, projects_dir, check_path, write_json):
+    directory = check_path(_history_dir(projects_dir))
+    pid = os.path.normcase(project_id)
+    for history in directory.glob("scrape_*.json"):
+        path = check_path(history)
+        batch = load_json(path)
+        records = batch.get("records") if isinstance(batch, dict) and batch.get("batch_id") == path.stem else None
+        if not isinstance(records, list):
+            continue
+        keep = [row for row in records if not isinstance(row, dict)
+                or os.path.normcase(str(row.get("project_id") or "")) != pid]
+        if len(keep) != len(records):
+            write_json(path, {**batch, "records": keep, "count": len(keep)})
 
 
 def _snapshot_project_meta(m: dict) -> dict:
@@ -101,7 +132,7 @@ def _undo_record(proj, rec: dict) -> bool:
     with get_cache_lock(proj.id):
         current = _snapshot_project_meta(proj.meta)
         restore = {}
-        for key in ("original_title", "developer", "rj_code", "steam_app_id", "aliases"):
+        for key in ("original_title", "developer", "rj_code", "steam_app_id", "aliases", "title_candidates"):
             if key in applied and key in before and key in after and current[key] == after[key]:
                 restore[key] = before[key]
         if "external_ids" in applied and "external_ids" in before:
@@ -112,7 +143,7 @@ def _undo_record(proj, rec: dict) -> bool:
                 not current["title_zh"] or (not rec.get("applied_at_ns") and current["title_zh_source"] == "manual")
             )
             if not hand_edit and all(current[k] == after.get(k) for k in _TITLE_FIELDS):
-                restore.update((k, before.get(k)) for k in _TITLE_FIELDS)
+                restore.update((k, before.get(k)) for k in TITLE_FIELDS)
 
         if (
             "cover" in applied and added_cover and "cover" in before and current["cover"] == added_cover
@@ -127,6 +158,7 @@ def _undo_record(proj, rec: dict) -> bool:
                 # 同一项目先检查旧图再一次性保存，补回文件后可重试整条记录。
                 raise ValueError("原封面不可用，请补回原文件后重试")
             restore.update((k, before.get(k, _COVER_DEFAULTS[k])) for k in _COVER_FIELDS)
+            restore["cover_revision"] = uuid.uuid4().hex
         if not restore:
             return False
         proj.save_meta(**restore)

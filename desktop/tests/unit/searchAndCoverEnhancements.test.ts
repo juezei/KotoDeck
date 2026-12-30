@@ -10,6 +10,7 @@ import type { ProjectSummary } from '@/api/client'
 import * as libraryOrgApi from '@/api/libraryOrg'
 import * as projectsApi from '@/api/projects'
 import { useAppStore } from '@/stores/app'
+import { mergeProjectsInPlace } from '@/stores/appAutoMetadata'
 import { matchesProjectSearch } from '@/utils/projectSearch'
 import { foldZhVariants, toPinyinInitials } from '@/utils/zhSearchNormalize'
 
@@ -23,6 +24,16 @@ vi.mock('@/api/overlay', () => ({
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.restoreAllMocks()
+})
+
+test('黑神话 Steam 简繁写法可双向检索，晚到结果保留主动清空', () => {
+  const base = { id: 'steam_2358720', name: 'Black Myth: Wukong', game_dir: '', engine: 'generic' }
+  const simplified = { ...base, title_zh: '黑神话：悟空' }
+  const traditional = { ...base, title_zh: '黑神話：悟空' }
+  expect(matchesProjectSearch(simplified, traditional.title_zh)).toBe(true)
+  expect(matchesProjectSearch(traditional, simplified.title_zh)).toBe(true)
+  const current = { ...base, title_zh: '', title_zh_revision: '1798599653000000000', title_zh_confirmed: true }
+  expect(mergeProjectsInPlace([current], [{ ...traditional, cover: 'new.webp' }])).toEqual([{ ...current, cover: 'new.webp' }])
 })
 
 test('中文检索支持简繁/日文汉字折算、拼音首字母、隐藏检索词与 Steam AppID，且命令面板行为一致', async () => {
@@ -132,6 +143,30 @@ test('CoverScrapeGallery 展示 DLsite 官方样品 CG 并支持一键设为封�
 
   expect(setCovSpy).toHaveBeenCalledWith('dl_smp', { cover_url: smpUrl, source: 'dlsite', external_id: 'RJ258362', cover_role: '样品图' })
   w.unmount()
+})
+
+test('封面画廊按素材展示尺寸与发行版，并只提交当前选择的图片', async () => {
+  const project: ProjectSummary = { id: 'summer', name: 'Summer Pockets' }
+  const root = 'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/897220/'
+  const header = { cover_url: root + 'header.jpg?t=1732683225', cover_external_id: '897220',
+    cover_source: 'steam', cover_role: '商店横幅', cover_width: 460, cover_height: 215 }
+  const vertical = { ...header, cover_url: root + 'library_600x900.jpg', cover_role: '商店竖图',
+    cover_width: 600, cover_height: 900, cover_release_id: 'r71942' }
+  vi.spyOn(projectsApi, 'searchProjectMetadata').mockResolvedValue({
+    query: project.name, rj_code: '', errors: {}, cover_source_errors: { steamgriddb: '未配置' }, cover_lookup_token: 'current',
+    results: [{ source: 'steam', external_id: '897220', cover_url: header.cover_url, relation: 'same', cover_assets: [header, vertical] }],
+  })
+  const apply = vi.spyOn(libraryOrgApi, 'setProjectCoverData').mockResolvedValue({ result: { cover: 'cover.jpg' }, project })
+  const wrapper = mount(CoverScrapeGallery, { props: { project } })
+  await wrapper.findAll('button').find(button => button.text().includes('搜索封面与资料'))!.trigger('click')
+  await flushPromises()
+  await wrapper.get('select').setValue(vertical.cover_url)
+  expect(wrapper.text()).toContain('SteamGridDB · 未配置')
+  expect(wrapper.text()).toContain('商店竖图 · r71942')
+  expect(wrapper.text()).toContain('600×900')
+  await wrapper.findAll('button').find(button => button.text() === '仅换图')!.trigger('click')
+  expect(apply).toHaveBeenCalledWith('summer', { ...vertical, source: 'steam', external_id: '897220', cover_lookup_token: 'current' })
+  wrapper.unmount()
 })
 
 test('DetailOverviewTab 展示封面来源徽标、支持框选截屏设封面并持久化隐藏中文检索词', async () => {

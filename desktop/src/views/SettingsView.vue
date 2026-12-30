@@ -42,7 +42,6 @@ const form = ref<Partial<AppSettings>>({
   font_family: 'Microsoft YaHei',
   hotkey_ocr: 'Alt+Q',
   title_display_mode: currentTitleDisplayMode.value,
-  auto_translate_titles: false,
   minimize_to_tray: true,
   auto_mount_on_launch: true,
   auto_font: true,
@@ -86,9 +85,6 @@ async function loadAll() {
     if (stRes.settings?.title_display_mode) {
       setTitleDisplayMode(stRes.settings.title_display_mode)
     }
-    if (stRes.settings?.auto_translate_titles !== undefined) {
-      app.autoTranslateTitles = Boolean(stRes.settings.auto_translate_titles)
-    }
     if (stRes.settings?.minimize_to_tray !== undefined) {
       syncMinimizeToTray(Boolean(stRes.settings.minimize_to_tray)).catch(() => {})
     }
@@ -130,7 +126,6 @@ async function handleSave() {
       font_family: form.value.font_family,
       hotkey_ocr: form.value.hotkey_ocr,
       title_display_mode: form.value.title_display_mode,
-      auto_translate_titles: form.value.auto_translate_titles,
       minimize_to_tray: form.value.minimize_to_tray,
       auto_mount_on_launch: form.value.auto_mount_on_launch,
       auto_font: form.value.auto_font,
@@ -139,6 +134,7 @@ async function handleSave() {
       webdav_url: form.value.webdav_url,
       webdav_user: form.value.webdav_user,
       webdav_pass: form.value.webdav_pass,
+      steamgriddb_api_key: form.value.steamgriddb_api_key,
       webdav_dir: form.value.webdav_dir,
       update_channel: form.value.update_channel,
       auto_check_update: form.value.auto_check_update,
@@ -156,12 +152,6 @@ async function handleSave() {
     }
     if (res.settings?.minimize_to_tray !== undefined) {
       syncMinimizeToTray(Boolean(res.settings.minimize_to_tray)).catch(() => {})
-    }
-    if (res.settings?.auto_translate_titles !== undefined) {
-      const nextAutoMt = Boolean(res.settings.auto_translate_titles)
-      const enabledNow = nextAutoMt && !app.autoTranslateTitles
-      app.autoTranslateTitles = nextAutoMt
-      if (enabledNow) app.autoResolveMissingTitles({ forceRetryTitles: true })
     }
     if (res.settings?.hotkey_ocr !== undefined) {
       try {
@@ -286,7 +276,6 @@ onMounted(loadAll)
             <div class="text-xs font-semibold">{{ opt.label }}</div><div class="kt-text-muted mt-0.5 text-[11px]">{{ opt.desc }}</div>
           </button>
         </div>
-        <label class="flex cursor-pointer items-center gap-2.5 text-sm"><input v-model="form.auto_translate_titles" type="checkbox" class="h-4 w-4 accent-[var(--accent)]" /><span>允许使用 AI / 在线机翻自动兜底并补全缺失中文译名</span></label>
       </section>
       <section class="kt-border grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2">
         <label class="space-y-1 text-xs"><span class="kt-text-sec">游戏汉化推荐字体</span><select v-model="form.font_family" class="kt-surface kt-border w-full rounded-lg border px-3 py-2 text-sm"><option v-for="f in fontChoices" :key="f" :value="f">{{ f }}</option></select></label>
@@ -303,6 +292,11 @@ onMounted(loadAll)
     <!-- 通用与更新 -->
     <div v-else class="kt-surface kt-border space-y-4 rounded-xl border p-5">
       <UpdateCard :form="form" :version-info="versionInfo" />
+      <label class="block space-y-1 text-xs">
+        <span class="kt-text-sec">SteamGridDB API Key（可选）</span>
+        <input v-model="form.steamgriddb_api_key" type="password" autocomplete="new-password" maxlength="256"
+          placeholder="未配置" class="kt-border w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-sm" />
+      </label>
       <section class="space-y-3">
         <h3 class="text-sm font-semibold">存档备份库与 WebDAV 云同步</h3>
         <div class="space-y-1 text-xs"><span class="kt-text-muted">本地存档备份库目录</span><div class="flex gap-2"><input v-model="form.save_backup_dir" type="text" :placeholder="defaultVaultDir" class="kt-elevated kt-border min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-sm" /><button v-if="defaultVaultDir && form.save_backup_dir !== defaultVaultDir" type="button" class="kt-elevated kt-border rounded-lg border px-3 py-1.5 text-xs" @click="form.save_backup_dir = defaultVaultDir">恢复默认</button><button type="button" class="kt-elevated kt-border rounded-lg border px-3 py-1.5 text-xs" @click="handlePickVaultDir">浏览</button></div></div>

@@ -9,7 +9,6 @@ from contextlib import nullcontext
 from core.cache_store import CacheStore
 from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
 from core.library import storage_migration as _sm
-from core.library.chinese_detector import normalize_local_chinese_title
 from core.library.name_parser import parse_release_name
 from core.library.quality_files import read_quality_map
 from .installations import EXTRACTION_PREFIX, ProjectInstallations, _make_install_id, compute_game_fingerprint
@@ -17,7 +16,7 @@ from .project_cache import ProjectCache, get_cache_lock
 from .project_merge import merge_project_data as merge_project_data
 from .project_lifecycle import (
     INSTALLATION_OWNERSHIP_LOCK, ProjectConflict, canonical_path, installation_paths, iter_project_records,
-    reject_reserved_installations, require_active,
+    project_epoch, reject_reserved_installations, require_active,
 )
 
 _EXTRACTED_SRCS_CACHE: dict[
@@ -94,12 +93,17 @@ def project_dir_exists(project_id, *, projects_dir=None) -> bool:
 
 
 class Project(ProjectInstallations, ProjectCache):
-    def __init__(self, project_id, *, projects_dir=None):
+    def __init__(self, project_id, *, projects_dir=None, must_exist=False, allow_scratch=False):
         self.projects_dir = root = projects_dir or PROJECTS_DIR
         self.id = validate_project_id(project_id, projects_dir=root)
         self.dir = os.path.realpath(os.path.join(root, self.id))
         self.meta_path = os.path.join(self.dir, "meta.json")
         with get_cache_lock(self.id):
+            self._epoch = project_epoch(self.dir)
+            missing_directory = must_exist and not os.path.isdir(self.dir)
+            purged_record_missing = self._epoch and (must_exist or allow_scratch) and not os.path.isfile(self.meta_path)
+            if missing_directory or purged_record_missing:
+                raise ProjectConflict("项目已移除，请刷新后重试", "project_missing", project_id=self.id)
             meta = self.meta
             saved_id = meta.get("id")
             if isinstance(saved_id, str) and os.path.normcase(saved_id) == os.path.normcase(self.id):
@@ -128,6 +132,8 @@ class Project(ProjectInstallations, ProjectCache):
         return load_json(self.meta_path, {})
 
     def assert_active(self):
+        if self._epoch != project_epoch(self.dir):
+            raise ProjectConflict("项目已彻底删除，请刷新后重试", "project_lifecycle_changed", project_id=self.id)
         meta = self.meta
         require_active(self.id, meta, self._generation)
         return meta
@@ -146,6 +152,12 @@ class Project(ProjectInstallations, ProjectCache):
                 m.setdefault(f"{prefix}_primary_installation", _make_install_id(m["game_dir"]))
             if prefix == 'text' and not m.get('text_primary_installation') and m.get('game_dir') and 'installations' in updates:
                 m['text_primary_installation'] = _make_install_id(m['game_dir'])
+            from .cover_storage import identity_snapshot
+            from .title_candidates import TITLE_FIELDS, next_title_revision
+            if "title_zh_revision" in updates or any(k in updates and m.get(k) != updates[k] for k in TITLE_FIELDS) or (
+                identity_snapshot(m) != identity_snapshot(m | updates)
+            ):
+                updates["title_zh_revision"] = next_title_revision(m)
             m.update(updates)
             m.setdefault("id", self.id)
             if not os.path.isfile(self.meta_path):
@@ -201,7 +213,6 @@ class Project(ProjectInstallations, ProjectCache):
             covered = self.count_cached_sources(srcs) if srcs else 0
             missing = len(srcs) - covered
         cov_path = self.cover_path()
-        has_cov = bool(cov_path)
         upd = int(m.get("updated_at") or 0)
         created = int(m.get("created_at") or upd or 0)
         first_l = int(m.get("first_launched_at") or 0)
@@ -209,6 +220,7 @@ class Project(ProjectInstallations, ProjectCache):
         from adapters import BY_NAME
         from core.library.game_inspector import disambiguate_installations
         from core.library.import_hygiene import detect_external_translation_hint
+        from core.library.cover_storage import summarize_cover
         insts = disambiguate_installations(self.get_installations(), m.get("engine", ""))
         active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
         from .chinese_localization import FIELD, active_localization
@@ -216,14 +228,11 @@ class Project(ProjectInstallations, ProjectCache):
         adapter = BY_NAME.get(m.get("engine"))
         caps = adapter.get_capabilities(m.get("game_dir")) if adapter else {}
         block_reason = caps.get("mount_block_reason", "")
+        from .title_candidates import project_title_summary
         return {
             "id": self.id,
             "name": m.get("name", self.id),
-            "title_zh": normalize_local_chinese_title(m.get("title_zh") or "")
-            if m.get("title_zh_kind") == "local" else m.get("title_zh", ""),
-            "title_zh_kind": m.get("title_zh_kind", ""),
-            "title_zh_source": m.get("title_zh_source", ""),
-            "title_zh_evidence": m.get("title_zh_evidence") or [],
+            **project_title_summary(m),
             "search_title_zh": str(m.get("search_title_zh") or ""),
             "internal_title": m.get("internal_title", ""),
             "original_title": m.get("original_title", ""),
@@ -259,19 +268,9 @@ class Project(ProjectInstallations, ProjectCache):
             "tags": m.get("tags") if isinstance(m.get("tags"), list) else [],
             "note": m.get("note", ""),
             "favorite": bool(m.get("favorite", False)),
-            "cover": os.path.basename(cov_path) if has_cov else "",
-            "cover_is_icon": bool(m.get("cover_is_icon", False)) if has_cov else False,
-            "cover_evidence": m.get("cover_evidence") or {},
-            "cover_contain": bool(m.get("cover_contain")),
+            **summarize_cover(m, cov_path, self.id, upd),
             "release_id": m.get("release_id", ""),
             "external_ids": m.get("external_ids") or {},
-            "cover_source": (
-                str(m.get("cover_source") or "").strip().lower()
-                or ("icon" if m.get("cover_is_icon") else ("remote" if str(m.get("cover_url_remote") or "").strip() else "local"))
-            ) if has_cov else "",
-            "auth_cover_checked_at": float(m.get("auth_cover_checked_at") or 0.0),
-            "has_cover": has_cov,
-            "cover_url": f"/api/projects/{self.id}/cover?t={upd}" if has_cov else "",
             "created_at": created,
             "updated_at": upd,
             "first_launched_at": first_l,

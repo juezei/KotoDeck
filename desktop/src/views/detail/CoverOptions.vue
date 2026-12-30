@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import type { ProjectSummary } from '@/api/client'
 import { fetchArt, fetchReleases, type LocalArt, type ReleaseChoice } from '@/api/projectMetadata'
 import { updateProjectMeta } from '@/api/projects'
+import { updateCover } from '@/api/projectCovers'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 
@@ -14,14 +15,14 @@ const art = ref<LocalArt[]>([])
 const editions = ref<ReleaseChoice[]>([])
 const evidence = computed(() => props.project.cover_evidence)
 const busy = ref(false)
+const binding = ref(props.project.steamgriddb_game_id || '')
 
 async function perform(task: () => Promise<ProjectSummary | undefined>) {
   busy.value = true
   try {
     const updated = await task()
     if (updated) {
-      app.upsertProject(updated)
-      emit('applied', updated)
+      emit('applied', app.upsertProject(updated))
       if (updated.cover !== props.project.cover) app.bumpCoverRev()
     }
   } catch (err) { toast.error(String(err)) }
@@ -46,18 +47,39 @@ function releases(choice?: ReleaseChoice) {
 function contain() {
   return perform(async () => (await updateProjectMeta(props.project.id, { cover_contain: !props.project.cover_contain })).project)
 }
+function saveBinding() {
+  return perform(async () => (await updateCover(props.project.id, { action: 'bind_steamgriddb', game_id: binding.value.trim() })).project)
+}
+function restore() {
+  return perform(async () => {
+    const { project } = await updateCover(props.project.id, { action: 'restore_auto' })
+    toast.success('已恢复自动补图')
+    return project
+  })
+}
 </script>
 
 <template>
   <fieldset :disabled="busy" class="space-y-2 text-xs">
     <div class="flex flex-wrap items-center gap-4">
       <label class="flex items-center gap-1.5"><input type="checkbox" :checked="project.cover_contain" @change="contain" />完整显示</label>
-      <button v-if="['renpy', 'tyrano'].includes(project.engine || '')" class="text-[var(--accent)]" @click="local()">查看安装内候选</button>
+      <button v-if="project.game_dir" class="text-[var(--accent)]" @click="local()">查看安装内候选</button>
+      <button v-if="project.cover_manually_cleared" class="text-[var(--accent)]" @click="restore()">恢复自动补图</button>
       <button v-if="project.external_ids?.vndb" class="text-[var(--accent)]" @click="releases()">核对发行版 {{ project.release_id }}</button>
       <span v-if="busy">处理中…</span>
     </div>
+    <p v-if="project.cover_manually_cleared" class="kt-text-muted">已手工清空封面</p>
+    <details class="kt-text-sec">
+      <summary class="cursor-pointer">SteamGridDB 作品绑定{{ project.steamgriddb_game_id ? ' · ' + project.steamgriddb_game_id : '' }}</summary>
+      <div class="mt-2 flex flex-wrap items-end gap-2">
+        <label class="flex flex-col gap-1">SteamGridDB 作品 ID
+          <input v-model="binding" inputmode="numeric" maxlength="12" class="kt-border w-44 rounded border bg-transparent px-2 py-1" />
+        </label>
+        <button type="button" class="text-[var(--accent)]" @click="saveBinding">{{ binding.trim() ? '确认绑定' : '清除绑定' }}</button>
+      </div>
+    </details>
     <p v-if="evidence?.source" class="kt-text-muted break-all" :title="evidence.sha256">
-      {{ evidence.source }} {{ evidence.external_id }} {{ evidence.release_id }} · {{ evidence.role }} {{ evidence.language }}
+      当前封面 · {{ evidence.source }} {{ evidence.external_id }} {{ evidence.release_id }} · {{ evidence.role }} {{ evidence.language }}
       · {{ evidence.width }}×{{ evidence.height }} · {{ evidence.method === 'manual' ? '手选' : '自动' }} · {{ evidence.reason }}
     </p>
     <div v-if="art.length" class="flex flex-wrap gap-3">
