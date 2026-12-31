@@ -109,7 +109,8 @@ class GroupLifecycleTests(unittest.TestCase):
         before = self.registry.read_bytes()
 
         def fail_group_write(path, data, **kwargs):
-            if path == self.registry:
+            # Windows runners can expose TEMP via its 8.3 alias.
+            if path.samefile(self.registry):
                 raise PermissionError('busy')
             return original(path, data, **kwargs)
 
