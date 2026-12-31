@@ -84,8 +84,20 @@ def detect_title_regions(raw: bytes) -> list[list[float]]:
     return boxes + [box for _, box in sorted(regions, reverse=True)[:6]]
 
 
+def _valid_region(box):
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        return False
+    if not all(type(value) in (float, int) for value in box):
+        return False
+    left, top, right, bottom = box
+    return 0 <= left < right <= 1 and 0 <= top < bottom <= 1
+
+
 def cover_layout(width, height, regions, *, portrait=False, complete=False):
     """Model object-position 50% 35%. Unknown boundaries favor the whole image."""
+    # A partial set of title boxes cannot establish a safe crop for old artwork.
+    if not isinstance(regions, (list, tuple)) or not all(map(_valid_region, regions)):
+        regions = ()
     target = 3 / 4 if portrait else 16 / 10
     ratio = width / height
     dx = max(0, 1 - target / ratio)

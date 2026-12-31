@@ -203,10 +203,11 @@ async function handleRedetectEngine() {
       <!-- 左侧高清封面 -->
       <div class="group relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-lg border kt-border kt-elevated md:w-72">
         <CoverImage
-          :src="(project.cover || project.has_cover) && app.canLoadCovers ? getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`) : undefined"
+          :src="app.canLoadCovers ? getCoverUrl(project, app.coverRev) : undefined"
           :alt="getProjectDisplayTitle(project)"
           :engine="project.engine"
           :is-icon="Boolean(project.cover_is_icon)"
+          :evidence-size="project.cover_evidence"
           :title-regions="project.cover_evidence?.title_regions"
           :complete="project.cover_contain"
           :target-ratio="16 / 10"

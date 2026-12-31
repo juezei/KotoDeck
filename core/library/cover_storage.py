@@ -53,9 +53,9 @@ def _remove_cover_file(project_dir: str, path: str) -> None:
 
 
 def identity_snapshot(meta):
-    return tuple(meta.get(k) for k in ('active_installation_id', 'game_dir', 'engine', 'steam_app_id',
-                                       'rj_code', 'external_ids', 'release_id', 'release_links',
-                                       'confirmed_store_ids', 'steamgriddb_game_id'))
+    keys = ('active_installation_id', 'game_dir', 'engine', 'steam_app_id', 'rj_code', 'external_ids',
+            'release_id', 'release_links', 'confirmed_store_ids', 'steamgriddb_game_id')
+    return (*[meta.get(key) for key in keys], meta.get('installation_revision', 0))
 
 
 def cover_protected(meta, has_cover=False):

@@ -18,10 +18,10 @@ _request_counts = ContextVar('scrape_request_counts', default=None)
 
 
 @contextmanager
-def count_host_requests():
+def count_host_requests(durations=None):
     """Count network attempts, including retries, only for the owning project."""
     counts = {}
-    token = _request_counts.set(counts)
+    token = _request_counts.set((counts, durations))
     try:
         yield counts
     finally:
@@ -110,7 +110,7 @@ def host_concurrency_slot(url: str, limit: int = _DEFAULT_HOST_CONCURRENCY):
         yield
         return
     with _host_sem_lock:
-        counts = _request_counts.get()
+        counts, durations = _request_counts.get() or (None, None)
         if counts is not None:
             counts[host] = counts.get(host, 0) + 1
         sem = _host_sems.get(host)
@@ -118,9 +118,12 @@ def host_concurrency_slot(url: str, limit: int = _DEFAULT_HOST_CONCURRENCY):
             sem = threading.BoundedSemaphore(max(1, int(limit)))
             _host_sems[host] = sem
     sem.acquire()
+    started = time.perf_counter()
     try:
         yield
     finally:
+        if durations is not None:
+            durations.append(round((time.perf_counter() - started) * 1000, 2))
         sem.release()
 
 
@@ -268,7 +271,7 @@ def run_source_tasks(tasks: dict, results: list, errors: dict) -> None:
                 source_circuit.record_success(name)
             except Exception as e:
                 source_circuit.record_failure(name)
-                errors[name] = str(e)
+                errors[name] = str(e) or type(e).__name__
 
 
 from concurrent.futures import Future

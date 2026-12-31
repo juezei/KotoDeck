@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import BatchScrapeModal from '@/components/BatchScrapeModal.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
+import * as workbenchApi from '@/api/workbench'
 
 const mocks = vi.hoisted(() => ({
   fetchBatchScrapeHistory: vi.fn(),
@@ -151,4 +152,65 @@ test('BatchScrapeModal 将低置信刮削结果送入待确认队列并支持批
     apply_cover: true,
   })
   w.unmount()
+})
+
+test('直接批次完成后显示实际采用、封面留空与各渠道错误', async () => {
+  const app = useAppStore()
+  app.setProjects([{ id: '2358720', name: 'Black Myth: Wukong', engine: 'generic', game_dir: 'game' }])
+  vi.spyOn(app, 'refreshProjects').mockResolvedValue()
+  mocks.startBatchScrape.mockResolvedValueOnce({ task_id: 'batch' })
+  const title = { project_id: '2358720', name: 'Black Myth: Wukong', status: 'matched', reason: '本次补齐中文译名' }
+  const subscribe = vi.spyOn(workbenchApi, 'subscribeTaskStream').mockImplementation((_id, _onUpdate, onDone) => {
+    void onDone?.({ status: 'done', result: {
+      updated: 1, skipped: 0, failed: 0,
+      details: [{ ...title, adopted_title: { text: '黑神话：悟空', source: 'steam' }, cover_status: 'download_failed',
+        cover_reason: '封面下载失败', cover_source_errors: { 'steam #1': 'HTTP 503' },
+        community_source_errors: { bangumi_reviews: 'timeout' }, elapsed_ms: 16 }],
+      title_report: { matched: 1, blank: 0, needs_confirm: 0, items: [title] },
+      timing: { count: 1, total_ms: 18, p50_ms: 16, p95_ms: 16, requests: { count: 5, p50_ms: 2, p95_ms: 6 } },
+    } } as Parameters<NonNullable<typeof onDone>>[0])
+    return () => {}
+  })
+  const modal = mount(BatchScrapeModal)
+  await modal.findAll('button').find(button => button.text().includes('直接批量刮削'))!.trigger('click')
+  await flushPromises()
+  expect(modal.text()).toContain('实际采用 · 黑神话：悟空 · steam')
+  expect(modal.text()).toContain('社区用法 · bangumi_reviews timeout')
+  expect(modal.text()).toContain('封面渠道 · steam #1 HTTP 503')
+  expect(modal.text()).toContain('请求 5 次 · P50 2 ms · P95 6 ms')
+  modal.unmount()
+  subscribe.mockRestore()
+})
+
+test('确认预览把原查询的译名、封面、社区异常分别交给应用报告', async () => {
+  const project = { id: 'dec23-42', name: '時姦勇者', engine: 'generic', game_dir: 'sample' }
+  const app = useAppStore()
+  app.setProjects([project])
+  vi.spyOn(app, 'refreshProjects').mockResolvedValue()
+  const errors = { title_source_errors: { 'dlsite:zh_TW': 'timeout' }, cover_source_errors: { vndb_release: '429' },
+    community_source_errors: { bangumi_reviews: 'offline' } }
+  const selected = { source: 'dlsite', external_id: 'RJ01442791', original_title: project.name }
+  const item = { project_id: project.id, name: project.name, status: 'ready', proposed: { original_title: project.name },
+    cover_url: '', candidates: [], selected, ...errors }
+  mocks.previewBatchScrape.mockResolvedValueOnce({ preview: { total: 1, ready: 1, needs_confirm: 0, skipped: 0, items: [item] } })
+  mocks.applyBatchScrape.mockResolvedValueOnce({ result: { updated: 1, failed: 0, details: [] } })
+  const modal = mount(BatchScrapeModal)
+  await flushPromises()
+  for (const label of ['预览匹配', '确认应用']) {
+    await modal.findAll('button').find(button => button.text().includes(label))!.trigger('click')
+    await flushPromises()
+  }
+  expect(mocks.applyBatchScrape.mock.calls[0][0].items).toEqual([{ project_id: project.id, candidate: selected, ...errors }])
+  modal.unmount()
+})
+
+test('迟到的补全结果可补译名，不能把手动清空的封面放回卡面', () => {
+  const app = useAppStore()
+  const project = { id: '2358720', name: 'Black Myth: Wukong', engine: 'generic', game_dir: 'sample', updated_at: 123 }
+  app.setProjects([{ ...project, cover: '', has_cover: false, cover_manually_cleared: true }])
+  const previous = { ...project, cover: 'cover.jpg', has_cover: true, cover_source: 'steam', title_zh: '黑神话：悟空' }
+  app.mergeProjects([previous])
+  expect(app.projects[0]).toMatchObject({ cover: '', has_cover: false, cover_manually_cleared: true, title_zh: previous.title_zh })
+  app.upsertProject({ ...previous, cover_manually_cleared: false, cover_source: 'manual' })
+  expect(app.projects[0]).toMatchObject({ cover: 'cover.jpg', cover_manually_cleared: false })
 })

@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from core.library.chinese_detector import is_real_chinese_title
 from core.library.game_inspector import is_likely_japanese_title
+from core.library.name_parser import normalize_title_key
 from core.library.store_provenance import candidate_sources, manual_sources
 from core.library.title_candidates import row_titles
 
@@ -84,11 +85,18 @@ def _title_evidence(row: dict) -> dict:
     }
 
 
-def _choose_title(rows: list[dict]) -> tuple[dict, list[str]]:
+def _choose_title(meta: dict, rows: list[dict]) -> tuple[dict, list[str]]:
     names = [row for row in rows if row.get("title_zh_kind") in {"official", "community"}
              and row.get("source") in _TITLE_ORDER and is_real_chinese_title(row.get("title_zh"))]
     names.sort(key=lambda row: _TITLE_ORDER[row["source"]])
-    official = next((row for row in names if row["title_zh_kind"] == "official"), None)
+    # Old store records can label an untranslated fallback as a localized field.
+    originals = {normalize_title_key(value) for value in (
+        meta.get('internal_title'), meta.get('original_title') or meta.get('name'),
+    ) if value and is_likely_japanese_title(value)}
+    official = next((row for row in names if row['title_zh_kind'] == 'official'
+                     and row['source'] in ('steam', 'dlsite')
+                     and normalize_title_key(row['title_zh']) not in originals
+                     and normalize_title_key(row['title_zh']) != normalize_title_key(row.get('original_title') or '')), None)
     if official:
         title = {
             "title_zh": official["title_zh"],
@@ -172,7 +180,7 @@ def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
 
     for field in ("title_zh_kind", "title_zh_source", "title_zh_locale", "title_zh_evidence"):
         best.pop(field, None)
-    title, alternative_names = _choose_title(metadata_rows)
+    title, alternative_names = _choose_title(meta, metadata_rows)
     best.update(title)
     best["title_candidates"] = [v for row in rows for v in row_titles(row)]
     best["aliases"] = list(dict.fromkeys(aliases + alternative_names + [row["text"] for row in best["title_candidates"]]))

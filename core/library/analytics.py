@@ -2,11 +2,11 @@
 import time
 from datetime import date, datetime, timedelta
 
-from core.library.batch_scrape import _apply_batch_candidate, _save_batch_history
-from core.library.batch_scrape_helpers import has_display_title
+from core.library.batch_scrape import _write_batch_item, _save_batch_history, batch_targets
+from core.library.scrape_report import batch_errors, batch_timings, lookup_details, measure_project
 from core.library.batch_scrape_history import batch_writer
-from core.library.cover_report import cover_lookup_outcome, cover_outcome
-from core.library.cover_storage import cover_lookup_token
+from core.library.cover_report import cover_lookup_outcome, cover_outcome, lookup_failure
+from core.library.cover_storage import cover_lookup_token, cover_protected
 from core.library.catalog import get_default_catalog
 from core.library.metadata_scraper import search_metadata
 from core.library.scrape_matcher import evaluate_scrape_candidates
@@ -212,13 +212,8 @@ def batch_scrape_projects(
     timeout: float = 8.0,
 ) -> dict:
     """批量为游戏库补全中文译名、原名、社团与高清封面，疑似冲突交由用户确认并记录可撤销批次。"""
-    targets = []
-    for p in projects:
-        m = p.meta
-        need_zh = not has_display_title(m)
-        need_cov = apply_cover and (not bool(p.cover_path()) or bool(m.get("cover_is_icon", False)))
-        if not only_missing or need_zh or need_cov:
-            targets.append(p)
+    started = time.perf_counter()
+    targets = batch_targets(projects, only_missing, apply_cover)
 
     total = len(targets)
     updated = skipped = failed = needs_confirm = 0
@@ -247,64 +242,46 @@ def batch_scrape_projects(
         q, rj = _clean_scrape_query(m)
         pname = (m.get("title_zh") or m.get("name") or proj.id).strip()
 
-        try:
-            agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout, target_meta=m,
-                                  include_cover_channels=apply_cover)
-            ev = evaluate_scrape_candidates(m, agg.get("results") or [], has_rj=bool(rj))
-            cover = cover_lookup_outcome(proj, agg, ev, apply_cover)
-            remember_title_rows(proj, m, ev["candidates"])
-            if ev["status"] == "empty":
-                skipped += 1
-                details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "未找到候选", **cover})
-            elif ev["status"] == "needs_confirm":
-                needs_confirm += 1
-                for candidate in ev['candidates']:
-                    candidate['title_revision'] = title_revision(m)
-                    if candidate.get('cover_url'):
+        item = dict(project_id=proj.id, name=pname)
+        with measure_project(item):
+            candidates = []
+            try:
+                lookup_cover = apply_cover and not cover_protected(m, proj.cover_path())
+                agg = search_metadata(query=q, rj_code=rj, sources=sources, catalog=catalog, timeout=timeout,
+                                      target_meta=m, include_cover_channels=lookup_cover)
+                ev = evaluate_scrape_candidates(m, agg.get('results') or [], has_rj=bool(rj))
+                candidates = ev['candidates']
+                item.update(lookup_details(m, agg, ev, apply_cover))
+                item.update(cover_lookup_outcome(proj, agg, ev, apply_cover))
+                remember_title_rows(proj, m, candidates)
+                if ev['status'] == 'empty':
+                    item.update(status='skipped', reason='未找到候选')
+                elif ev['status'] == 'needs_confirm':
+                    for candidate in candidates:
+                        candidate['title_revision'] = title_revision(m)
                         candidate['cover_lookup_token'] = cover_lookup_token(m)
-                top_reasons = (ev["candidates"][0].get("reasons") or []) if ev["candidates"] else []
-                details.append({
-                    "project_id": proj.id,
-                    "name": pname,
-                    "status": "needs_confirm",
-                    "reason": "；".join(top_reasons[:2]) if top_reasons else "低置信度或疑似续作/开发商冲突，已转入待确认队列",
-                    "proposed": {},
-                    "cover_url": "",
-                    "candidates": ev["candidates"],
-                    "conflicts": ev["conflicts"],
-                    **cover,
-                })
-            else:
-                record, applied_cover = _apply_batch_candidate(
-                    proj, ev["best"], catalog=catalog, apply_cover=apply_cover, confirmed=False, timeout=timeout, lookup_meta=m,
-                )
-                cover.update(applied_cover)
-                if record:
-                    undo_records.append(record)
-                    try:
-                        catalog.record_from_project(proj)
-                    except Exception as exc:
-                        raise ValueError(f"项目已更新，可撤销。名称库写入失败：{exc}") from exc
-                    updated += 1
-                    details.append({
-                        "project_id": proj.id,
-                        "name": proj.meta.get("title_zh") or pname,
-                        "status": "updated",
-                        "fields": record["applied_fields"],
-                        **cover,
-                    })
+                    reasons = candidates[0].get('reasons') or []
+                    item.update(status='needs_confirm', reason='；'.join(reasons[:2]) or '低置信，已转入待确认队列',
+                                proposed={}, cover_url='', candidates=candidates, conflicts=ev['conflicts'])
                 else:
-                    skipped += 1
-                    details.append({"project_id": proj.id, "name": pname, "status": "skipped", "reason": "无需更新", **cover})
-            title_details.append(project_title_outcome(
-                proj, ev["candidates"], agg.get("errors"), conflict=ev["status"] == "needs_confirm",
-                adopted="title_zh" in details[-1].get("fields", []),
-            ))
-        except Exception as e:
-            failed += 1
-            cover = cover_outcome('channel_unavailable', str(e)) if apply_cover else {}
-            details.append({"project_id": proj.id, "name": pname, "status": "failed", "reason": str(e), **cover})
-            title_details.append(project_title_outcome(proj, errors={"查询": str(e)}))
+                    _write_batch_item(proj, ev['best'], item, undo_records, catalog=catalog, apply_cover=apply_cover,
+                                      confirmed=False, timeout=timeout, lookup_meta=m)
+            except Exception as exc:
+                item.update(status='failed', reason=str(exc))
+                if 'title_source_errors' not in item:
+                    item.update(lookup_failure(proj, exc, apply_cover))
+                elif item.get('cover_status') == 'ready':
+                    item.update(cover_outcome('needs_review', str(exc)))
+            errors = item.get('title_source_errors') or ({'查询': item['reason']} if item['status'] == 'failed' else {})
+            item['title_outcome'] = project_title_outcome(
+                proj, candidates, errors, conflict=item['status'] == 'needs_confirm', adopted=bool(item.get('adopted_title')),
+            )
+        details.append(item)
+        title_details.append(item['title_outcome'])
+        updated += item['status'] == 'updated'
+        failed += item['status'] == 'failed'
+        skipped += item['status'] == 'skipped'
+        needs_confirm += item['status'] == 'needs_confirm'
 
         if progress_cb:
             pct = int(round(idx / total * 100)) if total > 0 else 100
@@ -330,5 +307,7 @@ def batch_scrape_projects(
         "failed": failed,
         "cancelled": bool(stop_event and stop_event.is_set()),
         "details": details,
+        "timing": batch_timings(details, started),
+        **batch_errors(details),
         "title_report": title_report(title_details),
     }

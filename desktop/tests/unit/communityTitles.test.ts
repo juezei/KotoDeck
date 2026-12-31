@@ -28,7 +28,7 @@ beforeEach(() => {
 test('两个资料站保留实际写法，地区偏好只调整社区顺序且可回读', async () => {
   const props = { project, candidates: [bangumi, vndb] }
   const view = mount(TitleCandidates, { props })
-  expect(view.get('summary').text()).toBe('社区候选 · 独立出处 2 · 实际用法 0')
+  expect(view.get('summary').text()).toBe('社区候选 · 独立原发 0 · 资料站 2')
   expect(view.get('li p').text()).toBe('蝴蝶汤')
   await view.get('select[aria-label="社区用法偏好"]').setValue('zh-TW')
   expect(view.get('li p').text()).toBe('蝴蝶湯')
@@ -47,10 +47,10 @@ test('不同写法的同源转载和重复摘录只计一次，未核验、增�
     { ...vndb, id: 'unverified', relation: 'uncertain' }, { ...vndb, id: 'wrong', relation: 'conflict' },
     { ...vndb, id: 'other-release', release_id: 'other' }, { ...vndb, id: 'sequel', edition: 'Butterfly Soup 2' },
   ], '')
-  expect(summaries.get('main')?.label).toBe('社区惯用名候选 · 独立出处 3 · 实际用法 1')
+  expect(summaries.get('main')?.label).toBe('社区候选 · 独立原发 1 · 资料站 2')
   expect(summaries.has('wrong')).toBe(false)
   for (const id of ['other-release', 'sequel', 'unverified']) {
-    expect(summaries.get(id)?.label).toBe('社区候选 · 独立出处 1 · 实际用法 0')
+    expect(summaries.get(id)?.label).toBe('社区候选 · 独立原发 0 · 资料站 1')
   }
 })
 
@@ -74,7 +74,7 @@ test('未注明转载的简繁改写与原发链合计一次，镜像地区不�
   const other = { ...vndb, usage_evidence: [mirror, copy] }
   for (const items of [[main, other], [other, main]]) {
     const { summaries, rows } = rankCommunityTitles(items, 'zh-TW')
-    expect(summaries.get(main.id)?.label).toBe('社区惯用名候选 · 独立出处 3 · 实际用法 1 · 台湾用法 0')
+    expect(summaries.get(main.id)?.label).toBe('社区候选 · 独立原发 1 · 资料站 2 · 台湾用法 0')
     expect(summaries.get(main.id)?.duplicates.size).toBe(2)
     expect(rows[0]).toBe(other)
   }
@@ -84,10 +84,10 @@ test('同站自动讨论不构成第二出处，独立评测与短攻略只共�
   const post = { ...evidence, url: 'https://chii.in/subject/topic/45', collected: true, locale: 'zh-Hans' }
   const item = { ...bangumi, usage_evidence: [post] }
   const summary = rankCommunityTitles([item], 'zh-CN').summaries.get(item.id)
-  expect(summary?.label).toBe('社区候选 · 独立出处 1 · 实际用法 1 · 中国大陆用法 0')
+  expect(summary?.label).toBe('社区候选 · 独立原发 1 · 资料站 1 · 中国大陆用法 0')
   item.usage_evidence.push({ ...post, url: 'https://notes.example/review', excerpt: '《蝴蝶汤》攻略', locale: 'zh-CN' })
   const result = rankCommunityTitles([item], 'zh-Hans')
-  expect(result.summaries.get(item.id)?.label).toBe('社区惯用名候选 · 独立出处 2 · 实际用法 2 · 简体中文用法 2')
+  expect(result.summaries.get(item.id)?.label).toBe('社区惯用名候选 · 独立原发 2 · 资料站 1 · 简体中文用法 2')
 })
 
 test('自动补证能覆盖旧项目摘要，移除后迟到搜索不能恢复用法', async () => {
@@ -107,7 +107,7 @@ test('移除后空记录覆盖旧搜索结果，当前候选仍可补充用法',
     project: { ...project, title_candidates: [{ ...bangumi, usage_evidence: [] }] },
     candidates: [{ ...bangumi, usage_evidence: [evidence] }],
   } })
-  expect(view.get('summary').text()).toContain('实际用法 0')
+  expect(view.get('summary').text()).toContain('独立原发 0')
   expect(view.text()).not.toContain(evidence.excerpt)
   expect(view.get('details button').text()).toBe('补充用法')
   view.unmount()
@@ -138,7 +138,7 @@ test('从搜索候选提交出处，失败保留输入，回写后仍须另行�
   expect(requests[1].url).toMatch(/projects\/butterfly\/title-usage$/)
   expect(requests[1].body).toEqual({ candidate_id: 'main', title_revision: '9', confirm_identity: true, evidence })
   await view.setProps({ project: app.projects[0] })
-  expect(view.get('summary').text()).toBe('社区惯用名候选 · 独立出处 2 · 实际用法 1')
+  expect(view.get('summary').text()).toBe('社区候选 · 独立原发 1 · 资料站 1')
   expect(view.text()).toContain(evidence.excerpt)
   expect(view.text()).toContain('只采用译名')
   expect(view.emitted('adopted')).toBeUndefined()

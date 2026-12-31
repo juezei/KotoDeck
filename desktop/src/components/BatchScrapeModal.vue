@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Eye, Globe, Languages, Loader2, Play, RotateCcw, Square, X } from 'lucide-vue-next'
 import BatchScrapePreviewPanel from '@/components/BatchScrapePreviewPanel.vue'
 import BatchCoverReport from '@/components/BatchCoverReport.vue'
+import BatchScrapeTiming from '@/components/BatchScrapeTiming.vue'
 import CatalogConflicts from '@/components/CatalogConflicts.vue'
 import TitleBatchReport from '@/components/TitleBatchReport.vue'
 import {
@@ -12,6 +13,7 @@ import {
   undoBatchScrape,
   type BatchScrapeHistoryItem,
   type BatchScrapePreviewResult,
+  type BatchScrapeSelection,
   type ScrapeCandidate,
   type BatchCoverReportItem,
   type TitleBatchReport as TitleReport,
@@ -47,9 +49,11 @@ const previewing = ref(false)
 const applying = ref(false)
 const undoing = ref(false)
 const translatingZh = ref(false)
+const busy = computed(() => running.value || applying.value || translatingZh.value || previewing.value || undoing.value)
 const taskId = ref('')
 const taskState = ref<TaskItem | null>(null)
-const coverReport = ref<BatchCoverReportItem[]>([])
+const details = ref<BatchCoverReportItem[]>([])
+const timing = ref<BatchScrapePreviewResult['timing']>()
 const titleReport = ref<TitleReport>()
 const preview = ref<BatchScrapePreviewResult | null>(null)
 const pickedCandidates = ref<Record<string, ScrapeCandidate | null>>({})
@@ -79,10 +83,11 @@ const missingZhCount = computed(() =>
 const latestUndoable = computed(() => history.value.find((h) => !h.undone) || null)
 const selectedApplyList = computed(() => {
   if (!preview.value) return []
-  const out: Array<{ project_id: string; candidate: ScrapeCandidate }> = []
-  for (const it of preview.value.items) {
-    const picked = pickedCandidates.value[it.project_id]
-    if (picked) out.push({ project_id: it.project_id, candidate: picked })
+  const out: BatchScrapeSelection[] = []
+  for (const item of preview.value.items) {
+    const { project_id, title_source_errors, community_source_errors, cover_source_errors } = item
+    const candidate = pickedCandidates.value[project_id]
+    if (candidate) out.push({ project_id, candidate, title_source_errors, community_source_errors, cover_source_errors })
   }
   return out
 })
@@ -106,12 +111,23 @@ function toggleSource(key: string) {
   }
 }
 
-async function handlePreview() {
-  previewing.value = true
-  coverReport.value = []
+function resetReports() {
+  taskState.value = null
+  details.value = []
+  timing.value = undefined
   titleReport.value = undefined
   preview.value = null
   pickedCandidates.value = {}
+}
+
+function queueReview(items: BatchScrapePreviewResult['items']) {
+  preview.value = { total: items.length, ready: 0, needs_confirm: items.length, skipped: 0, failed: 0, cancelled: false, items }
+  pickedCandidates.value = Object.fromEntries(items.map(row => [row.project_id, null]))
+}
+
+async function handlePreview() {
+  previewing.value = true
+  resetReports()
   try {
     const res = await previewBatchScrape({
       only_missing: onlyMissing.value,
@@ -119,7 +135,8 @@ async function handlePreview() {
       sources: selectedSources.value,
     })
     preview.value = res.preview
-    coverReport.value = res.preview.items
+    details.value = res.preview.items
+    timing.value = res.preview.timing
     const init: Record<string, ScrapeCandidate | null> = {}
     for (const it of res.preview.items) {
       init[it.project_id] = it.status === 'ready' && it.selected ? it.selected : null
@@ -142,7 +159,18 @@ async function handleApplyPreview() {
   try {
     const res = await applyBatchScrape({ items: list, apply_cover: applyCover.value })
     preview.value = null
-    coverReport.value = res.result.details || []
+    const searched = new Map(details.value.map(item => [item.project_id, item]))
+    details.value = (res.result.details || []).map(item => {
+      const prior = searched.get(item.project_id)
+      if (!prior) return item
+      const keepLookup = item.cover_status === 'no_result' && ['channel_unavailable', 'needs_review'].includes(prior.cover_status || '')
+      return { ...item, ...(keepLookup && { cover_status: prior.cover_status, cover_reason: prior.cover_reason }),
+        title_top3: prior.title_top3 ?? item.title_top3, cover_top3: prior.cover_top3 ?? item.cover_top3,
+        title_source_errors: { ...prior.title_source_errors, ...item.title_source_errors },
+        community_source_errors: { ...prior.community_source_errors, ...item.community_source_errors },
+        cover_source_errors: { ...prior.cover_source_errors, ...item.cover_source_errors } }
+    })
+    timing.value = res.result.timing
     titleReport.value = res.result.title_report
     await app.refreshProjects({ preserveOrder: true })
     app.bumpCoverRev()
@@ -163,25 +191,16 @@ async function handleApplyPreview() {
 
 async function handleBatchTranslateTitles() {
   translatingZh.value = true
-  titleReport.value = undefined
+  resetReports()
   try {
     const res = await translateLibraryTitles({ force: !onlyMissing.value, use_online_db: true })
     if (res.projects) app.mergeProjects(res.projects)
     titleReport.value = res.result.title_report
+    details.value = res.result.details || []
+    timing.value = res.result.timing
     const pendingItems = res.result.needs_confirm_items || []
     if (pendingItems.length > 0) {
-      preview.value = {
-        total: pendingItems.length,
-        ready: 0,
-        needs_confirm: pendingItems.length,
-        skipped: 0,
-        failed: 0,
-        cancelled: false,
-        items: pendingItems,
-      }
-      const init: Record<string, ScrapeCandidate | null> = {}
-      for (const it of pendingItems) init[it.project_id] = null
-      pickedCandidates.value = init
+      queueReview(pendingItems)
       toast.info(
         `中文译名补全完成：更新 ${res.result.updated} 款，另有 ${pendingItems.length} 款低置信结果已进入下方待确认队列`
       )
@@ -217,10 +236,7 @@ async function handleUndo() {
 
 async function handleStart() {
   running.value = true
-  coverReport.value = []
-  titleReport.value = undefined
-  taskState.value = null
-  preview.value = null
+  resetReports()
   try {
     const res = await startBatchScrape({
       only_missing: onlyMissing.value,
@@ -240,30 +256,17 @@ async function handleStart() {
           const r = (finalTask.result || {}) as Record<string, unknown>
           titleReport.value = r.title_report as TitleReport | undefined
           const rawDetails = Array.isArray(r.details) ? r.details : []
-          coverReport.value = rawDetails
-          const pendingItems = rawDetails.filter(
-            (d): d is NonNullable<BatchScrapePreviewResult['items'][number]> =>
-              Boolean(d && typeof d === 'object' && (d as Record<string, unknown>).status === 'needs_confirm')
-          )
-          if (pendingItems.length > 0) {
-            preview.value = {
-              total: pendingItems.length,
-              ready: 0,
-              needs_confirm: pendingItems.length,
-              skipped: 0,
-              failed: 0,
-              cancelled: false,
-              items: pendingItems,
-            }
-            const init: Record<string, ScrapeCandidate | null> = {}
-            for (const it of pendingItems) init[it.project_id] = null
-            pickedCandidates.value = init
-          }
+          details.value = rawDetails
+          timing.value = r.timing as BatchScrapePreviewResult['timing']
+          const pendingItems = rawDetails.filter(item => item?.status === 'needs_confirm')
+          if (pendingItems.length) queueReview(pendingItems)
           const updNum = Number(r.updated || 0)
           const ncNum = Number(r.needs_confirm || 0)
           const skNum = Number(r.skipped || 0)
           const confNote = ncNum ? `，${ncNum} 款低置信/冲突已进入待确认队列` : ''
-          toast.success(`批量刮削完成：更新 ${updNum} 款${confNote}，跳过 ${skNum} 款`)
+          const message = `批量刮削完成：更新 ${updNum} 款${confNote}，跳过 ${skNum} 款`
+          if (r.failed) toast.error(`${message}，失败 ${r.failed} 款`)
+          else toast.success(message)
         } else if (finalTask.status === 'cancelled' || finalTask.status === 'stopped') {
           toast.info('已取消批量刮削')
         } else {
@@ -304,10 +307,7 @@ function reviewTitle(id: string) {
 
 onMounted(() => {
   const items = pendingMetadata(app.projects)
-  if (items.length) {
-    preview.value = { total: items.length, ready: 0, needs_confirm: items.length, skipped: 0, failed: 0, cancelled: false, items }
-    pickedCandidates.value = Object.fromEntries(items.map(row => [row.project_id, null]))
-  }
+  if (items.length) queueReview(items)
   window.addEventListener('keydown', onEscKey)
   void refreshHistory()
 })
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
           </div>
           <button
             type="button"
-            :disabled="translatingZh || running || previewing || app.projects.length === 0"
+            :disabled="busy || app.projects.length === 0"
             class="kt-accent-btn inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleBatchTranslateTitles"
           >
@@ -365,17 +365,18 @@ onBeforeUnmount(() => {
 
         <div class="kt-border space-y-2 rounded-lg border p-3">
           <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="onlyMissing" type="checkbox" :disabled="running || previewing" class="accent-[var(--accent)]" />
+            <input v-model="onlyMissing" type="checkbox" :disabled="busy" class="accent-[var(--accent)]" />
             <span>仅处理缺少中文译名或封面的游戏（推荐）</span>
           </label>
           <label class="flex cursor-pointer items-center gap-2">
-            <input v-model="applyCover" type="checkbox" :disabled="running || previewing" class="accent-[var(--accent)]" />
+            <input v-model="applyCover" type="checkbox" :disabled="busy" class="accent-[var(--accent)]" />
             <span>自动下载缺失的高清封面图</span>
           </label>
         </div>
 
-        <TitleBatchReport v-if="preview?.title_report" :report="preview.title_report" preview @review="reviewTitle" />
-        <TitleBatchReport v-if="titleReport" :report="titleReport" @review="reviewTitle" />
+        <BatchScrapeTiming :items="details" :timing="timing" :preview="!!preview?.timing" />
+        <TitleBatchReport v-if="preview?.title_report" :report="preview.title_report" :details="details" preview @review="reviewTitle" />
+        <TitleBatchReport v-if="titleReport" :report="titleReport" :details="details" @review="reviewTitle" />
         <details v-if="legacyMachineTitles.length" class="kt-border rounded-lg border p-3">
           <summary class="cursor-pointer">历史机翻译名待复核 {{ legacyMachineTitles.length }} 款</summary>
           <ul class="mt-2 max-h-48 overflow-y-auto">
@@ -394,7 +395,7 @@ onBeforeUnmount(() => {
               v-for="s in sourceOptions"
               :key="s.key"
               type="button"
-              :disabled="running || previewing"
+              :disabled="busy"
               class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] transition-colors disabled:opacity-60"
               :class="
                 selectedSources.includes(s.key)
@@ -418,14 +419,14 @@ onBeforeUnmount(() => {
           @pick="(pid, cand) => { pickedCandidates[pid] = cand }"
           @batch-pick="(updates) => { pickedCandidates = { ...pickedCandidates, ...updates } }"
         />
-        <BatchCoverReport :items="coverReport" />
+        <BatchCoverReport :items="details" />
       </div>
 
       <footer class="kt-border flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3">
         <button
           v-if="latestUndoable"
           type="button"
-          :disabled="undoing || running || applying"
+          :disabled="busy"
           class="kt-border inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs kt-text-sec hover:bg-[var(--bg-hover)] disabled:opacity-50"
           @click="handleUndo"
         >
@@ -456,7 +457,7 @@ onBeforeUnmount(() => {
 
           <button
             type="button"
-            :disabled="running || previewing || applying || app.projects.length === 0"
+            :disabled="busy || app.projects.length === 0"
             class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/40 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-50"
             @click="handlePreview"
           >
@@ -468,7 +469,7 @@ onBeforeUnmount(() => {
           <button
             v-if="preview"
             type="button"
-            :disabled="applying || selectedApplyList.length === 0"
+            :disabled="busy || selectedApplyList.length === 0"
             class="kt-play-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleApplyPreview"
           >
@@ -480,7 +481,7 @@ onBeforeUnmount(() => {
           <button
             v-else
             type="button"
-            :disabled="running || previewing || app.projects.length === 0"
+            :disabled="busy || app.projects.length === 0"
             class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
             @click="handleStart"
           >

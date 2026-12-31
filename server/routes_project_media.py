@@ -126,6 +126,9 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
             target_meta=m if use_anchor else None,
             include_cover_channels=bool(body.get('include_cover_channels')),
         )
+        # Older metadata clients read the combined error map. Cover requests use scoped channels.
+        if not body.get("include_cover_channels"):
+            res["errors"] = {**res.get("errors", {}), **res.get("community_source_errors", {})}
         res["results"] = rank_metadata_results_for_project(m, res.get("results") or [])
         for row in res["results"]:
             row["title_revision"] = title_revision(m)

@@ -97,6 +97,8 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
             last_err = e
             continue
     if not data:
+        if time.monotonic() < _DLSITE_GEO_BLOCKED_UNTIL:
+            raise ValueError('DLsite 地区限制')
         if last_err:
             raise last_err
         return []
@@ -104,6 +106,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     work_name = str(data.get("work_name") or "").strip()
     maker = str(data.get("maker_name") or "").strip()
     titles = []
+    title_errors = {}
     # product.json 会在没有中文标题时回退到原名。
     base_code = data.get("workno") or data.get("product_id")
     if work_name and base_code == code:
@@ -118,6 +121,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
                 if isinstance(loc_res, list) and loc_res and isinstance(loc_res[0], dict):
                     localized = loc_res[0]
                     if (localized.get("workno") or localized.get("product_id")) != code:
+                        title_errors[f'dlsite:{code}:{locale}'] = '语言条目编号不一致'
                         continue
                     cand_zh = str(localized.get("work_name") or "").strip()
                     cand_title = _DLSITE_EDITION_PREFIX.sub("", cand_zh).strip()
@@ -126,8 +130,8 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
                         titles.append(localized_title(cand_title, source="dlsite", kind="official",
                                                       original_text=cand_zh, language=locale.replace("_", "-"),
                                                       edition=label[0] if label else work_name, external_id=code))
-            except Exception:
-                continue
+            except Exception as exc:
+                title_errors[f"dlsite:{code}:{locale}"] = str(exc) or type(exc).__name__
     img_main = data.get("image_main") if isinstance(data.get("image_main"), dict) else {}
     cover = _normalize_url(img_main.get("url") or "")
     if not cover:
@@ -146,6 +150,7 @@ def scrape_dlsite(rj_code: str, timeout: float = 8.0) -> list[dict]:
     return [
         {
             "source": "dlsite",
+            **({"title_source_errors": title_errors} if title_errors else {}),
             **({"ineligible": "商店返回编号缺失或不一致"} if base_code != code else {}),
             "external_id": code,
             "rj_code": code,
@@ -407,11 +412,21 @@ def search_metadata(
     if include_cover_channels:
         from .cover_channels import lookup_cover_channels, merge_release_art
         cover_sources = set(wanted) | ({'steamgriddb'} if sources is None else set())
-        assets, cover_errors = lookup_cover_channels(target_meta or {}, cover_sources, timeout)
-        response.update(results=merge_release_art(target_meta or {}, results, assets), cover_source_errors=cover_errors,
-                        cover_assets=[asset for asset in assets if asset['cover_source'] == 'steamgriddb'])
+        try:
+            assets, cover_errors = lookup_cover_channels(target_meta or {}, cover_sources, timeout)
+            response.update(results=merge_release_art(target_meta or {}, results, assets), cover_source_errors=cover_errors,
+                            cover_assets=[asset for asset in assets if asset['cover_source'] == 'steamgriddb'])
+        except Exception as exc:
+            response['cover_source_errors'] = {'cover': str(exc) or type(exc).__name__}
     from .community_usage import collect_usage
-    collect_usage(target_meta, response["results"], errors, timeout)
+    from .scrape_report import split_errors
+    usage_errors = {}
+    try:
+        collect_usage(target_meta, response["results"], usage_errors, timeout)
+    except Exception as exc:
+        usage_errors["community"] = str(exc) or type(exc).__name__
+    response["community_source_errors"] = usage_errors
+    response.update(split_errors(response))
     return response
 
 

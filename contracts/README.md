@@ -73,6 +73,12 @@
 - `POST /api/projects/{id}/title-usage` 接收 `candidate_id`、`title_revision`、`confirm_identity` 和 `evidence`（类别、语言地区、摘录、URL、可选原发 URL）或 `remove_url`，返回更新后的 `project`。候选变更、冲突及无效证据返回 409。社区和机器候选均须显式采用。
 - `coverage_summary.by_kind.unknown` 统计证据不足的原文位置。Wolf 指令来源可含 `command`、`text_command`、`parameter`，无法核实事件页时保留空编号和 `unknown_event_page` 缺口。
 
+### v0.20.39 批量刮削报告
+
+- 预览和执行结果按渠道返回可选的 `title_source_errors`、`cover_source_errors` 和 `community_source_errors`，键为来源，值为错误原因。旧版 `source_errors` 继续用于预览兼容。
+- 每个项目可附 `title_top3`、`cover_top3`、`adopted_title` 和 `adopted_cover`，分别记录候选排序及实际写入结果。项目耗时见 `elapsed_ms`，请求数按主机汇总在 `requests_by_host`。
+- 批次 `timing` 包含总耗时 `total_ms`、项目数及耗时分位数。`timing.requests` 按单次请求统计 `count`、`p50_ms` 和 `p95_ms`，零次请求时分位数为 null。
+
 ## 5. 运行期查漏
 
 `POST /api/projects/{id}/runtime-observations` 读取或操作当前安装。读列表时省略 `op` 或使用 `list`，`offset` 默认 0，每页 50 行，按末次检测时间倒序。可传列表返回的 `installation` 校验当前安装。其余操作和收录均需传 `installation`。安装已切换、OCR 会话过期或选句变更返回 409，参数无效返回 400。

@@ -80,12 +80,14 @@ class CardGeometryTests(TestCase):
     def test_clear_during_alternative_download_then_restore_portrait(self):
         with TemporaryDirectory() as directory:
             project = Project('rebirth_pub', projects_dir=directory)
-            project.save_meta(name=_PUB['original'], steam_app_id='3236900', external_ids={'steam': '3236900'},
-                              game_dir=directory, engine='generic')
+            # Legacy migration would otherwise parse random temp suffixes like _3 as sequels.
+            project.save_meta(name=_PUB['original'], original_title=_PUB['original'], steam_app_id='3236900',
+                              external_ids={'steam': '3236900'}, game_dir=directory, engine='generic')
             assets = steam_cover_assets('3236900', _PUB['url'], edition=_PUB['original'])
             row = dict(source='steam', external_id='3236900', original_title=_PUB['original'],
                        cover_assets=assets, cover_url=assets[0]['cover_url'])
             evaluation = evaluate_scrape_candidates(project.meta, [row])
+            self.assertEqual(evaluation['status'], 'matched', evaluation['candidates'][0]['reasons'])
 
             def read(request, **kwargs):
                 if request.full_url == _PUB['url']:
@@ -93,9 +95,12 @@ class CardGeometryTests(TestCase):
                 return lettering((616, 353), (1, 2), '#18315f'), 'image/png', request.full_url
 
             with patch.object(metadata_scraper, '_urlopen_read', side_effect=read) as fetch:
-                self.assertFalse(_download_best_cover(project, row['cover_url'], evaluation))
+                detail = {}
+                self.assertFalse(_download_best_cover(project, row['cover_url'], evaluation, detail=detail))
                 self.assertEqual(fetch.call_count, 2)
-                self.assertIn('手工清空受保护', evaluation['invalid_images'][0])
+                self.assertEqual(detail['cover_status'], 'manual_protected')
+                self.assertFalse(evaluation.get('invalid_images'))
+                self.assertFalse(detail.get('cover_source_errors'))
             self.assertTrue(project.stats()['cover_manually_cleared'])
             self.assertFalse(project.cover_path())
             with patch('server.project_helpers.ensure_auto_cover') as restore:
@@ -177,8 +182,9 @@ class ArchivedCardTests(TestCase):
 
     def check_publication(self, directory, portrait, size, batch, art):
         project = Project('rebirth_pub', projects_dir=directory)
-        project.save_meta(name=_PUB['original'], steam_app_id='3236900', external_ids={'steam': '3236900'},
-                          game_dir=directory, engine='generic', title_zh_kind='manual', title_zh='')
+        project.save_meta(name=_PUB['original'], original_title=_PUB['original'], steam_app_id='3236900',
+                          external_ids={'steam': '3236900'}, game_dir=directory, engine='generic',
+                          title_zh_kind='manual', title_zh='')
         assets = steam_cover_assets('3236900', _PUB['url'], edition=_PUB['original'])
         first = assets[2 if portrait else 0]
         second = dict(first, cover_url=first['cover_url'] + '?variant=center')

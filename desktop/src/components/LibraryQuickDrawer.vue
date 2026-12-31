@@ -158,10 +158,11 @@ function jumpTab(tab: WorkbenchTabKey) {
     <!-- 顶部氛围封面头图 -->
     <div class="kt-elevated relative aspect-[7/4] shrink-0 overflow-hidden">
       <CoverImage
-        :src="(project.cover || project.has_cover) && app.canLoadCovers ? getCoverUrl(project.id, `${project.updated_at || 0}_${app.coverRev}`) : undefined"
+        :src="app.canLoadCovers ? getCoverUrl(project, app.coverRev) : undefined"
         :alt="getProjectDisplayTitle(project)"
         :engine="project.engine"
         :is-icon="Boolean(project.cover_is_icon)"
+        :evidence-size="project.cover_evidence"
         :title-regions="project.cover_evidence?.title_regions"
         :complete="project.cover_contain"
         :target-ratio="7 / 4"

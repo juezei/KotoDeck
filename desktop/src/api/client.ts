@@ -299,7 +299,13 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   return (await res.json()) as T
 }
 
-export function getCoverUrl(projectId: string, rev?: string | number): string {
+export function getCoverUrl(project: string | ProjectSummary, rev?: string | number): string {
+  if (typeof project !== 'string') {
+    if (project.cover_manually_cleared || project.cover_source === 'manual_cleared' || !(project.cover || project.has_cover)) return ''
+    // updated_at only has second precision. Keep measured regions and cached bytes together.
+    rev = `${project.cover_evidence?.sha256 || project.updated_at || 0}_${rev ?? 0}`
+  }
+  const projectId = typeof project === 'string' ? project : project.id
   const base = `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/cover`
   return rev ? `${base}?v=${encodeURIComponent(String(rev))}` : base
 }

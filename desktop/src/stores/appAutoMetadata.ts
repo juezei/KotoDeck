@@ -85,7 +85,16 @@ export function mergeProjectsInPlace(
   for (const cur of current) {
     const next = incomingById.get(cur.id)
     if (next) {
-      merged.push(mergeProjectTitle(cur, next))
+      const project = mergeProjectTitle(cur, next)
+      // Partial metadata results can arrive after a manual change in the same second.
+      // Explicit edits use upsertProject and a full refresh reads the authoritative state.
+      if (!opts?.dropMissing && (cur.cover_manually_cleared || cur.cover_source === 'manual_cleared' ||
+          (cur.cover_source === 'manual' && (cur.has_cover || cur.cover)))) {
+        const { cover, has_cover, cover_source, cover_manually_cleared, cover_is_icon, cover_evidence } = cur
+        merged.push({ ...project, cover, has_cover, cover_source, cover_manually_cleared, cover_is_icon, cover_evidence })
+      } else {
+        merged.push(project)
+      }
       existingIds.add(cur.id)
     } else if (!opts?.dropMissing) {
       merged.push(cur)

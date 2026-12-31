@@ -29,6 +29,9 @@ const emit = defineEmits<{
 const versionCount = computed(() => props.project.installations?.length || props.project.version_count || 0)
 const engineCaps = computed(() => getProjectCapabilities(props.project))
 
+const displayTitle = computed(() => getProjectDisplayTitle(props.project))
+const subtitle = computed(() => getProjectSubtitle(props.project))
+
 const statusBadge = computed(() => {
   const p = props.project
   const task = props.translationTask
@@ -120,31 +123,34 @@ function formatHours(sec?: number): string {
     @dblclick="emit('dblclick')"
   >
     <div
-      class="kt-elevated relative overflow-hidden"
+      class="kt-elevated overflow-hidden"
       :class="portraitMode ? 'aspect-[3/4]' : 'aspect-[16/10]'"
     >
       <CoverImage
-        :src="(project.cover || project.has_cover) && canLoadCovers ? getCoverUrl(project.id, `${project.updated_at || 0}_${coverRev}`) : undefined"
-        :alt="getProjectDisplayTitle(project)"
+        :src="canLoadCovers ? getCoverUrl(project, coverRev) : undefined"
+        :alt="displayTitle"
         :engine="project.engine"
         :is-icon="Boolean(project.cover_is_icon)"
+        :evidence-size="project.cover_evidence"
         :title-regions="project.cover_evidence?.title_regions"
         :complete="project.cover_contain"
         :target-ratio="portraitMode ? 3 / 4 : 16 / 10"
         hover-zoom
       />
+    </div>
 
-      <!-- 左上仅保留游玩状态与收藏星标，避免徽标在封面上打架 -->
-      <div class="absolute top-2 left-2 flex items-center gap-1">
+    <!-- 完整显示仍可能有贴边图题，角标和操作统一留在画面外。 -->
+    <div class="mt-1.5 flex h-6 items-center justify-between px-2.5">
+      <div class="flex items-center gap-1">
         <span
-          class="rounded-md px-2 py-0.5 text-[10.5px] font-medium backdrop-blur-xs"
+          class="rounded-md px-2 py-0.5 text-[10.5px] font-medium"
           :class="getPlayStatusMeta(project.play_status).badgeClass"
         >
           {{ getPlayStatusMeta(project.play_status).label }}
         </span>
         <span
           v-if="project.favorite"
-          class="flex h-5 w-5 items-center justify-center rounded-md bg-black/60 text-amber-400 backdrop-blur-xs"
+          class="flex h-5 w-5 items-center justify-center text-[var(--amber)]"
         >
           <Star class="h-3 w-3 fill-current" />
         </span>
@@ -152,39 +158,36 @@ function formatHours(sec?: number): string {
 
       <div
         v-if="batchMode"
-        class="absolute right-2.5 bottom-2.5 flex h-6 w-6 items-center justify-center rounded-full border shadow-xs"
+        class="flex h-6 w-6 items-center justify-center rounded-full border shadow-xs"
         :class="
           selected
             ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-            : 'border-white/60 bg-black/50 text-transparent'
+            : 'kt-border-strong kt-elevated text-transparent'
         "
       >
         <Check class="h-3.5 w-3.5" :stroke-width="2.75" />
       </div>
 
-      <div
+      <button
         v-else
-        class="absolute right-2 bottom-2 flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100"
+        type="button"
+        :disabled="launching"
+        class="kt-play-btn inline-flex h-6 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold opacity-0
+               shadow-md transition-opacity group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-60"
+        @click.stop="emit('launch')"
       >
-        <button
-          type="button"
-          :disabled="launching"
-          class="kt-play-btn inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold shadow-md disabled:opacity-60"
-          @click.stop="emit('launch')"
-        >
-          <Play class="h-3 w-3 fill-current" />
-          <span>{{ launching ? '启动中' : '启动' }}</span>
-        </button>
-      </div>
+        <Play class="h-3 w-3 fill-current" />
+        <span>{{ launching ? '启动中' : '启动' }}</span>
+      </button>
     </div>
 
     <!-- 固定高度标题区 + 引擎/版本/RJ 元数据行 + 语义分级状态 -->
-    <div class="space-y-1 p-2.5">
-      <h2 class="line-clamp-1 text-xs font-semibold leading-4">
-        {{ getProjectDisplayTitle(project) }}
+    <div class="space-y-1 px-2.5 pt-1 pb-2.5">
+      <h2 class="line-clamp-1 text-xs font-semibold leading-4" :title="displayTitle">
+        {{ displayTitle }}
       </h2>
-      <p class="kt-text-muted min-h-[15px] truncate text-[11px] leading-[15px]">
-        {{ getProjectSubtitle(project) || '\u00A0' }}
+      <p class="kt-text-muted min-h-[15px] truncate text-[11px] leading-[15px]" :title="subtitle || undefined">
+        {{ subtitle || '\u00A0' }}
       </p>
       <p v-if="project.work_group_warning" class="line-clamp-2 break-all text-[11px] text-[var(--amber)]"
         :title="project.work_group_warning">已展开 · {{ project.work_group_warning }}</p>

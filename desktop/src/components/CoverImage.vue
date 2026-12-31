@@ -13,6 +13,7 @@ const props = withDefaults(
     isIcon?: boolean
     targetRatio?: number
     titleRegions?: number[][]
+    evidenceSize?: { width: number; height: number }
     complete?: boolean
     hoverZoom?: boolean
     eager?: boolean
@@ -22,18 +23,18 @@ const props = withDefaults(
   },
 )
 
-const naturalRatio = ref(0)
+const naturalSize = ref<{ width: number; height: number }>()
 const loadError = ref(false)
 
 watch(() => props.src, () => {
-  naturalRatio.value = 0
+  naturalSize.value = undefined
   loadError.value = false
 })
 
 function handleLoad(event: Event) {
   const img = event.currentTarget as HTMLImageElement
   if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-    naturalRatio.value = img.naturalWidth / img.naturalHeight
+    naturalSize.value = { width: img.naturalWidth, height: img.naturalHeight }
   } else {
     loadError.value = true
   }
@@ -41,10 +42,14 @@ function handleLoad(event: Event) {
 
 const useContain = computed(() => {
   if (props.complete) return true
-  if (!naturalRatio.value) return false
+  const size = naturalSize.value
+  if (!size) return false
   const target = props.targetRatio > 0 ? props.targetRatio : DEFAULT_RATIO
-  const ratio = naturalRatio.value
+  const ratio = size.width / size.height
   if (ratio === target) return false
+  // A replacement image can load before its measured title regions arrive.
+  const measured = props.evidenceSize
+  if (measured && (measured.width !== size.width || measured.height !== size.height)) return true
   const boxes = props.titleRegions
   // Old covers and cross-origin gallery previews have no measured safe area.
   if (!Array.isArray(boxes) || !boxes.length || Math.max(ratio / target, target / ratio) > MAX_CROP_RATIO) return true
@@ -58,7 +63,7 @@ const useContain = computed(() => {
       || top < dy * 0.35 || bottom > 1 - dy * 0.65
   })
 })
-const showImage = computed(() => Boolean(props.src && !loadError.value && naturalRatio.value))
+const showImage = computed(() => Boolean(props.src && !loadError.value && naturalSize.value))
 const title = computed(() => props.alt.trim() || '未命名游戏')
 </script>
 

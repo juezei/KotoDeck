@@ -42,7 +42,7 @@ async function save(removeUrl?: string) {
 <template>
   <details v-if="summary" class="mt-1 space-y-2">
     <summary class="cursor-pointer text-[var(--accent)]">{{ summary.label }}</summary>
-    <p class="kt-text-sec">同版简繁写法合计。同站、转载和高度相似的摘录各计一次，资料站条目只计出处。</p>
+    <p class="kt-text-sec">同版简繁写法合计。原发用法按站点去重，排除转载和资料条目。至少两个独立原发出处才标为惯用名候选，采用仍需确认。</p>
     <div v-for="peer in summary.items" :key="peer.id" class="space-y-1">
       <p v-if="summary.items.length > 1" class="kt-text-sec truncate">{{ peer.text }} · {{ peer.source }} {{ peer.external_id }}</p>
       <div v-for="row in peer.usage_evidence" :key="row.url" class="kt-elevated space-y-1 rounded p-2">

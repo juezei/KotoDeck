@@ -37,6 +37,8 @@ export function searchProjectMetadata(
     rj_code: string
     cover_assets?: CoverAsset[]
     cover_source_errors?: Record<string, string>
+    title_source_errors?: Record<string, string>
+    community_source_errors?: Record<string, string>
     cover_lookup_token?: string
   }>(`/api/projects/${encodeURIComponent(projectId)}/metadata-search`, {
     method: 'POST',

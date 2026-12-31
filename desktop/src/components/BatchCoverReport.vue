@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { BatchCoverReportItem } from '@/api/batchScrape'
+import type { CoverAsset } from '@/api/projectCovers'
+
+function describe(asset: CoverAsset & { file?: string }) {
+  return [asset.cover_source, asset.cover_external_id, asset.cover_release_id, asset.cover_role,
+    asset.cover_url || asset.file].filter(Boolean).join(' · ')
+}
 
 const props = defineProps<{ items: BatchCoverReportItem[] }>()
 const rows = computed(() => props.items.filter(item => item.cover_status))
@@ -25,8 +31,15 @@ const summary = computed(() => {
     <ul class="mt-2 max-h-48 space-y-1.5 overflow-y-auto">
       <li v-for="item in rows" :key="item.project_id" class="break-words">
         {{ item.name }} · {{ item.cover_reason }}
-        <span v-for="(error, source) in item.cover_source_errors" :key="source" class="kt-text-muted">
-          · {{ source === 'steamgriddb' ? 'SteamGridDB' : source }} {{ error }}
+        <p v-if="item.adopted_cover" class="select-text break-all text-[var(--emerald)]">实际采用 · {{ describe(item.adopted_cover) }}</p>
+        <details v-if="item.cover_top3?.length" class="kt-text-sec">
+          <summary class="cursor-pointer">封面候选（前三）</summary>
+          <ol class="list-inside list-decimal select-text break-all">
+            <li v-for="asset in item.cover_top3" :key="asset.cover_url">{{ describe(asset) }}</li>
+          </ol>
+        </details>
+        <span v-for="(error, source) in item.cover_source_errors" :key="source" class="block break-all text-[var(--amber)]">
+          封面渠道 · {{ source === 'steamgriddb' ? 'SteamGridDB' : source }} {{ error }}
         </span>
       </li>
     </ul>

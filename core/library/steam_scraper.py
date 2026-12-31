@@ -36,7 +36,7 @@ def _norm_url(u: str) -> str:
     return ("https:" + s) if s.startswith("//") else s
 
 
-def _fetch_app_name(app_id: str, lang: str, *, get_json_fn, timeout: float) -> str:
+def _fetch_app_name(app_id: str, lang: str, *, get_json_fn, timeout: float, errors) -> str:
     url = f"https://store.steampowered.com/api/appdetails?appids={app_id}&l={lang}&cc=US&filters=basic"
     try:
         res = get_json_fn(url, timeout=timeout)
@@ -46,7 +46,8 @@ def _fetch_app_name(app_id: str, lang: str, *, get_json_fn, timeout: float) -> s
                 and str(data.get("steam_appid", app_id)) == app_id):
             return str(data.get("name") or "").strip()
         return ""
-    except Exception:
+    except Exception as exc:
+        errors[f"steam:{app_id}:{lang}"] = str(exc) or type(exc).__name__
         return ""
 
 
@@ -83,12 +84,13 @@ def scrape_steam_by_appid(app_id: str, *, get_json_fn, timeout: float = 6.0) -> 
         return []
 
     name_sch = str(data_zh.get("name") or "").strip()
+    title_errors = {}
     comparison_timeout = min(timeout, 4.0)
-    name_en = _fetch_app_name(aid, "english", get_json_fn=get_json_fn, timeout=comparison_timeout)
-    name_tch = _fetch_app_name(aid, "tchinese", get_json_fn=get_json_fn, timeout=comparison_timeout)
+    name_en = _fetch_app_name(aid, "english", get_json_fn=get_json_fn, timeout=comparison_timeout, errors=title_errors)
+    name_tch = _fetch_app_name(aid, "tchinese", get_json_fn=get_json_fn, timeout=comparison_timeout, errors=title_errors)
     name_ja = ""
     if any(_is_distinct_chinese_name(name, name_en) for name in (name_sch, name_tch)):
-        name_ja = _fetch_app_name(aid, "japanese", get_json_fn=get_json_fn, timeout=comparison_timeout)
+        name_ja = _fetch_app_name(aid, "japanese", get_json_fn=get_json_fn, timeout=comparison_timeout, errors=title_errors)
     name_orig = name_en or name_sch
 
     devs = [str(d).strip() for d in (data_zh.get("developers") or []) if str(d or "").strip()]
@@ -109,6 +111,7 @@ def scrape_steam_by_appid(app_id: str, *, get_json_fn, timeout: float = 6.0) -> 
         "steam_app_id": aid,
         "rj_code": "",
         **names,
+        **({"title_source_errors": title_errors} if title_errors else {}),
         "original_title": name_orig,
         "canonical_title": name_orig or name_sch,
         "developer": " / ".join(devs[:2]),
@@ -118,13 +121,14 @@ def scrape_steam_by_appid(app_id: str, *, get_json_fn, timeout: float = 6.0) -> 
     }]
 
 
-def _search_app_names(encoded_query: str, lang: str, *, get_json_fn, timeout: float) -> dict[str, str]:
+def _search_app_names(encoded_query: str, lang: str, *, get_json_fn, timeout: float, errors) -> dict[str, str]:
     url = f"https://store.steampowered.com/api/storesearch/?term={encoded_query}&l={lang}&cc=US"
     try:
         res = get_json_fn(url, timeout=timeout)
         items = (res.get("items") if isinstance(res, dict) else []) or []
         return {str(it["id"]): str(it.get("name") or "").strip() for it in items if isinstance(it, dict) and it.get("id")}
-    except Exception:
+    except Exception as exc:
+        errors[f"steam:{lang}"] = str(exc) or type(exc).__name__
         return {}
 
 
@@ -155,9 +159,10 @@ def fetch_steam_candidates(
 
     enc_q = urllib.parse.quote(matched_q)
     orig_lang = "japanese" if re.search(r"[\u3040-\u30ff]", matched_q) else "english"
+    title_errors = {}
     comparison_timeout = min(timeout, 4.0)
-    orig_map = _search_app_names(enc_q, orig_lang, get_json_fn=get_json_fn, timeout=comparison_timeout)
-    trad_map = _search_app_names(enc_q, "tchinese", get_json_fn=get_json_fn, timeout=comparison_timeout)
+    orig_map = _search_app_names(enc_q, orig_lang, get_json_fn=get_json_fn, timeout=comparison_timeout, errors=title_errors)
+    trad_map = _search_app_names(enc_q, "tchinese", get_json_fn=get_json_fn, timeout=comparison_timeout, errors=title_errors)
     candidates = zh_items[: max(1, min(10, int(limit)))]
     other_map: dict[str, str] = {}
     if any(
@@ -166,7 +171,7 @@ def fetch_steam_candidates(
         for it in candidates if isinstance(it, dict)
     ):
         other_lang = "english" if orig_lang == "japanese" else "japanese"
-        other_map = _search_app_names(enc_q, other_lang, get_json_fn=get_json_fn, timeout=comparison_timeout)
+        other_map = _search_app_names(enc_q, other_lang, get_json_fn=get_json_fn, timeout=comparison_timeout, errors=title_errors)
 
     out: list[dict] = []
     for idx, it in enumerate(candidates):
@@ -197,6 +202,7 @@ def fetch_steam_candidates(
             "steam_app_id": aid,
             "rj_code": "",
             **names,
+            **({"title_source_errors": title_errors} if title_errors else {}),
             "original_title": name_orig,
             "canonical_title": name_orig or name_sch,
             "developer": "",

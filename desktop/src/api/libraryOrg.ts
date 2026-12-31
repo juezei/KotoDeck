@@ -135,6 +135,8 @@ export interface TranslateTitlesResult {
   failed: number
   retryable_ids?: string[]
   outcomes?: Record<string, number>
+  timing?: import('./batchScrape').BatchTiming
+  details?: import('./batchScrape').BatchCoverReportItem[]
   title_report?: import('./batchScrape').TitleBatchReport
   dlsite_bg_upgrade_scheduled?: boolean
   items: Array<{ project_id: string; title_zh: string; source: string }>

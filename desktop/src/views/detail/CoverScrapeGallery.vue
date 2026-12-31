@@ -109,7 +109,11 @@ async function handleSearch() {
         original_title: props.project.original_title || props.project.name, cover_only: true,
         cover_assets: res.cover_assets, cover_lookup_token: res.cover_lookup_token })
     }
-    let mergedErrors: Record<string, string> = { ...res.errors, ...res.cover_source_errors }
+    const mergedErrors: Record<string, string> = { ...res.errors, ...res.cover_source_errors }
+    for (const [site, error] of Object.entries(res.title_source_errors || {})) {
+      if (!mergedErrors[site]) mergedErrors['译名 · ' + site] = error
+    }
+    for (const [site, error] of Object.entries(res.community_source_errors || {})) mergedErrors['社区用法 · ' + site] = error
     const hasBestMatch = mergedResults.some(item => item.relation === 'same' && activeAsset(item).cover_url)
     if (!hasBestMatch && enableExperimentalBing.value && searchQuery) {
       try {
@@ -120,7 +124,7 @@ async function handleSearch() {
           include_cover_channels: true,
         })
         mergedResults.push(...(bingRes.results || []).map(item => ({ ...item, cover_lookup_token: item.cover_lookup_token ?? bingRes.cover_lookup_token })))
-        mergedErrors = { ...mergedErrors, ...bingRes.errors, ...bingRes.cover_source_errors }
+        Object.assign(mergedErrors, bingRes.errors, bingRes.cover_source_errors)
       } catch (bingErr) {
         mergedErrors.bing_img = bingErr instanceof Error ? bingErr.message : 'Bing 搜图兜底失败'
       }

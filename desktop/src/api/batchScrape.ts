@@ -1,14 +1,37 @@
-import { apiRequest, type TitleProvenance } from './client'
+import { apiRequest, type TitleCandidate, type TitleProvenance } from './client'
 import type { CoverAsset } from './projectCovers'
 import type { StoreIdentity } from './identityReview'
 import { coverSearchBody } from './coverLayout'
 
-export interface BatchCoverReportItem {
+interface Percentiles {
+  count: number
+  p50_ms: number | null
+  p95_ms: number | null
+}
+
+export interface BatchTiming extends Percentiles {
+  total_ms: number
+  requests?: Percentiles
+}
+
+interface ChannelErrors {
+  title_source_errors?: Record<string, string>
+  community_source_errors?: Record<string, string>
+  cover_source_errors?: Record<string, string>
+}
+
+export interface BatchCoverReportItem extends ChannelErrors {
+  elapsed_ms?: number
+  requests_by_host?: Record<string, number>
+  request_timing?: Percentiles
+  cover_top3?: CoverAsset[]
+  adopted_cover?: CoverAsset & { file?: string; sha256?: string }
+  title_top3?: TitleCandidate[]
+  adopted_title?: { text: string; source?: string; kind?: string; language?: string }
   project_id: string
   name: string
   cover_status?: 'ready' | 'applied' | 'no_result' | 'needs_review' | 'channel_unavailable' | 'download_failed' | 'invalid_image' | 'manual_protected' | 'existing'
   cover_reason?: string
-  cover_source_errors?: Record<string, string>
 }
 
 export interface CatalogConflict {
@@ -38,8 +61,6 @@ export interface ScrapeCandidate extends TitleProvenance, CoverAsset, StoreIdent
 }
 
 export interface BatchScrapePreviewItem extends BatchCoverReportItem {
-  elapsed_ms?: number
-  requests_by_host?: Record<string, number>
   status: 'ready' | 'needs_confirm' | 'skipped' | 'failed'
   reason: string
   selected?: ScrapeCandidate
@@ -49,8 +70,8 @@ export interface BatchScrapePreviewItem extends BatchCoverReportItem {
   conflicts: ScrapeCandidate[]
 }
 
-export interface BatchScrapePreviewResult {
-  timing?: { count: number; total_ms: number; p50_ms: number | null; p95_ms: number | null }
+export interface BatchScrapePreviewResult extends ChannelErrors {
+  timing?: BatchTiming
   total: number
   ready: number
   needs_confirm: number
@@ -89,17 +110,23 @@ export function previewBatchScrape(payload: {
   })
 }
 
+export interface BatchScrapeSelection extends ChannelErrors {
+  project_id: string
+  candidate: ScrapeCandidate
+}
+
 export function applyBatchScrape(payload: {
-  items: Array<{ project_id: string; candidate: ScrapeCandidate }>
+  items: BatchScrapeSelection[]
   apply_cover?: boolean
 }) {
   return apiRequest<{
-    result: {
+    result: ChannelErrors & {
       batch_id: string
       total: number
       updated: number
       skipped: number
       failed: number
+      timing?: BatchTiming
       details: Array<BatchCoverReportItem & { status: string; reason?: string }>
       title_report?: TitleBatchReport
     }

@@ -368,6 +368,8 @@ def evaluate_candidate_rows(target_meta: dict | None, results: list[dict], *, ha
             rel = dict(relation='conflict', score=0, reasons=['发行版或续作标识不一致'])
         if item_copy.get('ineligible'):
             rel = dict(relation='conflict', score=0, reasons=[item_copy['ineligible']])
+        if target_meta.get('release_id') and item_copy.get('release_id') not in (None, '', target_meta['release_id']):
+            rel = dict(relation='conflict', score=0, reasons=['候选与已选发行版不符'])
         if reason := release_conflict(target_meta, cid):
             rel = dict(relation='conflict', score=0, reasons=[reason])
         if not target_id["bases"] and not target_id["rj_code"] and not target_id["steam_app_id"]:

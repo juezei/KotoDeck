@@ -37,7 +37,11 @@ function articleKey(url: string) {
       if (/^(utm_|(?:spm|ref|from|fbclid)$)/i.test(field)) parsed.searchParams.delete(field)
     }
     parsed.searchParams.sort()
-    return site + parsed.pathname.replace(/\/+$/, '') + parsed.search
+    const path = parsed.pathname.replace(/\/+$/, '')
+    if (!path || (site === 'bgm.tv' && /^\/subject\/\d+(?:\/(reviews|board|comments))?$/.test(path)) ||
+      (site === 'vndb.org' && /^\/v\d+$/.test(path)) || (site === 'ymgal.games' && /^\/ga\d+$/.test(path)) ||
+      (site === 'store.steampowered.com' && path.startsWith('/app/')) || (site === 'dlsite.com' && path.includes('/work/'))) return ''
+    return site + path + parsed.search
   } catch {
     return ''
   }
@@ -47,12 +51,13 @@ function citation(item: TitleCandidate, evidence: TitleUsageEvidence) {
   const url = articleKey(evidence.url || '')
   const origin = evidence.origin_url ? articleKey(evidence.origin_url) : url
   const quote = comparisonKey(evidence.excerpt || '')
+  const repost = !!(evidence.origin_url || evidence.repost || /转载|轉載|搬运|搬運|转自|轉自|原文[链連]接|原文出[处處]|原文連結/.test(evidence.excerpt || ''))
   const context = quote.replaceAll(comparisonKey(item.text), '')
   const triples = new Set<string>()
   if (context.length >= 12) {
     for (let i = 0; i <= context.length - 3; i++) triples.add(context.slice(i, i + 3))
   }
-  return { item, evidence, url, origin, quote, triples, site: origin.split(/[/?]/)[0] }
+  return { item, evidence, url, origin, quote, triples, repost, site: origin.split(/[/?]/)[0] }
 }
 
 type Citation = ReturnType<typeof citation>
@@ -76,7 +81,7 @@ function summarize(group: TitleCandidate[], preference: string, scores: Map<stri
     if (site && item.external_id && !item.external_id.startsWith('work_')) catalog.add(site)
     for (const evidence of item.usage_evidence || []) {
       const entry = citation(item, evidence)
-      if (!entry.url || !entry.origin || !entry.quote) continue
+      if (!entry.url || !entry.origin || !entry.quote.includes(comparisonKey(item.text))) continue
       // A later mirror may connect two earlier excerpts. Merge the entire chain.
       const linked = [entry]
       for (const cluster of clusters) {
@@ -92,14 +97,16 @@ function summarize(group: TitleCandidate[], preference: string, scores: Map<stri
   const regional = new Set<string>()
   const support = new Map<string, Map<string, number>>()
   for (const cluster of clusters) {
-    // When the original is unknown, avoid claiming an additional independent publisher.
-    cluster.sort((a, b) => Number(!!a.evidence.origin_url) - Number(!!b.evidence.origin_url) ||
-      Number(catalog.has(b.site)) - Number(catalog.has(a.site)) ||
-      Number(!!a.evidence.collected) - Number(!!b.evidence.collected) || a.url.localeCompare(b.url))
+    // Prefer a cited original over an unmarked copy, regardless of URL order.
+    const originals = new Set(cluster.filter(entry => entry.evidence.origin_url).map(entry => entry.origin))
+    cluster.sort((a, b) => Number(a.repost) - Number(b.repost) ||
+      Number(!!a.evidence.collected) - Number(!!b.evidence.collected) ||
+      Number(originals.has(b.url)) - Number(originals.has(a.url)) || a.url.localeCompare(b.url))
     const [first, ...copies] = cluster
     for (const copy of copies) duplicates.add(copy.evidence)
+    if (first.repost || first.quote === comparisonKey(first.item.text)) continue
+    if (originals.size && !cluster.some(entry => !entry.repost && originals.has(entry.url))) continue
     origins.add(first.site)
-    if (first.evidence.origin_url) continue
     const score = regionScore(first.evidence.locale || '', preference)
     if (!score) continue
     const sites = support.get(first.item.text) || new Map<string, number>()
@@ -113,11 +120,11 @@ function summarize(group: TitleCandidate[], preference: string, scores: Map<stri
     const count = usage.filter(score => score === best).length
     scores.set(item.id, { best, count, language: regionScore(item.language, preference) })
   }
-  const independent = new Set([...catalog, ...origins]).size
-  const description = origins.size && independent >= 2 ? '社区惯用名候选' : '社区候选'
-  const labels = [description, '独立出处 ' + independent, '实际用法 ' + origins.size]
+  const independent = origins.size
+  const description = independent >= 2 ? '社区惯用名候选' : '社区候选'
+  const labels = [description, '独立原发 ' + independent, '资料站 ' + catalog.size]
   if (titleRegions[preference] && origins.size) labels.push(titleRegions[preference] + '用法 ' + regional.size)
-  return { label: labels.join(' · '), items: group, duplicates }
+  return { label: labels.join(' · '), items: group, duplicates, independent }
 }
 
 export function rankCommunityTitles(items: TitleCandidate[], preference: string) {

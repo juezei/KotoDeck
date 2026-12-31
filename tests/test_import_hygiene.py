@@ -324,6 +324,7 @@ class ImportHygieneTests(unittest.TestCase):
     def test_resolve_chinese_titles_keeps_matched_cover_and_steam_hashed_header(self):
         from core.library.metadata_scraper import scrape_steam
         from core.library.title_translator import resolve_chinese_titles
+        from tests.test_cover_submission import _image
 
         # 1. Steam 2025+ 哈希路径 tiny_image 应调用 _fetch_steam_header_image 取真实高清头图，而非拼接会 404 的旧 header.jpg
         hashed_tiny = (
@@ -353,6 +354,7 @@ class ImportHygieneTests(unittest.TestCase):
         with patch.object(common_mod, "PROJECTS_DIR", str(proj_root)), patch.object(project_mod, "PROJECTS_DIR", str(proj_root)):
             p = project_mod.open_or_create_project(str(gdir), "unity")
             p.save_meta(steam_app_id="3734630")
+            matched_header = real_hdr.replace("/3668560/", "/3734630/")
             fake_agg = {
                 "results": [
                     {
@@ -361,19 +363,22 @@ class ImportHygieneTests(unittest.TestCase):
                         "original_title": "Immoral Bathhouse",
                         "title_zh": "背德浴场",
                         "title_zh_kind": "official",
-                        "cover_url": real_hdr,
+                        "cover_url": matched_header,
                     }
                 ],
                 "errors": {},
             }
             with (
                 patch("core.library.title_translator.search_metadata", return_value=fake_agg),
-                patch("core.library.metadata_scraper.download_cover_to_project", return_value="cover.jpg") as mock_dl,
+                patch("core.library.metadata_scraper._urlopen_read", return_value=(_image(), "image/png", matched_header)) as mock_dl,
             ):
                 res = resolve_chinese_titles([p], settings_cfg={}, force=False, use_online_db=True)
                 self.assertEqual(p.meta.get("title_zh"), "背德浴场")
                 self.assertEqual(res.get("covers_updated"), 1)
                 mock_dl.assert_called_once()
+                self.assertEqual(mock_dl.call_args.args[0].full_url, matched_header)
+                self.assertTrue(Path(p.cover_path()).is_file())
+                self.assertEqual(res["details"][0]["adopted_cover"]["file"], p.meta["cover"])
 
     def test_extra_scrapers_ymgal_booth_bing_and_routing(self):
         from core.library.extra_scrapers import scrape_bing_images, scrape_booth, scrape_ymgal
