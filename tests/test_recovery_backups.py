@@ -45,6 +45,33 @@ class BackupRecoveryTests(unittest.TestCase):
             self.reopen()
         self.assertEqual(self.files(), before)
 
+    @unittest.skipUnless(os.name == 'nt', '需要 Windows 短路径')
+    def test_legacy_journal_with_short_parent_and_long_target(self):
+        import ctypes
+
+        journal = self.interrupt()
+        directory = Path(self.p.dir)
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(str(directory), buffer, len(buffer))
+        self.assertTrue(0 < length < len(buffer))
+        short = Path(buffer.value)
+        if short == directory:
+            self.skipTest('卷未启用 8.3 短文件名')
+        data = load_json(journal.journal_path)
+        del data['hashes']
+        for target, backup in journal.backups.items():
+            if backup:
+                data['backups'][target] = str(short / Path(backup).name)
+        alias = str(short / 'cache.db')
+        data['backups'][alias] = ''
+        data['existed'][alias] = False
+        save_json(journal.journal_path, data)
+        self.assert_stopped()
+        del data['backups'][alias], data['existed'][alias]
+        save_json(journal.journal_path, data)
+        self.assertEqual(self.reopen().get_cached('Start Game'), '开始游戏')
+        self.assertFalse(Path(journal.journal_path).exists())
+
     def test_bad_legacy_json_or_unrelated_sqlite_stops_entire_group(self):
         j = self.interrupt()
         data = load_json(j.journal_path)

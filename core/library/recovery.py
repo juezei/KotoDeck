@@ -1,6 +1,7 @@
 """Recover interrupted project updates only after checking every required backup."""
 from contextlib import ExitStack, closing, contextmanager
 import hashlib
+import os
 from threading import local
 from pathlib import Path
 import shutil
@@ -116,6 +117,23 @@ def publish_restore(dest, staged):
         saved.unlink()
 
 
+def _journal_path(value):
+    path = Path(value)
+    if not path.is_absolute() or '..' in path.parts:
+        raise MigrationVerificationError('恢复日志路径异常，保留现场')
+    if path.resolve() == path:
+        return path
+    if os.name == 'nt':
+        # Older journals can mix a short TEMP directory with a long project path.
+        # Expand 8.3 aliases only after checking every component for reparse points.
+        from .project_purge import ProjectConflict, checked_path
+        try:
+            return checked_path(path)
+        except ProjectConflict as exc:
+            raise MigrationVerificationError('恢复日志路径异常，保留现场') from exc
+    raise MigrationVerificationError('恢复日志路径异常，保留现场')
+
+
 def _restore_plan(root, backups, existed, hashes):
     if (not isinstance(backups, dict) or not backups or not isinstance(existed, dict)
             or backups.keys() != existed.keys()):
@@ -129,19 +147,20 @@ def _restore_plan(root, backups, existed, hashes):
     for target, backup in backups.items():
         if not isinstance(target, str) or not isinstance(backup, str) or type(existed[target]) is not bool:
             raise MigrationVerificationError('恢复记录格式异常')
-        dest = Path(target)
+        dest = _journal_path(target)
         pack_file = (dest.parent == root / 'translation_packs' and hashes is not None
                      and dest.suffix == '.json' and (dest.name == 'registry.json' or dest.name.startswith('pack_')))
-        if (dest.parent != root and not pack_file) or dest.resolve() != dest or dest in plan:
+        if (dest.parent != root and not pack_file) or dest in plan:
             raise MigrationVerificationError('恢复目标与项目不匹配')
         if dest.name.lower() == '.migration_journal.json' or dest.suffix not in ('.json', '.db'):
             raise MigrationVerificationError('恢复目标异常，保留现场')
         if backup:
-            src = Path(backup)
-            if (src.parent != dest.parent or src.resolve() != src or src in sources
+            src = _journal_path(backup)
+            if (src.parent != dest.parent or src in sources
                     or src.name.lower() == '.migration_journal.json'):
                 raise MigrationVerificationError(f'备份路径不符：{dest.name}，保留现场')
             sources.add(src)
+            backup = str(src)
         plan[dest] = (backup, existed[target], hashes.get(target) if hashes is not None else None)
     if plan.keys() & sources:
         raise MigrationVerificationError('恢复目标与备份重叠，保留现场')

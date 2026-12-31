@@ -278,9 +278,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send_json(400, {"error": str(e)})
         self._send_json(404, {"error": "接口不存在"})
 
+    def _finish_rejected_post(self):
+        # Windows may reset a socket with unread bytes before the client receives the reply.
+        self.close_connection = True
+        try:
+            remaining = min(int(self.headers.get('Content-Length', '0')), 65536)
+            deadline = time.monotonic() + 0.25
+            while remaining > 0:
+                self.connection.settimeout(max(0, deadline - time.monotonic()))
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except (OSError, ValueError):
+            pass
+
     def do_POST(self):
         path = self.path.partition("?")[0]
         if not self._check_auth(path, is_post=True):
+            self._finish_rejected_post()
             return
         try:
             body = self._read_json()
