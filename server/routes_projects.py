@@ -143,6 +143,9 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
         if target_id and not project_dir_exists(target_id):
             handler._send_json(404, {"error": "选择的项目已不存在，请重新入库"})
             return True
+        if target_id and 'candidate_revision' in body:
+            from core.library.installation_review import check_selection
+            check_selection(body, gdir, ad.name, target_id, list_project_objects())
         if attach_id:
             proj = Project(attach_id)
             inst = proj.add_or_update_installation(
@@ -159,8 +162,9 @@ def handle_projects_collection_post(handler, path, body, *, save_settings_fn) ->
             handler._send_json(200, {"project": proj.stats(), "attached": True, "installation": inst, **hints})
             return True
         if reloc_id:
-            proj = relocate_project(Project(reloc_id), gdir, new_engine=ad.name, exe_path=exe_path)
-            _ensure_auto_cover(proj, gdir)
+            proj = Project(reloc_id, must_exist=True)
+            relocate_project(proj, gdir, new_engine=ad.name, exe_path=exe_path, replace_active=True)
+            _ensure_auto_cover(proj, proj.meta['game_dir'])
             save_settings_fn({"last_project_id": proj.id})
             handler._send_json(200, {"project": proj.stats(), "relocated": True, **hints})
             return True
@@ -198,22 +202,15 @@ def handle_project_meta_post(handler, proj: Project, ad, gdir: str, action: str,
         return True
 
     if action == "relocate":
-        raw = (body.get("game_dir") or body.get("path") or "").strip().strip('"')
-        if not raw:
-            handler._send_json(400, {"error": "请选择新版游戏目录或主程序 .exe"})
+        raw = _directory_argument(body, "game_dir")
+        new_dir, exe_path, detected, error = _resolve_game_open_target(raw)
+        if not new_dir or not os.path.isdir(new_dir):
+            handler._send_json(400, {"error": error or "请选择新版游戏目录或主程序 .exe"})
             return True
-        exe_path = ""
-        if os.path.isfile(raw):
-            exe_path = os.path.abspath(raw)
-            new_dir = os.path.dirname(exe_path)
-        else:
-            new_dir = raw
-        if not os.path.isdir(new_dir):
-            handler._send_json(400, {"error": f"目录不存在：{new_dir}"})
-            return True
-        det = detect_adapter(new_dir)
-        new_eng = det.name if det else proj.meta.get("engine", "renpy")
-        relocate_project(proj, new_dir, new_engine=new_eng, exe_path=exe_path)
+        find_open_target_trash(TrashInstallations(trash_records()), raw, new_dir, detected.name if detected else "")
+        new_eng = detected.name if detected else proj.meta.get("engine", "renpy")
+        relocate_project(proj, new_dir, new_engine=new_eng, exe_path=exe_path, replace_active=True)
+        new_dir = proj.meta["game_dir"]
         _ensure_auto_cover(proj, new_dir)
         save_settings_fn({"last_project_id": proj.id})
         handler._send_json(200, {"result": {"relocated_to": new_dir, "engine": new_eng}, "project": proj.stats()})

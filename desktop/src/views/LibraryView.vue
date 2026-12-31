@@ -317,16 +317,20 @@ async function undoRemove(id: string) {
   try {
     const { project } = await restoreTrashedProject(id)
     app.upsertProject(project)
-    void loadCollections()
+    refreshWorkGroups()
     toast.success(`已恢复「${getProjectDisplayTitle(project)}」`)
   } catch (err) {
+    if (err instanceof ApiError && err.data.code === 'restore_similar_conflict') trashSelection.value = id
     toast.error(err instanceof Error ? err.message : '恢复失败')
   }
 }
 
-onMounted(() => {
+function refreshWorkGroups() {
   void loadCollections()
-})
+  void app.refreshProjects({ preserveOrder: true }).catch(() => toast.error('归并状态刷新失败，请刷新游戏库'))
+}
+
+onMounted(loadCollections)
 </script>
 
 <template>
@@ -482,7 +486,7 @@ onMounted(() => {
     </div>
 
     <ScanModal v-if="showScanModal" @close="showScanModal = false" @open-trash="showScanModal = false; trashSelection = $event" />
-    <ProjectTrashModal v-if="trashSelection !== null" :highlight-id="trashSelection" @close="trashSelection = null" @restored="loadCollections" />
+    <ProjectTrashModal v-if="trashSelection !== null" :highlight-id="trashSelection" @close="trashSelection = null" @restored="refreshWorkGroups" />
     <ChineseMigrationModal v-if="showChineseMigration" @close="showChineseMigration = false" />
     <WorkGroupModal v-if="workGroupSelection !== null" :initial-project-id="workGroupSelection" @close="workGroupSelection = null" />
     <LibraryStatsModal v-if="showStatsModal" @close="showStatsModal = false" />

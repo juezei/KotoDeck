@@ -45,7 +45,7 @@ export function formatInstallLabel(inst: InstallationItem): string {
 
 export function formatProjectIdentity(project: ProjectSummary): string {
   const steam = project.steam_app_id ? `Steam ${project.steam_app_id}` : ''
-  return [project.developer, project.rj_code, steam].filter(Boolean).join(' · ')
+  return [project.candidate_version, project.developer, project.rj_code, steam].filter(Boolean).join(' · ')
 }
 
 export interface ScannedGameItem extends TrashMatch {
@@ -228,6 +228,7 @@ export function openProject(payload: {
   force_new?: boolean
   relocate_project_id?: string
   attach_to_project_id?: string
+  candidate_revision?: string
   auto_scrape?: boolean
 }) {
   return apiRequest<TrashMatch & {

@@ -134,6 +134,8 @@ export interface CoverageSummary {
 export interface ProjectSummary extends TitleProvenance, StoreIdentity {
   id: string
   work_group_id?: string
+  candidate_version?: string
+  candidate_revision?: string
   name: string
   title_zh?: string
   title_zh_confirmed?: boolean

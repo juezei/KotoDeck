@@ -144,6 +144,7 @@ export interface BatchOpenItem {
   game_dir: string
   engine?: string
   attach_to_project_id?: string
+  candidate_revision?: string
   force_new?: boolean
   allow_generic?: boolean
 }

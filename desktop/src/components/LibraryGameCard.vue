@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check, Play, Star } from 'lucide-vue-next'
-import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
+import { getCoverUrl, getTranslationProgress } from '@/api/client'
+import type { WorkCard } from '@/api/workGroups'
 import { chineseLocalizationLabel, showChineseLocalization, verifiedOfficial } from '@/api/chineseLocalization'
 import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle, getTaskPercent, type TaskItem } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
 
 const props = defineProps<{
-  project: ProjectSummary
+  project: WorkCard
   translationTask?: TaskItem
   portraitMode: boolean
   canLoadCovers: boolean
@@ -185,9 +186,11 @@ function formatHours(sec?: number): string {
       <p class="kt-text-muted min-h-[15px] truncate text-[11px] leading-[15px]">
         {{ getProjectSubtitle(project) || '\u00A0' }}
       </p>
-      <button v-if="project.work_group_id === project.id && !batchMode" type="button"
+      <p v-if="project.work_group_warning" class="line-clamp-2 break-all text-[11px] text-[var(--amber)]"
+        :title="project.work_group_warning">已展开 · {{ project.work_group_warning }}</p>
+      <button v-if="(project.work_group_id || project.work_group_owner_id) && !batchMode" type="button"
         class="text-[11px] text-[var(--accent)] hover:underline" @click.stop="emit('openWorkGroup')" @dblclick.stop>
-        查看归并安装
+        {{ project.work_group_warning ? '核对归并记录' : '查看归并安装' }}
       </button>
       <div class="kt-text-muted flex items-center justify-between gap-2 pt-0.5 font-mono text-[10.5px] tabular-nums">
         <span class="truncate">

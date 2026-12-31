@@ -117,7 +117,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list, *, s
                 }, abs_dir, parsed)
 
     # L0.5: 先比较安装内编号，再尝试指纹或别名。
-    anchors = extract_local_game_anchors(abs_dir, engine_name)
+    anchors = {**extract_local_game_anchors(abs_dir, engine_name), 'engine': engine_name}
     from .id_evidence import conflicts
     conflict = conflicts(anchors)
     if conflict:
@@ -156,7 +156,21 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
         return None
 
     def _ret(payload: dict) -> dict:
+        from .installation_review import stamp_candidates
+        if payload.get('candidate_projects'):
+            stamp_candidates(payload, abs_dir, anchors, projects_by_id)
         return _finalize_match(payload, abs_dir, parsed, anchors)
+
+    def review(hits, reason):
+        from .merge_guard import candidate_summary
+        return _ret({
+            'matched': True, 'match_type': 'ambiguous_candidates', 'confidence': 0.0, 'project': None,
+            'reason': f'{reason}，匹配多个项目，请核对编号和安装目录',
+            'candidate_projects': [candidate_summary(p, _safe_project_meta(p)) for p in hits],
+            'fingerprint': hard_fp, 'content_sig': dir_sig, 'parsed': parsed,
+        })
+
+    projects_by_id = {p.id: p for p in projects if getattr(p, 'id', '')}
 
     rj = anchors.get("rj_code") or parsed.get("rj_code") or ""
     app_id = anchors.get("steam_app_id") or ""
@@ -171,21 +185,18 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
 
     # L1: 引擎内部硬指纹匹配（排除仅靠目录名兜底的 :dir: 类型）
     if hard_fp and ":dir:" not in hard_fp:
-        for p in projects:
-            pfp = _safe_project_meta(p).get("fingerprint") or ""
-            if pfp and pfp == hard_fp:
-                return _ret({
-                    "matched": True,
-                    "match_type": "hard_fingerprint",
-                    "confidence": 0.96,
-                    "project": p,
-                    "reason": f"命中引擎内部指纹（{hard_fp}）",
-                    "fingerprint": hard_fp,
-                    "content_sig": dir_sig,
-                    "parsed": parsed,
-                })
+        hits = [p for p in projects if _safe_project_meta(p).get('fingerprint') == hard_fp]
+        reason = f'命中引擎内部指纹（{hard_fp}）'
+        if len(hits) > 1:
+            return review(hits, reason)
+        if hits:
+            return _ret({
+                'matched': True, 'match_type': 'hard_fingerprint', 'confidence': 0.96, 'project': hits[0],
+                'reason': reason, 'fingerprint': hard_fp, 'content_sig': dir_sig, 'parsed': parsed,
+            })
 
     # L2: 剧情/词条内容指纹匹配（哪怕文件夹名、标题、硬指纹全变也能识别）
+    similar = []
     best_p, best_sim = None, 0.0
     if dir_sig:
         for p in projects:
@@ -198,10 +209,14 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
                     continue
                 psig = compute_content_signature_from_project(p)
             sim = content_similarity(dir_sig, psig)
+            if sim >= CONTENT_SIM_THRESHOLD:
+                similar.append(p)
             if sim > best_sim:
                 best_sim = sim
                 best_p = p
 
+    if len(similar) > 1:
+        return review(similar, '剧情内容相似')
     if best_p is not None and best_sim >= CONTENT_SIM_THRESHOLD:
         return _ret({
             "matched": True,
@@ -221,7 +236,7 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
     title_keys = {key for key in (internal_key, nkey) if len(key) >= 3}
     internal = parse_release_name(anchors.get("internal_title") or "")
     release_key = internal["normalized_key"]
-    version_candidate = None
+    title_hits, version_hits = [], []
     known_title = (documented_title_key(anchors.get('internal_title')) or documented_title_key(parsed['raw_name'])
                    if engine_name == 'renpy' else '')
     known_projects = []
@@ -231,27 +246,28 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
             titles = _project_titles(meta)
             same_eng = bool(engine_name and meta.get("engine") == engine_name)
             if title_keys & titles.keys():
-                return _ret({
-                    "matched": True,
-                    "match_type": "title_alias",
-                    "confidence": 0.88 if same_eng else 0.78,
-                    "project": p,
-                    "reason": "作品名称或别名一致",
-                    "fingerprint": hard_fp,
-                    "content_sig": dir_sig,
-                    "parsed": parsed,
-                })
+                title_hits.append(p)
             if known_title and same_eng and 'documented:scarletlaw' in titles:
                 known_projects.append(p)
             # 无社团的内部原名仅在明确的版本差异下补召回，不抢占目录名的直接命中。
-            if (same_eng and version_candidate is None and len(release_key) >= 3
+            if (same_eng and len(release_key) >= 3
                     and release_key in titles and titles[release_key] != internal["version"]):
-                version_candidate = p
+                version_hits.append(p)
 
-        if version_candidate is not None:
+        hits = title_hits or version_hits or known_projects
+        if len(hits) > 1:
+            return review(hits, '作品名称或别名一致')
+        if title_hits:
+            same = engine_name and _safe_project_meta(title_hits[0]).get('engine') == engine_name
+            return _ret({
+                'matched': True, 'match_type': 'title_alias', 'confidence': 0.88 if same else 0.78,
+                'project': title_hits[0], 'reason': '作品名称或别名一致',
+                'fingerprint': hard_fp, 'content_sig': dir_sig, 'parsed': parsed,
+            })
+        if version_hits:
             return _ret({
                 "matched": True, "match_type": "title_alias", "confidence": 0.78,
-                "project": version_candidate, "reason": f"去除版本号后原名「{internal['canonical_name']}」一致",
+                "project": version_hits[0], "reason": f"去除版本号后原名「{internal['canonical_name']}」一致",
                 "fingerprint": hard_fp, "content_sig": dir_sig, "parsed": parsed,
             })
 

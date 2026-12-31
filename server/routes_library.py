@@ -90,6 +90,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
     if path == "/api/library/batch-open":
         from concurrent.futures import ThreadPoolExecutor, as_completed
         from core.identity import match_existing_project
+        from core.library.installation_review import has_store_number, check_selection
         from core.project import open_or_create_project
         from server.project_helpers import (
             ensure_auto_cover as _ensure_auto_cover,
@@ -119,6 +120,7 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
         errors: list[dict] = []
         last_pid = ""
 
+        prepared = []
         for raw_item in raw_items:
             if not isinstance(raw_item, dict):
                 continue
@@ -131,6 +133,11 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                 str(raw_item.get("engine") or ""),
                 allow_generic=item_allow_gen,
             )
+            # Register numbered candidates before deciding where unnumbered copies belong.
+            numbered = auto_group and len(raw_items) > 1 and ad and not err_msg and has_store_number(gdir, ad.name)
+            prepared.append((not numbered, raw_item, raw_path, gdir, exe_path, ad, err_msg))
+
+        for _, raw_item, raw_path, gdir, exe_path, ad, err_msg in sorted(prepared, key=lambda item: item[0]):
             try:
                 hints = find_open_target_trash(trash, raw_path, gdir, ad.name if ad else "")
             except ProjectConflict as exc:
@@ -193,6 +200,8 @@ def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save
                         continue
             try:
                 if target_proj is not None:
+                    if attach_id:
+                        check_selection(raw_item, gdir, ad.name, attach_id, existing)
                     target_proj.add_or_update_installation(gdir, exe_path=exe_path, engine=ad.name, activate=True)
                     existing_by_dir[norm_dir] = target_proj
                     cover_jobs.append((target_proj, gdir))

@@ -1,13 +1,18 @@
 import { apiRequest, type ProjectSummary } from './client'
 
-export function visibleWorkCards(matching: ProjectSummary[], projects: ProjectSummary[]) {
-  const byId = new Map(projects.map(project => [project.id, project]))
-  const visible = new Map<string, ProjectSummary>()
-  for (const project of matching) {
-    const card = byId.get(project.work_group_id || '') || project
-    visible.set(card.id, card)
-  }
-  return Array.from(visible.values())
+export interface WorkCard extends ProjectSummary {
+  work_group_warning?: string
+  work_group_owner_id?: string
+}
+
+export function visibleWorkCards(matching: WorkCard[], projects: WorkCard[]) {
+  const matches = new Set(matching.map(project => project.id))
+  const primaries = new Set(projects
+    .filter(project => project.work_group_id === project.id && !project.work_group_warning && matches.has(project.id))
+    .map(project => project.id))
+  // A member-only search must open that installation's own workbench.
+  return matching.filter(project => !project.work_group_id || project.work_group_id === project.id ||
+    project.work_group_warning || !primaries.has(project.work_group_id))
 }
 
 export interface WorkGroupProject {

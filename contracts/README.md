@@ -95,3 +95,8 @@
 `v0.10.0-beta.3` 标签尚无契约文件，初始基线 `baselines/tasks-v1.json` 取自首次提交契约的 `bd71b09`。`tests/test_api_contracts.py` 在常规单测和 CI 比较基线与当前契约，拒绝新增必填字段、引用变化和约束收窄。发布后另存经过审核的版本基线，保留历史文件，不随候选自动刷新。
 
 升级结果 `UpgradeResult` 嵌套 `pipeline`，顶层 `partial_failure` 兼容缺省。界面同时读取嵌套翻译结果、挂载错误及 `migrated_saves.error`。共享样例覆盖旧版缺省状态、部分翻译失败、挂载失败、存档失败及成功。
+
+## 安装归属与作品卡（v0.20.33）
+
+- 单开、识别、扫描和批量入库可返回 `ambiguous_candidates`。多候选时 `matched_project` 为空，`candidate_projects` 按项目 ID 顺序列出编号、目录、`candidate_version` 和 `candidate_revision`。桌面确认归入或替换时回传所选修订值。过期返回 409 或批次行错误 `installation_changed`。单独入库沿用 `force_new`。
+- 卡组核对失败时列表返回 `work_group_warning` 和可选的 `work_group_owner_id` 供撤销。展示时展开各项目，成员搜索命中可直达自己的工作台。

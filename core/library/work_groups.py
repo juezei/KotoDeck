@@ -7,9 +7,9 @@ from pathlib import Path
 import os
 import threading
 
-from core.common import load_json, save_json
+from core.common import save_json
 from .project_cache import get_cache_lock
-from .project_lifecycle import INSTALLATION_OWNERSHIP_LOCK, ProjectConflict, iter_project_records
+from .project_lifecycle import INSTALLATION_OWNERSHIP_LOCK, ProjectConflict, iter_project_records, read_project_record
 from .scrape_matcher import normalize_developer, parse_work_title
 from .storage_migration import HigherVersionDataError, PROJECT_META_SCHEMA_VERSION, check_json_schema_version
 from .work_identity import conflicting_ids, documented_title_key, observed_ids
@@ -25,14 +25,28 @@ def _path(root):
     return path
 
 
-def work_groups(root):
-    data = load_json(_path(root), {'groups': {}})
+def _unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('作品归并记录存在重复字段')
+    return result
+
+
+def _registry(root):
+    from .project import PROJECT_ID_RE
+
+    try:
+        with _path(root).open(encoding='utf-8-sig') as stream:
+            data = json.load(stream, object_pairs_hook=_unique_keys)
+    except FileNotFoundError:
+        return {'schema_version': 1, 'groups': {}}
     if not isinstance(data, dict):
         raise ValueError('作品归并记录损坏')
     check_json_schema_version(data, '_work_groups.json', 1)
+    version = data.get('schema_version', data.get('format_version', 0))
+    if type(version) not in (int, str) or str(version) not in ('0', '1'):
+        raise ValueError('作品归并记录版本无效')
     groups = data.get('groups')
-    from .project import PROJECT_ID_RE
-
     if not isinstance(groups, dict) or any(
         not isinstance(ids, list) or len(ids) < 2 or ids[0] != primary
         or any(not isinstance(pid, str) or not PROJECT_ID_RE.fullmatch(pid) for pid in ids)
@@ -42,32 +56,69 @@ def work_groups(root):
     members = [os.path.normcase(pid) for ids in groups.values() for pid in ids]
     if len(members) != len(set(members)):
         raise ValueError('作品归并记录存在重复归属')
-    return groups
+    return data
 
 
-def _read_groups(root):
+def work_groups(root):
+    return _registry(root)['groups']
+
+
+def _read_registry(root):
     try:
-        return work_groups(root)
-    except (OSError, ValueError, HigherVersionDataError) as exc:
+        return _registry(root)
+    except (OSError, ValueError, HigherVersionDataError, OverflowError, RecursionError) as exc:
         raise ProjectConflict(f'无法读取作品归并记录，请检查项目备份：{exc}', 'work_group_unreadable') from exc
 
 
+def plan_group_removal(root, project_id, *, check_path):
+    """Caller holds INSTALLATION_OWNERSHIP_LOCK through the checked replacement."""
+    path = check_path(Path(root, '_work_groups.json'))
+    try:
+        original = path.lstat()
+    except FileNotFoundError:
+        return None
+    data = _read_registry(root)
+    groups = data['groups']
+    target = os.path.normcase(project_id)
+    for primary, members in groups.items():
+        remaining = [pid for pid in members if os.path.normcase(pid) != target]
+        if len(remaining) == len(members):
+            continue
+        # A new primary requires a user's choice. Keep the order of other members.
+        if len(remaining) < 2 or remaining[0] != primary:
+            del groups[primary]
+        else:
+            groups[primary] = remaining
+        return path, data, original
+    return None
+
+
 def annotate_grouped_projects(items, root, records):
-    active = {record.id for record in records}
+    active = {record.id: record for record in records}
     by_id = {row['id']: row for row in items}
     for row in items:
         row['work_group_id'] = ''
+        row.pop('work_group_warning', None)
+        row.pop('work_group_owner_id', None)
     try:
-        groups = _read_groups(root)
+        groups = _read_registry(root)['groups']
     except ProjectConflict as exc:
         _LOG.warning('%s', exc)
+        for row in items:
+            row['work_group_warning'] = str(exc)
         return items
     for primary, group in groups.items():
-        # Surface all remaining cards if their selected primary is in the recycle bin.
-        if primary in active:
-            for pid in group:
-                if pid in by_id:
-                    by_id[pid]['work_group_id'] = primary
+        if not by_id.keys() & set(group):
+            continue
+        reasons = _group_conflicts(root, group, active)
+        for pid in group:
+            if pid not in by_id:
+                continue
+            if reasons:
+                by_id[pid]['work_group_warning'] = '；'.join(reasons)
+                by_id[pid]['work_group_owner_id'] = primary
+            elif primary in active:
+                by_id[pid]['work_group_id'] = primary
     return items
 
 
@@ -116,6 +167,8 @@ def _conflicts(selected, records, *, check_other_ids=True):
         reasons.append('续作或版本类型不同')
     owned = {}
     for rec in selected:
+        if not rec.paths:
+            reasons.append(f'项目 {rec.id} 缺少安装路径')
         for path in rec.paths:
             if path in owned:
                 reasons.append(f'安装路径同时归属 {owned[path]} 与 {rec.id}')
@@ -136,6 +189,26 @@ def _conflicts(selected, records, *, check_other_ids=True):
     return list(dict.fromkeys(reasons))
 
 
+def _group_conflicts(root, group, records):
+    """Recheck persisted links without editing the registry or opening project caches."""
+    try:
+        for pid in group:
+            if pid not in records:
+                record = read_project_record(pid, root)
+                if not record or not record.meta.get('trashed_at'):
+                    return [f'组内项目 {pid} 缺失或无法核对']
+        if group[0] not in records:
+            return []  # A trashed primary temporarily releases the visible cards.
+        selected = [records[pid] for pid in group if pid in records]
+        reasons = _conflicts(selected, records)
+        if any(not _evidence(selected[0], rec) for rec in selected[1:]):
+            reasons.append('组内项目缺少同一作品的证据')
+        return reasons
+    except (OSError, ValueError, TypeError, AttributeError, HigherVersionDataError) as exc:
+        _LOG.warning('无法核对归并项目 %s：%s', group[0], exc)
+        return ['组内项目资料无法核对，请检查项目备份']
+
+
 def _row(record):
     meta = record.meta
     installs = meta.get('installations') or [{'game_dir': meta.get('game_dir', '')}]
@@ -150,7 +223,8 @@ def _plan(root, primary, sources):
     for pid in (primary, *sources):
         validate_project_id(pid, projects_dir=root)
     records = {rec.id: rec for rec in iter_project_records(root)}
-    groups = _read_groups(root)
+    registry = _read_registry(root)
+    groups = registry['groups']
     if primary not in records:
         raise ProjectConflict('主卡已移除，请刷新后重试', 'project_missing')
     existing = [pid for pid in groups.get(primary, [primary]) if pid in records]
@@ -159,7 +233,8 @@ def _plan(root, primary, sources):
     if any(pid not in records for pid in sources):
         raise ProjectConflict('组内项目已移除，请先取消归并或恢复项目', 'project_missing')
     selected = [records[pid] for pid in selected_ids if pid in records]
-    reasons = _conflicts(selected, records) if sources else []
+    proposed = list(dict.fromkeys([*groups.get(primary, [primary]), *sources]))
+    reasons = _group_conflicts(root, proposed, records) if len(proposed) > 1 else []
     if any(used.get(pid, primary) != primary for pid in selected_ids):
         reasons.append('项目已关联到另一张主卡')
     candidates = []
@@ -170,12 +245,10 @@ def _plan(root, primary, sources):
             candidates.append({**_row(record), 'evidence': evidence,
                                'conflicts': _conflicts([*selected, record], records, check_other_ids=False)
                                if pid not in selected_ids else []})
-    if sources and any(pid not in existing and not _evidence(records[primary], records[pid]) for pid in sources):
-        reasons.append('所选项目缺少同一作品的证据')
     token = hashlib.sha256(json.dumps([primary, selected_ids, [rec.meta for rec in selected], groups, reasons],
                                       sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    return {'primary': _row(records[primary]), 'members': [_row(records[pid]) for pid in existing if pid in records],
-            'candidates': candidates, 'conflicts': reasons, 'token': token, 'selected_ids': selected_ids}, groups
+    return {'primary': _row(records[primary]), 'members': [_row(records[pid]) for pid in existing],
+            'candidates': candidates, 'conflicts': reasons, 'token': token, 'selected_ids': selected_ids}, registry
 
 
 def reconcile(root, primary, sources, *, action='preview', token=''):
@@ -184,21 +257,22 @@ def reconcile(root, primary, sources, *, action='preview', token=''):
     if action == 'unlink':
         from .project import validate_project_id
         validate_project_id(primary, projects_dir=root)
-        with _LOCK:
-            groups = _read_groups(root)
-            if primary in groups:
-                save_json(_path(root), {'schema_version': 1, 'groups': {pid: ids for pid, ids in groups.items() if pid != primary}})
+        with INSTALLATION_OWNERSHIP_LOCK:
+            registry = _read_registry(root)
+            if registry['groups'].pop(primary, None) is not None:
+                save_json(_path(root), registry)
         return {'linked': False}
     if action != 'apply' or not sources:
         raise ValueError('请选择需要归并的旧项目')
 
     # Recheck all ownership while preventing edits to any selected metadata.
     with _LOCK, ExitStack() as stack:
-        locked_ids = set(_read_groups(root).get(primary, [primary])) | set(sources)
+        locked_ids = set(_read_registry(root)['groups'].get(primary, [primary])) | set(sources)
         for pid in sorted(locked_ids, key=str.casefold):
             stack.enter_context(get_cache_lock(pid))
         with INSTALLATION_OWNERSHIP_LOCK:
-            preview, groups = _plan(root, primary, sources)
+            preview, registry = _plan(root, primary, sources)
+            groups = registry['groups']
             if token != preview['token'] or preview['conflicts']:
                 reason = '；'.join(preview['conflicts']) or '项目资料已变化，请重新核对'
                 raise ProjectConflict(reason, 'work_group_conflict', conflicts=preview['conflicts'])
@@ -212,7 +286,8 @@ def reconcile(root, primary, sources, *, action='preview', token=''):
                         groups[owner] = remaining
                     else:
                         del groups[owner]
-            groups[primary] = selected
-            if previous != selected:
-                save_json(_path(root), {'schema_version': 1, 'groups': groups})
+            # A temporary move to trash must survive adding another installation.
+            groups[primary] = list(dict.fromkeys([*(previous or []), *selected]))
+            if previous != groups[primary]:
+                save_json(_path(root), registry)
     return {'linked': True, 'project_ids': preview['selected_ids']}

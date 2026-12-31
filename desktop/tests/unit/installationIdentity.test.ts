@@ -78,6 +78,7 @@ test('从扫盘到提交重新检查编号归属，批量和单开均须显式�
     const pickedPath = installation(root, 'D')
     const res = await openProject({ game_dir: pickedPath })
     expect(res.need_confirm).toBe(true)
+    expect(res.candidate_projects?.map(row => row.candidate_revision)).toEqual([expect.any(String), expect.any(String)])
     const single = mount(VersionMatchModal, {
       props: { context: { pickedPath, matchedProject: res.matched_project, candidates: res.candidate_projects } },
     })

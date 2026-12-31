@@ -2,17 +2,19 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { getProjectDisplayTitle } from '@/api/projects'
-import { applyWorkGroup, previewWorkGroup, unlinkWorkGroup, type WorkGroupPreview } from '@/api/workGroups'
+import { applyWorkGroup, previewWorkGroup, unlinkWorkGroup, type WorkCard, type WorkGroupPreview } from '@/api/workGroups'
 import { useAppStore } from '@/stores/app'
 
 const props = defineProps<{ initialProjectId: string }>()
 const emit = defineEmits<{ close: [] }>()
 const app = useAppStore()
 const dialog = ref<HTMLDialogElement>()
-const initial = app.projects.find(project => project.id === props.initialProjectId)
-const primary = ref(initial?.work_group_id || initial?.id || '')
-const projects = computed(() => app.projects.filter(project => !project.work_group_id || project.work_group_id === project.id))
-const linked = computed(() => app.projects.some(project => project.id === primary.value && project.work_group_id === project.id))
+const initial: WorkCard | undefined = app.projects.find(project => project.id === props.initialProjectId)
+const owner = initial?.work_group_owner_id || initial?.work_group_id
+const primary = ref(owner && app.projects.some(project => project.id === owner) ? owner : initial?.id || '')
+const projects = computed<WorkCard[]>(() => app.projects.filter(project => !project.work_group_id || project.work_group_id === project.id))
+const current = computed(() => projects.value.find(project => project.id === primary.value))
+const linkedOwner = computed(() => current.value?.work_group_owner_id || current.value?.work_group_id)
 const selected = ref<string[]>([])
 const preview = ref<WorkGroupPreview>()
 const selectionPreview = ref<WorkGroupPreview>()
@@ -33,8 +35,8 @@ async function run(action: 'load' | 'preview' | 'apply' | 'unlink') {
     if (action === 'apply' && selectionPreview.value && !selectionPreview.value.conflicts.length) {
       await applyWorkGroup(primary.value, selected.value, selectionPreview.value.token)
       status.value = '已归并作品卡片'
-    } else if (action === 'unlink') {
-      await unlinkWorkGroup(primary.value)
+    } else if (action === 'unlink' && linkedOwner.value) {
+      await unlinkWorkGroup(linkedOwner.value)
       status.value = '已取消归并'
     }
     if (action !== 'load') await app.refreshProjects({ preserveOrder: true })
@@ -86,7 +88,10 @@ function openMember(id: string) {
           </label>
           <p v-if="error" role="alert" class="break-words text-[var(--rose)]">{{ error }}</p>
           <p v-if="status || busy" role="status" class="kt-text-sec">{{ busy ? '正在核对项目…' : status }}</p>
+          <p v-if="current?.work_group_warning && !preview?.conflicts.length && !error" role="alert"
+            class="break-all text-[var(--amber)]">{{ current.work_group_warning }}</p>
           <template v-if="preview">
+            <p v-for="reason in preview.conflicts" :key="reason" role="alert" class="break-all text-[var(--amber)]">{{ reason }}</p>
             <p class="kt-text-sec">归并后从主卡进入各安装的原工作台，各项目保留自己的词库和提取记录。</p>
             <ul v-if="preview.members.length > 1" aria-label="已归并项目" class="space-y-1">
               <li v-for="member in preview.members" :key="member.id" class="kt-border rounded-md border px-3 py-2">
@@ -111,12 +116,12 @@ function openMember(id: string) {
                 <span v-for="conflict in candidate.conflicts" :key="conflict" class="block break-words text-xs text-[var(--rose)]">{{ conflict }}</span>
               </label>
             </fieldset>
-            <p v-else-if="preview.members.length < 2" class="kt-text-sec">没有找到可核对的同作品卡片。</p>
+            <p v-else-if="preview.members.length < 2 && !linkedOwner" class="kt-text-sec">没有找到可核对的同作品卡片。</p>
             <p v-for="conflict in selectionPreview?.conflicts" :key="conflict" role="alert" class="break-words text-[var(--rose)]">{{ conflict }}</p>
           </template>
         </div>
         <footer class="kt-border flex flex-wrap justify-end gap-2 border-t px-5 py-3 text-sm">
-          <button v-if="linked" type="button" :disabled="busy"
+          <button v-if="linkedOwner" type="button" :disabled="busy"
             class="kt-border rounded-md border px-3 py-1.5 disabled:opacity-45" @click="run('unlink')">取消归并</button>
           <button v-if="!selectionPreview" type="button" :disabled="busy || !selected.length"
             class="kt-border rounded-md border px-3 py-1.5 disabled:opacity-45" @click="run('preview')">核对所选</button>

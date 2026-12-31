@@ -11,7 +11,7 @@ from core.common import PROJECTS_DIR, load_json, save_json, unique_source_texts
 from core.library import storage_migration as _sm
 from core.library.name_parser import parse_release_name
 from core.library.quality_files import read_quality_map
-from .installations import ProjectInstallations, _make_install_id, compute_game_fingerprint
+from .installations import ProjectInstallations, _make_install_id, compute_game_fingerprint, installation_version
 from .project_cache import ProjectCache, get_cache_lock
 from .project_merge import merge_project_data as merge_project_data
 from .project_lifecycle import (
@@ -338,7 +338,12 @@ def find_project_by_fingerprint(fingerprint, exclude_dir=""):
     return None
 
 
-def relocate_project(proj, new_game_dir, new_engine="", exe_path=""):
+def relocate_project(proj, new_game_dir, new_engine="", exe_path="", *, replace_active=False):
+    """升级流水线保留旧版并自行添加新版，显式替换目录才释放旧安装。"""
+    if replace_active:
+        from .project_relocation import replace_active_installation
+        replace_active_installation(proj, new_game_dir, new_engine, exe_path)
+        return proj
     from core.identity import compute_content_signature_from_dir
     norm_dir = os.path.abspath(new_game_dir)
     eng = new_engine or proj.meta.get("engine", "renpy")
@@ -359,10 +364,13 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
     if existing:
         proj = existing
     else:
-        pid = make_project_id(norm_dir)
-        # 若该 ID 已被迁移到其他目录的老项目占用，则生成不冲突的新 ID
-        if os.path.isfile(os.path.join(PROJECTS_DIR, pid, "meta.json")):
-            pid = f"{pid}_{hashlib.sha1(f'{norm_dir}:{time.time()}'.encode()).hexdigest()[:4]}"
+        # 迁址后旧项目仍持有原 ID。缺少 meta.json 的目录也可能保留词库。
+        base_id = make_project_id(norm_dir)
+        pid = base_id
+        suffix = 1
+        while os.path.lexists(os.path.join(PROJECTS_DIR, pid)):
+            suffix += 1
+            pid = f"{base_id}_{suffix}"
         proj = Project(pid)
     from core.identity import compute_content_signature_from_dir
     now = int(time.time())
@@ -375,15 +383,8 @@ def open_or_create_project(game_dir, engine_name, exe_path=""):
         canon = parsed.get("canonical_name") or raw_base
         aliases = [raw_base] if raw_base and raw_base != canon else []
         from core.library.game_inspector import detect_bundled_chinese, extract_local_chinese_title
-        from core.library.version_detector import detect_binary_game_version
         abs_exe = os.path.abspath(exe_path) if exe_path else find_best_game_exe(norm_dir, engine_name)
-        bin_ver = detect_binary_game_version(norm_dir, engine_name, main_exe=abs_exe)
-        parsed_ver = parsed.get("version") or ""
-        if not parsed_ver:
-            parent_base = os.path.basename(os.path.dirname(norm_dir))
-            if parent_base:
-                parsed_ver = parse_release_name(parent_base).get("version") or ""
-        init_ver = bin_ver if (bin_ver and (not parsed_ver or bin_ver.startswith(parsed_ver + "."))) else (parsed_ver or bin_ver)
+        init_ver = installation_version(norm_dir, engine_name, abs_exe, parsed)
         inst = {
             "id": _make_install_id(norm_dir),
             "game_dir": norm_dir,

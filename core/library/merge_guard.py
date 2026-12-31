@@ -122,6 +122,21 @@ def _same_script_family(name_a: str, name_b: str) -> bool:
     return bool(_RE_CJK_CHAR.search(str(name_a or ""))) == bool(_RE_CJK_CHAR.search(str(name_b or "")))
 
 
+def candidate_summary(project, meta, conflict_reason=''):
+    ids = observed_ids(meta)
+    active = next((row for row in meta.get('installations') or [] if isinstance(row, dict)
+                   and row.get('id') == meta.get('active_installation_id')), {})
+    return {
+        'id': project.id, 'name': meta.get('name') or project.id,
+        'title_zh': meta.get('title_zh', ''), 'developer': meta.get('developer', ''),
+        'engine': meta.get('engine', ''), 'game_dir': meta.get('game_dir', ''),
+        'rj_code': ' / '.join(sorted(ids.get('dlsite', ()))),
+        'steam_app_id': ' / '.join(sorted(ids.get('steam', ()))),
+        'candidate_version': active.get('version') or meta.get('version') or '',
+        'conflict_reason': conflict_reason or conflicting_ids(meta),
+    }
+
+
 def match_store_ids(rj: str, app_id: str, projects_with_meta) -> tuple[dict | None, list]:
     """先收集各编号的全部归属，避免另一编号冲突把多义命中筛成唯一。"""
     compatible = []
@@ -138,13 +153,7 @@ def match_store_ids(rj: str, app_id: str, projects_with_meta) -> tuple[dict | No
         if not conflicts:
             compatible.append(project)
         if rj in owner.get('dlsite', ()) or app_id in owner.get('steam', ()):
-            hits.append((project, {
-                "id": project.id, "name": meta.get("name") or project.id,
-                "title_zh": meta.get("title_zh", ""), "developer": meta.get("developer", ""),
-                "engine": meta.get("engine", ""), "game_dir": meta.get("game_dir", ""),
-                "rj_code": " / ".join(sorted(rjs)), "steam_app_id": " / ".join(sorted(apps)),
-                "conflict_reason": "、".join(conflicts),
-            }))
+            hits.append((project, candidate_summary(project, meta, '、'.join(conflicts))))
     if not hits:
         return None, compatible
     if len(hits) == 1 and not hits[0][1]["conflict_reason"]:
@@ -260,6 +269,9 @@ def finalize_match(res: dict, game_dir: str, parsed: dict, anchors: dict | None 
             conf = min(conf, 0.78)
             reason = f"{reason}（{review}，请人工确认）"
 
+    if auto_merge and anchors.get('engine') and proj.meta.get('engine') not in (None, '', anchors['engine']):
+        auto_merge = False
+        reason += '，引擎不同，请人工核对'
     res["confidence"] = round(conf, 4)
     res["reason"] = reason
     res["title_similarity"] = title_sim

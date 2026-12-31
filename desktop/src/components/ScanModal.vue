@@ -194,6 +194,7 @@ async function applyPendingConfirmations() {
           game_dir: p.game_dir,
           engine: p.engine,
           attach_to_project_id: choice,
+          candidate_revision: p.candidate_projects?.find(row => row.id === choice)?.candidate_revision,
         }
       }
       return {

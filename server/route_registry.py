@@ -1,4 +1,5 @@
 """HTTP 路由懒加载注册表、异常友好化与 GET/POST 分发链（从 server/app.py 解耦）。"""
+from contextlib import nullcontext
 import threading
 import urllib.error
 import urllib.parse
@@ -8,6 +9,7 @@ from server.routes_trash import handle_trash_batch_post, handle_trash_get, handl
 
 _ROUTES_LOCK = threading.Lock()
 _ROUTES_CACHE = None
+_IMPORT_LOCK = threading.Lock()
 
 
 def _humanize_server_error(exc: Exception) -> str:
@@ -194,10 +196,12 @@ def dispatch_post(
         return True
     if rt["handle_saves_post"](handler, path, body, load_settings_fn=load_settings_fn):
         return True
-    if rt["handle_projects_collection_post"](handler, path, body, save_settings_fn=save_settings_fn):
-        return True
-    if rt["handle_library_post"](handler, path, body, load_settings_fn=load_settings_fn, save_settings_fn=save_settings_fn):
-        return True
+    # A concurrent import must see the complete preceding batch when matching candidates.
+    with _IMPORT_LOCK if path in ('/api/projects/open', '/api/library/batch-open') else nullcontext():
+        if rt["handle_projects_collection_post"](handler, path, body, save_settings_fn=save_settings_fn):
+            return True
+        if rt["handle_library_post"](handler, path, body, load_settings_fn=load_settings_fn, save_settings_fn=save_settings_fn):
+            return True
     if rt["handle_queue_post"](handler, path, body, load_settings_fn=load_settings_fn):
         return True
 

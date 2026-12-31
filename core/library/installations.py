@@ -23,6 +23,31 @@ def compute_game_fingerprint(game_dir, engine_name):
     return compute_hard_fingerprint(game_dir, engine_name)
 
 
+def installation_version(directory, engine, exe_path, parsed):
+    from .version_detector import detect_binary_game_version
+    binary = detect_binary_game_version(directory, engine, main_exe=exe_path)
+    version = parsed.get('version') or ''
+    if not version:
+        parent = os.path.basename(os.path.dirname(directory))
+        version = parse_release_name(parent)['version']
+    if binary and (not version or binary.startswith(version + '.')):
+        return binary
+    return version or binary
+
+
+def snapshot_updates(meta, directory, engine):
+    """切回已有目录时复核该目录的快照，旧安装的提取时间不能跟着迁移。"""
+    from .extraction import fingerprint
+    field = EXTRACTION_PREFIX.get(engine, 'text') + '_extractions'
+    reports = meta.get(field, {})
+    key = _make_install_id(directory)
+    report = reports.get(key, {})
+    if not report.get('fingerprint') or not os.path.isdir(directory):
+        return {}
+    stale = report['fingerprint'] != fingerprint(directory, engine)
+    return {field: {**reports, key: {**report, 'stale': stale}}}
+
+
 class ProjectInstallations:
     def active_installation_id(self, meta):
         if meta.get('active_installation_id'):
@@ -62,13 +87,19 @@ class ProjectInstallations:
         # 老项目切换安装前，先将无后缀的原文归给切换前的目录。
         prefix = EXTRACTION_PREFIX.get(meta.get('engine'), 'text')
         if meta.get('game_dir') and ('game_dir' in updates or (prefix == 'text' and 'installations' in updates)):
-            meta.setdefault(f'{prefix}_primary_installation', _make_install_id(meta['game_dir']))
+            if not _primary_installation(meta):
+                meta[f'{prefix}_primary_installation'] = _make_install_id(meta['game_dir'])
         moved = (meta.get('game_dir') and 'game_dir' in updates
                  and _make_install_id(meta['game_dir']) != _make_install_id(updates['game_dir'] or ''))
         engine_changed = (meta.get('game_dir') and 'engine' in updates
                           and meta.get('engine') != updates['engine'])
         if moved or engine_changed or max(len(meta.get('installations') or []), len(updates.get('installations') or [])) > 1:
             meta['runtime_loopback_ambiguous'] = True
+        # 旧版可能只写了顶层路径，修复激活 ID 时即便目录相同也要对齐快照。
+        if 'active_installation_id' in updates and 'game_dir' in updates and _primary_installation(meta):
+            summary = self.extraction_info(meta | updates)
+            updates['last_extract_at'] = summary['last_extract_at']
+            updates['last_extract_reason'] = summary['last_extract_reason']
         if moved or engine_changed:
             from core.ocr.runtime_observer import reset_runtime_ocr
             meta['installation_revision'] = int(meta.get('installation_revision') or 0) + 1
@@ -147,17 +178,7 @@ class ProjectInstallations:
         parsed = parse_release_name(raw_base)
         eng = engine or self.meta.get("engine", "unknown")
         abs_exe = os.path.abspath(exe_path) if exe_path else find_best_game_exe(norm_dir, eng)
-        if version is not None and version != "":
-            ver = version
-        else:
-            from core.library.version_detector import detect_binary_game_version
-            bin_ver = detect_binary_game_version(norm_dir, eng, main_exe=abs_exe)
-            parsed_ver = parsed.get("version") or ""
-            if not parsed_ver:
-                parent_base = os.path.basename(os.path.dirname(norm_dir))
-                if parent_base:
-                    parsed_ver = parse_release_name(parent_base).get("version") or ""
-            ver = bin_ver if (bin_ver and (not parsed_ver or bin_ver.startswith(parsed_ver + "."))) else (parsed_ver or bin_ver)
+        ver = version or installation_version(norm_dir, eng, abs_exe, parsed)
         ed = edition if edition is not None and edition != "" else (parsed.get("edition") or "")
         plat = platform if platform is not None and platform != "" else (parsed.get("platform") or "")
         lbl = (label or raw_base).strip()
@@ -242,6 +263,8 @@ class ProjectInstallations:
             if previous is None and (reason := conflicting_ids(current, target)):
                 raise ProjectConflict(reason, 'installation_id_conflict')
             if should_activate:
+                if current.get('active_installation_id') != target['id']:
+                    upd.update(snapshot_updates(current, norm_dir, eng))
                 upd.update(identity)
                 upd.update({
                     "active_installation_id": target["id"],
@@ -264,19 +287,14 @@ class ProjectInstallations:
         if not target:
             raise ValueError(f"未找到指定版本安装记录：{install_id}")
         from .id_evidence import active_fields
-        from .extraction import fingerprint
         from .project_cache import get_cache_lock
         with get_cache_lock(self.id):
-            engine = target.get('engine') or self.meta.get('engine', 'unknown')
-            field = EXTRACTION_PREFIX.get(engine, 'text') + '_extractions'
-            reports = self.meta.get(field, {})
-            report = reports.get(_make_install_id(target['game_dir']))
-            if report and report.get('fingerprint') and os.path.isdir(target['game_dir']):
-                report['stale'] = report['fingerprint'] != fingerprint(target['game_dir'], engine)
+            meta = self.meta
+            engine = target.get('engine') or meta.get('engine', 'unknown')
             self.save_meta(
-                **{field: reports}, **active_fields(self.meta, target), installations=insts,
+                **snapshot_updates(meta, target['game_dir'], engine), **active_fields(meta, target), installations=insts,
                 active_installation_id=target["id"], game_dir=target["game_dir"],
-                exe_path=target.get("exe_path", ""), engine=target.get("engine") or self.meta.get("engine", "unknown"),
+                exe_path=target.get("exe_path", ""), engine=engine,
             )
         return target
 

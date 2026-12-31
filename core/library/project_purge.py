@@ -16,6 +16,7 @@ from .project_lifecycle import (
     INSTALLATION_OWNERSHIP_LOCK, ProjectConflict, ProjectRecord, canonical_path,
     invalidate_purged_project, iter_project_records, project_has_writes, require_trash_revision,
 )
+from .work_groups import plan_group_removal
 from .storage_migration import HigherVersionDataError, PROJECT_META_SCHEMA_VERSION, check_json_schema_version
 
 _PROJECT_FILES = frozenset({
@@ -235,11 +236,15 @@ def permanently_delete_project(project_id, root, revision, *, is_running, has_ru
                 _project_paths(directory, meta, root, custom_vault)
                 plan = list(_removal_plan(directory))
                 _unchanged(metadata, metadata_info)
+                group_change = plan_group_removal(root, pid, check_path=checked_path)
                 if not meta.get("purge_started"):
                     meta["purge_started"] = True
                     write_checked_json(metadata, meta, original=metadata_info)
                     plan = [(path, metadata.lstat() if path == metadata else info) for path, info in plan]
                 try:
+                    if group_change:
+                        path, data, original = group_change
+                        write_checked_json(path, data, original=original)
                     paths = {"check_path": checked_path, "write_json": write_checked_json}
                     DEFAULT_TASK_QUEUE.remove_project(pid, **paths)
                     remove_project_from_collections(pid, projects_dir=root, **paths)

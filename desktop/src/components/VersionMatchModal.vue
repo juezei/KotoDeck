@@ -51,7 +51,8 @@ async function handleChoice(choice: 'attach' | 'relocate' | 'new') {
         : choice === 'relocate'
           ? { game_dir: props.context.pickedPath, relocate_project_id: targetId.value }
           : { game_dir: props.context.pickedPath, force_new: true }
-    const res = await openProject(payload)
+    const candidate = props.context.candidates?.find(row => row.id === targetId.value)
+    const res = await openProject({ ...payload, candidate_revision: choice === 'new' ? undefined : candidate?.candidate_revision })
     if (res.project) {
       app.upsertProject(res.project)
       const title = getProjectDisplayTitle(res.project)
