@@ -7,6 +7,7 @@ from .catalog_candidates import title_provenance
 from .chinese_detector import is_real_chinese_title, normalize_local_chinese_title
 from .project_cache import get_cache_lock
 from .name_parser import strip_channel_promo
+from .title_usage import dismissal_key, edit_usage, merge_collected
 
 _MACHINE_SOURCES = {"llm", "google", "google_fallback", "machine", "machine_translation"}
 _MAX_PENDING = 80
@@ -59,6 +60,12 @@ def _candidate(variant, row, meta):
     record["searched_release_id"] = str(meta.get("release_id") or "")
     record["provider"] = str(row.get("source") or "")
     record["provider_id"] = str(row.get("external_id") or "")
+    # The best metadata row can be a store carrying another site's title variants.
+    # Keep the identity used by the original community result across both passes.
+    if (record["kind"] == "community" and record["provider"] != "local" and record["external_id"]
+            and (row.get("external_ids") or {}).get(record["source"]) == record["external_id"]):
+        record["provider"] = record["source"]
+        record["provider_id"] = record["external_id"]
     key = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
     record["id"] = hashlib.sha256(key).hexdigest()[:24]
     record["relation"] = "conflict" if row.get("ineligible") else row.get("relation") or "uncertain"
@@ -67,7 +74,7 @@ def _candidate(variant, row, meta):
     return record
 
 
-def records_from_rows(meta, rows):
+def records_from_rows(meta, rows, *, include_usage=False):
     from .game_inspector import is_polluted_dir_title
 
     records = []
@@ -76,7 +83,11 @@ def records_from_rows(meta, rows):
             text = strip_channel_promo(str(variant.get("text") or ""))
             if not is_real_chinese_title(text) or is_polluted_dir_title(text, meta.get("game_dir") or ""):
                 continue
-            records.append(_candidate({**variant, 'text': text}, row, meta))
+            item = _candidate({**variant, 'text': text}, row, meta)
+            if (include_usage and item["relation"] == "same" and item["kind"] == "community"
+                    and variant.get("usage_evidence")):
+                item["usage_evidence"] = variant["usage_evidence"]
+            records.append(item)
     return records
 
 
@@ -92,6 +103,10 @@ def title_records(meta):
     release = str(meta.get("release_id") or "")
     rows = {row["id"]: row for row in (meta.get("title_candidates") or []) if row.get("installation") == scope
             and (row.get("confirmed") or row.get("searched_release_id", "") == release)}
+    if meta.get("title_zh_kind") == "community" and meta.get("title_zh") and not title_is_protected(meta):
+        for item in records_from_rows(meta, [{**meta, "title_candidates": [], "relation": "uncertain"}]):
+            if not any(row["kind"] == "community" and row["text"] == item["text"] for row in rows.values()):
+                rows[item["id"]] = item
     if needs_machine_review(meta):
         item = _machine_record(meta, meta["title_zh"], meta.get("title_zh_source") or "machine")
         rows.setdefault(item["id"], item)
@@ -117,6 +132,8 @@ def display_title(meta):
         return ''
     if title_is_protected(meta):
         return title
+    if meta.get('title_zh_kind') == 'community':
+        return ''
     if meta.get('title_zh_kind') == 'local' or strip_channel_promo(title) != title:
         return normalize_local_chinese_title(title)
     return title
@@ -143,12 +160,25 @@ def merge_records(meta, records):
     merged = dict(previous)
     for row in records:
         old = merged.get(row["id"])
-        if not old or not old.get("confirmed"):
-            if old and "usage_evidence" in old:
-                row = {**row, "usage_evidence": old["usage_evidence"]}
-            merged[row["id"]] = row
-    retained = [row for row in merged.values() if row["confirmed"] or row.get("usage_evidence")]
-    pending = [row for row in merged.values() if not row["confirmed"] and not row.get("usage_evidence")]
+        current = dict(row)
+        incoming = current.pop("usage_evidence", [])
+        if old:
+            if old.get("confirmed"):
+                current = dict(old)
+            for field in ("usage_evidence", "usage_dismissed", "usage_revision"):
+                if field in old:
+                    current[field] = old[field]
+        if incoming and not row.get("confirmed"):
+            evidence = merge_collected(current, incoming)
+            if evidence != current.get("usage_evidence", []):
+                current.update(usage_evidence=evidence, usage_revision=str(time_ns()))
+        merged[row["id"]] = current
+    retained, pending = [], []
+    for row in merged.values():
+        if row["confirmed"] or row.get("usage_evidence") or row.get("usage_dismissed"):
+            retained.append(row)
+        else:
+            pending.append(row)
     saved = retained + pending[-_MAX_PENDING:]
     return {"title_candidates": saved} if saved != list(previous.values()) else {}
 
@@ -158,8 +188,9 @@ def remember_title_rows(proj, searched_meta, rows):
 
     with get_cache_lock(proj.id):
         meta = proj.meta
-        if identity_snapshot(meta) == identity_snapshot(searched_meta):
-            patch = merge_records(meta, records_from_rows(meta, rows))
+        if (identity_snapshot(meta) == identity_snapshot(searched_meta)
+                and meta.get("installation_revision", 0) == searched_meta.get("installation_revision", 0)):
+            patch = merge_records(meta, records_from_rows(meta, rows, include_usage=True))
             if patch:
                 meta = proj.save_meta(**patch)
         return title_records(meta)
@@ -220,8 +251,6 @@ def adopt_title(proj, candidate_id, revision, *, confirm_identity=False):
 
 
 def update_title_usage(proj, body):
-    from .title_usage import edit_usage
-
     with get_cache_lock(proj.id):
         meta = proj.meta
         item = _checked_candidate(meta, body.get("candidate_id"), body.get("title_revision"),
@@ -231,14 +260,24 @@ def update_title_usage(proj, body):
         evidence = edit_usage(item, body)
         if evidence == (item.get("usage_evidence") or []):
             return
-        updated = {**item, "usage_evidence": evidence}
-        candidates = [updated if row["id"] == item["id"] else row for row in meta["title_candidates"]]
-        proj.save_meta(title_candidates=candidates, title_zh_revision=next_title_revision(meta))
+        revision = next_title_revision(meta)
+        updated = {**item, "usage_evidence": evidence, "usage_revision": revision}
+        if "remove_url" in body:
+            key = dismissal_key(body["remove_url"])
+            removed = next(row for row in item["usage_evidence"] if row["url"] == body["remove_url"])
+            dismissed = set(item.get("usage_dismissed", [])) | {key}
+            dismissed.update(removed.get("mirror_keys", []))
+            updated["usage_dismissed"] = sorted(dismissed)
+        candidates = {row["id"]: row for row in meta.get("title_candidates") or []}
+        candidates[item["id"]] = updated
+        proj.save_meta(title_candidates=list(candidates.values()), title_zh_revision=revision)
 
 
 def title_outcome(meta, candidates=(), errors=None, *, conflict=False):
     if needs_machine_review(meta):
         return "needs_confirm", "历史机翻展示名，请在详情核对"
+    if meta.get("title_zh_kind") == "community" and meta.get("title_zh") and not title_is_protected(meta):
+        return "needs_confirm", "历史社区译名，请在详情核对"
     if meta.get("title_zh") and (title_is_protected(meta) or is_real_chinese_title(meta["title_zh"])):
         return "matched", "保留现有译名"
     if title_is_protected(meta):

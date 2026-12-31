@@ -64,6 +64,44 @@ test('指定地区的用法优先于资料站语言，保留官译、机翻和�
   expect(summaries.size).toBe(2)
 })
 
+test('未注明转载的简繁改写与原发链合计一次，镜像地区不参与排序', () => {
+  const original = { ...evidence, locale: 'zh-CN' }
+  const copy = { ...evidence, locale: 'zh-TW', collected: true, url: 'https://notes.example/entry',
+    excerpt: '切換主窗口選 Butterfly 後再開伴隨窗，綁定變為「蝴蝶湯」。' }
+  const mirror = { ...copy, url: 'https://elsewhere.example/repost', origin_url: copy.url,
+    excerpt: '《蝴蝶湯》伴隨窗記錄' }
+  const main = { ...bangumi, usage_evidence: [original] }
+  const other = { ...vndb, usage_evidence: [mirror, copy] }
+  for (const items of [[main, other], [other, main]]) {
+    const { summaries, rows } = rankCommunityTitles(items, 'zh-TW')
+    expect(summaries.get(main.id)?.label).toBe('社区惯用名候选 · 独立出处 3 · 实际用法 1 · 台湾用法 0')
+    expect(summaries.get(main.id)?.duplicates.size).toBe(2)
+    expect(rows[0]).toBe(other)
+  }
+})
+
+test('同站自动讨论不构成第二出处，独立评测与短攻略只共享题名时分别计数', () => {
+  const post = { ...evidence, url: 'https://chii.in/subject/topic/45', collected: true, locale: 'zh-Hans' }
+  const item = { ...bangumi, usage_evidence: [post] }
+  const summary = rankCommunityTitles([item], 'zh-CN').summaries.get(item.id)
+  expect(summary?.label).toBe('社区候选 · 独立出处 1 · 实际用法 1 · 中国大陆用法 0')
+  item.usage_evidence.push({ ...post, url: 'https://notes.example/review', excerpt: '《蝴蝶汤》攻略', locale: 'zh-CN' })
+  const result = rankCommunityTitles([item], 'zh-Hans')
+  expect(result.summaries.get(item.id)?.label).toBe('社区惯用名候选 · 独立出处 2 · 实际用法 2 · 简体中文用法 2')
+})
+
+test('自动补证能覆盖旧项目摘要，移除后迟到搜索不能恢复用法', async () => {
+  const old = { ...bangumi, usage_revision: '1700000000000000001', usage_evidence: [] }
+  const fresh = { ...bangumi, usage_revision: '1700000000000000002', usage_evidence: [{ ...evidence, collected: true }] }
+  const view = mount(TitleCandidates, { props: { project: { ...project, title_candidates: [old] }, candidates: [fresh] } })
+  expect(view.text()).toContain('自动采集 · 待核对')
+  expect(view.text()).toContain(evidence.excerpt)
+  expect(view.emitted('adopted')).toBeUndefined()
+  await view.setProps({ project: { ...project, title_candidates: [{ ...old, usage_revision: '1700000000000000003' }] } })
+  expect(view.text()).not.toContain(evidence.excerpt)
+  view.unmount()
+})
+
 test('移除后空记录覆盖旧搜索结果，当前候选仍可补充用法', () => {
   const view = mount(TitleCandidates, { props: {
     project: { ...project, title_candidates: [{ ...bangumi, usage_evidence: [] }] },

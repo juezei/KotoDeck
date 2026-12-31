@@ -12,6 +12,7 @@ export interface DictEntry {
   kind?: string
   scene_label?: string
   origin?: string
+  ocr_region?: string
   file?: string
   scene_index?: number
   entry_index?: number

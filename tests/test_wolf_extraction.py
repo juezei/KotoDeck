@@ -102,7 +102,15 @@ class WolfExtractionTests(unittest.TestCase):
             self.skipTest("Wolf 3.739 官方示例不可用")
         shutil.copytree(root, self.data)
         baseline = self.extract("auto")
-        self.assertEqual((baseline["scenes"], baseline["ui_items"], baseline["unique_sources"]), (5, 415, 687))
+        self.assertEqual((baseline["scenes"], baseline["ui_items"], baseline["unique_sources"]), (67, 415, 687))
+        self.assertEqual((baseline["dialogue_count"], baseline["choice_count"]), (244, 41))
+        self.assertEqual((baseline["source_counts"]["map"], baseline["source_counts"]["common_event"]), (222, 63))
+        summary = baseline["coverage_summary"]
+        self.assertEqual(summary["gaps"], [])
+        self.assertEqual(summary["unknown_speaker"], 220)
+        self.assertEqual(summary["by_speaker"], {
+            "name:夕一": 5, "name:ウルファール": 13, "name:P・G・エディ": 5, "name:神天使トラ娘タイガ": 1,
+        })
         self.write("general.txt", "Shared story sentence.\nA general sentence.")
         for name in ["Japanese", "English", "Chinese", "Korean"]:
             self.write(f"{name}/a.txt", f"Shared story sentence.\nWelcome to {name}.\nFarewell from {name}.")

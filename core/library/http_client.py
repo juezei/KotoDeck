@@ -1,6 +1,7 @@
 """刮削器专用 HTTP 传输层：按域名限流、直连 Keep-Alive 连接池与多源故障熔断器。"""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 import http.client
 import os
 import ssl
@@ -13,6 +14,18 @@ import urllib.request
 _DEFAULT_HOST_CONCURRENCY = 2
 _POOL_IDLE_TTL = 45.0
 _MAX_POOL_PER_HOST = 4
+_request_counts = ContextVar('scrape_request_counts', default=None)
+
+
+@contextmanager
+def count_host_requests():
+    """Count network attempts, including retries, only for the owning project."""
+    counts = {}
+    token = _request_counts.set(counts)
+    try:
+        yield counts
+    finally:
+        _request_counts.reset(token)
 
 
 class SourceCircuitBreaker:
@@ -97,6 +110,9 @@ def host_concurrency_slot(url: str, limit: int = _DEFAULT_HOST_CONCURRENCY):
         yield
         return
     with _host_sem_lock:
+        counts = _request_counts.get()
+        if counts is not None:
+            counts[host] = counts.get(host, 0) + 1
         sem = _host_sems.get(host)
         if sem is None:
             sem = threading.BoundedSemaphore(max(1, int(limit)))
@@ -244,7 +260,7 @@ def run_source_tasks(tasks: dict, results: list, errors: dict) -> None:
     if not active:
         return
     with ThreadPoolExecutor(max_workers=len(active)) as pool:
-        futs = {pool.submit(fn): name for name, fn in active.items()}
+        futs = {pool.submit(copy_context().run, fn): name for name, fn in active.items()}
         for fut in as_completed(futs):
             name = futs[fut]
             try:

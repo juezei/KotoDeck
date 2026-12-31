@@ -64,6 +64,17 @@ const progressObj = computed(() => (props.taskState?.progress || {}) as Record<s
       <span class="text-[var(--accent)]">已选 {{ selectedApplyCount }} 款</span>
     </div>
 
+    <details v-if="preview.timing?.count" class="kt-text-muted text-[11px]">
+      <summary class="cursor-pointer">查询耗时 · 共 {{ preview.timing.total_ms }} ms · 每款 P50 {{ preview.timing.p50_ms }} ms · P95 {{ preview.timing.p95_ms }} ms</summary>
+      <div class="max-h-32 overflow-y-auto">
+        <div v-for="item in preview.items" :key="item.project_id" class="flex gap-2">
+          <span class="max-w-48 truncate" :title="item.name">{{ item.name }}</span>
+          <span class="shrink-0">{{ item.elapsed_ms }} ms</span>
+          <span class="min-w-0 break-all">{{ Object.entries(item.requests_by_host || {}).map(([host, count]) => host + ' × ' + count).join(' · ') || '无独立请求' }}</span>
+        </div>
+      </div>
+    </details>
+
     <div v-if="preview.needs_confirm > 0" class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
       <div class="flex flex-wrap items-center gap-1">
         <button

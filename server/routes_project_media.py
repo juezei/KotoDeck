@@ -357,7 +357,7 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         if body.get('action') == 'restore_auto':
             if restore_automatic_cover(proj):
                 from .project_helpers import ensure_auto_cover
-                ensure_auto_cover(proj, gdir, auto_scrape=True)
+                ensure_auto_cover(proj, gdir, auto_scrape=True, cover_portrait=body.get('cover_portrait') is True)
             handler._send_json(200, {'result': {'ok': True}, 'project': proj.stats()})
             return True
         if body.get("action") == "delete":

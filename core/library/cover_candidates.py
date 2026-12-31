@@ -2,6 +2,8 @@
 import re
 from urllib.parse import urlsplit
 
+AUTO_COVER_ROLES = ('主图', '商店横幅', '商店竖图', '商店大胶囊', '数字发行图', '发行版盒面')
+
 _STEAM_FORMATS = {
     'capsule_616x353.jpg': ('商店大胶囊', 616, 353),
     'header.jpg': ('商店横幅', 460, 215),
@@ -70,7 +72,7 @@ def store_url_fields(url):
 
 
 def card_score(meta, asset):
-    """Estimate thumbnail readability from format, usable pixels and the CoverImage crop."""
+    """Use format estimates in previews and measured lettering after decoding."""
     role = asset.get('cover_role')
     if role == '商店小胶囊':
         return -1
@@ -86,9 +88,19 @@ def card_score(meta, asset):
         return 20 * title
     ratio = width / height
     mismatch = max(ratio / target, target / ratio)
-    # Containment shrinks lettering. A centered crop can clip letters near the edges.
-    contain = meta.get('cover_contain') or mismatch > 1.15
-    title_scale = 1 / mismatch if contain else max(0, 1 - 2 * (1 - 1 / mismatch))
+    if 'title_regions' in asset:
+        from .cover_visibility import cover_layout
+        regions = asset['title_regions']
+        layout = cover_layout(width, height, regions, portrait=portrait, complete=bool(meta.get('cover_contain')))
+        if not isinstance(visible, bool):
+            title = 1.0 if regions else 0.3
+        title_scale = 1 / mismatch if layout['contain'] else 1
+        if layout['crop_risk'] and not meta.get('cover_contain') and mismatch <= 1.15:
+            # An otherwise fillable image has to shrink to protect edge lettering.
+            title_scale *= 0.7
+    else:
+        contain = meta.get('cover_contain') or mismatch > 1.15
+        title_scale = 1 / mismatch if contain else max(0, 1 - 2 * (1 - 1 / mismatch))
     usable_width = min(width, height * target)
     orientation = 30 if (width < height) == portrait else 0
     resolution = 15 * min(usable_width / 600, 1)
@@ -124,11 +136,21 @@ def asset_fields(row):
     return fields
 
 
+def _scoped_assets(row):
+    for asset in row['cover_assets']:
+        if isinstance(row.get('cover_title_visible'), bool) and asset.get('cover_url') == row.get('cover_url'):
+            yield {'cover_title_visible': row['cover_title_visible'], **asset}
+        else:
+            yield asset
+
+
 def ranked_candidate(meta, row):
     """Manual lists retain all options, including images excluded from automatic use."""
     if row.get('cover_assets'):
-        assets = sorted(row['cover_assets'], key=lambda asset: card_score(meta, asset), reverse=True)
-        return {**row, **asset_fields({**row, **assets[0]}), 'cover_assets': assets}
+        assets = sorted(_scoped_assets(row), key=lambda asset: card_score(meta, asset), reverse=True)
+        result = dict(row, cover_assets=assets)
+        result.pop('cover_title_visible', None)
+        return {**result, **asset_fields({**result, **assets[0]})}
     if row.get('cover_url'):
         return {**row, **asset_fields(row)}
     return row
@@ -137,7 +159,9 @@ def ranked_candidate(meta, row):
 def expand_cover_rows(rows):
     for row in rows:
         if row.get('cover_assets'):
-            for asset in row['cover_assets']:
-                yield {**row, **asset}
+            base = dict(row)
+            base.pop('cover_title_visible', None)
+            for asset in _scoped_assets(row):
+                yield {**base, **asset}
         else:
             yield row

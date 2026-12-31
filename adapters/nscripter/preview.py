@@ -32,6 +32,11 @@ def preview(directory):
                     line = raw.decode('cp932')
                 except UnicodeError:
                     failures.append(number)
+                    # A CP932 decoding failure inside an ASCII-delimited comment
+                    # cannot change the active speaker or end their page.
+                    if raw.lstrip().startswith(b';'):
+                        comments += 1
+                        continue
                     speaker = ''
                     speaker_label = None
                     continue

@@ -146,12 +146,16 @@ def remember_shared_icons(records):
 def image_evidence(raw, source, candidate=None):
     from PIL import Image
     from .cover_candidates import asset_identity
+    from .cover_visibility import detect_title_regions
     row = candidate or {}
     with Image.open(io.BytesIO(raw)) as im:
         width, height = im.size
+        if im.getexif().get(274) in (5, 6, 7, 8):
+            width, height = height, width
     site = row.get('cover_source') or row.get('source') or source
     external, release, edition = asset_identity(row, site)
     return dict(source=site, external_id=external, release_id=release, edition=edition,
+                title_regions=detect_title_regions(raw),
                 role=row.get('cover_role') or '主图', language=row.get('cover_language', ''),
                 width=width, height=height, sha256=hashlib.sha256(raw).hexdigest(),
                 method='manual' if source == 'manual' else 'auto',

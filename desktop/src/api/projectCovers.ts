@@ -1,4 +1,5 @@
 import { apiRequest, type ProjectSummary } from './client'
+import { coverSearchBody } from './coverLayout'
 
 export interface CoverAsset {
   cover_url: string
@@ -17,6 +18,6 @@ export interface CoverAsset {
 export function updateCover(projectId: string, payload: { action: 'restore_auto' | 'bind_steamgriddb'; game_id?: string }) {
   return apiRequest<{ project: ProjectSummary }>(
     `/api/projects/${encodeURIComponent(projectId)}/cover`,
-    { method: 'POST', body: JSON.stringify(payload) },
+    { method: 'POST', body: payload.action === 'restore_auto' ? coverSearchBody(payload) : JSON.stringify(payload) },
   )
 }

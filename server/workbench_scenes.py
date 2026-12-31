@@ -38,7 +38,9 @@ def describe_scene(scene, index, engine=''):
     summary = dict(index=index, id=sid, file=file, label=label, chapter=scene.get('chapter'))
     if engine in _DIRECTORY_ENGINES and not sid.startswith('UI:'):
         summary['directory_label'] = _directory_label(scene, file, engine, index)
-    if map_file := _MAP_FILE.fullmatch(file.rsplit('/', 1)[-1]):
+    if engine == 'wolf' and scene.get('event_id') is not None:
+        summary.update(event_id=scene['event_id'], event_name=scene.get('event_name'), page=scene.get('page'))
+    elif map_file := _MAP_FILE.fullmatch(file.rsplit('/', 1)[-1]):
         page_match = (_MAP_PAGE.fullmatch(sid.rsplit('::', 1)[-1])
                       or _MAP_PAGE.fullmatch(str(scene.get('id') or '').rsplit('::', 1)[-1])
                       or _MAP_PAGE.fullmatch(label))
@@ -75,7 +77,7 @@ def _reading_groups(entries, engine):
     group = None
     for i, entry in enumerate(entries):
         raw = entry.get('type') if isinstance(entry, dict) else None
-        if engine == 'rpgmaker' and raw == 'choice':
+        if engine in ('rpgmaker', 'wolf') and raw == 'choice':
             choice = _CHOICE_ID.search(str(entry.get('id') or ''))
             command = entry.get('node')
             if command is None and choice:
@@ -177,6 +179,8 @@ def _prepare(summary, scene, positions, qa_map, engine):
                              speaker_raw=entry.get('speaker_raw', ''), dialogue_text=entry.get('dialogue_text'),
                              src=src, prev_src=prev, next_src=following, context_hash=context_hash,
                              qa_detail=qa_map.get(src, '')))
+        if entry.get('ocr_region'):
+            prepared[-1]['ocr_region'] = entry['ocr_region']
     return prepared
 
 

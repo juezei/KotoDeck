@@ -5,7 +5,7 @@ export interface SceneSummary {
   chapter?: string | null
   map_id?: number
   event_id?: number
-  page?: number
+  page?: number | null
   event_name?: string | null
   index: number
   id: string
@@ -25,6 +25,7 @@ export interface SceneEntry {
   display_group?: string | null
   scene?: SceneSummary
   origin?: string
+  ocr_region?: string
   position?: number | string
   sequence?: number
   file?: string

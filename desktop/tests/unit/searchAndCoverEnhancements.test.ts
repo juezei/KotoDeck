@@ -6,6 +6,7 @@ import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
 import CoverImage from '@/components/CoverImage.vue'
 import CoverProvenance from '@/components/CoverProvenance.vue'
 import { coverLayout } from '@/api/coverLayout'
+import { updateCover } from '@/api/projectCovers'
 import * as client from '@/api/client'
 import { previewBatchScrape } from '@/api/batchScrape'
 import CoverScrapeGallery from '@/views/detail/CoverScrapeGallery.vue'
@@ -118,7 +119,8 @@ test('横卡沿用旧请求，竖卡方向随画廊、预览、入库与后台�
     await previewBatchScrape()
     await libraryOrgApi.translateLibraryTitles({ project_ids: ['summer'] })
     await projectsApi.openProject({ auto_scrape: true })
-    expect(request).toHaveBeenCalledTimes(5)
+    await updateCover('summer', { action: 'restore_auto' })
+    expect(request).toHaveBeenCalledTimes(6)
     for (const [, options] of request.mock.calls) {
       expect(JSON.parse(String(options?.body)).cover_portrait).toBe(true)
     }
@@ -275,13 +277,15 @@ test('DetailOverviewTab 展示封面来源徽标、支持框选截屏设封面�
 })
 
 
-test('横竖卡使用同一裁切阈值，完整显示优先', async () => {
+test('标题位于安全区时横竖卡使用同一裁切阈值，完整显示优先', async () => {
   for (const [width, height, targetRatio, expected] of [
     [460, 215, 1.6, true], [616, 353, 1.6, false], // KARLSON 的实测横封保留铺满
     [560, 420, 1.6, true], [300, 300, .75, true],
     [600, 800, .75, false],
   ] as const) {
-    const wrapper = mount(CoverImage, { props: { src: 'cover.jpg', alt: '封面', targetRatio } })
+    const wrapper = mount(CoverImage, { props: {
+      src: 'cover.jpg', alt: '封面', targetRatio, titleRegions: [[0.25, 0.25, 0.75, 0.75]],
+    } })
     const foreground = wrapper.get('img[alt="封面"]')
     Object.defineProperties(foreground.element, { naturalWidth: { value: width }, naturalHeight: { value: height } })
     await foreground.trigger('load')

@@ -6,7 +6,7 @@ from core.library.batch_scrape_helpers import (
     _clean_scrape_query, apply_safe_meta_patch, has_display_title, save_missing_display_title,
 )
 from core.library.catalog import get_default_catalog
-from core.library.cover_storage import identity_snapshot
+from core.library.cover_storage import cover_protected, identity_snapshot
 from core.library.game_inspector import (
     extract_local_chinese_title,
     is_confirmed_local_chinese_title,
@@ -37,22 +37,19 @@ def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0,
 
     if not primary_url or ev.get("status") != "matched":
         return False
-    seen_urls: set[str] = set()
     current = proj.meta
     if before is None:
         before = current
     if expected_identity is None:
         expected_identity = identity_snapshot(current)
-    if identity_snapshot(current) != expected_identity:
+    if identity_snapshot(current) != expected_identity or cover_protected(current, proj.cover_path()):
         return False
     layout = {**current, 'cover_portrait': ev.get('cover_portrait', False)}
-    for row in verified_cover_rows(layout, ev["accepted"]):
-        url = row["cover_url"]
-        if url in seen_urls:
-            continue
-        seen_urls.add(url)
+    rows = verified_cover_rows(layout, ev['accepted'])
+    for index, row in enumerate(rows):
         try:
-            download_cover_to_project(proj, url, timeout=timeout, reject_low_quality=True, cover_source=row["source"],
+            download_cover_to_project(proj, row['cover_url'], timeout=timeout, reject_low_quality=True, cover_source=row["source"],
+                                      alternatives=rows[index + 1:], cover_portrait=layout['cover_portrait'],
                                       candidate=row, expected_identity=expected_identity, expected_cover=before.get('cover') or '',
                                       expected_cover_revision=before.get('cover_revision') or '')
             return True
@@ -60,6 +57,9 @@ def _download_best_cover(proj, primary_url: str, ev: dict, timeout: float = 8.0,
             ev.setdefault('invalid_images', []).append(str(exc))
         except OSError as exc:
             ev.setdefault('network_errors', []).append(str(exc))
+        current = proj.meta
+        if current.get('cover_revision') != before.get('cover_revision') or identity_snapshot(current) != expected_identity:
+            break
     return False
 
 

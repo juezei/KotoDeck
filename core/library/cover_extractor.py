@@ -260,7 +260,7 @@ def _local_art(raw, name, language='', reference=False):
 
 
 def local_art(directory, engine):
-    from adapters import list_rpa_images, read_rpa_member, resolve_tyrano_root
+    from adapters import list_rpa_images, read_rpa_member, resolve_tyrano_root, renpy_menu_composites
     yield from trusted_local_art(directory, engine)
     if engine == 'tyrano':
         base = Path(resolve_tyrano_root(directory))
@@ -281,10 +281,29 @@ def local_art(directory, engine):
             language = re.search(r'(?:^|[/_-])(ja|jp|japanese|zh|en|schinese)(?:[/_.-]|$)', name, re.I)
             ref = name.encode() in screens
             options.append((bool(language), score, not ref, -size, path, name, language[1] if language else ''))
+    candidates = []
+    titles = {}
     for _, _, unreferenced, _, path, name, lang in sorted(options)[:6]:
         raw = read_rpa_member(path, name, limit=MAX_COVER_BYTES)
         if raw and (candidate := _local_art(raw, f'{path.name}/{name}', lang, not unreferenced)):
-            yield candidate
+            candidates.append(candidate)
+            if candidate['cover_role'] == '标题层' and not lang and not unreferenced:
+                titles.setdefault(path, {})[name] = raw
+    previews = []
+    for path, layers in titles.items():
+        screens = read_rpa_member(path, 'screens.rpy', limit=2 << 20)
+        for background, title, raw, preview in renpy_menu_composites(path, screens, layers, MAX_COVER_BYTES):
+            if is_sample_image(background) or background.lower().startswith('tl/'):
+                continue
+            art = _local_art(raw, f'{path.name}/{background} + {title}')
+            if art and art['cover_role'] == '主图':
+                art.update(ext='.png', cover_reason='按主菜单图层顺序和位置合成')
+                if preview:
+                    previews.append(dict(art, cover_role='主菜单预览', cover_reason='含条件或动画，按起始背景合成，请核对'))
+                else:
+                    yield art
+    yield from candidates
+    yield from previews
 
 
 def extract_renpy_rpa_cover(gdir):

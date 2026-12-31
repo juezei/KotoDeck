@@ -10,6 +10,7 @@ from adapters.wolf.binary_reader import (
     extract_wolf_event_entries,
     is_meaningful_wolf_text,
 )
+from adapters.wolf.event_layout import event_scenes
 from adapters.wolf.report import (
     SOURCE_LANGUAGES,
     FileCoverage,
@@ -319,14 +320,7 @@ class WolfAdapter(EngineAdapter):
                 if len(entries) > _MAX_EVENT_ENTRIES:
                     group.truncated += 1
                     entries = entries[:_MAX_EVENT_ENTRIES]
-                if entries:
-                    scenes.append({
-                        "scene_id": rel,
-                        "file": rel,
-                        "label": "CommonEvent" if kind == "common_event" else os.path.splitext(fn)[0],
-                        "count": len(entries),
-                        "entries": entries,
-                    })
+                scenes.extend(event_scenes(rel, entries))
 
         if stop_event and stop_event.is_set():
             return {}
@@ -355,7 +349,7 @@ class WolfAdapter(EngineAdapter):
         audit['gaps'] = [
             dict(file=scene['file'], kind='unknown_event_page', count=scene['count'],
                  reason='仅定位到文件内文本指令，事件与页归属未确认')
-            for scene in scenes
+            for scene in scenes if scene.get('event_id') is None
         ]
         if not os.path.isdir(root):
             raise ValueError("游戏目录已移动或删除，请重新定位游戏目录后再提取")

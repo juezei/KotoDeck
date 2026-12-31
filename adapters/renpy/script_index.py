@@ -69,15 +69,19 @@ def extract_scripts(game_dir, glossary):
     shadow = parse_compiled(duplicate, glossary, failures)
     recovered = [i['file'] for i in failures if not _extra(i['file']) and i['file'][:-5].lower() in stems]
     unread = []
-    other = parse_compiled(standalone, glossary, unread)
+    candidates = {}
+    other = parse_compiled(standalone, glossary, unread, candidates=candidates)
+    other['cast_candidates'] = candidates
     result = extract_renpy_game(game_dir, glossary, sources=story, compiled=other['glossary'])
     audit = result['audit']
     audit['alias_source'] = 'rpyc_partial' if standalone else 'source'
     all_failures = failures + unread + issues
     raw = set(unique_source_texts(result['contexts'], result['ui']))
     differences = [dict(file=e.get('file', ''), text=e['text'], reason='仅编译件 UI')
-                   for e in shadow['ui']['items'] if e['text'] not in raw]
+                   for e in shadow['ui']['items'] if not _extra(e['file']) and e['text'] not in raw]
     for scene in shadow['contexts']['scenes']:
+        if _extra(scene['file']):
+            continue
         for entry in scene['entries']:
             if entry['text'] not in raw:
                 differences.append(dict(file=entry['id'], text=entry['text'], reason='仅编译件正文'))

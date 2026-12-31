@@ -13,11 +13,14 @@ import struct
 
 from core.library.text_evidence import signed_message
 from core.translation.engine_tokens import WOLF_RE
+from .event_layout import EventReader, InvalidLayout
 
 _MAX_STR_LEN = 8192
 _MAX_DAT_STR_LEN = 4096
 _MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024
-_TEXT_CMD_IDS = (101, 102)
+_TEXT_COMMAND = re.compile(rb"[\x01-\x10][\x65\x66]\0\0\0")
+_INITIALS_NAME = re.compile(r"(?:[A-Z]・){1,3}[ァ-ヺー]{2,12}")
+_DECORATED_NAME = re.compile(r"([✨★☆†]{1,3})([^✨★☆†]+)([✨★☆†]{1,3})")
 
 _RE_ASSET_EXT = re.compile(
     r"\.(?:png|jpg|jpeg|bmp|gif|webp|ogg|wav|mp3|mid|midi|mp4|avi|wmv|"
@@ -187,6 +190,91 @@ def _read_lp_cstr(data: bytes, pos: int, max_len: int) -> tuple[str, int] | None
     return text, end
 
 
+def _wolf_signature(text: str) -> dict | None:
+    signature = signed_message(text)
+    if signature:
+        return signature
+    # In W3 the name occupies a line by itself. The message window often
+    # ends the quotation without a closing glyph. Never modify the cache key.
+    header, _, body = text.partition("\n")
+    body = body.lstrip()
+    closing = {"「": "」", "『": "』", "（": "）"}.get(body[:1])
+    if not closing or not body[1:].strip() or len(header) > 32:
+        return None
+    # Parenthesized thoughts need both delimiters. Reject a quoted item
+    # followed by narration, e.g. the party acquiring an item in Dungeon.
+    if closing == "）" and not body.endswith(closing):
+        return None
+    content = body[1:].removesuffix(closing)
+    if not content.strip() or closing in content or body[0] in content:
+        return None
+    name = header.strip().replace("･", "・")
+    decoration = _DECORATED_NAME.fullmatch(name)
+    if decoration and decoration[1] == decoration[3][::-1]:
+        name = decoration[2]
+    if _INITIALS_NAME.fullmatch(name):
+        return dict(speaker=name, speaker_raw=header, dialogue_text=body)
+    signature = signed_message(f"{name}\n「{content}」")
+    if signature:
+        signature.update(speaker_raw=header, dialogue_text=body)
+    return signature
+
+
+def _read_text_command(data: bytes, pos: int):
+    int_end = pos + 1 + data[pos] * 4
+    if int_end + 2 >= len(data):
+        return None
+    indent, count = data[int_end:int_end + 2]
+    if indent > 32 or not 1 <= count <= 16:
+        return None
+    cursor = int_end + 2
+    strings = []
+    for _ in range(count):
+        item = _read_lp_cstr(data, cursor, _MAX_STR_LEN)
+        if item is None:
+            return None
+        value, cursor = item
+        strings.append(value)
+    return data[pos + 1], indent, strings, cursor
+
+
+def _event_entries(data: bytes, scene_id: str, positions, max_entries: int) -> list[dict]:
+    entries = []
+    end = 0
+    text_command = 0
+    for pos, location in positions:
+        if len(entries) >= max_entries:
+            if not location:
+                break
+            # Finish validating the structured file, including its final marker.
+            continue
+        if pos < end:
+            continue
+        parsed = _read_text_command(data, pos)
+        if parsed is None:
+            continue
+        command, indent, strings, end = parsed
+        text_command += 1
+        dialogue = command == 101
+        for parameter, text in enumerate(strings[:1] if dialogue else strings):
+            if len(entries) >= max_entries:
+                break
+            if not is_meaningful_wolf_text(text):
+                continue
+            source = dict(command=command, text_command=text_command, parameter=parameter,
+                          event_id=None, page=None)
+            source.update(location)
+            suffix = "" if dialogue else f"#c{parameter}"
+            entry = dict(id=f"{scene_id}:{len(entries) + 1}{suffix}", node=pos, indent=indent,
+                         type="dialogue" if dialogue else "choice", raw_type=f"wolf_{command}",
+                         speaker_var=None, speaker=None, source=source, text=text, dst="")
+            if dialogue:
+                entry["context_speaker"] = "未知人物"
+                entry.update(_wolf_signature(text) or {})
+            entries.append(entry)
+    return entries
+
+
 def extract_wolf_event_entries(
     data: bytes,
     scene_id: str,
@@ -194,74 +282,17 @@ def extract_wolf_event_entries(
     is_map: bool | None = None,
     max_entries: int = 10000,
 ) -> list[dict]:
-    """扫描 .mps 或 CommonEvent.dat 中的 Wolf 事件指令（101 文章 / 102 选项），自动解压 v3 LZ4 块。"""
+    """Read verified commands or recover file-local 101/102 strings on unknown layouts."""
     if is_map is None:
         is_map = scene_id.lower().endswith(".mps")
     data, _ = maybe_decompress_wolf_binary(data, is_map=is_map)
-    n = len(data)
-    entries: list[dict] = []
-    pos = 0
-    idx = 0
-    text_command = 0
-    while pos + 12 < n and len(entries) < max_entries:
-        n_int = data[pos]
-        if 1 <= n_int <= 16:
-            int_end = pos + 1 + n_int * 4
-            if int_end + 2 < n:
-                cmd_id = struct.unpack_from("<I", data, pos + 1)[0]
-                if cmd_id in _TEXT_CMD_IDS:
-                    indent = data[int_end]
-                    n_str = data[int_end + 1]
-                    if indent <= 32 and 1 <= n_str <= 16:
-                        cur = int_end + 2
-                        parsed: list[str] = []
-                        ok = True
-                        for _ in range(n_str):
-                            item = _read_lp_cstr(data, cur, _MAX_STR_LEN)
-                            if item is None:
-                                ok = False
-                                break
-                            sval, cur = item
-                            parsed.append(sval)
-                        if ok and parsed:
-                            # The scanner sees only 101/102 commands. This ordinal is
-                            # file-local, distinct from an event or page number.
-                            text_command += 1
-                            source = dict(command=cmd_id, text_command=text_command,
-                                          event_id=None, page=None, parameter=0)
-                            if cmd_id == 101:
-                                msg = parsed[0]
-                                if is_meaningful_wolf_text(msg):
-                                    idx += 1
-                                    signature = signed_message(msg)
-                                    entries.append({
-                                        "id": f"{scene_id}:{idx}", "node": pos, "indent": indent,
-                                        "type": "dialogue", "raw_type": "wolf_101",
-                                        "speaker_var": None, "speaker": None, "source": source,
-                                        "context_speaker": "未知人物",
-                                        **(signature or {}),
-                                        "text": msg,
-                                        "dst": "",
-                                    })
-                            else:
-                                for ci, ch in enumerate(parsed):
-                                    if len(entries) >= max_entries:
-                                        break
-                                    if is_meaningful_wolf_text(ch):
-                                        idx += 1
-                                        entries.append({
-                                            "id": f"{scene_id}:{idx}#c{ci}", "node": pos, "indent": indent,
-                                            "type": "choice", "raw_type": "wolf_102",
-                                            "source": dict(source, parameter=ci),
-                                            "speaker_var": None,
-                                            "speaker": None,
-                                            "text": ch,
-                                            "dst": "",
-                                        })
-                            pos = cur
-                            continue
-        pos += 1
-    return entries
+    try:
+        positions = EventReader(data).text_commands(is_map)
+        return _event_entries(data, scene_id, positions, max_entries)
+    except InvalidLayout:
+        # Discard all tentative owners, including those before the broken record.
+        candidates = ((match.start(), {}) for match in _TEXT_COMMAND.finditer(data))
+        return _event_entries(data, scene_id, candidates, max_entries)
 
 
 def extract_wolf_dat_strings(

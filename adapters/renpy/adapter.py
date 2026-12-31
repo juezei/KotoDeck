@@ -134,6 +134,9 @@ class RenPyAdapter(EngineAdapter):
                 res["ui"]["items"].extend(rpyc_res["ui"]["items"])
                 res["ui"]["count"] = len(res["ui"]["items"])
             res["audit"]["rpyc_files"] = rpyc_files
+        if rpyc_res['contexts']['scenes']:
+            from .runtime_cast import apply_runtime_cast
+            apply_runtime_cast(proj, game_dir, res, rpyc_res)
         from .cast import normalize_cast
         res['glossary'] = normalize_cast(res['contexts']['scenes'], res['glossary'], existing_glossary)
         from core.library.text_structure import annotate

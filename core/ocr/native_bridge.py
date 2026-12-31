@@ -154,7 +154,7 @@ def _normalize_ocr_item(item: Any) -> dict[str, Any]:
     }
 
 
-def native_ocr_bytes(img_bytes: bytes, preferred_lang: str = "auto") -> dict[str, Any] | None:
+def native_ocr_bytes(img_bytes: bytes, preferred_lang: str = "auto", *, timeout: float = 30.0) -> dict[str, Any] | None:
     """通过 Rust WinRT 进程内 OCR 直接识别内存图片字节；不可用时返回 None。"""
     if not img_bytes or not is_native_bridge_configured():
         return None
@@ -165,7 +165,7 @@ def native_ocr_bytes(img_bytes: bytes, preferred_lang: str = "auto") -> dict[str
             "image_b64": base64.b64encode(img_bytes).decode("ascii"),
             "preferred_lang": str(preferred_lang or "auto").strip().lower() or "auto",
         },
-        timeout=30.0,
+        timeout=timeout,
     )
     if data is None:
         return None

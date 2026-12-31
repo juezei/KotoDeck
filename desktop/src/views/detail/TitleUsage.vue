@@ -9,7 +9,7 @@ import { titleRegions } from '@/utils/communityTitles'
 const props = defineProps<{
   project: ProjectSummary
   item: TitleCandidate
-  summary?: { label: string; items: TitleCandidate[] }
+  summary?: { label: string; items: TitleCandidate[]; duplicates: Set<TitleUsageEvidence> }
 }>()
 const categories = { guide: '攻略', review: '评测', translation: '汉化发布', discussion: '讨论' }
 const app = useAppStore()
@@ -42,12 +42,15 @@ async function save(removeUrl?: string) {
 <template>
   <details v-if="summary" class="mt-1 space-y-2">
     <summary class="cursor-pointer text-[var(--accent)]">{{ summary.label }}</summary>
-    <p class="kt-text-sec">同版简繁写法合计。同站、转载和相同摘录各计一次，资料站条目只计出处。</p>
+    <p class="kt-text-sec">同版简繁写法合计。同站、转载和高度相似的摘录各计一次，资料站条目只计出处。</p>
     <div v-for="peer in summary.items" :key="peer.id" class="space-y-1">
       <p v-if="summary.items.length > 1" class="kt-text-sec truncate">{{ peer.text }} · {{ peer.source }} {{ peer.external_id }}</p>
       <div v-for="row in peer.usage_evidence" :key="row.url" class="kt-elevated space-y-1 rounded p-2">
         <div class="flex flex-wrap justify-between gap-1">
           <span>{{ row.category && categories[row.category] }} · {{ titleRegions[row.locale || ''] || '地区未知' }}</span>
+          <span v-if="row.collected" class="kt-text-sec">自动采集 · 待核对</span>
+          <span v-if="row.mirror_keys?.length" class="kt-text-sec">已合并 {{ row.mirror_keys.length }} 条疑似转载</span>
+          <span v-if="summary.duplicates.has(row)" class="text-[var(--amber)]">疑似转载 · 已合并计数</span>
           <button v-if="peer.id === item.id && row.url" type="button" class="text-[var(--rose)] disabled:opacity-50"
             :disabled="busy" @click="save(row.url)">移除出处</button>
         </div>

@@ -217,9 +217,12 @@ def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", s
         details = {key: row.get(key) for key in ('file', 'kind', 'scene_label', 'speaker_id', 'origin', 'position')}
         if positions:
             details.update({key: row[key] for key in ('scene_index', 'entry_index', 'position_id', 'scene_id')})
-        details['position'] = details['position'] or row.get('line') or row.get('id')
+        if details['position'] is None:
+            details['position'] = row.get('line') or row.get('id')
         if row.get('dialogue_text'):
             details['dialogue_text'] = row['dialogue_text']
+        if row.get('ocr_region'):
+            details['ocr_region'] = row['ocr_region']
         items.append({**details, "speaker": row.get('role') or row.get('speaker'), "src": s, "dst": d, "tag": tag, "note": note, "locked": is_locked})
     return {"total": total, "page": page, "size": size, "items": items, "roles": sorted(roles),
             "speakers": _speaker_options(actors), "files": list(files)}

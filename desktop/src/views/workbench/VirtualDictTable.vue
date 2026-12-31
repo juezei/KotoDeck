@@ -226,6 +226,7 @@ onBeforeUnmount(() => {
                 <button v-if="entry.scene_index != null && entry.entry_index != null" class="text-[var(--accent)]"
                   @click="emit('locate', entry.scene_index, entry.entry_index, entry.scene_id, entry.position_id)">定位 {{ entry.position }}</button>
                 <span v-if="entry.origin">{{ textOrigins[entry.origin] }}</span>
+                <span v-if="entry.ocr_region" class="font-mono">框选 {{ entry.ocr_region }}</span>
               </div>
               <template v-for="(seg, idx) in splitTokens(entry.dialogue_text ?? entry.src)" :key="idx">
                 <span

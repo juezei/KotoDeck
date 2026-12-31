@@ -40,6 +40,19 @@ beforeEach(() => {
   mocks.fetchQaReport.mockResolvedValue({ summary: null, counts: {}, issues: [] })
 })
 
+test('Charlie 已收录的 OCR 独有句显示确认区域', async () => {
+  mocks.fetchEntries.mockResolvedValueOnce({ total: 1, page: 1, size: 100, items: [{
+    src: 'Charlie always said no, and always ended up saying yes.', dst: '', origin: 'ocr',
+    position_id: 'inst:ocr:sample', ocr_region: '10,20,610,180',
+  }] })
+  const wrapper = mount(TabDict, { props: {
+    project: { id: 'charlie', name: 'The Charlie’s Trial', engine: 'renpy', game_dir: 'game' },
+  } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('框选 10,20,610,180')
+  wrapper.unmount()
+})
+
 test('NTRaholic 缺少结构的运行期词典同时显示来源和未判定位置数', () => {
   const wrapper = mount(TextCoverage, { props: { project: {
     id: 'unity', name: 'NTRaholic', engine: 'unity', game_dir: 'game',

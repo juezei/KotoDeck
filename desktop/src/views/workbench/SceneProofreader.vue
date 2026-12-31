@@ -52,7 +52,7 @@ const activeScene = ref<SceneSummary | null>(null)
 const breadcrumb = computed(() => {
   const scene = activeScene.value
   if (!scene) return []
-  if (scene.event_id == null) {
+  if (scene.event_id == null || scene.page === null) {
     const label = scene.directory_label === undefined ? scene.label : scene.directory_label
     return [scene.file, label].filter(Boolean)
   }
@@ -291,7 +291,10 @@ onMounted(() => loadScenes(1, props.target))
 
           <!-- 原文 -->
           <div class="kt-text-sec col-span-2 min-w-0 [overflow-wrap:anywhere] whitespace-pre-wrap sm:col-span-1">
-            <div class="kt-text-muted mb-1 break-all text-[11px]">{{ textTypes[row.kind || 'unlabeled'] }} · {{ row.file || activeScene?.file }} · {{ row.position || row.id }} {{ row.speaker_raw }} {{ row.branch }} {{ textOrigins[row.origin || ''] }}</div>
+            <div class="kt-text-muted mb-1 break-all text-[11px]">
+              {{ textTypes[row.kind || 'unlabeled'] }} · {{ row.file || activeScene?.file }} · {{ row.position ?? row.id }} {{ row.speaker_raw }} {{ row.branch }} {{ textOrigins[row.origin || ''] }}
+              <span v-if="row.ocr_region" class="font-mono">框选 {{ row.ocr_region }}</span>
+            </div>
             <p v-if="row.prev_src" class="kt-text-muted line-clamp-2" :title="row.prev_src">上句 · {{ row.prev_src }}</p>
             <template v-for="(seg, idx) in splitTokens(row.dialogue_text ?? row.src)" :key="idx">
               <span

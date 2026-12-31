@@ -49,6 +49,8 @@ def read_runtime(proj, *, key=None, path=None, ui_path=None):
         for item in load_json(ui_path or proj.ui_path, {}).get('items', []):
             if item.get('type') in ('runtime', 'unity_txt') and item.get('text'):
                 data['texts'][item['text']] = item.get('file', 'runtime_missed')
+                if item.get('origin') == 'ocr' and item.get('ocr_region'):
+                    data.setdefault('ocr_regions', {})[item['text']] = item['ocr_region']
     return data
 
 
@@ -64,7 +66,13 @@ def merge_runtime(contexts, ui, data):
             position(items[-1], data['installation'], contexts.get('engine', ''), items[-1],
                      base + number, number, ui=True)
             if origin == 'ocr':
-                items[-1]['origin'] = 'ocr'
+                # The UI ordinal changes when static rows are added or removed on re-extraction.
+                row = items[-1]
+                row.update(origin='ocr', position_id=f"{data['installation']}:ocr:{_missed_hash(src)}")
+                region = data.get('ocr_regions', {}).get(src)
+                if region:
+                    row['ocr_region'] = region
+                    row['location']['region'] = row['source']['region'] = region
     ui['count'] = len(items)
     if contexts.get('schema_version') == 2:
         ui.update(schema_version=2, installation_id=data['installation'])
@@ -256,6 +264,8 @@ def _confirm(proj, data, body):
     if text in proj.extracted_sources() or proj.get_nonempty_cached_keys([text]):
         return
     data['texts'].setdefault(text, source)
+    if source == 'ocr' and region:
+        data.setdefault('ocr_regions', {})[text] = region
     ui = load_json(proj.ui_path, {'items': []})
     merge_runtime(load_json(proj.contexts_path, {}), ui, data)
     with transaction(proj, [proj.runtime_path, proj.ui_path]):

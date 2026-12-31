@@ -14,7 +14,7 @@ const files = computed(() => {
     const file = scene.file || '未分组'
     if (!groups.has(file)) groups.set(file, { scenes: [], unlabelled: [], events: new Map() })
     const group = groups.get(file)!
-    if (scene.event_id == null) {
+    if (scene.event_id == null || scene.page === null) {
       if (scene.directory_label === null) group.unlabelled.push(scene)
       else group.scenes.push(scene)
     } else {

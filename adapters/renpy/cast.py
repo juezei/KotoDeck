@@ -69,6 +69,7 @@ def normalize_cast(scenes, declarations, saved):
 
     saved = [old for old in saved if isinstance(old, dict)]
     saved_actors = set()
+    manual = set()
     generated_notes = {c['var']: c.get('note') for c in declarations}
     for old in sorted(saved, key=lambda c: c.get('var') not in cards):
         var = old.get('var') or ''
@@ -83,16 +84,20 @@ def normalize_cast(scenes, declarations, saved):
             if not name:
                 continue
             actor = old.get('speaker_id') or var or 'name:' + name
-            cards[actor] = {**old, 'var': var, 'speaker_id': actor, 'name': name, 'aliases': []}
+            cards.setdefault(actor, {**old, 'var': var, 'speaker_id': actor, 'name': name, 'aliases': []})
             names.setdefault(name_key(name), actor)
         if not actor:
             continue
-        if edits or not var:
+        if edits or (not var and not old.get('position_name')):
             saved_actors.add(actor)
         if old.get('manual_name') and name:
             cards[actor].update(name=name, manual_name=True)
+            if var:
+                primary[var] = actor
+                manual.add(var)
         _merge_edits(cards[actor], old)
         for alias in old.get('manual_aliases', []):
+            manual.add(alias)
             previous = primary.get(alias)
             if previous and previous != actor and previous in cards:
                 _merge_edits(cards[actor], cards.pop(previous))
@@ -111,8 +116,14 @@ def normalize_cast(scenes, declarations, saved):
     for entry in entries:
         var = entry.get('speaker_raw') or entry.get('speaker_var')
         original = entry.get('speaker')
-        actor = primary.get(var) or primary.get(entry.get('speaker_var'))
-        special = non_cast.get(var) or (_non_cast_role(original) if original else None)
+        target = entry.pop('_cast_target', var)
+        if var in manual:
+            target = var
+            entry.pop('speaker_evidence', None)
+        elif target == var and var not in primary and var not in non_cast:
+            target = entry.get('speaker_var')
+        actor = primary.get(target)
+        special = None if var in manual else non_cast.get(target) or (_non_cast_role(original) if original else None)
         if special:
             kind, name = special
             entry.setdefault('context_speaker', original or '未知人物')
@@ -122,9 +133,11 @@ def normalize_cast(scenes, declarations, saved):
             elif kind == 'narration':
                 entry['role_override'] = name
             continue
-        if not var and original:
+        if not target and original:
             actor = names.get(name_key(original)) or 'name:' + original
             cards.setdefault(actor, dict(speaker_id=actor, var='', name=original, aliases=[]))
+            if var and not cards[actor].get('var'):
+                cards[actor]['position_name'] = True
             names.setdefault(name_key(original), actor)
         if actor:
             name = cards[actor]['name']
@@ -132,7 +145,8 @@ def normalize_cast(scenes, declarations, saved):
                 entry.setdefault('context_speaker', original or '未知人物')
             entry.update(speaker=name, speaker_id=actor, speaker_known=True)
         elif var and not original:
-            entry.update(speaker=var, speaker_known=False, context_speaker='未知人物')
+            entry.setdefault('context_speaker', '未知人物')
+            entry.update(speaker=var, speaker_known=False)
         entry['speaker_var'] = var
     active = {entry.get('speaker_id') for entry in entries}
     return [card for actor, card in cards.items() if actor in active or actor in saved_actors

@@ -12,6 +12,7 @@ const props = withDefaults(
     engine?: string
     isIcon?: boolean
     targetRatio?: number
+    titleRegions?: number[][]
     complete?: boolean
     hoverZoom?: boolean
     eager?: boolean
@@ -42,7 +43,20 @@ const useContain = computed(() => {
   if (props.complete) return true
   if (!naturalRatio.value) return false
   const target = props.targetRatio > 0 ? props.targetRatio : DEFAULT_RATIO
-  return Math.max(naturalRatio.value / target, target / naturalRatio.value) > MAX_CROP_RATIO
+  const ratio = naturalRatio.value
+  if (ratio === target) return false
+  const boxes = props.titleRegions
+  // Old covers and cross-origin gallery previews have no measured safe area.
+  if (!Array.isArray(boxes) || !boxes.length || Math.max(ratio / target, target / ratio) > MAX_CROP_RATIO) return true
+  // Match object-position and cover_visibility.cover_layout for either orientation.
+  const dx = Math.max(0, 1 - target / ratio)
+  const dy = Math.max(0, 1 - ratio / target)
+  return boxes.some(box => {
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) return true
+    const [left, top, right, bottom] = box
+    return left >= right || top >= bottom || left < dx * 0.5 || right > 1 - dx * 0.5
+      || top < dy * 0.35 || bottom > 1 - dy * 0.65
+  })
 })
 const showImage = computed(() => Boolean(props.src && !loadError.value && naturalRatio.value))
 const title = computed(() => props.alt.trim() || '未命名游戏')
@@ -79,7 +93,7 @@ const title = computed(() => props.alt.trim() || '未命名游戏')
         !showImage && 'invisible',
         isIcon ? 'h-[65%] w-auto max-w-[90%] rounded-xl object-contain drop-shadow-lg' : 'h-full w-full',
         !isIcon && (useContain ? 'object-contain' : 'object-cover object-[50%_35%]'),
-        hoverZoom && !complete && (isIcon || !useContain) && (isIcon ? 'group-hover:scale-105' : 'group-hover:scale-[1.02]'),
+        hoverZoom && !complete && isIcon && 'group-hover:scale-105',
       ]"
       @load="handleLoad"
       @error="loadError = true"

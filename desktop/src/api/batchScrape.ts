@@ -38,6 +38,8 @@ export interface ScrapeCandidate extends TitleProvenance, CoverAsset, StoreIdent
 }
 
 export interface BatchScrapePreviewItem extends BatchCoverReportItem {
+  elapsed_ms?: number
+  requests_by_host?: Record<string, number>
   status: 'ready' | 'needs_confirm' | 'skipped' | 'failed'
   reason: string
   selected?: ScrapeCandidate
@@ -48,6 +50,7 @@ export interface BatchScrapePreviewItem extends BatchCoverReportItem {
 }
 
 export interface BatchScrapePreviewResult {
+  timing?: { count: number; total_ms: number; p50_ms: number | null; p95_ms: number | null }
   total: number
   ready: number
   needs_confirm: number

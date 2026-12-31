@@ -51,8 +51,9 @@ class LibrarySources(unittest.TestCase):
                     self.assertEqual((art[0]['cover_role'], art[0]['cover_reason']), ('标题层', '主菜单引用'))
                     self.assertTrue(art[0]['external_id'].endswith('/gui/title.png'))
                 extract_and_save_auto_cover(project, path)
-                if name == 'rpgmv-3dcube' and any(is_rpgmaker_default_icon(Path(path) / rel)
-                                                for rel in ('www/icon/icon.png', 'icon/icon.png')):
+                if name in ('rpgmv-3dcube', 'rpgmz-nothing'):
+                    icon = 'www/icon/icon.png' if name == 'rpgmv-3dcube' else 'icon/icon.png'
+                    self.assertTrue(is_rpgmaker_default_icon(Path(path) / icon))
                     self.assertFalse(project.cover_path())
                     stock_icons += 1
                 covers[project.meta.get('cover_source') or 'empty'] += 1

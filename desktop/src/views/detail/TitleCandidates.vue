@@ -26,8 +26,14 @@ const ranked = computed(() => {
   const rows = new Map(props.candidates.map(item => [item.id, item]))
   for (const item of props.project.title_candidates || []) {
     const searched = rows.get(item.id)
-    if (!searched || item.confirmed) rows.set(item.id, item)
-    else if (item.usage_evidence) rows.set(item.id, { ...searched, usage_evidence: item.usage_evidence })
+    if (!searched) rows.set(item.id, item)
+    else {
+      const saved = item.usage_revision || ''
+      const fetched = searched.usage_revision || ''
+      const newer = saved.length > fetched.length || (saved.length === fetched.length && saved >= fetched)
+      const current = newer && item.usage_evidence ? item : searched
+      rows.set(item.id, { ...(item.confirmed ? item : searched), usage_evidence: current.usage_evidence })
+    }
   }
   return rankCommunityTitles(Array.from(rows.values()), preference.value)
 })

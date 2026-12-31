@@ -64,6 +64,8 @@ export interface TitleProvenance {
 }
 
 export interface TitleUsageEvidence {
+  collected?: boolean
+  mirror_keys?: string[]
   category?: 'guide' | 'review' | 'translation' | 'discussion'
   locale?: string
   excerpt?: string
@@ -86,6 +88,7 @@ export interface TitleCandidate {
   reason: string
   confirmed: boolean
   usage_evidence?: TitleUsageEvidence[]
+  usage_revision?: string
   searched_release_id?: string
 }
 
@@ -181,7 +184,7 @@ export interface ProjectSummary extends TitleProvenance, StoreIdentity {
   external_ids?: Record<string, string>
   cover_contain?: boolean
   cover_evidence?: { source: string; external_id: string; release_id: string; edition?: string; role: string; language: string;
-    width: number; height: number; sha256: string; reason: string; method: string }
+    width: number; height: number; sha256: string; reason: string; method: string; title_regions?: number[][] }
   auth_cover_checked_at?: number
   updated_at?: number
   favorite?: boolean

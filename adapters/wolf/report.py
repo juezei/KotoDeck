@@ -72,12 +72,12 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
                       source_language: str, effective_language: str) -> dict:
     # 事件按位置计数，UI 沿用提取时的跨文件去重和优先顺序。
     sources = dict.fromkeys(_LABELS, 0)
-    scene_counts = {"map": 0, "common_event": 0}
+    files_with_text = {"map": set(), "common_event": set()}
     unique = {item["text"] for item in ui_items}
     choices = 0
     for scene in scenes:
         kind = "map" if scene["file"].lower().endswith(".mps") else "common_event"
-        scene_counts[kind] += 1
+        files_with_text[kind].add(scene["file"])
         sources[kind] += scene["count"]
         for entry in scene["entries"]:
             unique.add(entry["text"])
@@ -99,7 +99,8 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
         if sources["localized"]:
             parts.append(f"语言目录 {sources['localized']} 条")
         reasons.append(f"仅提取到{'、'.join(parts)}，未解析出剧情场景")
-    for kind, count in scene_counts.items():
+    for kind, files in files_with_text.items():
+        count = len(files)
         scanned = coverage[kind].scanned
         if scanned > count:
             reasons.append(f"已扫描 {scanned} 个{_LABELS[kind]}文件，其中 {scanned - count} 个未解析出对白或选项")

@@ -410,13 +410,15 @@ def search_metadata(
         assets, cover_errors = lookup_cover_channels(target_meta or {}, cover_sources, timeout)
         response.update(results=merge_release_art(target_meta or {}, results, assets), cover_source_errors=cover_errors,
                         cover_assets=[asset for asset in assets if asset['cover_source'] == 'steamgriddb'])
+    from .community_usage import collect_usage
+    collect_usage(target_meta, response["results"], errors, timeout)
     return response
 
 
 def download_cover_to_project(
     proj, cover_url: str, timeout: float = 12.0, *, reject_low_quality: bool = False,
     cover_source: str = "", preserve_previous: bool = False, expected_cover: str | None = None, candidate=None,
-    expected_identity=None, expected_cover_revision=None,
+    expected_identity=None, expected_cover_revision=None, alternatives=(), cover_portrait=False,
 ) -> str:
     """下载并发布唯一命名的封面，可为批量撤销保留被替换的图标文件。"""
     from core.library.cover_storage import pending_cover_download, publish_project_cover
@@ -426,45 +428,19 @@ def download_cover_to_project(
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("封面 URL 必须为合法的 http/https 地址")
     source = str(cover_source).strip().lower() or "remote"
-    from .cover_candidates import image_url, steam_image_url
-    from .cover_download import InvalidCover, download_cover_bytes
-    from .cover_storage import identity_snapshot, image_evidence
-    from .import_hygiene import normalize_cover_bytes
+    from .cover_download import select_download
+    from .cover_storage import identity_snapshot
     snapshot = proj.meta
-    asset = candidate or {}
-    asset_source = asset.get('cover_source')
-    asset_id = str(asset.get('cover_external_id') or '')
-    if asset_id and asset_source == 'steam' and not steam_image_url(url, asset_id):
-        raise ValueError('封面地址与 Steam AppID 不一致')
-    asset_domain = {'vndb': 'vndb.org', 'steamgriddb': 'steamgriddb.com'}.get(asset_source) if asset_id else None
-    if asset_domain and not image_url(url, asset_domain):
-        raise ValueError('封面地址与来源不一致')
+    layout = {'cover_portrait': cover_portrait, 'cover_contain': snapshot.get('cover_contain')}
     if source != 'manual' and expected_cover_revision is None:
         expected_cover_revision = snapshot.get('cover_revision') or ''
     with pending_cover_download(proj, source) as token:
         if expected_cover is None:
             expected_cover = snapshot.get("cover") or ""
-        raw, ext, final_url = download_cover_bytes(
-            url, timeout, reject_low_quality, read=_urlopen_read, steam_header=_fetch_steam_header_image,
-            user_agent=USER_AGENT, exact_asset=bool(asset_id),
-        )
-        row = dict(candidate or {})
-        if not asset_id:
-            from .cover_candidates import store_url_fields
-            row.update(store_url_fields(final_url))
-        try:
-            normalized, ext = normalize_cover_bytes(raw, ext)
-        except ValueError as exc:
-            raise InvalidCover(str(exc)) from exc
-        if asset_id and asset_source == 'steam' and not steam_image_url(final_url, asset_id):
-            raise ValueError('封面地址与 Steam AppID 不一致')
-        if asset_domain and not image_url(final_url, asset_domain):
-            raise ValueError('封面跳转地址与来源不一致')
-        evidence = image_evidence(raw, source, row)
-        raw = normalized
+        chosen = select_download(url, candidate or {}, source, layout, timeout, reject_low_quality, alternatives)
         return publish_project_cover(
-            proj, raw, ext, source=source, remote_url=final_url, preserve_previous=preserve_previous,
-            expected_cover=expected_cover, download_token=token, evidence=evidence,
+            proj, chosen.data, chosen.ext, source=source, remote_url=chosen.url, preserve_previous=preserve_previous,
+            expected_cover=expected_cover, download_token=token, evidence=chosen.evidence,
             expected_identity=identity_snapshot(snapshot) if expected_identity is None else expected_identity,
             expected_cover_revision=expected_cover_revision,
         )

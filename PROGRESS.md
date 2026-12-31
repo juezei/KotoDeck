@@ -7,8 +7,9 @@
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.30（整批入库、封面译名与文本残留）
+- **当前基线版本**：v0.20.31（封面裁切、社区译名、文本归属与审计）
 - **当前阶段**：
+  - [x] **v0.20.31 代码与自动化验证**：封面标题区域保护、社区译名出处去重、批量刮削耗时统计、Ren’Py 动态署名、Wolf 事件页与 OCR 框选定位。
   - [x] **v0.20.30 代码与自动化验证**：[#168–170 修复补页](测试/KotoDeck-TelegramDesktop整批入库测试-2026-12-31-修复记录.md)、[封面译名逐项记录](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md)、[文本残留](测试/KotoDeck-文本分段分人物设计规格-2026-12-29.md)与[增强方案 22 处复核](测试/KotoDeck-v0.20.21-游戏入库封面、译名与文本抓取增强方案-2026-12-28.md)。
   - [x] **v0.20.29 D 版代码**：RPG Maker MV/MZ 地图、事件和页目录，Ren’Py、Tyrano、KAG 文件与标签导航，组合筛选、原文定位及校对冲突保护。
   - [x] **v0.20.28 C 版代码**：工作台与伴随窗共用运行期记录。Ren’Py、MV/MZ、Tyrano 与本地框选 OCR 按安装对照，选句估价后独立确认送译。
@@ -27,6 +28,7 @@
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
 - **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，覆盖 Python、Vitest、Playwright、Ruff、文件体积与架构边界、Vue 构建和 `cargo check --locked`）。本轮实测结果见下方迭代日志。
 - **当前已知约束 / 注意事项**：
+  - v0.20.31 本轮缺少历史封面、隔离游戏副本与 W1 样本目录，12 项依赖这些目录的测试待补跑。
   - 历史脚本缺少显式标签标记时按旧解析器规则推断文件入口，重提后可区分同名标签。旧快照未保存的纯数字选项需重提才能显示。
   - 运行期观察按安装隔离。旧版无安装标识的回环仅接受归属明确的单安装，其他安装需刷新挂载。实机采集验收由实测 Agent 进行。
   - 检测到 Ren’Py 早于 6.99 或 Python 2 早于 2.7 时，仅支持原版启动，可离线提取或使用局内 OCR。启动前清理旧 Loader，退出后不恢复。
@@ -66,6 +68,12 @@
 ---
 
 ## 近期迭代日志（2026-12-18 ~ 2026-12-31；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2026-12-31 · v0.20.31 封面、译名与文本来源
+
+- `cover_visibility.py` 与 `CoverImage.vue` 保护封面标题，`community_usage.py` 采集译名出处，`batch_scrape.py` 统计请求量和耗时。
+- `runtime_cast.py` 按安装和对白位置匹配署名，`event_layout.py` 解析 Wolf 事件页，`scripts/audit_text.py` 回放文本来源。
+- 完整检查 `-Full -SkipNpmCi` 通过。Python 704 通过、12 跳过，Vitest 174/174，Playwright 7/7，Vue 构建及 Cargo locked 通过。下一步补齐样本后复测。
 
 ### 2026-12-31 · v0.20.30 入库及元数据与文本复核
 

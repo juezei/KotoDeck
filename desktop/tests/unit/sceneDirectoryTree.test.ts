@@ -4,6 +4,17 @@ import { expect, test } from 'vitest'
 import type { SceneSummary } from '@/api/scenes'
 import SceneDirectoryTree from '@/views/workbench/SceneDirectoryTree.vue'
 
+test('Wolf 示例保留事件 0，公共事件直接定位且无虚构页码', async () => {
+  const wrapper = mount(SceneDirectoryTree, { props: { activeIndex: 0, scenes: [
+    scene(0, { id: 'SampleMapA.mps::ev0_p0', file: 'SampleMapA.mps', event_id: 0, event_name: '夕一（ゆういち）', page: 0 }),
+    scene(1, { id: 'CommonEvent.dat::ce212', file: 'CommonEvent.dat', label: '公共事件 212 相談コマンド', event_id: 212, page: null }),
+  ] } })
+  expect(wrapper.text()).toContain('事件 0 · 夕一（ゆういち）')
+  expect(wrapper.text().match(/第 1 页/g)).toHaveLength(1)
+  await wrapper.findAll('button').find(button => button.text().includes('相談コマンド'))!.trigger('click')
+  expect(wrapper.emitted('select')).toEqual([[1]])
+})
+
 function scene(index: number, fields: Partial<SceneSummary>): SceneSummary {
   return {
     index, id: 'scene:' + index, label: 'start', file: 'story.ks',

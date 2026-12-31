@@ -34,8 +34,10 @@ class StorySources(unittest.TestCase):
         proj, info = self.extract(path)
         self.assertEqual(proj.stats()['total_unique'], 5140)
         self.assertEqual([info[k] for k in ('dialogue', 'narration', 'choices', 'ui', 'failed', 'missed')],
-                         [4108, 876, 109, 379, 5, 2])
-        self.assertEqual((len(info['recovered']), info['excluded'], len(info['differences'])), (4, ['trailer.rpy'], 9))
+                         [4108, 876, 109, 379, 0, 2])
+        self.assertEqual((info['read'], info['recovered'], info['excluded']), (9, [], ['trailer.rpy']))
+        self.assertEqual(Counter(d['file'].split(':')[0] for d in info['differences']),
+                         {'screens.rpyc': 9, '1_diya.rpyc': 8, '2_noelle.rpyc': 2, '3_akarsha.rpyc': 1, '4_min.rpyc': 8})
         self.assertEqual(info['actors']['Diya'], 845)
         self.assertEqual(info['unknown_speaker'], 178)
         page = search_entries(proj, '', 'all', 1, 100, role='Diya', kind='dialogue')
@@ -53,7 +55,7 @@ class StorySources(unittest.TestCase):
         self.assertEqual(len(cards), 16)
         self.assertEqual(len({card['name'].casefold() for card in cards}), 16)
         self.assertEqual({card['speaker_id']: card['name'] for card in cards}, info['speaker_names'])
-        self.assertEqual(info['audit_missed'], 7)
+        self.assertEqual(info['audit_missed'], 2)
         save_json(proj.glossary_path, cards + [dict(var='diyaName', name='diyaName', style='保留编辑'),
                                               dict(var='', name=''), dict(var='', name='')])
         get_adapter('renpy').extract(proj, str(path))
@@ -91,8 +93,13 @@ class StorySources(unittest.TestCase):
         result = get_adapter('nscripter').preview(path)
         raw = (path / '0.txt').read_bytes().splitlines()
         self.assertEqual((result['labels'], len(result['rows']), result['unique']), (1244, 3559, 3320))
-        self.assertEqual((sum(result['actors'].values()), len(result['segments'])), (1246, 3465))
-        self.assertEqual((result['associated_labels'], result['unassociated_labels']), (1225, 19))
+        self.assertEqual((sum(result['actors'].values()), len(result['segments'])), (1266, 3465))
+        self.assertEqual((result['associated_labels'], result['unassociated_labels']), (1242, 2))
+        self.assertEqual(len(result['failed_lines']), 18)
+        rows = {row['line']: row for row in result['rows']}
+        self.assertEqual(rows[14955]['speaker_label_line'], 14953)
+        self.assertEqual(rows[17180]['speaker'], rows[17181]['speaker'])
+        self.assertFalse(rows[19008]['speaker'])
         self.assertEqual(len({label['line'] for label in result['speaker_labels']}), 1244)
         for row in result['rows']:
             self.assertEqual(raw[row['line'] - 1][1:], row['text'].encode('ascii'))

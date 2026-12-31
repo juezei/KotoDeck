@@ -159,6 +159,7 @@ function jumpTab(tab: WorkbenchTabKey) {
         :alt="getProjectDisplayTitle(project)"
         :engine="project.engine"
         :is-icon="Boolean(project.cover_is_icon)"
+        :title-regions="project.cover_evidence?.title_regions"
         :complete="project.cover_contain"
         :target-ratio="7 / 4"
         eager

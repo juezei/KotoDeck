@@ -8,7 +8,7 @@ import zlib
 from collections import OrderedDict, defaultdict
 
 from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, parse_quoted_prefix, unescape_renpy
-from .compiled_cast import compiled_cast
+from .compiled_cast import compiled_cast, label_name
 
 
 class _DummyNode:
@@ -55,6 +55,10 @@ _SAFE_BUILTINS = {
 }
 
 
+class _RevertableDict(dict):
+    """Older pickles restore instance attributes as well as mapping entries."""
+
+
 class _SafeRenPyUnpickler(pickle.Unpickler):
     _NODE_CLASSES = {}
 
@@ -66,7 +70,7 @@ class _SafeRenPyUnpickler(pickle.Unpickler):
         if module == "collections" and name == "OrderedDict":
             return OrderedDict
         if name == "RevertableDict":
-            return dict
+            return _RevertableDict
         if name == "RevertableList":
             return list
         if name == "RevertableSet":
@@ -223,7 +227,9 @@ def _walk_ast(stmts, rel_path, state):
         ln = getattr(node, "linenumber", 0) or 0
 
         if short == "Label":
-            nm = getattr(node, "name", "")
+            nm = label_name(node)
+            if isinstance(nm, str) and nm.startswith('_call_') and not getattr(node, 'block', None):
+                continue  # Generated return address inside an enclosing label.
             if isinstance(nm, str) and nm:
                 state["scene"] = nm
                 state["explicit_labels"].add((rel_path, nm))
@@ -242,20 +248,31 @@ def _walk_ast(stmts, rel_path, state):
                     canonical = state.get("resolved_aliases", {}).get(sp_var, sp_var)
                     character = state["chars"].get(canonical, {})
                     sp_name = character.get("name")
+                kind = "dialogue" if who_s else "narration"
+                if who_s in ("extend", "centered") and not character:
+                    kind = who_s
+                    sp_var = ""
                 sc = state["scene"]
                 entry = {
                     "id": f"{rel_path}:{ln}",
-                    "type": "dialogue" if who_s else "narration",
+                    "type": kind,
                     "line": ln, "branch": state["branch"],
                     "speaker_var": sp_var,
-                    "speaker_raw": sp_var,
+                    "speaker_raw": who_s if kind in ('centered', 'extend') else sp_var,
                     "speaker": sp_name,
                     "text": what,
                 }
                 if 'context_speaker' in character:
                     entry['context_speaker'] = character['context_speaker']
+                if id(node) in state.get('positions', {}):
+                    position = state['positions'][id(node)]
+                    if position is None:
+                        entry.update(type='narration', context_speaker='未知人物')
+                    else:
+                        target, name, context = position
+                        entry.update(_cast_target=target, speaker=name, context_speaker=context)
                 state["scenes"][(rel_path, sc)].append(entry)
-                state["stats"]["dialogue" if who_s else "narration"] += 1
+                state["stats"][entry["type"]] += 1
         elif short == "Menu":
             items = getattr(node, "items", None) or []
             sc = state["scene"]
@@ -346,7 +363,7 @@ def extract_from_rpyc_and_rpa(game_dir, existing_glossary=None, skip_stems=None)
     return parse_compiled(rpyc_blobs, existing_glossary, failed_files)
 
 
-def parse_compiled(rpyc_blobs, existing_glossary, failed_files):
+def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=None):
     state = {
         "scene": "global",
         "branch": "",
@@ -366,7 +383,8 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files):
         else:
             failed_files.append({"file": rel, "stage": "unpickle", "reason": "empty_or_unreadable_rpyc"})
 
-    state['chars'], state['resolved_aliases'] = compiled_cast(parsed_files)
+    state['positions'] = {}
+    state['chars'], state['resolved_aliases'] = compiled_cast(parsed_files, state['positions'], candidates)
     # 第二遍：提取剧情对话、选项与 UI
     for rel, stmts in parsed_files:
         state["scene"] = os.path.splitext(os.path.basename(rel))[0]

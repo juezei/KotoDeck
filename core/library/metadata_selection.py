@@ -27,7 +27,7 @@ def select_cover_priority(meta: dict) -> dict[str, int]:
 
 
 def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
-    from .cover_candidates import card_score, expand_cover_rows
+    from .cover_candidates import AUTO_COVER_ROLES, card_score, expand_cover_rows
     priority = select_cover_priority(meta)
     release = meta.get('release_id')
     def eligible(row):
@@ -38,7 +38,7 @@ def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
         if row.get('cover_external_id') and row.get('external_id') and row['cover_external_id'] != row['external_id']:
             return False
         role = row.get('cover_role', '主图')
-        if role not in ('主图', '商店横幅', '商店竖图', '商店大胶囊', '数字发行图', '发行版盒面'):
+        if role not in AUTO_COVER_ROLES:
             return False
         asset_release = row.get('cover_release_id') or row.get('release_id')
         if release and asset_release != release:
@@ -47,11 +47,15 @@ def verified_cover_rows(meta: dict, rows: list[dict]) -> list[dict]:
                 return False
             return bool(row.get('external_id') and (meta.get('external_ids') or {}).get(source) == row['external_id'])
         return True
-    return sorted(
+    ordered = sorted(
         filter(eligible, expand_cover_rows(rows)),
         key=lambda row: (not bool(release and (row.get('cover_release_id') or row.get('release_id')) == release),
                          row['source'] not in ('steam', 'dlsite'), priority[row['source']], -card_score(meta, row)),
     )
+    unique = {}
+    for row in ordered:
+        unique.setdefault(row['cover_url'], row)
+    return list(unique.values())
 
 
 def is_anchored_store_image(meta: dict, url: str) -> bool:
@@ -176,13 +180,8 @@ def merge_verified_metadata(meta: dict, rows: list[dict]) -> dict:
     from .cover_candidates import asset_fields
     covers = verified_cover_rows(meta, rows)
     best['cover_only'] = not metadata_rows
-    best['cover_assets'] = []
-    seen_urls = set()
-    for row in covers:
-        if row['cover_url'] in seen_urls:
-            continue
-        seen_urls.add(row['cover_url'])
-        best['cover_assets'].append(asset_fields(row))
+    best['cover_portrait'] = meta.get('cover_portrait') is True
+    best['cover_assets'] = [asset_fields(row) for row in covers]
     best.pop('cover_title_visible', None)
     best.update(best['cover_assets'][0] if covers else asset_fields({}))
     return best

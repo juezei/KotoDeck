@@ -140,7 +140,8 @@ def annotate(contexts, ui, audit, directory):
         scene.update(label=label, file=file)
         if match := re.match(r'(?i)(?:chapter[ _-]*)?(\d+)', file):
             scene['chapter'] = match[1]
-        if match := re.search(r'Map(\d+).*::ev(\d+)_p(\d+)', sid):
+        # Wolf map filenames are arbitrary, even when they resemble an RPG Maker map ID.
+        if not file.lower().endswith('.mps') and (match := re.search(r'Map(\d+).*::ev(\d+)_p(\d+)', sid)):
             scene.update(zip(('map_id', 'event_id', 'page'), map(int, match.groups())))
         last = ''
         for index, entry in enumerate(scene.get('entries', []), 1):

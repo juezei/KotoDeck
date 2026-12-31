@@ -176,6 +176,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
         extra = dict(main, external_id='295957', original_title='Summer Pockets REFLECTION BLUE')
         detail = dict(id=200763, type=4, infobox=[dict(key='开发', value='VISUAL ARTS / Key')])
         with (patch.object(scraper, 'scrape_bangumi', return_value=[main, extra]),
+              patch.object(scraper, '_urlopen_read', side_effect=lambda req, **kw: (b'', 'text/html', req.full_url)),
               patch.object(scraper, '_http_get_json', return_value=detail) as fetch):
             results = scraper.search_metadata('Summer Pockets', sources=['bangumi'], target_meta=base)['results']
             self.assertEqual(fetch.call_count, 1)

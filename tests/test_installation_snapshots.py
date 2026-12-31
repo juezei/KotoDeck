@@ -69,6 +69,33 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(p.extracted_sources().count('Reading'), 1)
         self.assertEqual(load_json(p.ui_path)['items'][-1]['origin'], 'ocr')
 
+    def test_charlie_ocr_position_survives_reextract_and_observation_clear(self):
+        from server.workbench_queries import get_scene_entries, search_entries
+        # The Charlie’s Trial, excerpt from the archived observation regression.
+        text = 'Charlie always said no, and always ended up saying yes.'
+        region = '10,20,610,180'
+        for box in (region, '14,22,620,180'):
+            record(self.p, [text], 'ocr', installation=self.key, region=box)
+        review_observations(self.p, dict(installation=self.key, confirm=text, source='ocr', region=region))
+
+        def locate():
+            [item] = search_entries(self.p, text, 'all', 1, 50, positions=True)['items']
+            [entry] = get_scene_entries(self.p, item['scene_index'], scene_id=item['scene_id'],
+                                        position_id=item['position_id'], origin='ocr')['items']
+            self.assertEqual((entry['src'], entry['ocr_region'], entry['id']), (text, region, item['position_id']))
+            self.assertEqual(item['ocr_region'], region)
+            return item['position_id']
+
+        original = locate()
+        review_observations(self.p, dict(installation=self.key, op='clear', confirm=True))
+        (self.a / 'other.rpy').write_text('translate schinese strings:\n    old "Extra"\n    new "Extra"\n')
+        self.adapter.extract(self.p, str(self.a))
+        self.assertEqual(locate(), original)
+        self.assertEqual(self.p.extracted_sources().count(text), 1)
+        self.p.add_or_update_installation(str(self.b), engine='renpy')
+        self.adapter.extract(self.p, str(self.b))
+        self.assertFalse(search_entries(self.p, text, 'all', 1, 50, positions=True)['items'])
+
     def test_legacy_unassigned_runtime_file_is_backed_up_and_not_bound(self):
         other = self.p.add_or_update_installation(str(self.b), engine='renpy')['id']
         projects = self.root / 'projects'

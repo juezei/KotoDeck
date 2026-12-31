@@ -39,6 +39,23 @@ beforeEach(() => {
   mocks.fetchBatchScrapeHistory.mockResolvedValue({ history: [] })
 })
 
+test('预览显示每款耗时分位数和实际请求数', async () => {
+  useAppStore().setProjects([{ id: '2358720', name: 'Black Myth: Wukong', engine: 'generic', game_dir: 'game' }])
+  mocks.previewBatchScrape.mockResolvedValueOnce({ preview: {
+    total: 1, ready: 0, needs_confirm: 0, skipped: 1, failed: 0,
+    timing: { count: 1, total_ms: 15, p50_ms: 12, p95_ms: 12 },
+    items: [{ project_id: '2358720', name: 'Black Myth: Wukong', status: 'skipped',
+      elapsed_ms: 12, requests_by_host: { 'store.steampowered.com': 4 }, candidates: [] }],
+  } })
+  const modal = mount(BatchScrapeModal)
+  await flushPromises()
+  await modal.findAll('button').find(b => b.text().includes('预览匹配'))!.trigger('click')
+  await flushPromises()
+  expect(modal.text()).toContain('P95 12 ms')
+  expect(modal.text()).toContain('store.steampowered.com × 4')
+  modal.unmount()
+})
+
 test('批量撤销未完成时显示原因并可重试同一批次', async () => {
   vi.spyOn(useAppStore(), 'refreshProjects').mockResolvedValue()
   const history = [{ batch_id: 'retry', count: 2, undone: false }]

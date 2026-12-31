@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "kotodeck-desktop"
-version = "0.20.30"
+version = "0.20.31"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
