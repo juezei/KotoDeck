@@ -1,4 +1,6 @@
 """通用本地游戏适配器：支持通用明文文本扫描、MTool 词典导出，以及启动/游玩时长/存档/局内 OCR。"""
+from pathlib import Path
+
 from adapters.base import EngineAdapter
 from adapters.generic.text_scanner import scan_generic_game_texts
 from core.common import load_json, save_json, unique_source_texts, validate
@@ -27,6 +29,20 @@ class GenericAdapter(EngineAdapter):
         ui_items = scan["ui_items"]
         scanned_files = scan["scanned_files"]
         glossary = load_json(proj.glossary_path, [])
+        details = scan.setdefault("scan", {})
+        unreal_files = details.get("unreal_files", [])
+        markers = unreal_signature_paths(game_dir) if unreal_files or not scenes else []
+        markers.extend(path for path in unreal_files if path not in markers)
+        asar = Path(game_dir, "resources", "app.asar").is_file()
+        sealed = asar or bool(unreal_files)
+        details["sealed"] = sealed
+
+        pre_tr = scan.get("pre_translations") or {}
+        if pre_tr:
+            for scene in scenes:
+                for entry in scene["entries"]:
+                    if entry["text"] in pre_tr:
+                        entry.update(dst=pre_tr[entry["text"]], dst_source="mtool")
 
         save_json(proj.glossary_path, glossary if isinstance(glossary, list) else [])
         save_json(
@@ -40,14 +56,13 @@ class GenericAdapter(EngineAdapter):
         )
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": None, "samples": [], "failed_files": scan.get("failed_files", []),
-                                    "scan": scan.get("scan", {}), "scanned_files": scanned_files})
+                                    "scan": details, "scanned_files": scanned_files})
 
-        pre_tr = scan.get("pre_translations") or {}
         if pre_tr:
             cache = proj.load_cache()
             added = {k: v for k, v in pre_tr.items() if not str(cache.get(k) or "").strip()}
             if added:
-                proj.update_cache(added, source="imported", status="auto", respect_locked=True, return_dict=False)
+                proj.update_cache(added, source="mtool", status="auto", respect_locked=True, return_dict=False)
 
         total_lines = sum(s["count"] for s in scenes) + len(ui_items)
         out = {
@@ -56,11 +71,14 @@ class GenericAdapter(EngineAdapter):
             "ui_items": len(ui_items),
             "scanned_files": scanned_files,
             "generic_scan": True,
+            "sealed": sealed,
         }
-        if total_lines == 0:
-            signature = detect_generic_game_signature(game_dir)
-            markers = unreal_signature_paths(game_dir) if signature == 'unreal' else []
-            evidence = f"目录特征 · {'、'.join(markers[:6])}。" if markers else ''
+        evidence = f"目录特征 · {'、'.join(markers[:6])}。" if markers else ""
+        if sealed:
+            package = "Electron resources/app.asar" if asar else "Unreal Engine 本地化资源（PAK / IoStore / .locres）"
+            out["reason"] = f"{package} 内的文本尚未解析。{evidence}封包内中文情况未知。"
+        elif total_lines == 0:
+            signature = 'unreal' if markers else detect_generic_game_signature(game_dir)
             engine_hint = f'识别到 {get_generic_signature_label(signature)} 特征。' if signature else ''
             out["reason"] = (
                 "通用文本扫描未发现可读明文对白或界面文本。"

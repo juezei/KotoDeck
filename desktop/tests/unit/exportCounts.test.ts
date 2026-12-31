@@ -65,12 +65,12 @@ test('Witch House 导入 17 条无命中词条后，匹配版本仍显示已译 
   wrapper.unmount()
 })
 
-test('游戏库已汉化汇总只显示官中、已挂载与本作词库命中', async () => {
+test('游戏库已汉化汇总只显示有中文、已挂载与本作词库命中', async () => {
   vi.spyOn(projects, 'fetchLibraryAnalytics').mockResolvedValue({
     year: 2026, available_years: [2026],
     overview: {
       total_games: 15, total_play_seconds: 0, total_launches: 0, translated_games: 2,
-      official_zh_games: 1, mounted_games: 0, dict_translated_games: 1,
+      chinese_games: 1, mounted_games: 0, dict_translated_games: 1,
       covered_games: 0, missing_meta_games: 0, active_days: 0, longest_streak: 0,
       peak_day: '', peak_day_seconds: 0,
     },
@@ -79,6 +79,16 @@ test('游戏库已汉化汇总只显示官中、已挂载与本作词库命中',
   const wrapper = mount(LibraryStatsModal)
   await flushPromises()
   expect(wrapper.text()).toContain('15 / 2')
-  expect(wrapper.text()).toContain('官中 1 · 挂载 0 · 词库命中 1')
+  expect(wrapper.text()).toContain('有中文 1 · 挂载 0 · 词库命中 1')
   wrapper.unmount()
+})
+
+
+test.each(['wolf', 'unity', 'rpgmaker', 'renpy', 'kirikiri', 'generic', 'godot', 'rpgmaker_rgss', 'tyrano'])('%s 合并后可直接导出 MTool JSON 已有译文', async engine => {
+  const spy = vi.spyOn(workbench, 'exportMtool').mockResolvedValue({ result: {
+    out: 'ManualTransFile.json', total: 2, translated: 2,
+  } })
+  const project = { ...butterfly, engine, existing_chinese: 2, translated: 0 }
+  expect(await exportFromTab('导出 MTool JSON', project)).toContain('ManualTransFile.json')
+  expect(spy).toHaveBeenCalledWith(project.id, { include_empty: false })
 })

@@ -18,6 +18,7 @@ import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
 
+const emit = defineEmits<{ importMtool: [] }>()
 const guide = useFirstGuide()
 const app = useAppStore()
 const toast = useToastStore()
@@ -250,13 +251,13 @@ function handleOpenDir(which: 'game' | 'project') {
         <div>
           <div class="flex items-center gap-2 text-sm font-semibold">
             <FileJson class="h-4 w-4 text-[var(--accent)]" />
-            <span>导出 MTool ManualTransFile.json</span>
+            <span>MTool ManualTransFile.json</span>
           </div>
           <p class="kt-text-sec mt-1.5 text-xs leading-relaxed">
             {{
               caps.canExportMtool
-                ? '兼容 MTool 词典格式导出，适合作为备用方案与其他工具互通词库。'
-                : '当前引擎暂不支持导出 MTool JSON 词典（请使用 .ntpack 导出或局内 OCR）。'
+                ? '可合并导入已有译文，也可导出校对后的词典或待翻模板。'
+                : '当前引擎暂不支持导出 MTool JSON 词典。'
             }}
           </p>
           <label v-if="caps.canExportMtool" class="kt-text-sec mt-2.5 inline-flex cursor-pointer items-center gap-1.5 text-xs">
@@ -264,7 +265,9 @@ function handleOpenDir(which: 'game' | 'project') {
             <span>包含未翻译原文（导出原文待翻模板）</span>
           </label>
         </div>
-        <div class="mt-4">
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button type="button" class="kt-border rounded-lg border px-3.5 py-1.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45"
+            :disabled="busyKey !== null" @click="emit('importMtool')">导入 MTool JSON</button>
           <button
             type="button"
             :disabled="busyKey !== null || !canExportMtool"

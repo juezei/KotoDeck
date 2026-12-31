@@ -10,8 +10,11 @@ const app = useAppStore()
 const toast = useToastStore()
 const localization = computed(() => props.project.chinese_localization)
 const installId = computed(() => props.project.active_installation_id ?? '')
-const hasReview = computed(() => Boolean(localization.value?.manual_source || localization.value?.reviewed))
-const present = ref<'present' | 'absent' | 'uncertain'>('uncertain')
+const hasManualTag = computed(() => Boolean(localization.value?.manual_source))
+const manualEvidence = computed(() => {
+  const note = localization.value?.manual_evidence
+  return Array.isArray(note) ? note.join('\n') : note ?? ''
+})
 const source = ref<ChineseLocalizationSource>('unknown')
 const evidence = ref('')
 const editing = ref(false)
@@ -28,10 +31,8 @@ watch([() => props.project.id, installId, () => props.project.game_dir], () => {
 })
 
 async function editEvidence() {
-  present.value = localization.value?.has_chinese === true ? 'present'
-    : localization.value?.has_chinese === false ? 'absent' : 'uncertain'
-  source.value = localization.value?.manual_source ?? localization.value?.source ?? 'unknown'
-  evidence.value = localization.value?.reviewed ? localization.value.evidence[0] ?? '' : ''
+  source.value = localization.value?.manual_source ?? 'unknown'
+  evidence.value = manualEvidence.value
   feedback.value = undefined
   editing.value = true
   await nextTick()
@@ -52,13 +53,11 @@ async function saveEvidence(clear = false) {
   feedback.value = undefined
   busy.value = clear ? 'clear' : 'save'
   const isCurrent = () => pid === props.project.id && id === installId.value && path === props.project.game_dir
-  const hasChinese = source.value !== 'unknown' || present.value === 'present'
-    ? true : present.value === 'absent' ? false : null
   try {
     const result = await reviewChineseLocalization(pid, id, {
       manual_source: clear ? null : source.value,
       expected_game_dir: path,
-      ...(!clear && { has_chinese: hasChinese, evidence: evidence.value.trim() }),
+      manual_evidence: clear ? '' : evidence.value.trim(),
     })
     const current = app.projects.find(project => project.id === pid)
     if (current) {
@@ -71,7 +70,7 @@ async function saveEvidence(clear = false) {
         ...(active && { chinese_localization: result.localization }),
       })
     }
-    const action = clear ? '已恢复自动检测' : '已保存该安装的核验结果'
+    const action = clear ? '已清除手动标签' : '已保存手动标签'
     const message = `${action}（${chineseLocalizationLabel(result.localization)}）`
     toast.success(message)
     if (isCurrent()) {
@@ -79,7 +78,7 @@ async function saveEvidence(clear = false) {
       editing.value = false
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : clear ? '恢复自动检测失败' : '保存核验结果失败'
+    const message = error instanceof Error ? error.message : clear ? '清除标签失败' : '保存标签失败'
     toast.error(message)
     if (isCurrent()) feedback.value = { type: 'error', message }
   } finally {
@@ -108,17 +107,17 @@ async function loadPreview(offset = 0) {
 </script>
 
 <template>
-  <section v-if="project.game_dir" class="kt-surface kt-border space-y-3 rounded-xl border p-4 text-xs" aria-label="安装中文来源">
+  <section v-if="project.game_dir" class="kt-surface kt-border space-y-3 rounded-xl border p-4 text-xs" aria-label="安装中文标签">
     <div class="flex flex-wrap items-center gap-2">
-      <h3 class="font-semibold">安装中文来源</h3>
-      <span class="kt-elevated kt-border rounded-md border px-2 py-0.5" :title="localization?.reason">
+      <h3 class="font-semibold">安装中文标签</h3>
+      <span class="kt-elevated kt-border rounded-md border px-2 py-0.5">
         {{ chineseLocalizationLabel(localization) }}
       </span>
-      <span v-if="hasReview" class="kt-text-sec">人工核验</span>
+      <span class="kt-text-sec">标签仅用于展示</span>
       <div class="ml-auto flex flex-wrap gap-2">
         <button v-if="installId" ref="editButton" type="button" class="kt-border rounded-md border px-2.5 py-1 disabled:opacity-50"
           :aria-expanded="editing" :disabled="!!busy || editing" @click="editEvidence">
-          核验来源
+          手动标记
         </button>
         <button type="button" class="kt-border rounded-md border px-2.5 py-1 disabled:opacity-50" :disabled="!!busy"
           @click="preview ? preview = undefined : loadPreview()">
@@ -126,39 +125,29 @@ async function loadPreview(offset = 0) {
         </button>
       </div>
     </div>
-    <ul v-if="localization?.evidence.length" class="kt-text-sec space-y-1 break-all">
-      <li v-for="(item, index) in localization.evidence" :key="index">{{ item }}</li>
-    </ul>
+    <p v-if="hasManualTag && manualEvidence" class="kt-text-sec whitespace-pre-wrap break-all">{{ manualEvidence }}</p>
     <form v-if="editing" class="kt-border rounded-lg border p-3" @submit.prevent="saveEvidence()"
       @keydown.esc.prevent="!busy && closeEditor()">
       <fieldset class="grid min-w-0 gap-2 sm:grid-cols-2" :disabled="!!busy">
         <label class="grid min-w-0 gap-1">
-          人工来源
+          手动标签
           <select ref="sourceSelect" v-model="source" class="kt-elevated kt-border rounded-md border p-1.5">
-            <option value="unknown">来源未知</option>
-            <option value="official">官方中文</option>
-            <option value="community">社区汉化</option>
-            <option value="machine">内置机翻</option>
-          </select>
-        </label>
-        <label v-if="source === 'unknown'" class="grid min-w-0 gap-1">
-          中文情况
-          <select v-model="present" class="kt-elevated kt-border rounded-md border p-1.5">
-            <option value="uncertain">待核验</option>
-            <option value="present">含中文</option>
-            <option value="absent">无中文</option>
+            <option value="unknown">未知</option>
+            <option value="official">官中</option>
+            <option value="community">精翻</option>
+            <option value="machine">机翻</option>
           </select>
         </label>
         <label class="grid min-w-0 gap-1 sm:col-span-2">
-          当前安装版本的核验依据（选填）
+          标签备注（选填）
           <textarea v-model="evidence" class="kt-elevated kt-border rounded-md border p-2" maxlength="2000"
             placeholder="例如与当前安装匹配的发行说明、汉化说明或译文生成记录" />
         </label>
         <div class="flex flex-wrap gap-2 sm:col-span-2">
-          <button type="submit" class="kt-accent-btn rounded-md px-2.5 py-1 disabled:opacity-50">{{ busy === 'save' ? '正在保存…' : '保存核验' }}</button>
-          <button v-if="hasReview" type="button"
+          <button type="submit" class="kt-accent-btn rounded-md px-2.5 py-1 disabled:opacity-50">{{ busy === 'save' ? '正在保存…' : '保存标签' }}</button>
+          <button v-if="hasManualTag" type="button"
             class="kt-border rounded-md border px-2.5 py-1 disabled:opacity-50" @click="saveEvidence(true)">
-            {{ busy === 'clear' ? '正在检测…' : '恢复自动检测' }}
+            {{ busy === 'clear' ? '正在清除…' : '清除标签' }}
           </button>
           <button type="button" class="kt-border rounded-md border px-2.5 py-1 disabled:opacity-50" @click="closeEditor">取消</button>
         </div>
@@ -167,7 +156,7 @@ async function loadPreview(offset = 0) {
     <p v-if="feedback?.type === 'error'" role="alert" class="break-words text-[var(--rose)]">{{ feedback.message }}</p>
     <p v-else role="status" class="kt-text-sec break-words">{{ feedback?.message }}</p>
     <div v-if="preview" class="space-y-2">
-      <p v-if="preview.reason" class="kt-text-sec">{{ preview.reason }}</p>
+      <p v-if="preview.reason && localization?.comparison_state !== 'unknown'" class="kt-text-sec">{{ preview.reason }}</p>
       <div v-if="preview.rows.length" class="kt-border max-h-80 overflow-auto rounded-md border">
         <table class="w-full table-fixed text-left">
           <thead class="kt-elevated sticky top-0">

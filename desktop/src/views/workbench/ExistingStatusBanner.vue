@@ -35,7 +35,7 @@ const emit = defineEmits<{
           </span>
         </div>
         <p v-if="canMount" class="kt-text-sec text-xs">
-          无需配置 API Key 即可导入、挂载、启动与撤销。精修包模式下运行期漏句不会自动请求模型；如需补译请主动切换至「自主翻译」。
+          导入后可在「校对工作台」逐句编辑，也可切换至「自主翻译」补译或全量重译。
         </p>
       </div>
 
@@ -86,8 +86,9 @@ const emit = defineEmits<{
     </div>
 
     <!-- 引擎专项提示 -->
+    <div v-if="getProjectCapabilities(project).comparisonUnknown" class="kt-text-sec mt-3">中文未知 · 无法确认包内中文情况</div>
     <div
-      v-if="!canMount"
+      v-else-if="!canMount"
       class="mt-3 flex items-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300"
     >
       <Info class="h-4 w-4 shrink-0" />

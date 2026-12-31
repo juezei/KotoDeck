@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Check, Play, Star } from 'lucide-vue-next'
-import { getCoverUrl, getTranslationProgress } from '@/api/client'
+import { comparisonLabel, getCoverUrl, getProjectTotalLines, getTranslationProgress } from '@/api/client'
 import type { WorkCard } from '@/api/workGroups'
-import { chineseLocalizationLabel, showChineseLocalization, verifiedOfficial } from '@/api/chineseLocalization'
+import { chineseLocalizationLabel } from '@/api/chineseLocalization'
 import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle, getTaskPercent, type TaskItem } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
@@ -47,15 +47,7 @@ const statusBadge = computed(() => {
       dotClass: 'bg-[var(--amber)]',
     }
   }
-  if (showChineseLocalization(p)) {
-    const official = verifiedOfficial(p.chinese_localization)
-    return {
-      label: chineseLocalizationLabel(p.chinese_localization),
-      title: p.chinese_localization?.reason || p.chinese_detect_reason,
-      textClass: official ? 'text-[var(--emerald)]' : 'kt-text-sec',
-      dotClass: official ? 'bg-[var(--emerald)]' : 'bg-[var(--text-muted)]',
-    }
-  }
+  if (engineCaps.value.comparisonUnknown && !getProjectTotalLines(p)) return null
   if (!engineCaps.value.canStaticExtract) {
     return { label: '仅 OCR', textClass: 'text-zinc-400', dotClass: 'bg-zinc-400', title: engineCaps.value.tierTitle }
   }
@@ -76,6 +68,7 @@ const statusBadge = computed(() => {
       dotClass: 'bg-[var(--accent)]',
     }
   }
+  if (comparisonLabel(p)) return null
   if (total > 0 && translated > 0) {
     if (pct >= 100) {
       return { label: '已译完', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400', title: `已译完 ${translated.toLocaleString()} / ${total.toLocaleString()} 句` }
@@ -195,12 +188,15 @@ function formatHours(sec?: number): string {
         class="text-[11px] text-[var(--accent)] hover:underline" @click.stop="emit('openWorkGroup')" @dblclick.stop>
         {{ project.work_group_warning ? '核对归并记录' : '查看归并安装' }}
       </button>
-      <div class="kt-text-muted flex items-center justify-between gap-2 pt-0.5 font-mono text-[10.5px] tabular-nums">
+      <p v-if="comparisonLabel(project)" class="text-[11px] tabular-nums">{{ comparisonLabel(project) }}</p>
+      <div class="kt-text-muted flex flex-wrap items-center justify-between gap-2 pt-0.5 font-mono text-[10.5px] tabular-nums">
         <span class="truncate">
           {{ engineCaps.engine === 'kirikiri' ? '吉里吉里' : project.engine || 'unknown' }}<template v-if="versionCount > 1"> · {{ versionCount }}版</template><template v-if="project.rj_code"> · {{ project.rj_code }}</template><template v-else-if="project.play_seconds"> · {{ formatHours(project.play_seconds) }}</template>
         </span>
+        <span>{{ chineseLocalizationLabel(project.chinese_localization) }}</span>
         <span
           class="inline-flex shrink-0 items-center gap-1"
+          v-if="statusBadge"
           :class="statusBadge.textClass"
           :title="statusBadge.title || project.external_translation_hint || undefined"
         >

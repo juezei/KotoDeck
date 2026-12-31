@@ -8,13 +8,13 @@ import {
   Loader2,
   Play,
   ScanText,
-  ShieldCheck,
+  Languages,
   SlidersHorizontal,
   Star,
   Trash2,
 } from 'lucide-vue-next'
-import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
-import { chineseLocalizationLabel, showChineseLocalization, verifiedOfficial } from '@/api/chineseLocalization'
+import { comparisonLabel, getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
+import { chineseLocalizationLabel } from '@/api/chineseLocalization'
 import {
   describeMountResponse,
   getProjectCapabilities,
@@ -47,8 +47,6 @@ const launching = ref(false)
 const togglingMount = ref(false)
 const togglingFav = ref(false)
 
-const isOfficialZh = computed(() => verifiedOfficial(props.project.chinese_localization))
-const showChinese = computed(() => showChineseLocalization(props.project))
 const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const activeVersionLabel = computed(() => {
@@ -61,6 +59,7 @@ const activeVersionLabel = computed(() => {
 const progress = computed(() => getTranslationProgress(props.project))
 
 const coverageDisplay = computed(() => {
+  if (engineCaps.value.comparisonUnknown && !progress.value.total) return '未知'
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierLabel
   if (progress.value.status) return progress.value.status
   if (!progress.value.total) return props.project.last_extract_at || props.project.extraction_summary ? '0 句' : '未提取'
@@ -68,6 +67,7 @@ const coverageDisplay = computed(() => {
 })
 
 const coverageTitle = computed(() => {
+  if (engineCaps.value.comparisonUnknown) return engineCaps.value.extractionReason
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierTitle
   const { total, done, status } = progress.value
   if (status) return engineCaps.value.extractionReason || status
@@ -275,16 +275,12 @@ function jumpTab(tab: WorkbenchTabKey) {
       </div>
 
       <div
-        v-if="showChinese"
         class="kt-surface kt-border flex items-center gap-2.5 rounded-lg border p-3 text-xs"
       >
-        <ShieldCheck class="h-4 w-4 shrink-0 text-[var(--emerald)]" />
+        <Languages class="kt-text-muted h-4 w-4 shrink-0" />
         <div>
           <div class="font-medium">{{ chineseLocalizationLabel(project.chinese_localization) }}</div>
-          <div class="kt-text-muted text-[11px]">
-            {{ project.chinese_localization?.reason || project.chinese_detect_reason }}
-            <div v-if="isOfficialZh">默认按原版运行，可在工作台手动提取。</div>
-          </div>
+          <div v-if="comparisonLabel(project)" class="kt-text-sec tabular-nums">{{ comparisonLabel(project) }}</div>
         </div>
       </div>
 

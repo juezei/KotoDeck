@@ -7,6 +7,7 @@ import json
 import os
 import re
 
+from core.common import validate
 from core.library.text_evidence import classify_text
 
 _SKIP_DIRS = {
@@ -41,6 +42,7 @@ _INI_SKIP_KEYS = {
     "width", "height", "size", "volume", "fps", "resolution", "version", "id",
     "uuid", "guid", "hash", "exe", "icon", "cursor", "encoding", "lang", "locale",
     "fullscreen", "windowed", "vsync", "audio", "bgm", "se", "voice", "key", "hotkey",
+    "language", "gamelanguage", "culture",
 }
 
 _RE_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
@@ -82,11 +84,15 @@ def is_meaningful_generic_text(text: str) -> bool:
     return True
 
 
-def _is_skipped_root_file(rel_posix: str) -> bool:
+def _is_document_or_config(rel_posix: str) -> bool:
+    low = os.path.basename(rel_posix).lower()
+    stem = os.path.splitext(low)[0]
+    if low.endswith(".txt") and stem.startswith(("readme", "read_me", "read me", "license", "licence", "changelog")):
+        return True
+    if low.endswith(".txt") and re.fullmatch(r"(?:manual|说明书|說明書|取扱説明書|お読みください)(?:[-_ ].*)?", stem):
+        return True
     if "/" in rel_posix:
         return False
-    low = rel_posix.lower()
-    stem = os.path.splitext(low)[0]
     if low in _SKIP_ROOT_FILES or stem in _SKIP_ROOT_FILES:
         return True
     return any(stem.startswith(pref) for pref in ("readme", "license", "licence", "changelog", "notes", "credits"))
@@ -162,8 +168,8 @@ def _extract_from_file(fp: str, rel: str, ext: str, *, in_text_dir: bool) -> tup
                 if not isinstance(k, str) or k.startswith("MTool_Meta_DO_NOT_REMOVE"):
                     continue
                 if is_meaningful_generic_text(k):
-                    texts.append(k)
-                    if isinstance(v, str) and v.strip() and v.strip() != k.strip():
+                    texts.append(dict(text=k, kind="unknown", raw_type="generic_mtool"))
+                    if isinstance(v, str) and v.strip() != k.strip() and not validate(k, v, engine="generic"):
                         pre_tr[k] = v.strip()
             return texts, pre_tr
         _extract_json_texts(data, texts)
@@ -241,6 +247,7 @@ def scan_generic_game_texts(game_dir: str) -> dict:
     pre_translations: dict[str, str] = {}
     scanned_files = 0
     counts, skipped, failures = {}, [], []
+    unreal_files = []
     total_count = 0
     supported_exts = {".json", ".csv", ".tsv", ".po", ".ini", ".yaml", ".yml", ".xml", ".txt"}
 
@@ -254,16 +261,22 @@ def scan_generic_game_texts(game_dir: str) -> dict:
         if depth >= MAX_SCAN_DEPTH:
             dirs[:] = []
 
-        dir_parts = {p.lower() for p in rel_dir.replace("\\", "/").split("/") if p and p != "."}
+        folder = "/" + rel_dir.replace("\\", "/").lower() + "/"
+        dir_parts = set(folder.split("/"))
         in_text_dir = bool(dir_parts & _TXT_ALLOW_DIR_HINTS)
 
         for fn in sorted(files):
             ext = os.path.splitext(fn)[1].lower()
+            if len(unreal_files) < 3 and (
+                ("/content/paks/" in folder and ext in (".utoc", ".ucas", ".pak"))
+                or ("/content/localization/" in folder and ext == ".locres")
+            ):
+                unreal_files.append(f"{rel_dir}/{fn}".replace("\\", "/"))
             if ext not in supported_exts:
                 continue
             fp = os.path.join(cur_dir, fn)
             rel = os.path.relpath(fp, root).replace("\\", "/")
-            if _is_skipped_root_file(rel):
+            if _is_document_or_config(rel):
                 continue
             if ext == ".txt" and not in_text_dir:
                 continue
@@ -325,5 +338,6 @@ def scan_generic_game_texts(game_dir: str) -> dict:
         "scenes": scenes,
         "ui_items": ui_items,
         "pre_translations": pre_translations,
-        "scanned_files": scanned_files, "failed_files": failures, "scan": {"types": counts, "skipped": skipped},
+        "scanned_files": scanned_files, "failed_files": failures,
+        "scan": {"types": counts, "skipped": skipped, "unreal_files": unreal_files},
     }

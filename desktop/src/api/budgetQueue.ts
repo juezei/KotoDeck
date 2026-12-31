@@ -1,5 +1,6 @@
 import { apiRequest } from './client'
 import type { TaskItem } from './projects'
+import type { TranslationScope } from './workbench'
 
 export interface ModelPricingInfo {
   input_cny_per_m: number
@@ -91,9 +92,9 @@ export function restoredRetryTasks(items: PersistedQueueItem[], tasks: TaskItem[
     }))
 }
 
-export function fetchProjectEstimate(projectId: string) {
+export function fetchProjectEstimate(projectId: string, scope: TranslationScope = 'missing') {
   return apiRequest<ProjectEstimateResponse>(
-    `/api/projects/${encodeURIComponent(projectId)}/estimate`
+    `/api/projects/${encodeURIComponent(projectId)}/estimate?translation_scope=${scope}`
   )
 }
 

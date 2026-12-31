@@ -166,7 +166,7 @@ class RenPyAdapter(EngineAdapter):
             "coverage_summary": summary,
             "rpyc_failed_count": res["audit"]["rpyc_failed_count"],
             "builtin_added": added_builtin,
-            "tl_imported": 0,
+            "tl_imported": res["audit"]["tl_imported"],
             "rpyc_files": rpyc_files,
         }
 

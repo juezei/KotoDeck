@@ -1,4 +1,5 @@
 """A4 游戏跨版本更新差异预览：只读提取新版原文，统计可复用、新增、变更、失效与冲突项。"""
+from collections import defaultdict
 from difflib import SequenceMatcher
 import os
 import shutil
@@ -10,6 +11,10 @@ from core.library.dict_preview import read_cache_readonly, read_extracted_source
 
 CHANGE_SIMILARITY_THRESHOLD = 0.65
 MAX_COMPARE_POOL = 600
+
+
+def _shingles(text):
+    return {text[i:i + 2] for i in range(len(text) - 1)}
 
 
 class _SandboxProject:
@@ -68,24 +73,38 @@ def _match_changed_pairs(
     if not unmatched_new or not removed_old:
         return [], set(), set()
 
-    # 控制大图规模下的匹配耗时，优先对有旧译文的旧句做相似度匹配
+    # Bound comparisons per line instead of dropping all but the first 600 lines.
     old_pool = sorted(
         removed_old,
         key=lambda s: (0 if (cache_rows.get(s) or {}).get("dst") else 1, -len(s)),
-    )[:MAX_COMPARE_POOL]
-    new_pool = unmatched_new[:MAX_COMPARE_POOL]
+    )
+    index = defaultdict(list)
+    if max(len(old_pool), len(unmatched_new)) > MAX_COMPARE_POOL:
+        for old in old_pool:
+            for part in _shingles(old):
+                if len(index[part]) < 65:
+                    index[part].append(old)
 
     used_old: set[str] = set()
     used_new: set[str] = set()
     changed_items: list[dict] = []
 
-    for ns in new_pool:
+    for ns in unmatched_new:
         nlen = len(ns)
         if nlen < 3:
             continue
         best_sim = 0.0
         best_os = ""
-        for os_txt in old_pool:
+        candidates = old_pool
+        if index:
+            shared = defaultdict(int)
+            for part in _shingles(ns):
+                hits = index.get(part, ())
+                if len(hits) <= 64:
+                    for old in hits:
+                        shared[old] += 1
+            candidates = sorted(shared, key=lambda old: (-shared[old], old))[:12]
+        for os_txt in candidates:
             if os_txt in used_old:
                 continue
             olen = len(os_txt)
@@ -126,6 +145,7 @@ def compute_upgrade_diff(
 ) -> dict:
     """计算旧版与新版之间的五类差异：可复用、新增、变更、失效、冲突。"""
     new_set = set(new_sources)
+    old_set = set(old_sources)
 
     reusable_list: list[dict] = []
     conflicts_list: list[dict] = []
@@ -163,7 +183,7 @@ def compute_upgrade_diff(
                 "source": row.get("source", "imported"),
                 "locked": row.get("status") == "locked" or row.get("source") == "manual",
             })
-        else:
+        elif s not in old_set:
             untranslated_in_new.append(s)
 
     removed_old = [s for s in old_sources if s not in new_set]

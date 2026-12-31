@@ -42,7 +42,7 @@ async function run(action: 'preview' | 'apply' | 'rollback') {
     if (action !== 'preview') app.setProjects((await fetchProjects()).projects)
     preview.value = await previewChineseMigration()
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '中文来源检查失败'
+    error.value = err instanceof Error ? err.message : '中文状态检查失败'
   } finally {
     busy.value = false
   }
@@ -59,8 +59,8 @@ onMounted(() => {
     <dialog ref="dialog" aria-labelledby="migration-title" class="kt-surface kt-border fixed inset-0 m-auto max-h-[85vh] w-[calc(100%_-_2rem)] max-w-[46rem] rounded-xl border p-0 text-[var(--text-primary)] backdrop:bg-black/50" @close="emit('close')">
       <div class="flex max-h-[85vh] flex-col">
         <header class="kt-border flex items-center justify-between border-b px-5 py-3">
-          <h2 id="migration-title" class="text-base font-semibold">中文来源复核</h2>
-          <button type="button" aria-label="关闭中文来源复核" class="kt-text-sec rounded-lg p-1.5 hover:bg-[var(--bg-hover)]" @click="dialog?.close()"><X class="h-4 w-4" /></button>
+          <h2 id="migration-title" class="text-base font-semibold">中文状态检查</h2>
+          <button type="button" aria-label="关闭中文状态检查" class="kt-text-sec rounded-lg p-1.5 hover:bg-[var(--bg-hover)]" @click="dialog?.close()"><X class="h-4 w-4" /></button>
         </header>
         <div class="min-h-0 overflow-y-auto px-5 py-3 text-sm" :aria-busy="busy">
           <p v-if="error" role="alert" class="text-[var(--rose)]">{{ error }}</p>
@@ -70,7 +70,7 @@ onMounted(() => {
             <p v-for="item in result.items.filter(i => i.status === 'conflict')" :key="item.project_id" class="break-words text-xs text-[var(--rose)]">{{ item.project_id }} · {{ item.reason }}</p>
           </template>
           <template v-if="preview">
-            <p class="kt-text-sec mb-2">检查 {{ preview.project_count }} 款，{{ preview.changed_count }} 款有更新，{{ preview.legacy_official_count }} 款曾标为官中。所有项目均可进入工作台。</p>
+            <p class="kt-text-sec mb-2">检查 {{ preview.project_count }} 款，{{ preview.changed_count }} 款有更新。</p>
             <label class="flex items-center gap-2 text-xs"><input v-model="reviewOnly" type="checkbox" />仅显示待复核</label>
             <p v-for="item in preview.errors" :key="item.project_id" class="mt-2 break-words text-xs text-[var(--rose)]">{{ item.project_id }} · {{ item.reason }}</p>
             <p v-if="!rows.length" class="kt-text-sec py-4">当前列表没有项目。</p>
@@ -78,9 +78,8 @@ onMounted(() => {
               <li v-for="row in rows" :key="row.project_id" class="space-y-1 py-2">
                 <p class="truncate font-medium" :title="row.name">{{ row.name }}</p>
                 <div v-for="installation in row.installations" :key="installation.installation_id" class="kt-text-sec text-xs">
-                  <p>{{ installation.before ? chineseLocalizationLabel(installation.before) : row.legacy_mode === 'official_zh' ? '旧官中' : '未分档' }} → {{ chineseLocalizationLabel(installation.after) }}</p>
+                  <p>{{ chineseLocalizationLabel(installation.before) }} → {{ chineseLocalizationLabel(installation.after) }}</p>
                   <p class="truncate" :title="installation.game_dir">{{ installation.game_dir }}</p>
-                  <p class="break-words">{{ installation.after.reason }}</p>
                 </div>
               </li>
             </ul>

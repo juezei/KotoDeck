@@ -6,9 +6,10 @@ import re
 
 from core.library.character_cards import merge_cast
 from adapters.base import EngineAdapter, is_resource_path
+from adapters.rpgmaker_rgss.dialogue import EventCast, discard_mojibake, mark_chinese
 from adapters.rpgmaker_rgss.marshal_reader import RubyObject, load_ruby_marshal, to_text
 from adapters.rpgmaker_rgss.rgss_archive import find_rgss_archive, read_rgss_data_files
-from core.common import load_json, save_json
+from core.common import iter_source_texts, load_json, save_json, validate
 
 _EXT_PRIORITY = (".rvdata2", ".rvdata", ".rxdata")
 
@@ -48,12 +49,13 @@ def _load_data_file(path: str):
 
 def _extract_event_list(cmds, scene_id: str, entries: list):
     speaker = None
+    face = {}
     start = 0
     header = None
     buf: list[str] = []
 
     def flush_buf(idx: int):
-        nonlocal header, speaker
+        nonlocal header, speaker, face
         if buf:
             # Historical cache and context keys omit empty commands. The reader
             # renders dialogue_text with the original line breaks.
@@ -65,6 +67,7 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
                     "raw_type": str(header or 401),
                     "node": start, "speaker_var": None,
                     "speaker": speaker,
+                    "source": face,
                     "text": txt,
                     "dst": "",
                 })
@@ -72,6 +75,7 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
                     entries[-1]["dialogue_text"] = "\n".join(buf)
             buf.clear()
         header = speaker = None
+        face = {}
 
     for idx, cmd in enumerate(cmds or []):
         if not isinstance(cmd, RubyObject):
@@ -81,7 +85,12 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
         if code in (101, 105):
             flush_buf(idx)
             header = code
-            speaker = to_text(params[4]) if code == 101 and len(params) > 4 else None
+            if code == 101 and len(params) >= 2:
+                name = to_text(params[0]).strip()
+                if name and isinstance(params[1], int):
+                    face = dict(face_name=name, face_index=params[1])
+                if len(params) > 4:
+                    speaker = to_text(params[4]).strip() or None
             start = idx
             # XP 的 101 第一行就在 params[0]
             if code == 101 and len(params) == 1 and isinstance(params[0], (str, bytes, bytearray)):
@@ -142,6 +151,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         scenes: list[dict] = []
         ui_items: list[dict] = []
         glossary: list[dict] = []
+        cast = EventCast()
         failed: list[dict] = []
 
         if not ext:
@@ -281,6 +291,8 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                 nm = to_text(it.get("@name"))
                 if base == "Actors" and _meaningful(nm):
                     var = f"actor_{iid}"
+                    face = to_text(it.get("@face_name")).strip()
+                    cast.add_actor(var, nm, face, it.get("@face_index", 0))
                     glossary.append({
                         "var": var, "speaker_id": var, "name": nm,
                         "aliases": [],
@@ -325,6 +337,9 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         if stop_event and stop_event.is_set():
             return {}
         progress_cb({"message": "正在保存提取结果", "done": len(maps) + 3, "total": total})
+        ignored = discard_mojibake(scenes, ui_items)
+        mark_chinese(scenes, ui_items, cast)
+        glossary.extend(cast.discovered.values())
         glossary = merge_cast(glossary, saved)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {
@@ -335,6 +350,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         save_json(proj.audit_path, {"missed_count": None, "failed_files": failed, "samples": failed[:50],
+                                    "ignored_mojibake": ignored,
                                     "audit_note": "已统计读取失败，尚无独立漏句审计"})
         ret = {
             "characters": len(glossary),
@@ -359,4 +375,24 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         return {"removed": [], "skipped": True}
 
     def export_mtool(self, proj, out_path: str = None, template_path: str = None, include_empty: bool = False) -> dict:
-        return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
+        contexts, ui = load_json(proj.contexts_path, {}), load_json(proj.ui_path, {})
+        sources = {}
+        for src, item in iter_source_texts(contexts, ui):
+            if src not in sources or not sources[src]:
+                sources[src] = item.get('dst', '')
+        if not sources:
+            return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
+        out_path = out_path or proj.mtool_path
+        cache = proj.load_cache()
+        output = {}
+        translated = 0
+        for src, builtin in sources.items():
+            dst = cache.get(src, builtin)
+            if dst and not validate(src, dst, engine='rpgmaker'):
+                output[src] = dst
+                translated += 1
+            elif include_empty:
+                output[src] = src
+        if output:
+            save_json(out_path, output, indent=4)
+        return {"out": out_path, "total": len(output), "translated": translated, "missing": len(sources) - translated}

@@ -6,6 +6,7 @@ from adapters import detect_adapter, get_adapter
 from core.common import load_json, unique_source_texts
 from core.library.dict_preview import read_cache_readonly, read_extracted_sources_readonly
 from core.library.upgrade_diff import compute_upgrade_diff
+from core.library.text_updates import upgrading_from
 from core.profiler import build_profiles
 from core.project import relocate_project
 from core.saves import _dir_stats, create_backup, detect_save_dirs, get_vault_dir, restore_backup
@@ -209,6 +210,8 @@ def upgrade_project_version(
     old_exe_path = (old_meta.get("exe_path") or "").strip()
     has_real_storage = hasattr(proj, "cache_db_path") and hasattr(proj, "ui_path")
     old_sources = read_extracted_sources_readonly(proj) if has_real_storage else []
+    old_files = (proj.contexts_path, proj.ui_path) if has_real_storage else None
+    has_old_snapshot = bool(old_sources or (old_files and any(load_json(path, {}) for path in old_files)))
     old_cache_rows, old_ctx_rows = read_cache_readonly(proj) if has_real_storage else ({}, [])
 
     old_save_dir = ""
@@ -258,11 +261,10 @@ def upgrade_project_version(
         except Exception as e:
             migrated_saves = {"error": str(e)[:160]}
 
-    from core.library.chinese_localization import active_localization, verified_official
-    default_automation = not verified_official(active_localization(proj.meta))
-    auto_translate = default_automation and auto_extract is not False if auto_translate is None else auto_translate
-    auto_mount = default_automation if auto_mount is None else auto_mount
-    auto_extract = (default_automation or auto_translate) if auto_extract is None else auto_extract or auto_translate
+    if auto_translate is None:
+        auto_translate = auto_extract is not False
+    auto_mount = auto_mount is not False
+    auto_extract = auto_extract is not False or auto_translate
     if not auto_extract:
         return {
             "partial_failure": bool((migrated_saves or {}).get("error")),
@@ -273,10 +275,11 @@ def upgrade_project_version(
         }
 
     # 先提取新版文本并计算可复用/新增/变更/失效/冲突差异
-    if stop_event and hasattr(ad, 'extract_with_progress'):
-        extract_res = ad.extract_with_progress(proj, ndir, lambda _: None, stop_event)
-    else:
-        extract_res = ad.extract(proj, ndir)
+    with upgrading_from(proj, old_files) if old_files else nullcontext():
+        if stop_event and hasattr(ad, 'extract_with_progress'):
+            extract_res = ad.extract_with_progress(proj, ndir, lambda _: None, stop_event)
+        else:
+            extract_res = ad.extract(proj, ndir)
     upgrade_diff = None
     if has_real_storage:
         new_dc = load_json(proj.contexts_path, {"scenes": []}) if os.path.isfile(proj.contexts_path) else {"scenes": []}
@@ -290,8 +293,9 @@ def upgrade_project_version(
     pipe_res = {}
     if auto_translate and not extract_res.get("review_budget"):
         run_cfg = dict(cfg or {})
-        if translate_only_added and upgrade_diff is not None:
-            run_cfg["scope_sources"] = upgrade_diff["added_sources"]
+        # 首次提取没有更新标签，沿用默认补缺范围。
+        if translate_only_added and has_old_snapshot:
+            run_cfg["translation_scope"] = "added"
         pipe_res = run_auto_pipeline(
             proj,
             run_cfg,

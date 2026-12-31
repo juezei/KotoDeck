@@ -76,11 +76,12 @@ class TestWolfLanguageSelection(unittest.TestCase):
         with patch("adapters.wolf.adapter._MAX_SCAN_FILES", 2):
             result = self.extract(source_language="en")
         self.assertEqual((result["source_language"], result["effective_language"]), ("en", "en"))
-        self.assertEqual(result["coverage"]["text"]["skipped_language"], 3)
-        self.assertEqual(result["coverage"]["text"]["skipped_file_limit"], 2)
-        self.assertEqual(result["coverage"]["text"]["scanned"], 2)
-        self.assertEqual(result["languages"]["en"], {"total": 3, "scanned": 1, "ui_items": 1})
-        self.assertEqual([(i.get("language"), i["text"]) for i in self.items()], [(None, "Go!"), ("en", "Yes")])
+        self.assertEqual(result["coverage"]["text"]["skipped_language"], 1)
+        self.assertEqual(result["coverage"]["text"]["skipped_file_limit"], 0)
+        self.assertEqual(result["coverage"]["text"]["scanned"], 6)
+        self.assertEqual(result["languages"]["en"], {"total": 3, "scanned": 3, "ui_items": 3})
+        self.assertEqual([(i["text"], i["dst"]) for i in self.items()],
+                         [("Go!", ""), ("Yes", "你好"), ("No", "晚安"), ("Duplicated location", "")])
         result = self.extract(source_language="unlocalized")
         self.assertEqual(result["coverage"]["text"]["skipped_language"], 6)
         self.assertFalse(result["truncated"])
@@ -122,10 +123,10 @@ class TestWolfLanguageSelection(unittest.TestCase):
         result = self.extract()
         self.assertEqual(result["unique_sources"], 6)
         self.assertEqual(result["imported_existing"], 1)
-        self.assertEqual(result["existing_translations"], 2)
+        self.assertEqual(result["existing_translations"], 3)
         self.assertEqual(result["untranslated"], 3)
         self.assertEqual(self.proj.cache[r"Another choice \v[2]"], dictionary[r"Another choice \v[2]"])
-        self.assertEqual(len(self.proj.cache), 3)
+        self.assertEqual(len(self.proj.cache), 4)
         self.assertEqual(self.extract()["imported_existing"], 0)
 
     def test_general_source_keeps_translation_scope_when_chinese_has_same_text(self):
@@ -135,7 +136,8 @@ class TestWolfLanguageSelection(unittest.TestCase):
         self.assertEqual(result["source_counts"]["localized"], 1)
         self.assertEqual(result["source_counts"]["text"], 1)
         self.assertEqual(result["untranslated"], 1)
-        self.assertEqual(result["skipped_localized"], 1)
+        self.assertEqual(result["skipped_localized"], 0)
+        self.assertEqual(result["existing_translations"], 1)
 
     def test_cancellation_from_progress_keeps_prior_snapshot(self):
         self.write("Data/English/a.txt", "Yes")

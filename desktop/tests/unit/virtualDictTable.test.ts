@@ -85,6 +85,7 @@ test.each([142, 0])('覆盖提示按可翻译位置判断（消息 %i 条）', (
 
 test('TabDict 虚拟滚动仅挂载有界 DOM 行，支持触底流式续载、控制符高亮与双击保存锁定', async () => {
   mocks.fetchEntries
+    .mockResolvedValueOnce({ total: 0, page: 1, size: 100, items: [] })
     .mockResolvedValueOnce({ total: 250, page: 1, size: 100, items: makeBatch(0, 100) })
     .mockResolvedValueOnce({ total: 250, page: 2, size: 100, items: makeBatch(100, 100) })
   mocks.saveOverrideEntry.mockResolvedValue({ dst: '人工校对第 0 句', locked: true })
@@ -102,6 +103,9 @@ test('TabDict 虚拟滚动仅挂载有界 DOM 行，支持触底流式续载、�
   })
   await flushPromises()
 
+  expect(mocks.fetchEntries).toHaveBeenNthCalledWith(1, 'p_dict', expect.objectContaining({ filter: 'untranslated' }))
+  await w.findAll('button').find(b => b.text() === '查看全部')!.trigger('click')
+  await flushPromises()
   // 已缓冲 100 条数据，但虚拟列表真实挂载 DOM 行数严格有界（远小于 100）
   expect(w.text()).toContain('虚拟列表已缓冲 100 条 · 共 250 条')
   const rows1 = w.findAll('[data-test="dict-virtual-row"]')
@@ -128,8 +132,8 @@ test('TabDict 虚拟滚动仅挂载有界 DOM 行，支持触底流式续载、�
   await scroller.trigger('scroll')
   await flushPromises()
 
-  expect(mocks.fetchEntries).toHaveBeenCalledTimes(2)
-  expect(mocks.fetchEntries).toHaveBeenNthCalledWith(2, 'p_dict', {
+  expect(mocks.fetchEntries).toHaveBeenCalledTimes(3)
+  expect(mocks.fetchEntries).toHaveBeenNthCalledWith(3, 'p_dict', {
     q: '',
     filter: 'all',
     page: 2,

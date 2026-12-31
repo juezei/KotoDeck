@@ -184,7 +184,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="kt-surface kt-border overflow-hidden rounded-xl border">
-    <div class="kt-bar kt-border kt-text-sec grid grid-cols-[1fr_1fr_110px] border-b px-4 py-2 text-xs font-medium">
+    <div class="kt-bar kt-border kt-text-sec grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_88px] border-b px-4 py-2 text-xs font-medium">
       <span>原文（控制符高亮）</span>
       <span>译文（双击直接编辑并锁定）</span>
       <span class="text-right">操作</span>
@@ -216,11 +216,13 @@ onBeforeUnmount(() => {
             :key="rowKey(entry)"
             :ref="(el) => measureRow(rowKey(entry), el)"
             data-test="dict-virtual-row"
-            class="grid grid-cols-[1fr_1fr_110px] items-start gap-3 px-4 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
+            class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_88px] items-start gap-3 px-4 py-2.5 text-xs leading-relaxed hover:bg-[var(--bg-hover)]"
           >
             <!-- 原文 -->
             <div class="kt-text-sec min-w-0 break-words whitespace-pre-wrap" :title="entry.dialogue_text ? entry.src : undefined">
               <div class="kt-text-muted mb-1 flex flex-wrap gap-x-2 text-[11px]" :title="entry.file">
+                <strong v-if="entry.update_status" class="text-[var(--accent)]">{{ entry.update_status === 'added' ? '更新新增' : '更新改句' }}</strong>
+                <span v-if="entry.file" class="max-w-full truncate font-mono">{{ entry.file }}{{ entry.line ? ' · ' + entry.line : '' }}</span>
                 <span>{{ textTypes[entry.kind || 'unlabeled'] }}</span><span>{{ entry.speaker || '未标注' }}</span>
                 <span>{{ entry.scene_label }}</span>
                 <button v-if="entry.scene_index != null && entry.entry_index != null" class="text-[var(--accent)]"
@@ -228,6 +230,7 @@ onBeforeUnmount(() => {
                 <span v-if="entry.origin">{{ textOrigins[entry.origin] }}</span>
                 <span v-if="entry.ocr_region" class="font-mono">框选 {{ entry.ocr_region }}</span>
               </div>
+              <p v-if="entry.previous_src" class="kt-text-muted mb-1 line-clamp-3 break-words" :title="entry.previous_src">旧原文 · {{ entry.previous_src }}</p>
               <template v-for="(seg, idx) in splitTokens(entry.dialogue_text ?? entry.src)" :key="idx">
                 <span
                   v-if="seg.isToken"
@@ -241,6 +244,7 @@ onBeforeUnmount(() => {
 
             <!-- 译文（双击编辑） -->
             <div class="min-w-0" data-test="dict-translation" @dblclick="startEdit(entry)">
+              <p v-if="entry.previous_dst" class="kt-text-muted mb-1 line-clamp-3 whitespace-pre-wrap break-words" :title="entry.previous_dst">旧译文 · {{ entry.previous_dst }}</p>
               <div v-if="editingSrc === rowKey(entry)" class="space-y-1">
                 <div class="flex items-start gap-1.5">
                   <textarea
@@ -288,9 +292,9 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                :disabled="retranslatingSrc === entry.src || !!retranslationBlock"
+                :disabled="!!entry.locked || retranslatingSrc === entry.src || !!retranslationBlock"
                 class="kt-border kt-text-sec rounded-md border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                :title="retranslationBlock || 'AI 定向重翻本句'"
+                :title="entry.locked ? '已人工锁定' : retranslationBlock || 'AI 定向重翻本句'"
                 @click="emit('retranslate', entry)"
               >
                 <Loader2 v-if="retranslatingSrc === entry.src" class="h-3 w-3 animate-spin" />

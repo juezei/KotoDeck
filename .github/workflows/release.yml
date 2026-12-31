@@ -43,6 +43,9 @@ jobs:
       - name: Install Python build dependencies
         run: python -m pip install -r requirements-dev.txt
 
+      - name: Verify UnityPy localization reader and bundled type schema
+        run: python -c "import UnityPy; from UnityPy.helpers.Tpk import get_typetree; assert get_typetree().ClassInformation"
+
       - name: Verify tests before packaging
         shell: pwsh
         run: python -m unittest discover -s tests -q
@@ -69,6 +72,9 @@ jobs:
           if (-not (Test-Path -LiteralPath $internalDir -PathType Container)) {
             Write-Error "Missing Sidecar _internal directory: $internalDir"
             exit 1
+          }
+          if (-not (Test-Path -LiteralPath "$internalDir/UnityPy/resources/lzma.tpk" -PathType Leaf)) {
+            throw "Missing UnityPy type schema in packaged Sidecar"
           }
           $internalFiles = @(Get-ChildItem -LiteralPath $internalDir -Recurse -File)
           if ($internalFiles.Count -le 0) {

@@ -250,10 +250,8 @@ def estimate_project_translation(proj, st: dict, *, sources=None) -> dict:
     if sources is not None:
         scope = set(sources)
         srcs = [src for src in srcs if src in scope]
-    cache = proj.load_cache()
-    if sources is not None:
-        from .translation_scope import drop_blank_auto_entries
-        drop_blank_auto_entries(proj, cache, srcs)
+    from .comparison import translation_inputs
+    cache, srcs = translation_inputs(proj, dc, ui, srcs, st, estimate=True)
     missing = [s for s in srcs if s not in cache]
     chars = sum(len(s) for s in missing)
     from .quality_presets import resolve_role_cfg

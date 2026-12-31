@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from adapters import get_adapter
 from core import project, translator
+from core.common import iter_source_texts, load_json, save_json
 from core.library.upgrade_diff import preview_upgrade_diff
 from core.translation import pipeline
 from server import app as server_app
@@ -118,6 +119,55 @@ class A4UpgradeDiffAndInheritanceTests(unittest.TestCase):
         dirs = {Path(x["game_dir"]).resolve() for x in insts}
         self.assertIn(self.v1_dir.resolve(), dirs)
         self.assertIn(self.v2_dir.resolve(), dirs)
+
+    def test_upgrade_only_sends_snapshot_added_rows(self):
+        original = "The market opens at dawn."
+        rewritten = "A dragon guards the sleeping princess."
+        added = "Please select your difficulty."
+        for name, extract_old, add_row, expected in (
+            ("with-added", True, True, [added]),
+            ("changed-only", True, False, []),
+            ("first-extraction", False, False, [rewritten]),
+        ):
+            with self.subTest(name=name):
+                old, new = (self.tmp / name / version for version in ("v1", "v2"))
+                old_table = {"prologue": [original]}
+                new_table = {"prologue": [rewritten]}
+                if add_row:
+                    new_table["difficultySelect"] = [added]
+                for game, table in ((old, old_table), (new, new_table)):
+                    (game / "www" / "js").mkdir(parents=True)
+                    data = game / "www" / "data"
+                    save_json(data / "System.json", {})
+                    save_json(data / "english.json", table)
+                proj = project.Project(name)
+                proj.add_or_update_installation(str(old), engine="rpgmaker")
+                if extract_old:
+                    get_adapter("rpgmaker").extract(proj, str(old))
+
+                sent = []
+
+                def reply(_cfg, messages, sent=sent):
+                    lines = json.loads(messages[-1]["content"])["lines"]
+                    targets = [row for row in lines if "id" in row]
+                    sent.extend(row["src"] for row in targets)
+                    return json.dumps([{"id": row["id"], "dst": "测试译文。"} for row in targets]), {}
+
+                cfg = {"engine": "llm", "workers": 1, "rounds": 1, "google_fallback": False}
+                with patch.object(translator, "call_llm_with_usage", side_effect=reply):
+                    pipeline.upgrade_project_version(
+                        proj, str(new), cfg, vault_dir=str(self.tmp / "vault"),
+                        migrate_saves=False, auto_translate=True, auto_mount=False, translate_only_added=True,
+                    )
+
+                rows = dict(iter_source_texts(load_json(proj.contexts_path), load_json(proj.ui_path)))
+                self.assertEqual(rows[rewritten]["table_key"], "prologue/0")
+                self.assertEqual(rows[rewritten].get("update_status"), "changed" if extract_old else None)
+                if extract_old:
+                    self.assertEqual(rows[rewritten]["previous_src"], original)
+                if add_row:
+                    self.assertEqual(rows[added]["update_status"], "added")
+                self.assertCountEqual(sent, expected)
 
     def test_http_upgrade_preview_offline_upgrade_and_launch_old_version(self):
         """HTTP 端到端：预览差异、无 API Key 跳过补译升级、并通过 install_id 直接启动旧版本。"""

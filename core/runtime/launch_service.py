@@ -106,9 +106,8 @@ def launch_game_project(
             result = uninstall_hook_and_clear_digest(target_ad, proj, target_gdir)
             temporarily_unmounted = not result.get("skipped")
     else:
-        from core.library.chinese_localization import active_localization, verified_official
         mount_supported = caps.get("runtime_translate", False)
-        default_mount = st.get("auto_mount_on_launch", True) and not verified_official(active_localization(meta))
+        default_mount = st.get("auto_mount_on_launch", True)
         auto_mount = mount_supported and b.get("auto_mount", default_mount)
         if auto_mount and not install_id and not meta.get("hook_installed") and proj.load_cache():
             result = install_hook_with_digest(target_ad, proj, target_gdir, **mount_kw)

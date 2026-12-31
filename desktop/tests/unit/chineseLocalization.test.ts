@@ -54,43 +54,43 @@ function mountReview(project = original) {
       h(LibraryQuickDrawer, { project }),
     ])
   } }, { attachTo: document.body })
-  const panel = wrapper.get('section[aria-label="安装中文来源"]')
+  const panel = wrapper.get('section[aria-label="安装中文标签"]')
   const button = (label: string) => panel.findAll('button').find(button => button.text() === label)!
   return { app, wrapper, panel, button }
 }
 
 const reviewed = (source: ChineseLocalizationSource, hasChinese: boolean | null = true): ChineseLocalization => ({
-  ...pending, has_chinese: hasChinese, manual_source: source, source, verified: source !== 'unknown', reviewed: true,
+  ...pending, has_chinese: hasChinese, manual_source: source, manual_evidence: '备注',
 })
 
 test.each([
-  ['official', '已核验官中', true],
-  ['community', '社区汉化', true],
-  ['machine', '内置机翻', true],
-  ['unknown', '已核验无中文', false],
-  ['unknown', '来源未知·中文待核验', null],
-] as const)('待核验安装可直接保存人工来源 %s 并刷新概览、卡片和抽屉', async (source, label, hasChinese) => {
+  ['official', '有中文 · 手动标记 官中', true],
+  ['community', '有中文 · 手动标记 精翻', true],
+  ['machine', '有中文 · 手动标记 机翻', true],
+  ['unknown', '无中文 · 手动标记 未知', false],
+  ['unknown', '待对照 · 手动标记 未知', null],
+] as const)('安装可直接保存手动标签 %s 并刷新概览、卡片和抽屉', async (source, label, hasChinese) => {
   const localization = reviewed(source, hasChinese)
   mockReview(payload => {
     expect(payload).toEqual({
       action: 'review', installation_id: 'a', expected_game_dir: original.game_dir,
-      manual_source: source, has_chinese: hasChinese, evidence: '',
+      manual_source: source, manual_evidence: '备注',
     })
     return Response.json({ localization, project: { ...original, chinese_localization: localization } })
   })
   const { app, wrapper, panel, button } = mountReview()
-  expect(wrapper.get('article').text()).toContain('中文待核验')
-  await button('核验来源').trigger('click')
+  expect(wrapper.get('article').text()).toContain('待对照')
+  await button('手动标记').trigger('click')
   const select = panel.get<HTMLSelectElement>('select')
   expect(document.activeElement).toBe(select.element)
   expect(Array.from(select.element.options, option => option.value)).toEqual(['unknown', 'official', 'community', 'machine'])
   await select.setValue(source)
-  if (hasChinese === false) await panel.findAll('select')[1].setValue('absent')
+  await panel.get('textarea').setValue('备注')
   await panel.get('form').trigger('submit')
   await flushPromises()
-  expect(panel.get('[role="status"]').text()).toBe('已保存该安装的核验结果（' + label + '）')
+  expect(panel.get('[role="status"]').text()).toBe('已保存手动标签（' + label + '）')
   expect(useToastStore().items.at(-1)).toMatchObject({ type: 'success', message: expect.stringContaining(label) })
-  expect(document.activeElement).toBe(button('核验来源').element)
+  expect(document.activeElement).toBe(button('手动标记').element)
   expect(wrapper.get('article').text()).toContain(label)
   expect(wrapper.findComponent(LibraryQuickDrawer).text()).toContain(label)
   expect(app.selectedProject?.installations?.map(install => install.chinese_localization)).toEqual([localization, detected])
@@ -101,7 +101,7 @@ test('保存中阻止重复提交，400 显示错误并保留来源和依据', a
   const requests = vi.fn(() => new Promise<Response>(resolve => { complete = resolve }))
   mockReview(requests)
   const { panel, button } = mountReview()
-  await button('核验来源').trigger('click')
+  await button('手动标记').trigger('click')
   await panel.get('select').setValue('community')
   await panel.get('textarea').setValue('夹具中的核验备注')
   await panel.get('form').trigger('submit')
@@ -118,33 +118,34 @@ test('保存中阻止重复提交，400 显示错误并保留来源和依据', a
   expect(panel.get('fieldset').attributes()).not.toHaveProperty('disabled')
   await panel.get('select').trigger('keydown', { key: 'Escape' })
   expect(panel.find('form').exists()).toBe(false)
-  expect(document.activeElement).toBe(button('核验来源').element)
+  expect(document.activeElement).toBe(button('手动标记').element)
 })
 
-test('清除人工来源依据回到自动检测，发送显式 null', async () => {
+test('清除手动标签后保留对照状态，发送显式 null', async () => {
   mockReview(payload => {
     expect(payload).toEqual({
-      action: 'review', installation_id: 'a', expected_game_dir: original.game_dir, manual_source: null,
+      action: 'review', installation_id: 'a', expected_game_dir: original.game_dir, manual_source: null, manual_evidence: '',
     })
     return Response.json({ localization: detected, project: { ...original, chinese_localization: detected } })
   })
   const { app, panel, wrapper, button } = mountReview({ ...original, chinese_localization: reviewed('machine') })
-  await button('核验来源').trigger('click')
+  await button('手动标记').trigger('click')
   expect(panel.get<HTMLSelectElement>('select').element.value).toBe('machine')
-  await button('恢复自动检测').trigger('click')
+  expect(panel.get<HTMLTextAreaElement>('textarea').element.value).toBe('备注')
+  await button('清除标签').trigger('click')
   await flushPromises()
-  expect(panel.get('[role="status"]').text()).toBe('已恢复自动检测（含中文·来源未知）')
+  expect(panel.get('[role="status"]').text()).toBe('已清除手动标签（有中文）')
   expect(app.selectedProject?.chinese_localization).toEqual(detected)
-  expect(wrapper.get('article').text()).toContain('含中文·来源未知')
-  await button('核验来源').trigger('click')
-  expect(button('恢复自动检测')).toBeUndefined()
+  expect(wrapper.get('article').text()).toContain('有中文')
+  await button('手动标记').trigger('click')
+  expect(button('清除标签')).toBeUndefined()
 })
 
 test('切换安装后，迟到的核验仅更新原安装记录', async () => {
   let complete!: (response: Response) => void
   mockReview(() => new Promise<Response>(resolve => { complete = resolve }))
   const { app, panel, wrapper, button } = mountReview()
-  await button('核验来源').trigger('click')
+  await button('手动标记').trigger('click')
   await panel.get('select').setValue('machine')
   await panel.get('form').trigger('submit')
   await flushPromises()
@@ -156,12 +157,12 @@ test('切换安装后，迟到的核验仅更新原安装记录', async () => {
   await flushPromises()
   expect(app.selectedProject?.active_installation_id).toBe('b')
   expect(app.selectedProject?.installations?.[0].chinese_localization).toEqual(localization)
-  expect(wrapper.get('article').text()).toContain('含中文·来源未知')
+  expect(wrapper.get('article').text()).toContain('有中文')
   expect(panel.get('[role="status"]').text()).toBe('')
   expect(panel.find('form').exists()).toBe(false)
 })
 
-test('只有核验为官中的目标安装默认关闭跨版本自动流水线', async () => {
+test('升级默认值与目标安装标签无关，保留手动选择', async () => {
   const project = { ...original, installations: [
     { ...original.installations![0], chinese_localization: reviewed('official') },
     original.installations![1],
@@ -174,9 +175,10 @@ test('只有核验为官中的目标安装默认关闭跨版本自动流水线',
   const pipelineDefaults = () => versions.findAll<HTMLInputElement>('input[type="checkbox"]')
     .slice(1).map(input => input.element.checked)
   await target.setValue('fixture/install-a')
-  expect(pipelineDefaults()).toEqual([false, false, false])
-  await target.setValue('fixture/install-b')
   expect(pipelineDefaults()).toEqual([true, true, true])
+  await versions.findAll('input[type="checkbox"]')[3].setValue(false)
+  await target.setValue('fixture/install-b')
+  expect(pipelineDefaults()).toEqual([true, true, false])
 })
 
 test.each([
@@ -198,7 +200,7 @@ test('只有运行任务显示翻译中，零进度省略百分比', async () =>
     project: { ...original, chinese_localization: reviewed('official'), last_extract_at: 0 },
     portraitMode: false, canLoadCovers: false, coverRev: 0, selected: false, batchMode: false, launching: false,
   } })
-  expect(card.text()).toContain('已核验官中')
+  expect(card.text()).toContain('有中文 · 手动标记 官中')
   const task = { id: 't', project_id: original.id, type: 'translate', status: 'running' }
   await card.setProps({ translationTask: task })
   expect(card.text()).toContain('翻译中')
@@ -208,7 +210,7 @@ test('只有运行任务显示翻译中，零进度省略百分比', async () =>
   await card.setProps({ translationTask: { ...task, progress: { phase: 'extract', percent: 0 } } })
   expect(card.text()).toContain('流水线运行中')
   await card.setProps({ translationTask: undefined })
-  expect(card.text()).toContain('已核验官中')
+  expect(card.text()).toContain('有中文 · 手动标记 官中')
 })
 
 test.each(['official', 'community', 'machine', 'unknown'] as const)('人工来源 %s 保留五个工作台入口、提取、运行期查漏', async source => {
@@ -228,4 +230,34 @@ test.each(['official', 'community', 'machine', 'unknown'] as const)('人工来�
   expect(runtime.element.disabled).toBe(false)
   await runtime.trigger('click')
   expect(pipeline.find('#workbench-runtime-observations').exists()).toBe(true)
+})
+
+
+test('My Bully 对照摘要只读实际差集，自动来源和旧字段不能推断标签', () => {
+  const { wrapper, panel } = mountReview({
+    ...original, total_unique: 36039, existing_chinese: 36026, missing: 13, update_added: 0,
+    chinese_localization: { ...detected, comparison_state: 'present', source: 'machine', verified: true },
+  })
+  for (const surface of [wrapper.get('article'), wrapper.findComponent(LibraryQuickDrawer)]) {
+    expect(surface.text()).toContain('已有中文 36026 条 · 更新新增 0 条 · 待补 13 条')
+    expect(surface.text()).not.toMatch(/待补 36039|机翻|已核验/)
+  }
+  expect(panel.text()).toContain('有中文')
+  expect(panel.text()).not.toContain('人工核验')
+})
+
+test('密封包无法确认中文时保留流水线入口，显示未知并省略旧引导', () => {
+  const project: ProjectSummary = {
+    ...original, name: 'Sickly Days', engine: 'kirikiri', last_extract_at: 5, missing: 0, existing_chinese: 0,
+    chinese_localization: { ...pending, comparison_state: 'unknown', reason: '请安装插件' },
+    last_extract_reason: '请使用局内 OCR',
+    extraction_summary: { state: 'ocr', scripts: 0, dialogues: 0, choices: 0, dictionary: 0, reason: '可切换编码重试' },
+  }
+  const { wrapper } = mountReview(project)
+  const pipeline = mount(TabPipeline, { props: { project }, global: { stubs: { BudgetEstimateCard: true, QualityControlsCard: true } } })
+  for (const view of [wrapper, pipeline]) {
+    expect(view.text()).toContain('中文未知')
+    expect(view.text()).not.toMatch(/无中文|请使用局内 OCR|可切换编码重试|请安装插件|已有中文 0 条/)
+  }
+  expect(pipeline.text()).toContain('运行期查漏')
 })

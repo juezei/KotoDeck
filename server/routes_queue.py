@@ -58,6 +58,8 @@ def build_translate_cfg(proj: Project, body: dict, st: dict) -> dict:
         "price_cached_per_m": body.get("price_cached_per_m") if "price_cached_per_m" in body else st.get("price_cached_per_m"),
         "model_pricing": st.get("model_pricing") if isinstance(st.get("model_pricing"), dict) else {},
     }
+    if 'translation_scope' in body:
+        cfg['translation_scope'] = body['translation_scope']
     fb_pid = (body.get("fallback_profile_id") or st.get("fallback_profile_id") or "").strip()
     if fb_pid:
         fb_p = next((x for x in (st.get("llm_profiles") or []) if x.get("id") == fb_pid), None)
@@ -142,8 +144,9 @@ def start_queued_translation(
     def _wrapped(cb, stop_ev):
         failed_sources = []
         run_cfg = dict(cfg, _failed_sources=failed_sources, _attempt=attempt)
-        if body.get('selection_kind') or action == 'retranslate':
+        if body.get('selection_kind') or action == 'retranslate' or body.get('translation_scope') in ('full', 'changed'):
             run_cfg['_checkpoint_sources'] = checkpoint
+            run_cfg['scope_completed'] = completed
         try:
             if action == "auto-pipeline":
                 run_cfg['_pipeline_guard'] = guard

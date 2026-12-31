@@ -146,7 +146,7 @@ test('TabPipeline 与 TasksView 一致展示复用/新增/失败/跳过/挂载�
   const wPipe = mount(TabPipeline, { props: { project } })
   await wPipe.findAll('button').find((b) => b.text().includes('一键全自动流水线'))!.trigger('click')
   await flushPromises()
-  expect(mocks.startAutoPipeline).toHaveBeenCalledWith('p1', { mount_on_partial_failure: false })
+  expect(mocks.startAutoPipeline).toHaveBeenCalledWith('p1', { mount_on_partial_failure: false, translation_scope: 'missing' })
 
   for (const expected of ['部分失败', '复用 3', '新增 4', '失败 2', '跳过 1', '因失败暂停挂载']) {
     expect(wPipe.text()).toContain(expected)

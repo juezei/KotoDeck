@@ -47,6 +47,7 @@ const steps = computed(() => [
 ])
 
 const heading = computed(() => {
+  if (!total.value && caps.value.comparisonUnknown) return '中文未知'
   if (ocrOnly.value) return running.value ? '游戏运行中 · 局内 OCR' : '仅 OCR · 原版启动'
   if (delivered.value) return mountedTranslation.value ? '启动验证' : '查看导出文件'
   if (kirikiri.value && !total.value) return emptyResult.value ? '重新提取或使用 OCR' : '第 2 步 · 尝试提取文本'
@@ -59,6 +60,7 @@ const heading = computed(() => {
 })
 
 const hint = computed(() => {
+  if (!total.value && caps.value.comparisonUnknown) return caps.value.extractionReason
   if (ocrOnly.value) return '支持启动和存档管理，无法静态提取或挂载。进入游戏后在桌面端伴随窗框选对白，翻译需配置模型。'
   if (kirikiri.value && !total.value) return '可在「自主翻译」中选择脚本编码后提取，或用伴随窗框选对白。'
   if (emptyResult.value) return caps.value.extractionReason || '请核对游戏目录和引擎，或启动原版后在伴随窗框选对白。'

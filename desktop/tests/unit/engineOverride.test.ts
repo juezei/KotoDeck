@@ -60,7 +60,7 @@ test('吉里吉里旧项目可按编码重新提取并分步翻译、校对和�
   const translate = vi.spyOn(workbench, 'startTranslate').mockResolvedValue({ task_id: 't1' })
   vi.spyOn(workbench, 'subscribeTaskStream').mockReturnValue(() => {})
   await button('开始翻译').trigger('click')
-  expect(translate).toHaveBeenCalledWith(project.id, {})
+  expect(translate).toHaveBeenCalledWith(project.id, { translation_scope: 'missing' })
   await button('去校对').trigger('click')
   expect(useAppStore().workbenchTab).toBe('proofread')
   await button('导出词典与译文包').trigger('click')
@@ -90,6 +90,7 @@ test.each(['kirikiri', 'wolf'])('%s 升级版本禁用自动翻译和挂载', as
   await wrapper.findAll('button').find(b => b.text() === '升级版本')!.trigger('click')
   expect(upgrade).toHaveBeenCalledWith(project.id, {
     new_game_dir: 'D:/New', migrate_saves: true, auto_mount: false, auto_extract: true, auto_translate: false,
+    translate_only_added: false,
   })
   wrapper.unmount()
 })

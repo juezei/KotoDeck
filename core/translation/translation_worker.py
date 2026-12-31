@@ -33,11 +33,13 @@ class TranslationWorker:
                             prev_src=prev_s, next_src=next_s,
                             engine=self.engine or "", source_lang=self.source_lang,
                         )
+                        if self.cfg.get('translation_scope') in ('full', 'changed') and ctx_hit and ctx_hit.get('tier') == 'context_locked':
+                            continue
                         if self.preserve_names_retranslate:
                             if ctx_hit and ctx_hit.get("tier") == "context_locked":
                                 self.commit({row["text"]: ctx_hit["dst"]}, source=ctx_hit.get("source", "manual"))
                                 continue
-                        elif not self.polish_all:
+                        elif not self.polish_all and self.cfg.get('translation_scope') not in ('full', 'changed'):
                             if ctx_hit and ctx_hit.get("tier") in ("context_locked", "context_auto"):
                                 self.commit({row["text"]: ctx_hit["dst"]}, source=ctx_hit.get("source", "llm"))
                                 continue

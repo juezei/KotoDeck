@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { TranslationScope } from '@/api/workbench'
+import { scopeLabels } from './translationScope'
 import { Loader2, Play, Sparkles, Square, UserCheck } from 'lucide-vue-next'
-import { getTaskPercent, getTaskProgressDetail, type EngineCapabilities, type TaskItem } from '@/api/projects'
+import { getTaskPercent, getTaskProgressDetail, type getProjectCapabilities, type TaskItem } from '@/api/projects'
 import type { TaskCompletionReport } from '@/api/taskReport'
 import TaskReportSummary from '@/components/TaskReportSummary.vue'
 
 const props = defineProps<{
-  caps: EngineCapabilities
+  caps: ReturnType<typeof getProjectCapabilities>
   totalLines?: number
   lastExtractAt?: number
   mountOnPartialFailure: boolean
   busyStep: string | null
   activeTask: TaskItem | null
   activeReport: TaskCompletionReport
+  scope?: TranslationScope
   translationBlock?: string
   retranslationBlock?: string
   logs: string[]
@@ -20,6 +23,7 @@ const props = defineProps<{
 
 const autoDisabledReason = computed(() => {
   if (!props.caps.canMount) return '当前引擎暂不支持运行期挂载，无法执行全自动流水线'
+  if (props.caps.comparisonUnknown && !props.totalLines) return '暂无可翻译原文'
   if (props.lastExtractAt && !props.totalLines) return '上次提取结果为 0 句，请确认游戏目录和引擎后重新提取'
   return ''
 })
@@ -45,7 +49,7 @@ const emit = defineEmits<{
         <p class="kt-text-sec mt-0.5 text-xs">
           {{
             canRunAutoPipeline
-              ? '自动顺序执行：静态提取 → 角色人设与术语提取 → 上下文精翻 → 非侵入式挂载'
+              ? '静态提取 → 人设与术语 → ' + scopeLabels[scope ?? 'missing'] + ' → 非侵入式挂载'
               : autoDisabledReason
           }}
         </p>
@@ -84,7 +88,7 @@ const emit = defineEmits<{
         </button>
         <button
           type="button"
-          :disabled="busyStep !== null || activeTask?.status === 'running' || !canRunAutoPipeline"
+          :disabled="busyStep !== null || activeTask?.status === 'running' || activeTask?.status === 'queued' || !canRunAutoPipeline"
           :title="autoDisabledReason"
           class="kt-accent-btn inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
           @click="emit('run-auto')"

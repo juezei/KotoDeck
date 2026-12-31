@@ -157,6 +157,7 @@ test('工作台并列展示使用已有翻译与自主翻译，无模型新项�
   expect(wrapper.text()).toContain('已生成挂载文件')
   expect(wrapper.text()).toContain('已验证游戏内显示')
 
+  await wrapper.get('input[type="radio"][value="false"]').setValue()
   // 选择文件并自动预览
   await wrapper.findAll('button').find((b) => b.text().includes('选择词典文件'))!.trigger('click')
   await flushPromises()
@@ -321,10 +322,33 @@ test('后端未确认离线模式时停止自动挂载', async () => {
     result: { imported: 2 }, project: { ...project, translation_mode: 'auto' },
   })
   const wrapper = mount(ExistingTranslationPanel, { props: { project } })
+  await wrapper.get('input[type="radio"][value="false"]').setValue()
   await wrapper.findAll('button').find((b) => b.text().includes('选择词典文件'))!.trigger('click')
   await flushPromises()
   await wrapper.findAll('button').find((b) => b.text().includes('应用词典并挂载'))!.trigger('click')
   await flushPromises()
   expect(mocks.applyDictImport).toHaveBeenCalledTimes(1)
   expect(mocks.mountProject).not.toHaveBeenCalled()
+})
+
+
+test('手选 MTool JSON 预览与应用都只填空，合并后继续使用普通词库', async () => {
+  const project = { id: 'merge', engine: 'renpy', name: 'Demo', game_dir: 'fixture/merge' }
+  mocks.previewDictImport.mockResolvedValueOnce({ preview: makePreview() })
+  mocks.applyDictImport.mockResolvedValueOnce({ result: { imported: 1 }, project })
+  const wrapper = mount(ExistingTranslationPanel, { props: { project } })
+  const click = async (label: string) => {
+    await wrapper.findAll('button').find(b => b.text() === label)!.trigger('click')
+    await flushPromises()
+  }
+  await click('选择词典文件')
+  await click('仅导入词库')
+  for (const fn of [mocks.previewDictImport, mocks.applyDictImport]) {
+    expect(fn).toHaveBeenCalledWith('merge', expect.objectContaining({ mode: 'fill_blank', reuse_mtool: true }))
+    expect(fn.mock.calls[0][1]).not.toHaveProperty('pack_only')
+  }
+  expect(mocks.mountProject).not.toHaveBeenCalled()
+  expect(wrapper.text()).not.toContain('替换未锁定的已有机翻')
+  expect(useToastStore().items.at(-1)?.type).toBe('success')
+  wrapper.unmount()
 })

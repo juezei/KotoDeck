@@ -250,14 +250,14 @@ class TestWolfCoverage(unittest.TestCase):
         self.assertEqual(result["source_language"], "auto")
         self.assertEqual(result["effective_language"], "ja")
         self.assertEqual(result["languages"]["ja"], {"total": 1, "scanned": 1, "ui_items": 1})
-        self.assertEqual(result["languages"]["zh"]["scanned"], 0)
+        self.assertEqual(result["languages"]["zh"]["scanned"], 1)
         self.assertEqual(result["source_counts"]["localized"], 1)
         self.assertEqual(result["source_counts"]["text"], 0)
-        self.assertEqual(result["coverage"]["text"]["skipped_language"], 2)
+        self.assertEqual(result["coverage"]["text"]["skipped_language"], 1)
         self.assertEqual(result["coverage"]["text"]["skipped_file_limit"], 0)
         self.assertFalse(result["truncated"])
         self.assertEqual(result["failed_count"], 0)
-        for hint in ("多语言", "中文", "自动选择日文", "1/3", "按语言跳过 2 个", "MapData.wolf"):
+        for hint in ("多语言", "中文", "自动选择日文", "2/3", "按语言跳过 1 个", "MapData.wolf"):
             self.assertIn(hint, result["reason"])
         audit = json.loads(Path(self.proj.audit_path).read_text(encoding="utf-8"))
         self.assertEqual(audit["unread_archives"], ["Data/MapData.wolf"])
@@ -265,7 +265,9 @@ class TestWolfCoverage(unittest.TestCase):
         self.assertEqual(audit["wolf_coverage"], result["coverage"])
         ui = json.loads(Path(self.proj.ui_path).read_text(encoding="utf-8"))
         self.assertEqual([(i["language"], i["text"]) for i in ui["items"]], [("ja", "おかえり")])
-        self.assertEqual(self.extract(), result)
+        self.assertEqual(ui["items"][0]["dst"], "欢迎回来")
+        self.assertEqual(result["imported_builtin"], 1)
+        self.assertEqual(self.extract(), {**result, "imported_builtin": 0})
 
     def test_file_and_item_limits_are_independent(self):
         maps = self.data / "MapData"

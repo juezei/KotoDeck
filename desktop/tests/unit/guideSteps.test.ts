@@ -35,13 +35,18 @@ beforeEach(() => {
 })
 afterEach(() => vi.restoreAllMocks())
 
-test('离线项目查看未译原文后重开保持已查看，仍需翻译才能导出', () => {
-  useFirstGuide().viewed.add(guideExtractionKey(project))
+test.each(['rpgmaker_rgss', 'godot', 'wolf'])('%s 离线引擎可导出 MTool JSON，单独保留挂载和补丁限制', engine => {
+  expect(getEngineCapabilities(engine)).toMatchObject({
+    canStaticExtract: true, canExportMtool: true, canMount: false, canExportPatch: false,
+  })
+  const game = { ...project, engine }
+  useFirstGuide().viewed.add(guideExtractionKey(game))
   reload()
-  const guide = showGuide()
+  const guide = showGuide(game)
   expect(guide.text()).toContain('已查看')
-  expect(guide.text()).toContain('翻译后导出')
-  expect(guide.text()).not.toMatch(/去导出|挂载译文|完成向导/)
+  expect(guide.text()).toContain('导出待翻模板')
+  expect(guide.text()).toContain('去导出')
+  expect(guide.text()).not.toMatch(/挂载译文|完成向导/)
 })
 
 test('离线项目从导出页成功导出后重开仍可完成，重新提取后需再次导出', async () => {

@@ -50,7 +50,8 @@ from .batch_fallbacks import run_fallback_llm_batch, run_google_fallback_batch
 from .budget import BudgetGuard, RateLimitBackoff, record_actual_usage, resolve_model_pricing
 from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
 from .name_locks import load_name_locks
-from .translation_scope import checked_scope, drop_blank_auto_entries, snapshot
+from .translation_scope import checked_scope, snapshot
+from .comparison import translation_inputs
 from .quality_presets import resolve_role_cfg
 from .scene_summary import load_scene_summary_texts
 from .token_protection import finish_line, prepare_line, protect_references
@@ -310,14 +311,15 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             raise ValueError("已保留上次成功的 Wolf 原文，请重新选择来源并提取后再翻译")
         ui = translation_ui(ui)
         wolf_language = dc.get("stats", {}).get("effective_language")
-    cache = proj.load_cache()
     all_sources = unique_source_texts(dc, ui)
+    cache, all_sources = translation_inputs(proj, dc, ui, all_sources, cfg)
+    if cfg.get('translation_scope') in ('added', 'changed'):
+        cfg = dict(cfg, scope_sources=all_sources)
     if runtime_installation:
         selected = set(cfg.get('scope_sources') or [])
         if not selected or not selected.issubset(all_sources):
             raise RuntimeConflict('所选原文已变更，请刷新')
         all_sources = selected
-        drop_blank_auto_entries(proj, cache, selected)
     hints = Hints(load_json(proj.glossary_path, []), load_json(proj.terms_path, {}))
     name_locks = load_name_locks(proj)
     polished_path = os.path.join(proj.dir, "polished_keys.json")

@@ -9,6 +9,7 @@ import {
 } from '@/api/projects'
 import { buildTaskCompletionReport } from '@/api/taskReport'
 import { subscribeTaskStream } from '@/api/workbench'
+import { guideProjectKey } from '@/stores/firstGuide'
 
 interface PipelineTaskHost {
   refreshProjects: () => Promise<unknown>
@@ -52,7 +53,7 @@ export function usePipelineTask(
   })
 
   watch(
-    () => getProject().id,
+    () => guideProjectKey(getProject()),
     () => {
       unsub?.()
       unsub = null
@@ -69,9 +70,9 @@ export function usePipelineTask(
 
   function watchTask(taskId: string, label: string, onSuccess?: (task: TaskItem) => void, incremental = false) {
     unsub?.()
-    // 重译可能重复覆盖已有译文，只有增量任务的新增句数可直接计入 Wolf 覆盖率。
+    // 重译可能重复覆盖已有译文，只有增量任务的新增句数可直接计入覆盖率。
     const project = getProject()
-    taskBaseTranslated.value = project.engine === 'wolf' && !incremental ? null : getTranslationProgress(project).done
+    taskBaseTranslated.value = incremental ? getTranslationProgress(project).done : null
     appendLog(`启动任务：${label} (${taskId.slice(0, 8)})`)
     unsub = subscribeTaskStream(
       taskId,
@@ -112,9 +113,7 @@ export function usePipelineTask(
     )
   }
 
-  onBeforeUnmount(() => {
-    unsub?.()
-  })
+  onBeforeUnmount(() => unsub?.())
 
   return {
     activeTask,

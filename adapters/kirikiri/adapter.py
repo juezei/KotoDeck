@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from itertools import chain
 from pathlib import Path
 
 from adapters.base import EngineAdapter
@@ -48,7 +49,18 @@ class KirikiriAdapter(EngineAdapter):
         ui_keys = {hint["text"] for hint in hints}
         extra, translations, keys = read_dictionaries(root, native | ui_keys, issues)
         items = hints + extra
+        if translations:
+            script_entries = (entry for scene in scenes for entry in scene["entries"])
+            for entry in chain(script_entries, items):
+                if entry["text"] in translations:
+                    entry.update(dst=translations[entry["text"]], dst_source="mtool")
         summary = summarize(resources, details, issues, keys)
+        archives = set(resources["xp3_files"] + resources["embedded_xp3_exes"])
+        sealed = bool(resources["scn"] or (archives and not scripts)
+                      or any(issue["file"] in archives for issue in issues))
+        summary["sealed"] = sealed
+        if sealed:
+            summary["reason"] = "封包内中文情况未知。" + summary["reason"]
         stats = {
             "scenes": len(scenes), "ui_text": len(items), "script_unique": len(native),
             "button_hints": len(hints), "button_hint_unique": len(ui_keys), "dictionary_only": len(extra),
@@ -57,6 +69,7 @@ class KirikiriAdapter(EngineAdapter):
         }
         contexts = {"engine": "Kirikiri/KAG", "total_scenes": len(scenes), "stats": stats, "scenes": scenes}
         audit = {
+            "scan": {"sealed": sealed},
             "summary": summary, "resources": resources, "scripts": details, "unknown_tags": unknown,
             "missed_count": len(issues), "samples": issues[:100], "stats": stats,
             "failed_files": [issue for issue in issues if issue.get('stage') == 'decode'
@@ -71,8 +84,8 @@ class KirikiriAdapter(EngineAdapter):
         if imported is None:
             return {}
         return {
-            "scenes": len(scenes), "ui_items": len(items), "imported_existing": imported,
-            "skipped": summary["retained"], "coverage_summary": coverage,
+            "scenes": len(scenes), "ui_items": len(items), "imported_existing": imported, "sealed": sealed,
+            "skipped": summary["retained"], "coverage_summary": summary["coverage_summary"],
             "xp3_files": resources["xp3_files"], "embedded_xp3_exes": resources["embedded_xp3_exes"],
             "extraction_summary": summary, "reason": summary["reason"],
         }

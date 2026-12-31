@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { FolderSearch, Gamepad2, Loader2, PanelRightClose, PanelRightOpen } from 'lucide-vue-next'
 import { ApiError, getTranslationProgress, type ProjectSummary } from '@/api/client'
-import { verifiedOfficial } from '@/api/chineseLocalization'
 import { coverLayout } from '@/api/coverLayout'
 import {
   fetchSmartCollections,
@@ -133,7 +132,7 @@ const filteredProjects = computed(() => {
     } else if (selectedStatus.value !== 'all') {
       if (normalizePlayStatus(p.play_status) !== selectedStatus.value) return false
     }
-    if (selectedMount.value === 'official' && !verifiedOfficial(p.chinese_localization)) return false
+    if (selectedMount.value === 'chinese' && p.chinese_localization?.has_chinese !== true) return false
     const mounted = p.hook_installed && getProjectCapabilities(p).canMount
     if (selectedMount.value === 'mounted' && !mounted) return false
     if (selectedMount.value === 'unmounted' && mounted) return false

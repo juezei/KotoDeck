@@ -63,26 +63,38 @@ class KirikiriExtractionTests(unittest.TestCase):
             self.assertEqual(issues[f"data/scenario/blank{index}.ks"], "脚本内容为空")
         self.assertIn("二进制", issues["data/scenario/binary.ks"])
 
-    def test_hxv4_ocr_once_per_summary_and_readable_siblings_survive(self):
+    def test_hxv4_reports_unknown_and_preserves_readable_siblings(self):
+        # Sickly Days and Summer Traces: Settings/Language.txt, twelve protected archives.
+        (self.game / "Settings").mkdir()
+        (self.game / "Settings/Language.txt").write_text("Schinese", encoding="utf-8")
         self.pack.write_bytes(hxv4_archive())
         for count in (1, 12):
             for index in range(1, count):
                 (self.game / f"extra{index}.xp3").write_bytes(hxv4_archive())
             summary = self.extract()["extraction_summary"]
             self.assertEqual(summary["state"], "ocr")
+            self.assertTrue(summary["sealed"])
+            self.assertTrue(self.proj.stats()["coverage_summary"]["scan"]["sealed"])
+            self.assertIn("中文情况未知", summary["reason"])
             self.assertEqual(self.proj.stats()["total_unique"], 0)
-            self.assertEqual(summary["reason"].count("OCR"), 1)
-            for detail in ("Hxv4", "第 2 段索引", "第 1 个顶层块", "14 字节", "已跳过整包", "Alt+Q"):
+            for advice in ("OCR", "Alt+Q", "机翻"):
+                self.assertNotIn(advice, summary["reason"])
+            for detail in ("Hxv4", "第 2 段索引", "第 1 个顶层块", "14 字节", "已跳过整包"):
                 self.assertIn(detail, summary["reason"])
             issues = load_json(self.proj.audit_path)["samples"]
             self.assertEqual(len(issues), count)
-            self.assertTrue(all("OCR" in issue["reason"] for issue in issues))
+            for issue in issues:
+                self.assertIn("Hxv4", issue["reason"])
+                self.assertIn("已跳过整包", issue["reason"])
         self.assertIn("共 12 项提示", summary["reason"])
         self.pack.write_bytes(xp3({"scenario/a.ks": b"Hello[p]"}))
         (self.game / "patch.xp3").write_bytes(hxv4_archive())
         summary = self.extract()["extraction_summary"]
         self.assertEqual(summary["state"], "partial")
-        self.assertEqual(summary["reason"].count("OCR"), 1)
+        self.assertTrue(summary["sealed"])
+        for advice in ("OCR", "Alt+Q", "机翻"):
+            self.assertNotIn(advice, summary["reason"])
+        self.assertIn("中文情况未知", summary["reason"])
         self.assertIn("patch.xp3", summary["reason"])
         self.assertEqual(self.proj.extracted_sources(), ("Hello",))
 
@@ -116,14 +128,42 @@ class KirikiriExtractionTests(unittest.TestCase):
         report = self.extract()
         self.assertEqual(report["extraction_summary"]["state"], "dictionary")
         self.assertEqual(report["imported_existing"], 2)
-        self.assertIn("OCR", report["reason"])
+        self.assertEqual(self.proj.get_live_ocr_cache_entry("Hello")["source"], "mtool")
+        self.assertTrue(all(i["dst_source"] == "mtool" for i in load_json(self.proj.ui_path)["items"]))
+        self.assertIn("未提取到可见剧情", report["reason"])
         self.pack.write_bytes(xp3({"first.ks": self.content}))
         self.assertEqual(self.extract()["ui_items"], 1)
+        lines = [entry for s in load_json(self.proj.contexts_path)["scenes"] for entry in s["entries"]]
+        self.assertEqual([(e["text"], e["dst"], e["dst_source"]) for e in lines], [
+            ("Hello", "你好", "mtool"), ("Go", "出发", "mtool"), ("Hello", "你好", "mtool"),
+        ])
+        extra, = load_json(self.proj.ui_path)["items"]
+        self.assertEqual((extra["text"], extra["dst"], extra["dst_source"]), ("Exit", "退出", "mtool"))
         self.assertEqual(self.proj.extracted_sources(), ("Hello", "Go", "Exit"))
         self.assertIn("Go", self.proj.get_locked_keys())
         out = self.adapter.export_mtool(self.proj)
         self.assertEqual(load_json(out["out"]), {"Hello": "你好", "Go": "走吧", "Exit": "退出"})
         self.assertEqual(self.proj.stats()["translated"], 3)
+
+    def test_mtool_placeholders_invalid_tokens_and_blanks_stay_unpaired(self):
+        save_json(str(self.game / "ManualTransFile.json"), {
+            "Exit": "Exit", "Skip": "", "Play [name]": "开始", "Menu": "菜单",
+        })
+        self.assertEqual(self.extract()["imported_existing"], 1)
+        self.assertEqual(self.proj.load_cache(), {"Menu": "菜单"})
+        for item in load_json(self.proj.ui_path)["items"]:
+            if item["text"] != "Menu":
+                self.assertEqual(item["dst"], "")
+                self.assertNotIn("dst_source", item)
+
+    def test_mtool_fills_empty_cache_without_changing_manual_blanks(self):
+        self.proj.update_cache({"Start": ""}, source="imported")
+        self.proj.update_cache({"Stop": ""}, source="manual", status="locked")
+        save_json(str(self.game / "ManualTransFile.json"), {"Start": "开始", "Stop": "停止"})
+        self.assertEqual(self.extract()["imported_existing"], 1)
+        self.assertEqual(self.proj.get_cached("Start"), "开始")
+        self.assertEqual(self.proj.get_cached("Stop"), "")
+        self.assertEqual(self.extract()["imported_existing"], 0)
 
     def test_native_ui_only_deduplicates_dictionary_and_survives_partial_retry(self):
         self.pack.write_bytes(xp3({"menu.ks": b'[button graphic=back hint="Go back."]'}))
@@ -132,12 +172,37 @@ class KirikiriExtractionTests(unittest.TestCase):
         self.assertEqual((result["scenes"], result["ui_items"], result["imported_existing"]), (0, 1, 1))
         self.assertEqual(result["extraction_summary"]["state"], "script")
         item, = load_json(self.proj.ui_path)["items"]
+        self.assertEqual((item["dst"], item["dst_source"]), ("返回", "mtool"))
         self.assertEqual((item["type"], item["raw_source"], item["line"]), ("kirikiri_button_hint", "data.xp3", 1))
         self.assertEqual((item["source"]["file"], item["source"]["line"]), ("menu.ks", 1))
         self.assertEqual(load_json(self.adapter.export_mtool(self.proj)["out"]), {"Go back.": "返回"})
         self.pack.write_bytes(xp3({"menu.ks": b"\xff\xfeA", "first.ks": b"Hello[p]"}))
         self.assertTrue(self.extract()["skipped"])
         self.assertEqual(load_json(self.proj.ui_path)["items"], [item])
+
+    def test_incremental_comparison_sees_runtime_rows_and_skips_retained_snapshot(self):
+        from core.library.runtime_sources import read_runtime
+
+        self.pack.write_bytes(xp3({"first.ks": self.content}))
+        runtime = read_runtime(self.proj)
+        runtime["texts"]["Observed in play."] = "runtime_missed"
+        save_json(self.proj.runtime_path, runtime)
+
+        def compare(proj, contexts, ui, audit, coverage):
+            self.assertIs(proj, self.proj)
+            self.assertTrue(contexts["scenes"])
+            self.assertIn("Observed in play.", [item["text"] for item in ui["items"]])
+            self.assertIs(coverage, audit["coverage"])
+            coverage["added_sources"] = 3
+
+        with patch("core.library.text_updates.compare_snapshot", side_effect=compare) as comparison:
+            result = self.extract()
+            self.assertEqual(result["coverage_summary"]["added_sources"], 3)
+            self.assertEqual(self.proj.extraction_info(self.proj.meta)["coverage_summary"]["added_sources"], 3)
+            self.assertEqual(load_json(self.proj.audit_path)["coverage"]["added_sources"], 3)
+            self.pack.write_bytes(hxv4_archive())
+            self.assertTrue(self.extract()["skipped"])
+            comparison.assert_called_once()
 
     def test_interrupted_retries_and_stale_installation(self):
         self.pack.write_bytes(xp3({"first.ks": self.content}))

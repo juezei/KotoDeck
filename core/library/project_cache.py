@@ -3,6 +3,8 @@ from contextlib import contextmanager
 import os
 import threading
 
+from .translation_sources import ignores_mtool
+
 _CACHE_LOCKS = {}
 _CACHE_LOCKS_GUARD = threading.Lock()
 
@@ -24,12 +26,21 @@ class ProjectCache:
             self.assert_active()
             yield
 
-    def load_cache(self, exclude_sources=None):
+    def load_cache(self, exclude_sources=None, *, include_inactive=False):
         with get_cache_lock(self.id):
-            return self.cache_store.load_dict(exclude_sources=exclude_sources)
+            cache = self.cache_store.load_dict(exclude_sources=exclude_sources)
+            if not include_inactive and ignores_mtool(self.meta):
+                for key in self.cache_store.mtool_keys():
+                    cache.pop(key, None)
+            return cache
+
+    def load_archival_cache(self):
+        return self.load_cache(include_inactive=True)
 
     def get_cached(self, src):
         with get_cache_lock(self.id):
+            if ignores_mtool(self.meta):
+                return self.get_cached_many([src]).get(src)
             return self.cache_store.get(src)
 
     def get_live_ocr_cache_entry(self, src):
@@ -38,6 +49,9 @@ class ProjectCache:
 
     def get_cached_many(self, sources):
         with get_cache_lock(self.id):
+            if ignores_mtool(self.meta):
+                return {src: dst for src, (dst, origin, locked) in self.cache_store.translation_rows(sources).items()
+                        if origin != 'mtool' or locked}
             return self.cache_store.get_many(sources)
 
     def count_cache(self):
@@ -46,19 +60,30 @@ class ProjectCache:
 
     def count_cached_sources(self, sources):
         with get_cache_lock(self.id):
+            if ignores_mtool(self.meta):
+                return len(self.get_nonempty_cached_keys(sources))
             return self.cache_store.count_existing(sources)
 
 
     def get_nonempty_cached_keys(self, sources=None):
         with get_cache_lock(self.id):
-            return self.cache_store.get_nonempty_keys(sources=sources)
+            keys = self.cache_store.get_nonempty_keys(sources=sources)
+            if ignores_mtool(self.meta):
+                keys.difference_update(self.cache_store.mtool_keys())
+            return keys
 
     def find_cached_dst_matches(self, query_text: str):
         with get_cache_lock(self.id):
-            return self.cache_store.find_dst_matches(query_text)
+            keys = self.cache_store.find_dst_matches(query_text)
+            if ignores_mtool(self.meta):
+                keys.difference_update(self.cache_store.mtool_keys())
+            return keys
 
     def get_cached_entries_page(self, sources):
         with get_cache_lock(self.id):
+            if ignores_mtool(self.meta):
+                return {src: (dst, locked) for src, (dst, origin, locked) in self.cache_store.translation_rows(sources).items()
+                        if origin != 'mtool' or locked}
             return self.cache_store.get_entries_page(sources)
 
     def get_context_entries_by_hashes(self, context_hashes):
@@ -66,6 +91,9 @@ class ProjectCache:
             return self.cache_store.get_context_by_hashes(context_hashes)
     def save_cache(self, cache):
         with get_cache_lock(self.id):
+            if ignores_mtool(self.meta):
+                inactive = self.cache_store.get_many(self.cache_store.mtool_keys())
+                cache = inactive | cache
             self.cache_store.replace_all(cache)
 
     def update_cache(self, mapping, source="llm", status="auto", respect_locked=False, return_dict=True):
@@ -89,10 +117,13 @@ class ProjectCache:
             return self.cache_store.get_meta_map()
     def resolve_cached(self, src, speaker="", scene_id="", prev_src="", next_src="", engine="", source_lang="", target_lang="zh-CN", exclude_sources=None):
         with get_cache_lock(self.id):
+            meta = self.meta
+            if ignores_mtool(meta):
+                exclude_sources = tuple(exclude_sources or ()) + ('mtool',)
             return self.cache_store.resolve_translation(
                 src, speaker=speaker, scene_id=scene_id,
                 prev_src=prev_src, next_src=next_src,
-                engine=engine or self.meta.get("engine", ""),
+                engine=engine or meta.get("engine", ""),
                 source_lang=source_lang, target_lang=target_lang,
                 exclude_sources=exclude_sources,
             )

@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 import zlib
 
-from core.common import load_json, unique_source_texts, validate
+from core.common import CJK_RE, load_json, unique_source_texts, validate
 
 META_KEY_PREFIX = "MTool_Meta_DO_NOT_REMOVE"
 MODE_ALIASES = {
@@ -115,6 +115,7 @@ def compute_project_state_fingerprint(proj, *, extracted_sources=None, cache_row
         "source_lang": meta.get("source_lang", ""),
         "active_installation_id": meta.get("active_installation_id", ""),
         "game_dir": meta.get("game_dir", ""),
+        "mtool_excluded_installations": meta.get("mtool_excluded_installations", []),
     }, ensure_ascii=False, sort_keys=True).encode("utf-8"))
     if extracted_sources is None:
         extracted_sources = read_extracted_sources_readonly(proj)
@@ -176,7 +177,8 @@ def _make_item(raw_k, src, dst, cat, action, reason, *, ex=None, will_apply=Fals
     }
 
 
-def _classify_raw_entries(data: dict, extracted_set: set[str], extracted: bool, engine, source_lang: str):
+def _classify_raw_entries(data: dict, extracted_set: set[str], extracted: bool, engine, source_lang: str,
+                          *, reuse_mtool=False):
     items: list[dict] = []
     dedup_valid: dict[str, dict] = {}
     meta_cnt = empty_cnt = err_cnt = 0
@@ -195,6 +197,10 @@ def _classify_raw_entries(data: dict, extracted_set: set[str], extracted: bool, 
             continue
         target_k, matched = _resolve_target_key(raw_k, extracted_set, extracted)
         dst = _normalize_dst(target_k, raw_v)
+        if reuse_mtool and (not target_k.strip() or target_k.strip() == dst.strip() or not CJK_RE.search(dst)):
+            empty_cnt += 1
+            items.append(_make_item(raw_k, target_k, dst, "empty_translation", "skip_empty", "原文模板或无中文译文"))
+            continue
         err = validate(target_k, dst, engine=engine, source_lang=source_lang)
         if err:
             err_cnt += 1
@@ -218,11 +224,14 @@ def preview_dict_import(
     category: str = "",
     offset: int = 0,
     limit: int = 200,
+    reuse_mtool: bool = False,
 ) -> dict:
     """只读预览现成词典与当前项目的匹配情况，不写入任何项目数据。"""
     norm_mode = normalize_safe_mode(mode)
     parsed = parse_dict_file(src_path)
     data = parsed["raw_dict"]
+    if reuse_mtool and norm_mode != 'fill_blank':
+        raise ValueError('合并复用只填补空白译文')
 
     meta = load_json(proj.meta_path, {}) if os.path.isfile(proj.meta_path) else {}
     engine = (meta.get("engine") or "").strip().lower() or None
@@ -240,7 +249,7 @@ def preview_dict_import(
     ctx_manual_srcs = {r["src"] for r in ctx_rows if r.get("status") == "locked" or r.get("source") == "manual"}
 
     items, dedup_valid, meta_cnt, empty_cnt, err_cnt = _classify_raw_entries(
-        data, extracted_set, extracted, engine, source_lang
+        data, extracted_set, extracted, engine, source_lang, reuse_mtool=reuse_mtool,
     )
     counts = {
         "total_raw": len(data), "valid_entries": 0, "matched_valid": 0,
@@ -265,7 +274,10 @@ def preview_dict_import(
         existing = cache_rows.get(target_k)
         ex_dst = existing["dst"] if existing else ""
         ctx_note = "（上下文人工修改保持不变）" if has_ctx_manual else ""
-        if not ex_dst:
+        if target_k in locked_keys and not ex_dst.strip():
+            counts["locked"] += 1
+            items.append(_make_item(raw_k, target_k, dst, "locked", "skip_locked", "当前译文已锁定", ex=existing))
+        elif not ex_dst.strip():
             counts["new"] += 1
             counts["will_apply"] += 1
             counts["will_insert"] += 1
@@ -299,6 +311,7 @@ def preview_dict_import(
     lim = int(limit) if limit is not None else 200
     page_items = filtered[off: off + lim] if lim > 0 else filtered[off:]
 
+    token_mode = 'reuse_mtool' if reuse_mtool else norm_mode
     return {
         "path": parsed["path"],
         "mode": norm_mode,
@@ -306,7 +319,7 @@ def preview_dict_import(
         "file_size": parsed["file_size"],
         "file_fingerprint": parsed["file_fingerprint"],
         "project_fingerprint": proj_fp,
-        "preview_token": f"{parsed['file_fingerprint'][:24]}:{proj_fp[:24]}:{norm_mode}",
+        "preview_token": f"{parsed['file_fingerprint'][:24]}:{proj_fp[:24]}:{token_mode}",
         "counts": counts,
         "rates": {
             "extracted": extracted,

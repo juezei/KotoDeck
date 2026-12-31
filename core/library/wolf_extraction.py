@@ -5,16 +5,19 @@ import secrets
 import time
 from contextlib import nullcontext
 
-from core.common import load_json, save_json, unique_source_texts, validate
+from core.common import iter_source_texts, load_json, save_json, unique_source_texts, validate
 from core.library.extraction import fingerprint
 from core.library.installations import _make_install_id, _primary_installation
 from core.library.recovery import importing
 from core.library.runtime_sources import merge_snapshot_runtime, read_runtime
 from core.library.storage_migration import CrossMediaJournal
+from core.library.translation_sources import ignores_mtool
 
 
 def translation_ui(ui):
-    """中文目录仅供对照。旧版 Wolf 条目没有 language，沿用目录识别规则。"""
+    """新快照按实际译文查漏并允许重译。旧快照沿用中文目录仅核对的规则。"""
+    if ui.get("translations_checked"):
+        return ui
     from adapters import wolf_directory_language
 
     items = []
@@ -24,7 +27,7 @@ def translation_ui(ui):
             if language is None:
                 folder = item.get("file", "").replace("\\", "/").rpartition("/")[0]
                 language = wolf_directory_language(folder)
-            if language == "zh":
+            if language == "zh" and not item.get("dst"):
                 continue
         items.append(item)
     return {**ui, "count": len(items), "items": items}
@@ -58,6 +61,8 @@ def retained_extraction(proj):
 
 def needs_localized_review(proj, source):
     ui = load_json(proj.ui_path, {})
+    if ui.get("translations_checked"):
+        return False
     if not any(item.get("type") == "wolf_text" and item.get("text") == source for item in ui.get("items", [])):
         return False
     contexts = load_json(proj.contexts_path, {})
@@ -73,7 +78,9 @@ def _can_confirm_empty(result):
 
 def _retain_previous(proj, contexts, ui_items, result, excluded):
     if not contexts["scenes"] and not ui_items:
-        if load_json(proj.contexts_path, {}).get("scenes"):
+        old_scenes = load_json(proj.contexts_path, {}).get("scenes", [])
+        if old_scenes and not (excluded and _can_confirm_empty(result)
+                               and all(scene.get("file") in excluded for scene in old_scenes)):
             return True
         old_items = load_json(proj.ui_path, {}).get("items", [])
         # 上次全部原文的来源文件仍在，且本次明确排除了这些文件，才直接发布空快照。
@@ -82,12 +89,27 @@ def _retain_previous(proj, contexts, ui_items, result, excluded):
         ):
             return False
         return bool(old_items)
-    if result.get("failed_count"):
+    if result.get("failed_count") or result.get("truncated"):
         old = load_json(proj.contexts_path, {})
         if old.get("stats", {}).get("effective_language") == result.get("effective_language"):
             previous = unique_source_texts(old, load_json(proj.ui_path, {}))
             return bool(set(previous).difference(unique_source_texts(contexts, {"items": ui_items})))
     return False
+
+
+def _snapshot_translations(contexts, ui, translations):
+    """同一次扫描中，内置中文优先于 MTool。每个位置保留自己的精翻。"""
+    builtin = {}
+    for src, item in iter_source_texts(contexts, ui):
+        if item.get("dst") and item.get("translation_source", "builtin") == "builtin":
+            builtin.setdefault(src, item["dst"])
+    mtool = {src: dst for src, dst in translations.items() if src not in builtin}
+    for src, item in iter_source_texts(contexts, ui):
+        if src in builtin and item.get("type") == "wolf_mtool":
+            item.update(dst=builtin[src], translation_source="builtin")
+        elif src in mtool:
+            item.update(dst=mtool[src], translation_source="mtool")
+    return builtin, mtool
 
 
 def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, signature, cancel_event=None,
@@ -104,9 +126,15 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
             raise ValueError(f"安装 {key} 的目录、引擎或源文件已变化，请重新提取")
         if persistent:
             proj._bind_extraction_files(meta)
-        ui = {"count": len(ui_items), "items": ui_items}
+        ui = {"count": len(ui_items), "items": ui_items, "translations_checked": True}
+        builtin, mtool = _snapshot_translations(contexts, ui, translations)
+        has_mtool = bool(translations)
+        if ignores_mtool(meta):
+            mtool = {}
+            for _, item in iter_source_texts(contexts, ui):
+                if item.get('translation_source') == 'mtool':
+                    item['dst'] = ''
         sources = unique_source_texts(contexts, ui)
-        review_only = set(sources).difference(unique_source_texts(contexts, translation_ui(ui)))
         cache = proj.get_cached_many(set(sources).union(translations)) if persistent else proj.load_cache()
         retained = persistent and _retain_previous(proj, contexts, ui_items, result, excluded)
         if confirm_empty is not None:
@@ -116,17 +144,37 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
                     and last.get("empty_confirmation") == confirm_empty):
                 raise ValueError("提取结果已变化，请重新提取并核对后再确认空快照")
             retained = False
-        additions = {src: dst for src, dst in translations.items() if src not in cache and not retained}
-        result = {**result, **translation_counts(sources, cache | additions, review_only),
-                  "imported_existing": len(additions), "retained": retained, "skipped": retained}
+        imported, paired = {}, {}
+        if not retained:
+            imported = {src: dst for src, dst in mtool.items() if not (cache.get(src) or '').strip()}
+            paired = {src: dst for src, dst in builtin.items() if not (cache.get(src) or '').strip()}
+            collisions = builtin.keys() & cache.keys()
+            if persistent and collisions:
+                metadata = proj.get_cache_meta()
+                for src in collisions:
+                    previous = metadata.get(src, {})
+                    if previous.get("source") == "mtool" and previous.get("status") != "locked":
+                        paired[src] = builtin[src]
+            if persistent:
+                for src in proj.get_locked_keys():
+                    imported.pop(src, None)
+                    paired.pop(src, None)
+        additions = imported | paired
+        result = {**result, **translation_counts(sources, cache | additions, set()),
+                  "imported_existing": len(imported), "imported_builtin": len(paired),
+                  "builtin_count": len(builtin), "mtool_count": len(mtool.keys() & set(sources)),
+                  "retained": retained, "skipped": retained}
         if retained:
             result["reason"] += "；已保留上次成功的原文，请重新选择来源并提取后再翻译"
             if _can_confirm_empty(result):
                 result["empty_confirmation"] = secrets.token_hex(16)
         from .text_structure import annotate
         result['coverage_summary'] = annotate(contexts, ui, audit, game_dir)
+        result['coverage_summary']['has_mtool'] = has_mtool
         if persistent and not retained:
             merge_snapshot_runtime(contexts, ui, result['coverage_summary'], read_runtime(proj))
+            from .text_updates import compare_snapshot
+            compare_snapshot(proj, contexts, ui, audit, result["coverage_summary"])
         audit.update({field: value for field, value in result.items() if field != 'coverage'})
         audit['wolf_coverage'] = result['coverage']
         for snapshot in (contexts, ui, audit):
@@ -148,7 +196,9 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
                 save_json(proj.audit_path, audit)
             if additions:
                 if persistent:
-                    proj.update_cache(additions, source="mtool", respect_locked=True, return_dict=False)
+                    for source, mapping in (("builtin", paired), ("mtool", imported)):
+                        if mapping:
+                            proj.update_cache(mapping, source=source, respect_locked=True, return_dict=False)
                 else:
                     proj.save_cache(cache | additions)
             if persistent:

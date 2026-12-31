@@ -21,7 +21,9 @@ export type ChineseLocalizationSource = 'official' | 'community' | 'machine' | '
 export interface ChineseLocalization {
   has_chinese: boolean | null
   source: ChineseLocalizationSource
-  manual_source?: ChineseLocalizationSource
+  comparison_state?: 'present' | 'absent' | 'pending' | 'unknown'
+  manual_source?: ChineseLocalizationSource | null
+  manual_evidence?: string | string[]
   verified: boolean
   reviewed?: boolean
   reason: string
@@ -180,6 +182,13 @@ export interface ProjectSummary extends TitleProvenance, StoreIdentity {
   wolf_summary?: WolfSummary
   total_unique?: number
   translated?: number
+  existing_chinese?: number
+  missing?: number
+  has_mtool?: boolean
+  mtool_excluded?: boolean
+  update_added?: number
+  update_changed?: number
+  update_removed?: number
   note?: string
   cover?: string
   has_cover?: boolean
@@ -204,7 +213,14 @@ export function getProjectTotalLines(p?: ProjectSummary | null): number {
 }
 
 export function getProjectTranslatedLines(p?: ProjectSummary | null): number {
-  return Number(p?.translated ?? p?.translated_lines ?? 0)
+  return Number(p?.existing_chinese ?? p?.translated ?? p?.translated_lines ?? 0)
+}
+
+export function comparisonLabel(p: ProjectSummary) {
+  if (p.wolf_summary?.retained || p.existing_chinese == null || p.missing == null) return ''
+  if (!p.existing_chinese && !p.missing && !getProjectTotalLines(p) && !p.update_removed) return ''
+  const added = p.update_added == null ? '' : '更新新增 ' + p.update_added + ' 条 · '
+  return '已有中文 ' + p.existing_chinese + ' 条 · ' + added + '待补 ' + p.missing + ' 条'
 }
 
 /** 提取和导出按全部原文计数，翻译进度只统计可送翻原文。 */

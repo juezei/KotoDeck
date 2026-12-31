@@ -97,7 +97,8 @@ def queue_binding(item):
     payload = item['payload']
     return digest(item['id'], item['project_id'], item['action'], payload.get('source'),
                   payload.get('selection_kind'), payload.get('runtime_selection'), payload.get('retry_selection'),
-                  payload.get('retry_queue_id'), payload.get('retry_task_id'), payload.get('translation_snapshot'))
+                  payload.get('retry_queue_id'), payload.get('retry_task_id'), payload.get('translation_snapshot'),
+                  *([payload['translation_scope']] if 'translation_scope' in payload else []))
 
 
 def require_queue_binding(item):

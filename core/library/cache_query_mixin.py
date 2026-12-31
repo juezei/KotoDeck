@@ -2,6 +2,30 @@
 
 
 class CacheQueryMixin:
+    def translation_rows(self, sources):
+        """Read only the compared keys, including origin and manual protection."""
+        keys = list(dict.fromkeys(sources))
+        self._ensure_init()
+        rows = {}
+        with self._connect() as conn:
+            for start in range(0, len(keys), 400):
+                group = keys[start:start + 400]
+                placeholders = ','.join('?' for _ in group)
+                matches = conn.execute(
+                    "SELECT src, dst, source, status='locked' OR source='manual' "
+                    f"FROM entries WHERE src IN ({placeholders})", group,
+                )
+                for src, dst, source, locked in matches:
+                    rows[src] = (dst or '', source, bool(locked))
+        return rows
+
+    def mtool_keys(self):
+        self._ensure_init()
+        with self._connect() as conn:
+            return {row[0] for row in conn.execute(
+                "SELECT src FROM entries WHERE source='mtool' AND status!='locked'"
+            )}
+
     def get_nonempty_keys(self, sources=None) -> set[str]:
         """返回已有非空译文的原文主键集合（不传输长译文 dst 列）。"""
         self._ensure_init()
@@ -17,18 +41,18 @@ class CacheQueryMixin:
                         chunk = keys[i : i + chunk_size]
                         placeholders = ",".join("?" for _ in chunk)
                         rows = conn.execute(
-                            f"SELECT src FROM entries WHERE dst != '' AND src IN ({placeholders})",
+                            f"SELECT src FROM entries WHERE TRIM(dst) != '' AND src IN ({placeholders})",
                             chunk,
                         ).fetchall()
                         out.update(r[0] for r in rows)
                 return out
             key_set = set(keys)
             with self._connect() as conn:
-                rows = conn.execute("SELECT src FROM entries WHERE dst != ''").fetchall()
+                rows = conn.execute("SELECT src FROM entries WHERE TRIM(dst) != ''").fetchall()
             return {r[0] for r in rows if r[0] in key_set}
 
         with self._connect() as conn:
-            rows = conn.execute("SELECT src FROM entries WHERE dst != ''").fetchall()
+            rows = conn.execute("SELECT src FROM entries WHERE TRIM(dst) != ''").fetchall()
         return {r[0] for r in rows}
 
     def find_dst_matches(self, query_text: str) -> set[str]:

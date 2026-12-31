@@ -235,8 +235,12 @@ class Project(ProjectInstallations, ProjectCache):
         from core.library.cover_storage import summarize_cover
         insts = disambiguate_installations(self.get_installations(), m.get("engine", ""))
         active_inst_id = m.get("active_installation_id") or (insts[0]["id"] if insts else "")
-        from .chinese_localization import FIELD, active_localization
+        from .translation_sources import comparison_summary
         ext_tr_hint = detect_external_translation_hint(m.get("game_dir", ""), m.get("engine", ""))
+        comparison = comparison_summary(m, extraction, len(srcs), covered, ext_tr_hint)
+        for inst in insts:
+            if inst.get('id') == active_inst_id:
+                inst['chinese_localization'] = comparison['chinese_localization']
         adapter = BY_NAME.get(m.get("engine"))
         caps = adapter.get_capabilities(m.get("game_dir")) if adapter else {}
         block_reason = caps.get("mount_block_reason", "")
@@ -260,7 +264,7 @@ class Project(ProjectInstallations, ProjectCache):
             'extraction_undo_token': (m.get('extraction_undo') or {}).get('token', '')
                 if (m.get('extraction_undo') or {}).get('installation') == active_inst_id else '',
             "version_count": len(insts),
-            FIELD: active_localization(m) or None,
+            **comparison,
             "game_dir": m.get("game_dir", ""),
             "exe_path": m.get("exe_path", ""),
             "engine": m.get("engine", "unknown"),

@@ -1,76 +1,113 @@
-"""Read XUnity captured sources and preview the bundled Chinese reference dictionary."""
+"""Choose one XUnity language and use the same valid pairs for extraction and preview."""
 import os
 import re
 from pathlib import Path
 
-from adapters.base import CHINESE_LANGUAGE_KEYS
-from core.common import validate
+from core.common import load_json
+from core.library.text_evidence import classify_text
+from .languages import CHINESE, SOURCES, chinese_pair, locale, valid_text
 
 
 def _unesc_xunity(s):
-    return s.replace("\\=", "=").replace("\\n", "\n").replace("\\\\", "\\")
+    escapes = {'n': '\n', 'r': '\r', '=': '=', '\\': '\\'}
+    return re.sub(r'\\([nr=\\])', lambda match: escapes[match[1]], s)
 
 
 def _parse_xunity_txt(path):
-    items = []
-    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
-        for raw in f:
-            line = raw.rstrip("\r\n")
-            if not line or line.startswith("//") or "=" not in line:
+    with open(path, encoding='utf-8-sig', errors='replace') as stream:
+        for number, line in enumerate(stream, 1):
+            line = line.strip()
+            if not line or line.startswith('//'):
                 continue
-            # 找第一个未转义的 =
-            idx = -1
-            i = 0
-            while i < len(line):
-                if line[i] == "\\":
-                    i += 2
-                    continue
-                if line[i] == "=":
-                    idx = i
-                    break
-                i += 1
-            if idx > 0:
-                src = _unesc_xunity(line[:idx])
-                dst = _unesc_xunity(line[idx + 1:])
-                if src.strip():
-                    items.append((src, dst))
-    return items
-
-
-_ZH_DICTIONARY_TEXT = re.compile(r"[\u4e00-\u9fff]")
+            # Consume escaped backslashes in pairs before looking for the delimiter.
+            match = re.match(r'((?:[^\\=]|\\.)+)=', line)
+            if match:
+                src = _unesc_xunity(match[1].rstrip())
+                dst = _unesc_xunity(line[match.end():].lstrip())
+                if valid_text(src) and '\ufffd' not in src:
+                    yield number, src, dst
 
 
 def _xunity_dictionaries(root):
-    for prefix in ("BepInEx", "AutoTranslator"):
-        tr_root = os.path.join(root, prefix, "Translation")
-        for folder, dirs, files in os.walk(tr_root):
+    groups = {}
+    for prefix in ('BepInEx', 'AutoTranslator'):
+        for folder, dirs, files in os.walk(Path(root, prefix, 'Translation')):
             dirs.sort()
-            for filename in sorted(files):
-                if filename.lower().endswith(".txt") and filename.lower() != "nexttrans.txt":
-                    path = os.path.join(folder, filename)
-                    yield path, Path(path).relative_to(root).as_posix()
+            for name in sorted(files):
+                if not name.lower().endswith('.txt') or name.lower() == 'nexttrans.txt':
+                    continue
+                path = Path(folder, name)
+                rel = path.relative_to(root)
+                language = rel.parts[2] if len(rel.parts) > 3 else ''
+                lang = locale(language) or language.casefold()
+                groups.setdefault(lang, []).append((path, rel.as_posix()))
+    return groups
+
+
+def xunity_rows(root, audit):
+    groups = _xunity_dictionaries(root)
+    # A capture in another language can still supply original keys when no Chinese file exists.
+    for lang in dict.fromkeys((*CHINESE, *SOURCES, *groups)):
+        rows = {}
+        conflicts = set()
+        for path, rel in groups.get(lang, ()):
+            try:
+                for number, src, raw in _parse_xunity_txt(path):
+                    dst = chinese_pair(src, raw) if lang in CHINESE else ''
+                    previous = rows.get(src)
+                    if previous:
+                        audit['duplicates'] += 1
+                        if dst and previous['dst'] and previous['dst'] != dst:
+                            conflicts.add(src)
+                        if previous['dst'] or not dst:
+                            continue
+                    row = dict(id=f'{rel}:{number}', line=number, file=rel, type='unity_txt',
+                               text=src, dst=dst, **classify_text(src))
+                    if dst:
+                        row['translation_source'] = 'dictionary'
+                    rows[src] = row
+            except OSError as exc:
+                audit['failed_files'].append(dict(file=rel, reason=str(exc)))
+        if rows:
+            audit.update(language=lang, conflicts=len(conflicts))
+            return list(rows.values())
+    return []
+
+
+def dictionary_rows(root):
+    audit = dict(duplicates=0, conflicts=0, failed_files=[])
+    rows = xunity_rows(root, audit)
+    # Keep MTool separate, including overlaps. The shared merge chooses source priority.
+    manual = {}
+    for name in sorted(os.listdir(root)):
+        if not name.lower().startswith('manualtransfile') or not name.lower().endswith('.json'):
+            continue
+        try:
+            data = load_json(os.path.join(root, name))
+        except (OSError, ValueError, RecursionError) as exc:
+            audit['failed_files'].append(dict(file=name, reason=str(exc)))
+            continue
+        if not isinstance(data, dict):
+            continue
+        for idx, (src, value) in enumerate(data.items(), 1):
+            if not valid_text(src) or src.startswith('MTool_Meta_DO_NOT_REMOVE'):
+                continue
+            dst = chinese_pair(src, value)
+            if src in manual and (manual[src]['dst'] or not dst):
+                continue
+            row = dict(id=f'{name}:{idx}', file=name, type='unity_mtool', text=src, dst=dst, **classify_text(src))
+            if dst:
+                row['translation_source'] = 'mtool'
+            manual[src] = row
+    rows.extend(manual.values())
+    return rows, audit
 
 
 def preview(game_dir: str, *, offset=0, limit=50) -> dict:
-    rows, hits = [], 0
-    for path, rel in _xunity_dictionaries(game_dir):
-        if rel.split("/", 3)[2].lower() not in CHINESE_LANGUAGE_KEYS:
-            continue
-        try:
-            if os.path.getsize(path) > 16 << 20:
-                continue
-            for src, dst in _parse_xunity_txt(path):
-                if src == dst or not _ZH_DICTIONARY_TEXT.search(dst) or validate(src, dst, engine="unity"):
-                    continue
-                hits += 1
-                if hits <= offset:
-                    continue
-                if len(rows) == limit:
-                    return {"rows": rows, "has_more": True, "reason": ""}
-                machine = os.path.basename(rel).lower() == "_autogeneratedtranslations.txt"
-                rows.append(dict(src=src, dst=dst, file=rel, machine=machine))
-        except (OSError, UnicodeError):
-            continue
-    reason = "" if hits else "未找到可配对的 XUnity 中文词典"
-    return {"rows": rows, "has_more": False, "reason": reason}
-
+    entries = xunity_rows(game_dir, dict(duplicates=0, failed_files=[]))
+    pairs = [row for row in entries if row['dst']]
+    rows = [dict(src=row['text'], dst=row['dst'], file=row['file'],
+                 machine=Path(row['file']).name.lower() == '_autogeneratedtranslations.txt')
+            for row in pairs[offset:offset + limit]]
+    return dict(rows=rows, has_more=len(pairs) > offset + limit,
+                reason='' if pairs else '未找到可配对的 XUnity 中文词典')

@@ -77,6 +77,7 @@ define nc = Character("NCrow")
                   asset('Story', json.dumps({'narration': 'The door creaks.'}))]
         fake = SimpleNamespace(load=lambda _: SimpleNamespace(objects=assets))
         project = self.project('unity', 'unity')
+        project.update_cache({'Open the door': '请开门'}, source='manual', status='locked')
         with patch.dict('sys.modules', {'UnityPy': fake}):
             report = self.extract(project)['coverage_summary']
         self.assertEqual((report['ui'], report['narration'], report['by_kind']['unknown']), (0, 1, 5))
@@ -87,12 +88,15 @@ define nc = Character("NCrow")
         page = search_entries(project, '', 'all', 1, 10, kind='unknown')
         self.assertEqual(page['total'], 3)
         by_source = {row['src']: (row['origin'], row['dst']) for row in page['items']}
-        self.assertEqual(by_source['Open the door'], ('runtime', ''))
+        self.assertEqual(by_source['Open the door'], ('runtime', '请开门'))
+        dictionary, manual = load_json(project.ui_path)['items'][:2]
+        self.assertEqual((dictionary['text'], dictionary['dst']), ('Open the door', '打开门'))
+        self.assertEqual((manual['text'], manual['dst']), ('Talk to the guard', '跟守卫说话'))
         from core.library.chinese_localization import preview_translations
         [reference] = preview_translations(project)["rows"]
         self.assertEqual((reference["src"], reference["dst"], reference["cached"]),
-                         ("Open the door", "打开门", ""))
-        self.assertEqual(by_source['Talk to the guard'], ('imported', '跟守卫说话'))
+                         ("Open the door", "打开门", "请开门"))
+        self.assertEqual(by_source['Talk to the guard'][0], 'imported')
         self.assertEqual(by_source['Where are we?'], ('static', ''))
         self.assertEqual(load_json(project.glossary_path), [])
 

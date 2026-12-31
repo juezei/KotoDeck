@@ -10,6 +10,7 @@ const props = defineProps<{
   existing: boolean
   changed: boolean
   hasLines: boolean
+  retranslating?: boolean
 }>()
 const language = defineModel<WolfLanguage>({ required: true })
 const confirmed = defineModel<boolean>('confirmed', { required: true })
@@ -89,10 +90,10 @@ const directories = computed(() => Object.entries(props.summary?.languages ?? {}
         class="text-[var(--amber)]">另有中文目录，请优先检查游戏自带译文，避免重复付费。</p>
       <p v-if="reason" class="kt-text-sec break-all select-text">{{ reason }}</p>
     </div>
-    <label v-if="warning && !existing && !changed && !summary?.retained && summary?.untranslated !== 0 && hasLines"
+    <label v-if="warning && !existing && !changed && !summary?.retained && (retranslating || summary?.untranslated !== 0) && hasLines"
       class="inline-flex items-center gap-2">
       <input v-model="confirmed" type="checkbox" :disabled="disabled" class="accent-[var(--accent)]" />
-      已核对来源，确认翻译待译条目可能产生费用
+      已核对来源，确认所选范围的翻译费用
     </label>
     <div class="flex flex-wrap gap-3 text-[var(--accent)]">
       <button v-if="existing" type="button" :disabled="disabled" @click="$emit('showSteps')">去自主翻译提取文本</button>

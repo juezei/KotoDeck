@@ -68,7 +68,7 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
         self.assertEqual(rep["engine_counts"]["renpy"], 1)
         self.assertEqual(len(rep["heatmap"]), 365)
 
-    def test_translated_games_require_a_hit_unless_official_or_mounted(self):
+    def test_translated_games_count_hits_and_mounts_independently_of_labels(self):
         official = project_mod.Project("official")
         official_dir = os.path.join(self.tmp, "official_install")
         official.save_meta(installations=[{
@@ -84,12 +84,13 @@ class TestLibraryAnalyticsAndBatchScrape(unittest.TestCase):
         common_mod.save_json(imported.ui_path, {"items": [{"text": "Skip"}]})
         overview = analytics_mod.compute_library_analytics(games)["overview"]
         self.assertEqual(overview["translated_games"], 2)
-        self.assertEqual(overview["official_zh_games"], 1)
-        self.assertEqual(overview["mounted_games"], 1)
+        self.assertEqual(overview["chinese_games"], 0)
+        self.assertEqual(overview["mounted_games"], 2)
         self.assertEqual(overview["dict_translated_games"], 0)
         common_mod.save_json(imported.contexts_path, {"scenes": [{"entries": [{"text": "Save"}]}]})
         overview = analytics_mod.compute_library_analytics(games)["overview"]
         self.assertEqual(overview["translated_games"], 3)
+        self.assertEqual(overview["chinese_games"], 1)
         self.assertEqual(overview["dict_translated_games"], 1)
 
     def test_batch_scrape_only_missing_and_cancel(self):

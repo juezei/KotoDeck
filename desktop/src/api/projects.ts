@@ -473,6 +473,7 @@ export function upgradeProjectVersion(
     new_game_dir: string
     migrate_saves?: boolean
     auto_translate?: boolean
+    translate_only_added?: boolean
     auto_extract?: boolean
     auto_mount?: boolean
   }

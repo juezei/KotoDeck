@@ -151,18 +151,26 @@ class P2Batch1UxAndReasonsTests(unittest.TestCase):
         self.assertEqual(r_gd["compiled_binary_entries"], 3)
         self.assertIn("Godot 4.3.0", r_gd.get("reason", ""))
         self.assertIn("二进制编译资源", r_gd.get("reason", ""))
-        self.assertIn("OCR", r_gd.get("reason", ""))
+        self.assertTrue(r_gd["sealed"])
+        self.assertIn("中文情况未知", r_gd["reason"])
+        for advice in ("OCR", "Alt+Q", "机翻"):
+            self.assertNotIn(advice, r_gd["reason"])
 
-        # 2. Unity 未装 BepInEx 0 句提取：不再暴露开发者内部依赖名 UnityPy
-        g_u = self.tmp / "UnityPlain"
-        g_u.mkdir(parents=True)
+        # Unity 发现封包但离线读取组件不可用时，说明读取限制。
+        g_u = self.tmp / "UnityPacked"
+        bundle = g_u / "Game_Data/StreamingAssets/aa/localization-zh-hans.bundle"
+        bundle.parent.mkdir(parents=True)
+        bundle.touch()
         (g_u / "UnityPlayer.dll").write_bytes(b"MZ" + b"\x00" * 64)
         p_u = project_mod.Project("unity_zero")
-        r_u = UnityAdapter().extract(p_u, str(g_u))
+        with patch.dict("sys.modules", {"UnityPy": None}):
+            r_u = UnityAdapter().extract(p_u, str(g_u))
         self.assertEqual(r_u["ui_items"], 0)
-        self.assertNotIn("UnityPy", r_u.get("reason", ""))
-        self.assertIn("BepInEx", r_u.get("reason", ""))
-        self.assertIn("OCR", r_u.get("reason", ""))
+        self.assertFalse(r_u["unitypy_available"])
+        self.assertIn("发现 Unity 资产", r_u["reason"])
+        self.assertIn("离线读取组件不可用", r_u["reason"])
+        for advice in ("UnityPy", "BepInEx", "OCR", "Alt+Q", "机翻"):
+            self.assertNotIn(advice, r_u["reason"])
 
 
 if __name__ == "__main__":

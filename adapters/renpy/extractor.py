@@ -5,6 +5,7 @@ import textwrap
 from collections import defaultdict
 
 from adapters.base import is_numeric_choice, is_resource_path
+from .python_text import extract_python_block_strings, phone_signatures, phone_statement
 
 SKIP_DIRS = {"tl", "cache", "saves", "__pycache__"}
 UI_ONLY_FILES = {"gui.rpy", "options.rpy", "screens.rpy", "010audio.rpy", "010transforms.rpy"}
@@ -86,55 +87,6 @@ def consume_triple_quoted(lines, line_no, tail):
             break
         buf.append(lines[k])
     return unescape_renpy("\n".join(buf).strip()), end_l
-
-
-RE_CODE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
-RE_FILE_EXT = re.compile(r"\.(?:png|jpg|jpeg|webp|ogg|mp3|wav|webm|mp4|rpy|rpyc|ttf|otf|json|txt|wav)$", re.I)
-
-
-def _is_natural_ast_string(s):
-    """判断 Python 代码块中的字符串字面量是否为需要翻译的自然语言文案（过滤路径/代码键/颜色码）。"""
-    if not isinstance(s, str):
-        return False
-    t = s.strip()
-    if len(t) < 4 or len(t) > 500:
-        return False
-    if t.startswith(("#", "/", "./", "http://", "https://", "renpy.", "gui.", "config.")):
-        return False
-    if is_resource_path(t) or RE_FILE_EXT.search(t) or RE_CODE_IDENT.match(t):
-        return False
-    plain = re.sub(r"\[[^\]]+\]|\{[^}]+\}", "", t).strip()
-    if not plain or re.fullmatch(r"[\d\s\W_]+", plain):
-        return False
-    # 含空格的英文短语/句子，或含日/韩/中文字符
-    has_space_words = bool(re.search(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}", plain))
-    has_cjk_kana = bool(re.search(r"[\u3040-\u30ff\uac00-\ud7af]", plain))
-    return has_space_words or has_cjk_kana
-
-
-def extract_python_block_strings(py_lines):
-    """用 Python AST 提取 init python / python 块中的自然语言文案（如手机短信、任务字典、角色档案）。"""
-    if not py_lines:
-        return []
-    src = textwrap.dedent("".join(py_lines))
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:
-        return []
-    found, seen = [], set()
-    # 跳过模块/函数/类文档字符串
-    doc_nodes = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            if node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
-                doc_nodes.add(node.body[0].value)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in doc_nodes:
-            val = node.value
-            if val not in seen and _is_natural_ast_string(val):
-                seen.add(val)
-                found.append((getattr(node, "lineno", 1), val))
-    return found
 
 
 def is_meaningful(text):
@@ -238,9 +190,17 @@ def _display_functions(sources):
 
 
 def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()):
+    translations = None
     if sources is None:
-        from .script_index import script_index
-        sources = script_index(game_dir)[0]
+        from .script_index import TranslationTable, script_index
+        sources, blobs, _ = script_index(game_dir)
+        translations = TranslationTable(game_dir)
+        translations.add_sources(sources)
+        if translations.needs_identifiers:
+            from .rpyc_reader import _unpickle_rpyc_stmts
+            for rel, raw in blobs.items():
+                if rel[:-1] in sources:
+                    translations.index_originals(rel, _unpickle_rpyc_stmts(raw), raw)
     chars, v2c = collect_characters(sources)
     source_vars = set(chars)
     for char in compiled:
@@ -261,6 +221,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     char['aliases'].append(alias)
                 v2c[alias] = char
     display_functions = _display_functions(sources)
+    signatures = phone_signatures(sources.values())
     contexts, ui_items, audit_missed = [], [], []
     stats, ui_cnt = defaultdict(int), defaultdict(int)
 
@@ -275,6 +236,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
         label_explicit = False
         cur_ents, literals, bstack, skip_until = [], [], [], -1
         py_buf, py_start_ln = [], 0
+        in_translation = False
 
         def flush_py():
             nonlocal py_buf, py_start_ln
@@ -328,6 +290,10 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
             if not st or st.startswith("#"):
                 continue
             ind = len(raw) - len(raw.lstrip(" \t"))
+            if not ind:
+                in_translation = st.startswith('translate ')
+            if in_translation:
+                continue
             while bstack and ind <= bstack[-1][0]:
                 bstack.pop()
             in_py = any(k == "python" for _, k, _ in bstack)
@@ -364,6 +330,15 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 continue
             if RE_BRANCH.match(raw) and not in_py and not in_scr:
                 bstack.append((ind, "branch", st.rstrip(":"))); continue
+            if phone := phone_statement(lines, ln, signatures):
+                skip_until, messages = phone
+                if in_py:
+                    # Keep the enclosing if/else suite and physical line offsets intact.
+                    py_buf.append(raw[:ind] + 'pass\n' + '\n' * (skip_until - ln))
+                for text in messages:
+                    if is_meaningful(text):
+                        add_ui(rel, ln, 'message', text)
+                continue
             if st.startswith("$"):
                 seen = set()
                 for rx, kind in ((RE_PY_CALL, "python_call"), (RE_TRANS_FUNC, "python_i18n")):
@@ -454,6 +429,8 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 continue
             if st[0] in ('"', "'"):
                 p = parse_quoted_prefix(st)
+                if not p:
+                    p, skip_until = _continued_speech(lines, ln, st)
                 if p:
                     rs = p[1].strip()
                     if rs and rs[0] in ('"', "'"):
@@ -463,13 +440,18 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                         continue
                     if not rs.endswith(":") and is_meaningful(p[0]):
                         add_ent(ln, "narration", p[0])
+                        if skip_until > ln:
+                            cur_ents[-1].update(end_line=skip_until, inserted_position=True)
                     continue
             if ms and ms[1] not in RENPY_KEYWORDS and ms[1] not in ('message', 'last_message'):
                 literal = parse_quoted_prefix(ms[2])
-                if (literal and not literal[1].strip() and is_meaningful(literal[0])
+                if (literal and re.fullmatch(r'(?:id\s+[\w.]+)?', literal[1].strip()) and is_meaningful(literal[0])
                         and not re.fullmatch(r'#[a-fA-F0-9]{3,8}', literal[0]) and not ms[1].startswith(('hover_', 'idle_', 'selected_'))):
                     add_ent(ln, 'dialogue', literal[0], ms[1])
                     cur_ents[-1].update(speaker_raw=ms[1], speaker_known=False)
+                    if literal[1].strip():
+                        cur_ents[-1]['inserted_position'] = True
+                        continue
             if st.split(None, 1)[0].rstrip(":") not in RENPY_KEYWORDS and RE_QUOTED_ALPHA.search(st):
                 stats["audit_missed"] += 1
                 if len(audit_missed) < 100:
@@ -487,9 +469,12 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
         "relations": old_g.get(c["var"], {}).get("relations", ""),
         "aliases": c["aliases"], "note": old_g.get(c["var"], {}).get("note") or c["note"], "defined_at": c["defined_at"],
     } for c in chars.values()]
-    return {
+    result = {
         "glossary": glossary,
         "contexts": {"engine": "Ren'Py", "total_scenes": len(contexts), "stats": dict(stats), "scenes": contexts},
         "ui": {"count": len(ui_items), "items": ui_items},
         "audit": {"missed_count": stats.get("audit_missed", 0), "samples": audit_missed},
     }
+    if translations:
+        result['audit']['tl_imported'] = translations.apply(sources, result)
+    return result

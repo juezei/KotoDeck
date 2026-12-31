@@ -71,7 +71,10 @@ class KirikiriAndNScripterAdapterTests(unittest.TestCase):
         self.assertIn("TrueRemembrance.exe", res1["embedded_xp3_exes"])
         self.assertIn("内嵌 XP3", res1["reason"])
         self.assertIn("索引偏移越界", res1["reason"])
-        self.assertIn("OCR", res1["reason"])
+        self.assertTrue(res1["sealed"])
+        self.assertIn("中文情况未知", res1["reason"])
+        for advice in ("OCR", "Alt+Q", "机翻"):
+            self.assertNotIn(advice, res1["reason"])
         hook1 = ad1.install_hook(proj1, str(tr_dir))
         self.assertTrue(hook1["skipped"])
         self.assertIn("吉里吉里", hook1["reason"])

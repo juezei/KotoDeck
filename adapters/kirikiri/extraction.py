@@ -13,6 +13,7 @@ from core.library.installations import _make_install_id, _primary_installation
 from core.library.recovery import importing
 from core.library.runtime_sources import merge_snapshot_runtime, read_runtime
 from core.library.storage_migration import CrossMediaJournal
+from core.library.translation_sources import ignores_mtool
 from .kag import decode_script, parse_script
 
 _MAX_ITEMS = 50000
@@ -84,7 +85,7 @@ def read_dictionaries(root, native, issues):
                 if src not in native:
                     items.append({"id": f"{path.name}:{index}", "file": path.name,
                                   "type": "kirikiri_mtool", "text": src, "dst": ""})
-            if isinstance(dst, str) and dst and dst != src:
+            if isinstance(dst, str) and dst.strip() and dst.strip() != src.strip():
                 if validate(src, dst, engine="kirikiri"):
                     rejected += 1
                 else:
@@ -118,8 +119,6 @@ def summarize(stats, details, issues, keys):
             reasons.append(f"{issue['file'][:120]} · {detail}")
         if len(issues) > 2:
             reasons.append(f"共 {len(issues)} 项提示，详见提取审计")
-    if reasons:
-        reasons.append("可用 Alt+Q 打开局内 OCR 伴随窗")
     return {"state": state, "scripts": len(details), "dialogues": total - choices,
             "choices": choices, "dictionary": keys, "ui": hints, "reason": "；".join(reasons)}
 
@@ -154,13 +153,25 @@ def publish(proj, root, contexts, ui, audit, translations, stop_event, signature
             if not items and not contexts["scenes"]:
                 preserve |= bool(old_items)
         summary["retained"] = preserve
+        audit['coverage']['has_mtool'] = bool(translations)
+        if ignores_mtool(meta):
+            translations = {}
+            for row in [*items, *(item for scene in contexts['scenes'] for item in scene['entries'])]:
+                if row.get('dst_source') == 'mtool':
+                    row['dst'] = ''
         if preserve:
             summary["reason"] += "；本次未替换上次成功的原文与场景"
             translations = {}
         elif hasattr(proj, 'cache_db_path'):
             merge_snapshot_runtime(contexts, ui, audit['coverage'], read_runtime(proj))
+            from core.library.text_updates import compare_snapshot
+            compare_snapshot(proj, contexts, ui, audit, audit["coverage"])
+            summary["coverage_summary"] = audit["coverage"]
         existing = proj.get_cached_many(translations) if translations and hasattr(proj, "cache_db_path") else {}
-        additions = {src: dst for src, dst in translations.items() if src not in existing}
+        additions = {src: dst for src, dst in translations.items() if not (existing.get(src) or "").strip()}
+        if additions.keys() & existing.keys():
+            for locked in proj.get_locked_keys():
+                additions.pop(locked, None)
         targets = [proj.meta_path]
         if not preserve:
             targets.extend([proj.contexts_path, proj.ui_path, proj.audit_path])

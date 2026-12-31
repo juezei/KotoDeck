@@ -74,7 +74,7 @@ export interface LibraryAnalytics {
     total_play_seconds: number
     total_launches: number
     translated_games: number
-    official_zh_games?: number
+    chinese_games?: number
     mounted_games?: number
     dict_translated_games?: number
     covered_games: number
@@ -163,7 +163,7 @@ export function getEngineCapabilities(engine?: string): EngineCapabilities {
       canStaticExtract: true,
       canMount: false,
       canExportPatch: false,
-      canExportMtool: generic || kirikiri,
+      canExportMtool: true,
       tier: 'extract_only',
       tierLabel: kirikiri ? '离线提取（实验性）' : generic ? '明文扫描 / OCR' : '离线提取',
       tierTitle: notice,
@@ -197,6 +197,10 @@ const extractionLabels = {
 
 export function getProjectCapabilities(project?: ProjectSummary | null) {
   const caps = getEngineCapabilities(project?.engine)
+  const comparisonUnknown = project?.chinese_localization?.comparison_state === 'unknown'
+  if (comparisonUnknown && !caps.canMount) {
+    caps.drawerNotice = caps.pipelineStep4Text = caps.tierTitle = '当前引擎暂不支持运行期挂载'
+  }
   const reason = project?.mount_block_reason
   if (reason) {
     caps.canMount = false
@@ -213,8 +217,9 @@ export function getProjectCapabilities(project?: ProjectSummary | null) {
   const wolf = caps.engine === 'wolf' ? project?.wolf_summary : undefined
   return {
     ...caps,
-    extractionLabel: summary ? extractionLabels[summary.state] : kirikiri ? '可尝试提取' : '',
-    extractionReason: kirikiri ? summary?.reason || '' : wolf?.reason ?? project?.last_extract_reason ?? '',
+    comparisonUnknown,
+    extractionLabel: comparisonUnknown && !project?.total_unique ? '中文未知' : summary ? extractionLabels[summary.state] : kirikiri ? '可尝试提取' : '',
+    extractionReason: comparisonUnknown ? '无法确认包内中文情况' : kirikiri ? summary?.reason || '' : wolf?.reason ?? project?.last_extract_reason ?? '',
   }
 }
 

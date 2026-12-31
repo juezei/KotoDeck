@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from core.common import load_json, save_json
-from .chinese_localization import FIELD, active_installation, classify, verified_official
+from .chinese_localization import FIELD, active_installation, classify
 from .project_cache import get_cache_lock
 from .storage_migration import (
     PROJECT_META_SCHEMA_VERSION,
@@ -34,7 +34,7 @@ def _kind(localization):
         return "unassessed"
     if localization.get("has_chinese") is False:
         return "not_detected"
-    return localization.get("source") or "unknown"
+    return "present"
 
 
 def _read(path):
@@ -87,11 +87,9 @@ def _plan(projects_dir):
             items.append({
                 "project_id": pid, "name": raw.get("name") or pid, "legacy_mode": old_mode,
                 "legacy_reason": raw.get("chinese_detect_reason", ""),
-                "needs_review": old_mode == "official_zh" or any(
-                    i["after_category"] in ("unknown", "unassessed") for i in installation_rows
-                ),
+                "needs_review": old_mode == "official_zh",
                 "installations": installation_rows,
-                "default_automation": not verified_official(active.get(FIELD, {})),
+                "default_automation": True,
                 "has_changes": pid in changes,
             })
         except (OSError, TypeError, ValueError, KeyError, HigherVersionDataError) as exc:

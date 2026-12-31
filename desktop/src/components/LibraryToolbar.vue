@@ -22,7 +22,7 @@ import { PLAY_STATUS_LIST, type PlayStatusKey } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
 
 export type StatusFilterKey = 'all' | PlayStatusKey | 'favorite'
-export type MountFilterKey = 'all' | 'mounted' | 'official' | 'unmounted'
+export type MountFilterKey = 'all' | 'mounted' | 'chinese' | 'unmounted'
 
 defineProps<{
   searchQuery: string
@@ -88,7 +88,7 @@ const statusFilters: { key: StatusFilterKey; label: string }[] = [
 const mountFilters: { key: MountFilterKey; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'mounted', label: '已挂载' },
-  { key: 'official', label: '已核验官中' },
+  { key: 'chinese', label: '有中文' },
   { key: 'unmounted', label: '未挂载' },
 ]
 
@@ -223,7 +223,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
         </div>
 
         <div>
-          <div class="kt-text-muted mb-1.5 text-[11px] font-medium">汉化挂载状态</div>
+          <div class="kt-text-muted mb-1.5 text-[11px] font-medium">中文与挂载状态</div>
           <div class="flex flex-wrap gap-1.5">
             <button
               v-for="m in mountFilters"
@@ -367,7 +367,7 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
             @click="openPop = null; emit('openChineseMigration')"
           >
             <Languages class="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>中文来源复核</span>
+            <span>中文状态检查</span>
           </button>
           <button type="button" :disabled="!app.backendReady || !app.projects.length"
             class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45"

@@ -104,6 +104,7 @@ export function previewDictImport(
   payload: {
     path: string
     mode?: SafeDictImportMode
+    reuse_mtool?: boolean
     category?: DictPreviewCategory | ''
     offset?: number
     limit?: number
@@ -120,6 +121,7 @@ export function applyDictImport(
   payload: {
     path: string
     mode?: SafeDictImportMode
+    reuse_mtool?: boolean
     preview_token?: string
     file_fingerprint?: string
     project_fingerprint?: string

@@ -44,6 +44,10 @@ def build_sidecar(console: bool = False) -> str:
         "--onedir",
         "--contents-directory", "_internal",
         "--noupx",
+        # UnityPy loads its schema via importlib.resources and fsspec resolves local files dynamically.
+        "--collect-all", "UnityPy",
+        "--hidden-import", "fsspec.implementations.local",
+        "--collect-data", "archspec",
         "--name", "kotodeck-server",
         "--console" if console else "--windowed",
     ]

@@ -1,12 +1,12 @@
 """Godot 引擎适配器：自动识别 project.godot / .pck，纯 Python 只读提取文本资源。"""
-import csv
-import io
 import os
 import re
 import struct
 
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json
+
+from .localization import csv_rows, localized_csv
 
 _PCK_MAGIC = b"GDPC"
 _MAX_ENTRY_BYTES = 4 * 1024 * 1024
@@ -60,7 +60,7 @@ def _find_pck_start(f) -> int | None:
 
 
 _REASON_MAP = {
-    "encrypted_directory": "封包目录已加密，无法离线提取，可走局内 OCR",
+    "encrypted_directory": "封包目录已加密，无法离线提取",
     "encrypted_entry": "封包内部分文本资源已加密，无法离线提取",
     "invalid_magic": "封包文件头无效，无法识别为 Godot PCK 归档",
     "invalid_file_count": "封包目录条目数异常，可能已损坏或加密",
@@ -165,10 +165,7 @@ def _extract_text_from_content(rel_path: str, content: str) -> list[tuple[str, s
                 if _is_meaningful(val):
                     found.append(("godot_po", val))
     elif low.endswith(".csv"):
-        reader = csv.reader(io.StringIO(content))
-        for row_idx, row in enumerate(reader):
-            if row_idx == 0 or not row:
-                continue
+        for row in csv_rows(content):
             cells = row[1:] if len(row) >= 2 else row
             for cell in cells:
                 if _is_meaningful(cell):
@@ -234,10 +231,20 @@ class GodotAdapter(EngineAdapter):
         failed: list[dict] = []
         pck_files = 0
         pck_entries_read = 0
+        sealed = False
         pck_stats: dict = {"total_entries": 0, "compiled_binary_entries": 0, "pack_ver": 0, "godot_version": ""}
 
         def _ingest(rel: str, text: str):
-            if rel.lower().endswith('.dtl'):
+            low = rel.lower()
+            if low.endswith('.csv'):
+                entries = localized_csv(rel, text)
+                if entries is not None:
+                    if entries and entries[0]['kind'] == 'dialogue':
+                        scenes.append(dict(scene_id=rel, file=rel, label=rel, entries=entries, count=len(entries)))
+                    else:
+                        ui_items.extend(entries)
+                    return
+            if low.endswith('.dtl'):
                 entries = []
                 for line, raw in enumerate(text.splitlines(), 1):
                     value = _RE_DTL_ID_TAIL.sub('', raw.strip()).strip()
@@ -269,6 +276,8 @@ class GodotAdapter(EngineAdapter):
         for r, dirs, files in os.walk(root):
             dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
             for fn in sorted(files):
+                if fn.lower().endswith(".translation"):
+                    sealed = True
                 if not fn.lower().endswith(_TEXT_EXTS):
                     continue
                 fp = os.path.join(r, fn)
@@ -294,6 +303,7 @@ class GodotAdapter(EngineAdapter):
                 continue
             pck_files += 1
             entries, pck_failed = _read_pck_entries(pck_full, stats=pck_stats)
+            sealed |= bool(pck_failed)
             failed.extend(pck_failed)
             for rel, raw in entries:
                 norm_rel = rel.removeprefix("res://")
@@ -312,14 +322,16 @@ class GodotAdapter(EngineAdapter):
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         binary_count = pck_stats["compiled_binary_entries"]
+        sealed |= bool(binary_count or (pck_files and not scenes and not ui_items))
         save_json(proj.audit_path, {
             "missed_count": None, "failed_files": failed, "samples": failed[:50],
             "audit_note": "只检查可读取的明文资源，无法核定未提取句数",
             "gaps": ([dict(kind="unparsed_segment", reason="二进制编译资源未解析", count=binary_count)]
                      if binary_count else []),
-            "scan": {**pck_stats, "read": len(seen_files), "skipped": len(failed)},
+            "scan": {**pck_stats, "read": len(seen_files), "skipped": len(failed), "sealed": sealed},
         })
         ret = {
+            "sealed": sealed,
             "ui_items": len(ui_items),
             "pck_files": pck_files,
             "pck_entries_read": pck_entries_read,
@@ -338,18 +350,21 @@ class GodotAdapter(EngineAdapter):
                 ret["reason"] = (
                     f"已解析 Godot {gv} 封包（PCK v{pv}，共 {pck_stats['total_entries']} 个资源，含 "
                     f"{pck_stats['compiled_binary_entries']} 个二进制编译资源 .scn/.res/.gdc/.translation），"
-                    "未发现可提取的明文对白；当前暂不支持反编译 Godot 二进制资源，建议直接使用局内截屏/连续 OCR 翻译"
+                    "未发现可提取的明文对白，Godot 二进制资源暂未解析"
                 )
             elif pck_files > 0 and pck_stats["total_entries"] > 0:
                 gv = pck_stats["godot_version"] or "4.x"
                 ret["reason"] = (
                     f"已解析 Godot {gv} 封包（共 {pck_stats['total_entries']} 个资源），"
-                    "但未发现可读明文文本（.po/.csv/.tscn/.tres/.gd/.dtl），建议直接使用局内截屏/连续 OCR 翻译"
+                    "但未发现可读明文文本（.po/.csv/.tscn/.tres/.gd/.dtl）"
                 )
             elif pck_files > 0 and pck_entries_read == 0:
-                ret["reason"] = "检测到 .pck 封包但未读出可读文本（可能为加密封包或暂不支持的 PCK 版本），可直接尝试局内截屏/连续 OCR 翻译"
+                ret["reason"] = "检测到 .pck 封包但未读出明文文本，可能为加密封包或暂不支持的 PCK 版本"
             else:
-                ret["reason"] = "未在散落文件或 .pck 封包中发现可提取的文本资源（.po/.csv/.tscn/.tres/.gd/.dtl），可直接尝试局内截屏/连续 OCR 翻译"
+                ret["reason"] = "未在散件或 .pck 封包中发现可读文本资源（.po/.csv/.tscn/.tres/.gd/.dtl）"
+        if sealed:
+            reason = ret.get("reason", "部分 Godot 编译资源尚未解析。")
+            ret["reason"] = "封包内中文情况未知。" + reason
         return ret
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:

@@ -27,6 +27,7 @@
 | `<PROJECTS_DIR>/<project_id>/runtime_sources[.<installation_id>].json` | JSON 对象 | `version: 1` | 按安装保存已收录原文 texts、分来源和区域的 observations、暂停状态及清空时已读的 Ren’Py 原文摘要 missed_seen。清空观察仍保留已收录原文，重提按原文去重合入。归属不明的旧多安装快照先备份。OCR 会话仅在内存中保存。 |
 | `<PROJECTS_DIR>/<project_id>/dialogue_contexts[.<installation_id>].json`、`ui_texts[.<installation_id>].json`、`extract_audit[.<installation_id>].json` | JSON 对象 | KAG 安装级产物 | 首个 KAG 安装沿用无后缀路径，其余使用安装 ID 后缀。项目元数据保存 `kag_primary_installation` 与 `kag_extractions`。原文、上下文与审计按安装隔离，`cache.db` 仍由作品共享 |
 | 同上 | JSON 对象 | Wolf 安装级产物 | 首个 Wolf 安装沿用无后缀路径，其余使用安装 ID 后缀。`wolf_primary_installation` 与 `wolf_extractions` 记录首安装及各安装的语言和覆盖审计。原文、上下文和审计按安装隔离，`cache.db` 由作品共享。快照、摘要与新增的现有译文由 `CrossMediaJournal` 一致提交。 |
+| 各安装的原文快照与审计 | JSON 对象 | 中文对照和增量复提 | 原文项可含 `dst`、`update_status`、`previous_src`、`previous_dst`。审计的 `archived_sources` 保留删句与被改写的旧原文、旧译和位置。`meta.json` 的 `mtool_excluded_installations` 记录暂停复用的安装 ID，该类译文仍保留在现有词库。 |
 | `<PROJECTS_DIR>/<project_id>/failed_items.json` & `google_fallback.json` & `qa_report.json` | JSON | 运行产物 | 翻译失败条目、Google 兜底条目、质检明细与 0~100 质量评分摘要 |
 | `<PROJECTS_DIR>/<project_id>/quality_queue.json` | 原子写入的 JSON 对象 | `version: 1` | 按作品、安装和引擎隔离处置标记。译文或问题版本变化后回到待处理。队列跳过坏标记并提示，下一次保存前先复制原件到 `.bak.damaged_*`。遇到更高版本停止写入。 |
 | 桌面 WebView 的 `localStorage` | JSON 对象 | `kotodeck_first_guide_progress_v1` | 按作品、安装、引擎、提取时间与指纹记录已查看、曾挂载和导出路径。向导开关独立保存在 `kotodeck_first_guide_v1`。 |

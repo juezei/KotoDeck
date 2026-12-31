@@ -27,6 +27,9 @@ def _file_stat_token(path: str) -> str:
 def compute_project_mount_digest(proj) -> str:
     """计算影响挂载词典的完整指纹（非 OCR 词库内容 + 人名表/术语表文件状态）。"""
     h = hashlib.sha256()
+    from core.library.translation_sources import ignores_mtool
+    if ignores_mtool(getattr(proj, 'meta', {})):
+        h.update(b'no-mtool')
     if hasattr(proj, "cache_store") and hasattr(proj.cache_store, "content_digest"):
         cache_sig = proj.cache_store.content_digest(exclude_sources=("ocr",))
     else:

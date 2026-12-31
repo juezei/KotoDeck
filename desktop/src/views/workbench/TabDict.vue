@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Download, Loader2, Replace, Search, ShieldAlert, Upload } from 'lucide-vue-next'
-import { getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
+import { comparisonLabel, getProjectTranslatedLines, type ProjectSummary } from '@/api/client'
 import { wolfModelActionBlock } from '@/api/wolf'
 import { browsePath } from '@/api/projects'
 import {
@@ -26,17 +26,15 @@ import DictPagination from './DictPagination.vue'
 import type { SpeakerOption } from '@/api/workbench'
 import type { SceneTarget } from '@/api/scenes'
 import VirtualDictTable from '@/views/workbench/VirtualDictTable.vue'
+import { guideExtractionKey } from '@/stores/firstGuide'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
-
-const savedFilterByProject = new Map<string, { filterKey: string; fileFilter: string; searchQuery: string }>()
 
 const props = defineProps<{ project: ProjectSummary }>()
 
 const app = useAppStore()
 const toast = useToastStore()
 
-const initState = savedFilterByProject.get(props.project.id)
 type ViewMode = 'dict' | 'scene' | 'history' | 'queue'
 const viewMode = ref<ViewMode>('dict')
 const queueRevision = ref(0)
@@ -55,9 +53,9 @@ function switchMode(mode: ViewMode) {
 }
 const historyInspectSrc = ref('')
 const showBatchReplace = ref(false)
-const searchQuery = ref(initState?.searchQuery || '')
-const filterKey = ref(initState?.filterKey || 'all')
-const fileFilter = ref(initState?.fileFilter || '')
+const searchQuery = ref('')
+const filterKey = ref('untranslated')
+const fileFilter = ref('')
 const textFilters = ref({ speaker_id: '', kind: '', scene: '' })
 const speakers = ref<SpeakerOption[]>([])
 const availableFiles = ref<string[]>([])
@@ -76,7 +74,9 @@ const tableRef = ref<InstanceType<typeof VirtualDictTable> | null>(null)
 
 const filters = [
   { key: 'all', label: '全部' },
-  { key: 'untranslated', label: '未翻' },
+  { key: 'untranslated', label: '待补' },
+  { key: 'added', label: '更新新增' },
+  { key: 'changed', label: '更新改句' },
   { key: 'translated', label: '已翻' },
   { key: 'locked', label: '人工锁定' },
   { key: 'qa', label: 'QA 异常' },
@@ -85,41 +85,42 @@ const filters = [
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 const hasMoreAfter = computed(() => loadedEndPage.value * pageSize.value < total.value)
 
-function persistFilterState() {
-  savedFilterByProject.set(props.project.id, {
-    filterKey: filterKey.value,
-    fileFilter: fileFilter.value,
-    searchQuery: searchQuery.value,
+function entriesPage(page: number) {
+  const filter = filterKey.value
+  const update = filter === 'added' || filter === 'changed' ? filter : undefined
+  return fetchEntries(props.project.id, {
+    q: searchQuery.value.trim(),
+    filter: update ? 'all' : filter,
+    ...(update && { update_status: update }),
+    ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
+    ...(fileFilter.value && { file: fileFilter.value }),
+    ...(positions.value && { positions: true }),
+    page,
+    size: pageSize.value,
   })
 }
 
-async function loadEntries(targetStartPage = 1) {
+async function loadEntries(targetStartPage = 1): Promise<void> {
   const request = ++requestId
   loading.value = true
   startPage.value = Math.max(1, targetStartPage)
   loadedEndPage.value = startPage.value
   try {
-    const res = await fetchEntries(props.project.id, {
-      q: searchQuery.value.trim(),
-      filter: filterKey.value,
-      ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
-      ...(fileFilter.value ? { file: fileFilter.value } : {}),
-      page: startPage.value,
-      ...(positions.value ? { positions: true } : {}),
-      size: pageSize.value,
-    })
+    const res = await entriesPage(startPage.value)
     if (request !== requestId) return
     items.value = res.items || []
     total.value = Number(res.total || 0)
     const maxP = Math.max(1, Math.ceil(total.value / pageSize.value))
     if (startPage.value > maxP) {
-      startPage.value = maxP
-      loadedEndPage.value = maxP
+      return await loadEntries(maxP)
     }
     speakers.value = res.speakers || []
     if (Array.isArray(res.files)) availableFiles.value = res.files
     tableRef.value?.resetScrollTop()
   } catch (err) {
+    if (request !== requestId) return
+    items.value = []
+    total.value = 0
     toast.error(err instanceof Error ? err.message : '加载词典失败')
   } finally {
     if (request === requestId) loading.value = false
@@ -132,15 +133,7 @@ async function handleLoadMore() {
   const nextPage = loadedEndPage.value + 1
   loadingMore.value = true
   try {
-    const res = await fetchEntries(props.project.id, {
-      q: searchQuery.value.trim(),
-      filter: filterKey.value,
-      ...Object.fromEntries(Object.entries(textFilters.value).filter(([, value]) => value)),
-      ...(fileFilter.value ? { file: fileFilter.value } : {}),
-      page: nextPage,
-      ...(positions.value ? { positions: true } : {}),
-      size: pageSize.value,
-    })
+    const res = await entriesPage(nextPage)
     if (request !== requestId) return
     const incoming = res.items || []
     if (incoming.length > 0) {
@@ -166,6 +159,7 @@ async function commitEdit(entry: DictEntry, nextDst: string) {
       row.locked = res.locked
     }
     if (res.project) app.upsertProject(res.project)
+    if (!target.value && filterKey.value === 'untranslated') void loadEntries(startPage.value)
     void loadQaSummary()
     toast.success('已保存并锁定译文')
   } catch (err) {
@@ -183,6 +177,7 @@ async function handleRetranslate(entry: DictEntry) {
     const res = await retranslateSingleLine(props.project.id, entry.src, entry.dst || '')
     for (const row of new Set([entry, ...items.value.filter(row => row.src === entry.src)])) row.dst = res.dst
     if (res.project) app.upsertProject(res.project)
+    if (!target.value && filterKey.value === 'untranslated') void loadEntries(startPage.value)
     void loadQaSummary()
     toast.success('定向重翻完成')
   } catch (err) {
@@ -247,35 +242,30 @@ async function handleImportCsv() {
   }
 }
 
-watch([filterKey, fileFilter, textFilters, pageSize, positions], () => {
-  persistFilterState()
-  void loadEntries(1)
-})
+watch([filterKey, fileFilter, textFilters, pageSize, positions], () => void loadEntries())
 
-watch(searchQuery, () => {
-  persistFilterState()
+function resetFilters(filter = 'all') {
+  searchQuery.value = ''
+  fileFilter.value = ''
+  filterKey.value = filter
+  positions.value = false
+  textFilters.value = { speaker_id: '', kind: '', scene: '' }
+}
+
+watch(() => guideExtractionKey(props.project), () => {
+  resetFilters('untranslated')
+  target.value = undefined
+  sceneTarget.value = undefined
+  viewMode.value = 'dict'
+  availableFiles.value = []
+  void loadQaSummary()
 })
 
 watch(
-  () => [props.project.id, props.project.active_installation_id, props.project.last_extract_at] as const,
-  ([pid]) => {
-    textFilters.value = { speaker_id: '', kind: '', scene: '' }
-    switchMode('dict')
-    const saved = savedFilterByProject.get(pid)
-    filterKey.value = saved?.filterKey || 'all'
-    fileFilter.value = saved?.fileFilter || ''
-    searchQuery.value = saved?.searchQuery || ''
-    availableFiles.value = []
-    void loadEntries(1)
-    void loadQaSummary()
-  },
-)
-
-watch(
-  () => [props.project.cache_size, props.project.translated, props.project.total_lines],
+  () => [props.project.cache_size, getProjectTranslatedLines(props.project), props.project.missing, props.project.total_lines],
   (next, prev) => {
-    if (!prev || (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2])) return
-    if (!loading.value && savingSrc.value === null) {
+    if (next.every((value, i) => value === prev[i])) return
+    if (!loading.value && !savingSrc.value && !retranslatingSrc.value) {
       void loadEntries(startPage.value)
       void loadQaSummary()
     }
@@ -290,6 +280,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-4">
+    <p v-if="comparisonLabel(project)" class="text-xs font-medium tabular-nums">{{ comparisonLabel(project) }}</p>
     <QaScoreCard
       :report="qaReport"
       :live-locked-count="project.locked_count"
@@ -302,7 +293,7 @@ onMounted(() => {
       <div class="kt-bar kt-border flex items-center gap-1 rounded-lg border p-0.5">
         <button
           v-for="m in [
-            { key: 'dict', label: '全量词典' },
+            { key: 'dict', label: '词典表格' },
             { key: 'queue', label: '行动队列' },
             { key: 'scene', label: '场景上下文' },
             { key: 'history', label: '记忆与历史' },
@@ -332,6 +323,7 @@ onMounted(() => {
               ? 'kt-accent-btn font-medium'
               : 'kt-text-sec hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
           "
+          :aria-pressed="filterKey === f.key"
           @click="filterKey = f.key"
         >
           {{ f.label }}
@@ -352,7 +344,7 @@ onMounted(() => {
         <option v-for="fn in availableFiles" :key="fn" :value="fn">{{ fn }}</option>
       </select>
 
-      <form v-if="viewMode === 'dict' && !target" class="relative min-w-[200px] max-w-xs flex-1" @submit.prevent="loadEntries(1)">
+      <form v-if="viewMode === 'dict' && !target" class="relative min-w-40 max-w-xs flex-1" @submit.prevent="loadEntries(1)">
         <Search class="kt-text-muted pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2" />
         <input
           v-model="searchQuery"
@@ -362,7 +354,7 @@ onMounted(() => {
         />
       </form>
 
-      <div class="ml-auto flex items-center gap-2">
+      <div class="ml-auto flex flex-wrap items-center gap-2">
         <button
           v-if="viewMode === 'dict' && !target"
           type="button"
@@ -406,6 +398,7 @@ onMounted(() => {
       <summary class="cursor-pointer">提取缺口与来源检查</summary>
       <TextCoverage :key="project.id + project.active_installation_id" :project="project" />
     </details>
+    <p v-else-if="project.chinese_localization?.comparison_state === 'unknown'" class="kt-text-sec text-xs">中文未知 · 无法确认包内中文情况</p>
     <p v-else-if="project.last_extract_reason && !project.last_extract_at" class="kt-text-muted text-xs">{{ project.last_extract_reason }}</p>
     <DictBatchReplaceBar
       v-if="viewMode === 'dict' && !target && showBatchReplace"
@@ -432,6 +425,10 @@ onMounted(() => {
       :initial-src="historyInspectSrc"
     />
 
+    <div v-else-if="viewMode === 'dict' && !target && !loading && !items.length" class="kt-text-sec py-10 text-center text-sm">
+      {{ filterKey === 'untranslated' ? '当前筛选下没有待补条目' : '当前筛选下没有词典条目' }}
+      <button type="button" class="ml-2 text-[var(--accent)]" @click="resetFilters()">查看全部</button>
+    </div>
     <!-- 动态行高虚拟滚动三列校对大表 -->
     <VirtualDictTable
       v-else-if="viewMode === 'dict'"

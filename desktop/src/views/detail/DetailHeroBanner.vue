@@ -14,7 +14,7 @@ import {
 } from 'lucide-vue-next'
 import {
   getCoverUrl,
-  getTranslationProgress,
+  comparisonLabel, getProjectTotalLines, getTranslationProgress,
   type ProjectSummary,
 } from '@/api/client'
 import {
@@ -73,7 +73,10 @@ const currentPlayStatus = computed<PlayStatusKey>(() => normalizePlayStatus(prop
 const canMount = computed(() => getProjectCapabilities(props.project).canMount)
 
 const progressLabel = computed(() => {
+  const comparison = comparisonLabel(props.project)
+  if (comparison) return comparison
   const caps = getProjectCapabilities(props.project)
+  if (caps.comparisonUnknown && !getProjectTotalLines(props.project)) return caps.extractionReason
   if (!caps.canStaticExtract) return caps.tierLabel
   if (caps.extractionLabel) return [caps.tierLabel, caps.extractionLabel].join(' · ')
   const { total, done: translated, pct, status } = getTranslationProgress(props.project)
@@ -303,7 +306,7 @@ async function handleRedetectEngine() {
             >
               {{ progressLabel }}
             </span>
-            <span v-if="project.chinese_localization || project.translation_mode === 'official_zh'" class="kt-elevated kt-text-sec rounded-md px-2 py-0.5 text-[11px]" :title="project.chinese_localization?.reason || project.chinese_detect_reason">
+            <span class="kt-elevated kt-text-sec rounded-md px-2 py-0.5 text-[11px]">
               {{ chineseLocalizationLabel(project.chinese_localization) }}
             </span>
           </div>

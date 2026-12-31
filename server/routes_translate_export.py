@@ -102,6 +102,7 @@ def handle_project_export_and_dict_post(handler, proj, ad, action: str, body: di
                 proj, sp,
                 mode=(body.get("mode") or "fill_blank").strip(),
                 category=(body.get("category") or "").strip(),
+                reuse_mtool=body.get('reuse_mtool') is True,
                 offset=int(body.get("offset") or 0),
                 limit=int(body.get("limit")) if body.get("limit") is not None else 200,
             )
@@ -128,6 +129,7 @@ def handle_project_export_and_dict_post(handler, proj, ad, action: str, body: di
                 sync_names=bool(body.get("sync_names", True)),
                 create_snapshot=bool(body.get("create_snapshot", True)),
                 pack_only=body.get("pack_only") is True,
+                reuse_mtool=body.get('reuse_mtool') is True,
             )
             handler._send_json(200, {"result": res, "project": proj.stats()})
         except StalePreviewError as e:

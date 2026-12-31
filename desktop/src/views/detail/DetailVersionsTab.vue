@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { ArrowUpCircle, FolderOpen, Loader2 } from 'lucide-vue-next'
 import type { ProjectSummary } from '@/api/client'
 import { browsePath, getProjectCapabilities, upgradeProjectVersion } from '@/api/projects'
 import ProjectLaunchOptionsSection from '@/components/ProjectLaunchOptionsSection.vue'
 import ProjectVersionsSection from '@/components/ProjectVersionsSection.vue'
-import { upgradeInstallation, verifiedOfficial } from '@/api/chineseLocalization'
 import UpgradeDiffPreview from '@/components/UpgradeDiffPreview.vue'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -19,15 +18,9 @@ const toast = useToastStore()
 
 const newGameDir = ref('')
 const migrateSaves = ref(true)
-const officialTarget = computed(() => verifiedOfficial(
-  upgradeInstallation(props.project, newGameDir.value)?.chinese_localization,
-))
 const autoExtract = ref(true)
 const autoTranslate = ref(true)
 const autoMount = ref(true)
-watch(officialTarget, (official) => {
-  autoExtract.value = autoTranslate.value = autoMount.value = !official
-}, { immediate: true })
 const upgrading = ref(false)
 
 async function handlePickNewVersionDir() {
@@ -46,11 +39,13 @@ async function handleUpgradeVersion() {
   }
   upgrading.value = true
   try {
+    const translate = !manualTranslation.value && autoExtract.value && autoTranslate.value
     const res = await upgradeProjectVersion(props.project.id, {
       new_game_dir: newGameDir.value.trim(),
       migrate_saves: migrateSaves.value,
       auto_extract: autoExtract.value,
-      auto_translate: !manualTranslation.value && autoExtract.value && autoTranslate.value,
+      auto_translate: translate,
+      translate_only_added: translate,
       auto_mount: caps.value.canMount && autoExtract.value && autoMount.value,
     })
     const warn = (res as { warning?: string }).warning

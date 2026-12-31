@@ -1,11 +1,11 @@
-"""Wolf 文件覆盖率与本次提取来源。语言仅按目录名识别，按实际入选的 UI 归属计数。"""
+"""Wolf 文件覆盖率与本次提取来源。中文对照只计读取文件，原文按实际位置统计。"""
 from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass
 
 _LANGUAGE_DIRS = {
-    "zh": ("chinese", "chs", "cht", "zho", "chi", "schinese", "tchinese", "zh", "中文", "简体中文", "繁體中文"),
+    "zh": ("chinese", "chs", "cht", "zho", "chi", "schinese", "tchinese", "zh", "cn", "中文", "简体中文", "繁體中文"),
     "ja": ("japanese", "ja", "jp", "jpn", "日本語"),
     "en": ("english", "en", "eng"),
     "ko": ("korean", "ko", "kor", "한국어"),
@@ -36,6 +36,16 @@ def directory_language(relative_dir: str) -> str | None:
         if code:
             return code
     return None
+
+
+def language_path(relative_dir: str, filename: str) -> tuple[str, ...]:
+    """只替换最内层语言目录，保留 DLC 和其他子目录的相对位置。"""
+    parts = relative_dir.casefold().split("/")
+    for index in range(len(parts) - 1, -1, -1):
+        if _language(parts[index]):
+            parts[index] = ""
+            break
+    return (*parts, filename.casefold())
 
 
 @dataclass
@@ -70,24 +80,29 @@ def select_language(requested: str, languages: dict[str, LanguageCoverage]) -> s
 def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, LanguageCoverage],
                       scenes: list[dict], ui_items: list[dict], archives: list[str],
                       source_language: str, effective_language: str) -> dict:
-    # 事件按位置计数，UI 沿用提取时的跨文件去重和优先顺序。
+    # 中文对照和原文共享位置，独立的中文文件有自己的位置。
     sources = dict.fromkeys(_LABELS, 0)
     files_with_text = {"map": set(), "common_event": set()}
     unique = {item["text"] for item in ui_items}
-    choices = 0
+    choices = dialogues = 0
+    localized_scenes = dict.fromkeys(languages, 0)
     for scene in scenes:
-        kind = "map" if scene["file"].lower().endswith(".mps") else "common_event"
-        files_with_text[kind].add(scene["file"])
-        sources[kind] += scene["count"]
+        if scene["file"].lower().endswith(".txt"):
+            localized_scenes[scene["entries"][0]["language"]] += scene["count"]
+        else:
+            kind = "map" if scene["file"].lower().endswith(".mps") else "common_event"
+            files_with_text[kind].add(scene["file"])
+            sources[kind] += scene["count"]
         for entry in scene["entries"]:
             unique.add(entry["text"])
-            if entry["type"] == "choice":
-                choices += 1
+            choices += entry["type"] == "choice"
+            dialogues += entry["type"] == "dialogue"
     ui_types = {"wolf_mtool": "mtool", "wolf_text": "text", "wolf_dat": "database"}
     for item in ui_items:
         sources[ui_types[item["type"]]] += 1
     sources["localized"] = sum(lang.ui_items for lang in languages.values())
     sources["text"] -= sources["localized"]
+    sources["localized"] += sum(localized_scenes.values())
 
     reasons = []
     if archives and not any(group.total for group in coverage.values()):
@@ -105,7 +120,7 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
         if scanned > count:
             reasons.append(f"已扫描 {scanned} 个{_LABELS[kind]}文件，其中 {scanned - count} 个未解析出对白或选项")
 
-    mixed_items = sum(lang.ui_items > 0 for lang in languages.values()) > 1
+    mixed_items = sum(lang.ui_items + localized_scenes[code] > 0 for code, lang in languages.items()) > 1
     if effective_language == "unlocalized":
         if source_language in _LANGUAGE_NAMES:
             reasons.append(f"未发现{_LANGUAGE_NAMES[source_language]}目录的明文，仅扫描通用项")
@@ -115,10 +130,10 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
         mode = "自动选择" if source_language == "auto" else "已选择"
         reasons.append(f"{mode}{_LANGUAGE_NAMES[effective_language]}目录及通用项")
         if effective_language == "zh":
-            reasons.append("中文目录可能已有汉化，请避免重复付费翻译")
+            reasons.append("已核对中文正文，默认跳过已有译文以避免重复付费翻译")
     if languages:
         label = "多语言目录" if len(languages) > 1 else "语言目录"
-        counts = [f"{_LANGUAGE_NAMES[code]} {lang.scanned}/{lang.total} 个文件、{lang.ui_items} 条"
+        counts = [f"{_LANGUAGE_NAMES[code]} {lang.scanned}/{lang.total} 个文件、{lang.ui_items + localized_scenes[code]} 条"
                   for code, lang in languages.items()]
         reasons.append(f"{label}（{'、'.join(counts)}）")
     for key, group in coverage.items():
@@ -141,14 +156,14 @@ def extraction_report(coverage: dict[str, FileCoverage], languages: dict[str, La
         reasons.append(f"未读取 {len(archives)} 个 .wolf 封包（{', '.join(archives[:3])}）")
     if archives or not scenes:
         reasons.append("可使用局内 OCR 伴随窗")
-    positions = sources["map"] + sources["common_event"]
+    positions = sum(scene["count"] for scene in scenes)
     return {
         "source_language": source_language,
         "effective_language": effective_language,
         "source_counts": sources,
         "unique_sources": len(unique),
         "duplicate_positions": positions + len(ui_items) - len(unique),
-        "dialogue_count": positions - choices,
+        "dialogue_count": dialogues,
         "choice_count": choices,
         "coverage": {key: asdict(group) for key, group in coverage.items()},
         "languages": {code: asdict(lang) for code, lang in languages.items()},

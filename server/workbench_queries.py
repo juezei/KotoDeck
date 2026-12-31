@@ -150,7 +150,8 @@ def _count_actor(actors, actor_id, label):
     actors.setdefault(actor_id, dict(id=actor_id, label=label, count=0))['count'] += 1
 
 
-def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", scene="", speaker_id="", positions=False):
+def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", scene="", speaker_id="",
+                   positions=False, update_status=""):
     """分页检索项目词典条目（按需访问 SQLite 索引与当前分页行，不加载整表译文）。"""
     scenes, srcs, file_index, files = _load_extracted_bundle(proj)
     gf = _load_cached_json_dict(proj.google_path)
@@ -182,6 +183,8 @@ def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", s
                 continue
             if kind == 'gap' and not row.get('gap'):
                 continue
+            if update_status and row.get('update_status') != update_status:
+                continue
             row_kind = row.get('kind') or 'unlabeled'
             if kind and kind not in ('gap', row_kind) and not (kind == 'ui' and row_kind == 'unlabeled' and str(row.get('type')).startswith('ui_')):
                 continue
@@ -194,7 +197,7 @@ def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", s
                 matches.append((scene_index, entry_index, row, label))
             if row.get('text') not in locations:
                 locations[row.get('text')] = {**row, 'scene_label': label}
-    if role or kind or scene or speaker_id:
+    if role or kind or scene or speaker_id or update_status:
         base_srcs = [s for s in base_srcs if s in locations]
     if flt == "google":
         cands = [s for s in base_srcs if s in gf]
@@ -238,6 +241,9 @@ def search_entries(proj, q, flt, page, size, file_filter="", role="", kind="", s
         tag = "failed" if s in fl else ("qa" if s in qa_map else ("google" if s in gf else ("ok" if d else "todo")))
         note = str(fl.get(s) or qa_map.get(s) or "")
         details = {key: row.get(key) for key in ('file', 'kind', 'scene_label', 'speaker_id', 'origin', 'position')}
+        details['update_status'] = row.get('update_status', '')
+        if row.get('previous_src'):
+            details.update(previous_src=row['previous_src'], previous_dst=row.get('previous_dst', ''))
         if positions:
             details.update({key: row[key] for key in ('scene_index', 'entry_index', 'position_id', 'scene_id')})
         if details['position'] is None:

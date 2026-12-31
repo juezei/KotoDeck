@@ -1,29 +1,40 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { Coins, Loader2, RefreshCw } from 'lucide-vue-next'
 import { fetchProjectEstimate, type ProjectEstimateResponse } from '@/api/budgetQueue'
+import type { TranslationScope } from '@/api/workbench'
+import { scopeLabels } from './translationScope'
 
 const props = defineProps<{
   projectId: string
   modelValue: number
-  refreshKey?: number
+  refreshKey?: string | number
+  scope?: TranslationScope
 }>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', val: number): void
+  (e: 'estimate', value?: ProjectEstimateResponse['estimated']): void
 }>()
 
 const loading = ref(false)
 const estimate = ref<ProjectEstimateResponse | null>(null)
 
+let requestId = 0
 async function loadEstimate() {
+  const request = ++requestId
   loading.value = true
+  estimate.value = null
+  emit('estimate')
   try {
-    estimate.value = await fetchProjectEstimate(props.projectId)
+    const result = await fetchProjectEstimate(props.projectId, props.scope ?? 'missing')
+    if (request !== requestId || !result.estimated) return
+    estimate.value = result
+    emit('estimate', result.estimated)
   } catch {
-    estimate.value = null
+    // 估算失败时保留预算输入和重试入口。
   } finally {
-    loading.value = false
+    if (request === requestId) loading.value = false
   }
 }
 
@@ -39,8 +50,7 @@ function fmtTok(n?: number): string {
   return String(v)
 }
 
-watch(() => [props.projectId, props.refreshKey], loadEstimate)
-onMounted(loadEstimate)
+watch([() => props.projectId, () => props.refreshKey, () => props.scope], loadEstimate, { immediate: true })
 </script>
 
 <template>
@@ -83,11 +93,12 @@ onMounted(loadEstimate)
       </div>
     </div>
 
-    <div v-if="estimate" class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+    <p v-if="!estimate" class="kt-text-sec mt-2" role="status">{{ loading ? '正在估价…' : '估价暂不可用，请刷新估算' }}</p>
+    <div v-else class="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
       <!-- 预估用量 -->
       <div class="kt-elevated kt-border rounded-lg border px-3 py-2">
         <div class="flex items-center justify-between text-[11px] kt-text-sec">
-          <span>剩余待翻预估（未入库 {{ estimate.estimated.missing_lines }} 句 / {{ estimate.estimated.batches }} 批）</span>
+          <span>{{ scopeLabels[scope ?? 'missing'] }}（{{ estimate.estimated.missing_lines }} 条 / {{ estimate.estimated.batches }} 批）</span>
           <span class="font-mono font-semibold text-[var(--accent)]">
             预估 ¥{{ estimate.estimated.cost_cny.toFixed(4) }}
           </span>

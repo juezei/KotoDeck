@@ -73,7 +73,14 @@ def _scene_response(proj, sub, qs):
 
 def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, load_settings_fn, live_lock, live_recent) -> bool:
     if sub == "estimate":
-        handler._send_json(200, _estimate_translation(proj, load_settings_fn()))
+        params = urllib.parse.parse_qs(qs)
+        settings = load_settings_fn()
+        if 'translation_scope' in params:
+            settings = dict(settings, translation_scope=params['translation_scope'][0])
+        try:
+            handler._send_json(200, _estimate_translation(proj, settings))
+        except ValueError as exc:
+            handler._send_json(400, {'error': str(exc)})
         return True
     if sub == "glossary":
         handler._send_json(200, read_cards(proj))
@@ -113,7 +120,7 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         file_filter = (params.get("file") or [""])[0].strip()
         page = max(1, int((params.get("page") or ["1"])[0]))
         size = min(200, max(10, int((params.get("size") or ["40"])[0])))
-        filters = {k: params[k][0].strip() for k in ('role', 'kind', 'scene', 'speaker_id') if params.get(k)}
+        filters = {k: params[k][0].strip() for k in ('role', 'kind', 'scene', 'speaker_id', 'update_status') if params.get(k)}
         positions = (params.get('positions') or [''])[0] == '1'
         handler._send_json(200, _search_entries(proj, q, flt, page, size, file_filter=file_filter,
                                                 positions=positions, **filters))
@@ -442,10 +449,11 @@ def handle_project_translate_post(
                     exclusive=True,
                 )
             else:
-                tid, qid = _start_queued_translation(
-                    proj, action, body, cfg, st,
-                    title=f"{'定向重翻' if action == 'retranslate' else '智能翻译'} · {pname}",
-                )
+                from core.translation.comparison import SCOPES, check_scope
+                label = '定向重翻' if action == 'retranslate' else '智能翻译'
+                if 'translation_scope' in body:
+                    label = SCOPES[check_scope(body['translation_scope'])]
+                tid, qid = _start_queued_translation(proj, action, body, cfg, st, title=f"{label} · {pname}")
         except (TaskConflictError, RuntimeConflict) as e:
             handler._send_json(409, {"error": str(e)})
             return True

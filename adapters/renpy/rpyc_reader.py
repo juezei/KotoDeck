@@ -10,6 +10,7 @@ from collections import OrderedDict, defaultdict
 from adapters.base import is_numeric_choice
 from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, parse_quoted_prefix, unescape_renpy
 from .compiled_cast import compiled_cast, label_name
+from .python_text import compiled_phone_call, compiled_phone_messages
 
 
 class _DummyNode:
@@ -154,7 +155,8 @@ def _member(stream, entries, key, limit):
     return bytes(buf)
 
 
-def read_rpa_archive(rpa_path, issues=None, budget=128 << 20):
+def read_rpa_archive(rpa_path, issues=None, budget=128 << 20, *, translations_only=False):
+    from .localization import is_translation_path
     out = []
     if issues is None:
         issues = []
@@ -165,7 +167,12 @@ def read_rpa_archive(rpa_path, issues=None, budget=128 << 20):
                 rel = os.fsdecode(name).replace('\\', '/')
                 if not rel.lower().endswith(('.rpy', '.rpyc')):
                     continue
-                if any(part in SKIP_DIRS or part in ('', '..') for part in rel.lower().split('/')[:-1]):
+                parts = rel.lower().split('/')[:-1]
+                if translations_only:
+                    if not is_translation_path(rel):
+                        continue
+                    parts = parts[1:]
+                if any(part in SKIP_DIRS or part in ('', '..', '.') for part in parts):
                     continue
                 if os.path.basename(rel).lower().startswith('00_nexttrans'):
                     continue
@@ -183,7 +190,7 @@ def read_rpa_archive(rpa_path, issues=None, budget=128 << 20):
     return out
 
 
-def _decompress_rpyc(raw):
+def _decompress_rpyc(raw, slot_number=1):
     if raw.startswith(b"RENPY RPC2"):
         pos = 10
         while pos + 12 <= len(raw):
@@ -191,8 +198,10 @@ def _decompress_rpyc(raw):
             pos += 12
             if slot == 0:
                 break
-            if slot == 1:
+            if slot == slot_number:
                 return _inflate(raw[start:start + length])
+        return b""
+    if slot_number != 1:
         return b""
     try:
         return _inflate(raw)
@@ -200,9 +209,9 @@ def _decompress_rpyc(raw):
         return b""
 
 
-def _unpickle_rpyc_stmts(raw):
+def _unpickle_rpyc_stmts(raw, slot_number=1):
     try:
-        data = _decompress_rpyc(raw)
+        data = _decompress_rpyc(raw, slot_number)
     except (zlib.error, ValueError):
         return []
     if not data:
@@ -235,7 +244,9 @@ def _walk_ast(stmts, rel_path, state):
                 state["scene"] = nm
                 state["explicit_labels"].add((rel_path, nm))
             _walk_ast(getattr(node, "block", None), rel_path, state)
-        elif short == "Say":
+        elif short in ("Say", "TranslateSay"):
+            if short == 'TranslateSay' and getattr(node, 'language', None):
+                continue
             what = getattr(node, "what", "")
             who = getattr(node, "who", None)
             if isinstance(what, str) and is_meaningful(what):
@@ -310,19 +321,30 @@ def _walk_ast(stmts, rel_path, state):
             for entry in getattr(node, "entries", None) or []:
                 if isinstance(entry, tuple) and len(entry) >= 2:
                     _walk_ast(entry[1], rel_path, state)
-        elif short in ("While", "Init", "Translate", "Python", "EarlyPython"):
+        elif short in ("While", "Init", "Translate", "Python", "EarlyPython", "Call"):
+            if short == 'Translate' and getattr(node, 'language', None):
+                continue
             blk = getattr(node, "block", None)
             if isinstance(blk, list):
                 _walk_ast(blk, rel_path, state)
-            code = getattr(node, "code", None)
-            src = getattr(code, "source", "") if isinstance(code, _DummyNode) else ""
+            code = compiled_phone_call(node) if short == 'Call' else getattr(node, 'code', None)
+            src = code if isinstance(code, str) else getattr(code, 'source', '')
             if isinstance(src, str) and src:
+                messages = set()
+                for index, (offset, txt) in enumerate(compiled_phone_messages(src)):
+                    if is_meaningful(txt):
+                        messages.add((offset, txt))
+                        state['ui'].append(dict(id=f'{rel_path}:{ln + offset}:sms{index}', file=rel_path,
+                                                line=ln + offset, type='message', text=txt))
+                        state['stats']['ui'] += 1
                 for m in RE_PY_STR_CALL.finditer(src):
                     txt = unescape_renpy(m.group(2))
-                    if is_meaningful(txt):
+                    if (not messages or (src.count('\n', 0, m.start()), txt) not in messages) and is_meaningful(txt):
                         state["ui"].append({"id": f"{rel_path}:{ln}:py", "file": rel_path, "type": "ui", "text": txt})
                         state["stats"]["ui"] += 1
         elif short == "TranslateString":
+            if getattr(node, 'language', None):
+                continue
             old_txt = getattr(node, "old", "")
             if isinstance(old_txt, str) and is_meaningful(old_txt):
                 state["ui"].append({"id": f"{rel_path}:{ln}:ts", "file": rel_path, "type": "ui_ts", "text": old_txt})
@@ -366,15 +388,17 @@ def _walk_ast(stmts, rel_path, state):
 def extract_from_rpyc_and_rpa(game_dir, existing_glossary=None, skip_stems=None):
     """直接从 game_dir 下的 .rpyc 文件及 .rpa 归档中提取剧情、选项、角色与 UI 文本。"""
     skip_stems = set(skip_stems or ())
-    rpyc_blobs = {}  # rel_path -> bytes
-
-    from .script_index import script_index
+    from .script_index import TranslationTable, script_index
     _, blobs, failed_files = script_index(game_dir)
+    translations = TranslationTable(game_dir)
+    failed_files.extend(issue for issue in translations.issues if issue.get('stage') != 'rpa_read')
     rpyc_blobs = {k: v for k, v in blobs.items() if k[:-5].lower() not in skip_stems}
-    return parse_compiled(rpyc_blobs, existing_glossary, failed_files)
+    result = parse_compiled(rpyc_blobs, existing_glossary, failed_files, translations=translations, embedded=True)
+    result['audit']['tl_imported'] = translations.apply({}, result)
+    return result
 
 
-def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=None):
+def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=None, translations=None, embedded=False):
     state = {
         "scene": "global",
         "branch": "",
@@ -389,9 +413,11 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=No
     # 第一遍：先收角色定义（Define）
     parsed_files = []
     for rel in sorted(rpyc_blobs):
-        stmts = _unpickle_rpyc_stmts(rpyc_blobs[rel])
+        stmts = _unpickle_rpyc_stmts(rpyc_blobs[rel]) or _unpickle_rpyc_stmts(rpyc_blobs[rel], 2)
         if stmts:
             parsed_files.append((rel, stmts))
+            if translations and embedded:
+                translations.embedded(rel, stmts)
         else:
             failed_files.append({"file": rel, "stage": "unpickle", "reason": "empty_or_unreadable_rpyc"})
 
@@ -399,6 +425,8 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=No
     state['chars'], state['resolved_aliases'] = compiled_cast(parsed_files, state['positions'], candidates)
     # 第二遍：提取剧情对话、选项与 UI
     for rel, stmts in parsed_files:
+        if translations and translations.needs_identifiers:
+            translations.index_originals(rel, stmts, rpyc_blobs[rel])
         state["scene"] = os.path.splitext(os.path.basename(rel))[0]
         state["branch"] = ""
         _walk_ast(stmts, rel, state)

@@ -11,7 +11,6 @@ import {
   type DictImportPreview,
   type DictPreviewCategory,
   type DictSnapshotSummary,
-  type SafeDictImportMode,
 } from '@/api/dictImport'
 import {
   browsePath,
@@ -39,7 +38,11 @@ const app = useAppStore()
 const toast = useToastStore()
 
 const filePath = ref('')
-const importMode = ref<SafeDictImportMode>('fill_blank')
+const reuseMtool = ref(true)
+const importOptions = computed(() => ({
+  mode: 'fill_blank' as const,
+  ...(reuseMtool.value && { reuse_mtool: true }),
+}))
 const selectedCategory = ref<DictPreviewCategory | ''>('')
 const preview = ref<DictImportPreview | null>(null)
 const snapshots = ref<DictSnapshotSummary[]>([])
@@ -111,6 +114,7 @@ async function pickDictFile() {
 
 function handleDrop(ev: DragEvent) {
   isDragging.value = false
+  if (busyAction.value) return
   const f = ev.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined
   const droppedPath = f?.path || ev.dataTransfer?.getData('text/plain')?.trim() || ''
   if (!droppedPath) {
@@ -123,12 +127,13 @@ function handleDrop(ev: DragEvent) {
 
 async function runPreview(cat: DictPreviewCategory | '' = selectedCategory.value) {
   const p = filePath.value.trim()
-  if (!p) return
+  if (!p || busyAction.value) return
+  preview.value = null
   busyAction.value = cat === selectedCategory.value ? 'preview' : 'category'
   try {
     const res = await previewDictImport(props.project.id, {
       path: p,
-      mode: importMode.value,
+      ...importOptions.value,
       category: cat,
       offset: 0,
       limit: 200,
@@ -155,10 +160,11 @@ async function handleExtractFirst() {
       return
     }
     if (res.result.skipped || !getProjectTotalLines(res.project)) {
-      toast.info(String(res.result.reason || '提取到 0 句，请核对引擎或使用局内 OCR'))
+      toast.info(getProjectCapabilities(res.project).extractionReason || String(res.result.reason || '未提取到可对照的原文'))
       return
     }
     toast.success(res.project.engine === 'wolf' ? '已提取可读文本，正在重新比对词典' : '已提取游戏原文，正在重新比对词典')
+    busyAction.value = null
     await runPreview('')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '提取原文失败')
@@ -169,7 +175,7 @@ async function handleExtractFirst() {
 }
 
 async function handleApply(autoMount: boolean) {
-  if (!preview.value) return
+  if (busyAction.value || !preview.value) return
   if (preview.value.counts.will_apply === 0) {
     toast.info('本次比对没有可写入的匹配词条，未执行导入或挂载')
     return
@@ -179,15 +185,16 @@ async function handleApply(autoMount: boolean) {
   try {
     const res = await applyDictImport(props.project.id, {
       path: preview.value.path,
-      mode: importMode.value,
+      ...importOptions.value,
       preview_token: preview.value.preview_token,
       file_fingerprint: preview.value.file_fingerprint,
       project_fingerprint: preview.value.project_fingerprint,
       sync_names: true,
       create_snapshot: true,
-      pack_only: true,
+      ...(!reuseMtool.value && { pack_only: true }),
     })
     if (res.project) app.upsertProject(res.project)
+    preview.value = null
     lastImportedCount.value = res.result.imported
     if (res.result.snapshot_id) lastSnapshotId.value = res.result.snapshot_id
 
@@ -196,7 +203,7 @@ async function handleApply(autoMount: boolean) {
       return
     }
 
-    if (res.project?.translation_mode !== 'pack_only') {
+    if (!reuseMtool.value && res.project?.translation_mode !== 'pack_only') {
       toast.error('词典已入库，但未确认离线模式，已停止自动挂载。请检查后端版本。')
       return
     }
@@ -355,7 +362,8 @@ async function handleToggleVerified() {
   }
 }
 
-watch(importMode, () => {
+watch(filePath, () => { preview.value = null }, { flush: 'sync' })
+watch(reuseMtool, () => {
   if (filePath.value.trim()) void runPreview(selectedCategory.value)
 })
 
@@ -404,6 +412,7 @@ onMounted(() => {
         </button>
         <input
           v-model="filePath"
+          :disabled="busyAction !== null"
           type="text"
           placeholder="选择或拖入 ManualTransFile.json / zlib 词典路径..."
           class="kt-elevated kt-border min-w-[220px] flex-1 rounded-lg border px-3 py-2 font-mono text-xs outline-none focus:border-[var(--accent)]"
@@ -424,12 +433,12 @@ onMounted(() => {
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex flex-wrap items-center gap-4">
           <label class="inline-flex cursor-pointer items-center gap-1.5">
-            <input v-model="importMode" type="radio" value="fill_blank" />
-            <span>默认只填空（不覆盖已有译文）</span>
+            <input v-model="reuseMtool" type="radio" :value="true" :disabled="busyAction !== null" />
+            <span>合并复用 MTool JSON（仅填空，保留已有译文）</span>
           </label>
           <label class="inline-flex cursor-pointer items-center gap-1.5">
-            <input v-model="importMode" type="radio" value="replace_machine" />
-            <span>用精修译文替换未锁定的已有机翻（保留人工锁定）</span>
+            <input v-model="reuseMtool" type="radio" :value="false" :disabled="busyAction !== null" />
+            <span>仅使用离线词典（仅填空）</span>
           </label>
         </div>
       </div>

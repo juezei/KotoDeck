@@ -5,6 +5,7 @@ import type { ProjectSummary } from '@/api/client'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ project: ProjectSummary }>()
+const unknown = computed(() => props.project.chinese_localization?.comparison_state === 'unknown')
 const report = computed(() => props.project.coverage_summary)
 const totalPositions = computed(() => {
   const data = report.value
@@ -41,13 +42,14 @@ function download() {
 
 <template>
   <section class="kt-surface kt-border space-y-2 rounded-xl border p-3 text-xs" aria-label="原文覆盖情况">
+    <p v-if="unknown">中文未知 · 无法确认包内中文情况</p>
     <template v-if="report">
       <p class="tabular-nums">对白 {{ report.dialogue }} · 旁白 {{ report.narration }} · 选项 {{ report.choices }} · 系统 {{ report.system }} · 续句 {{ report.continuation }} · 消息 {{ report.messages }} · 界面 {{ report.ui }}<span v-if="report.by_kind?.unknown"> · 未判定 {{ report.by_kind.unknown }}</span></p>
       <p v-if="report.unity_text">Unity 原文去重 {{ report.unity_text.unique }} 条 · XUnity 运行期词典 {{ report.unity_text.xunity }} · MTool 词典 {{ report.unity_text.mtool }} · TextAsset 位置 {{ report.unity_text.text_asset }}</p>
       <p v-if="report.added_sources">本次新增 {{ report.added_sources }} 条 · {{ report.added_characters }} 字符</p>
-      <p v-if="project.last_extract_reason">{{ project.last_extract_reason }}</p>
+      <p v-if="!unknown && project.last_extract_reason">{{ project.last_extract_reason }}</p>
       <p v-if="report.compiled != null">编译脚本总数 {{ report.compiled }} · 成功 {{ report.read }} · 失败 {{ report.failed }} · 源码补回 {{ report.recovered?.length }} · 仍未读 {{ report.unread?.length }} · 疑似漏句 {{ report.missed ?? '未审计' }}</p>
-      <p v-if="!totalPositions && !project.total_unique" class="text-[var(--amber)]">未提取到可翻译文本，请核对来源。</p>
+      <p v-if="!unknown && !totalPositions && !project.total_unique" class="text-[var(--amber)]">未提取到可翻译文本，请核对来源。</p>
       <details v-if="report.failed || report.unknown_speaker || report.missed !== 0 || report.gaps?.length || report.excluded?.length || report.differences?.length" class="break-all">
         <summary class="cursor-pointer text-[var(--amber)]">失败脚本 {{ report.failed || 0 }} · 疑似漏抓 {{ report.missed ?? '未独立审计' }} · 未知人物 {{ report.unknown_speaker || 0 }} · 预览来源差异</summary>
         <p v-for="(row, i) in report.unknown_samples" :key="'who' + i">未判定 · {{ row.file }} · {{ row.position }} {{ row.name }}</p>
@@ -67,7 +69,7 @@ function download() {
         </div>
       </details>
     </template>
-    <p v-else>{{ project.last_extract_reason || '该版本待提取' }}</p>
+    <p v-else-if="!unknown">{{ project.last_extract_reason || (project.total_unique ? '已提取原文' : '该版本待提取') }}</p>
     <button v-if="project.engine === 'renpy'" class="mr-3 text-[var(--accent)]" :disabled="loading" @click="readSources">预览包内及散件源码</button>
     <div v-if="scripts" class="max-h-64 overflow-auto">
       源码 {{ scripts.total }} 份 · 角色定义 {{ scripts.characters }} 个

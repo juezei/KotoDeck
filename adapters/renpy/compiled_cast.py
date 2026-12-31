@@ -137,7 +137,8 @@ def _declarations(nodes, *, in_init=False):
 
 
 def _tag(node):
-    return getattr(node, '_renpy_type', '').rsplit('.', 1)[-1]
+    tag = getattr(node, '_renpy_type', '').rsplit('.', 1)[-1]
+    return 'Say' if tag == 'TranslateSay' and not getattr(node, 'language', None) else tag
 
 
 def label_name(node):

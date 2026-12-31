@@ -5,20 +5,24 @@ from pathlib import Path
 
 from core.common import unique_source_texts
 from .extractor import SKIP_DIRS, extract_renpy_game
+from .localization import TranslationTable, is_translation_path
 from .rpyc_reader import parse_compiled, read_rpa_archive
 
 
-def script_index(game_dir):
+def script_index(game_dir, *, translations_only=False):
     files, archives, issues = {}, [], []
     budget = 128 << 20
     for root, dirs, names in os.walk(game_dir):
-        dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS)
+        dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS or
+                         (translations_only and d.lower() == 'tl' and Path(root) == Path(game_dir)))
         for name in sorted(names):
             path = Path(root, name)
             rel = path.relative_to(game_dir).as_posix()
             if path.suffix.lower() == '.rpa':
                 archives.append(path)
             if path.suffix.lower() not in ('.rpy', '.rpyc') or name.lower().startswith('00_nexttrans'):
+                continue
+            if translations_only and not is_translation_path(rel):
                 continue
             try:
                 limit = min(budget, 16 << 20)
@@ -31,7 +35,7 @@ def script_index(game_dir):
             except (OSError, ValueError) as exc:
                 issues.append(dict(file=rel, reason=str(exc)))
     for path in archives:
-        for rel, data in read_rpa_archive(path, issues, budget):
+        for rel, data in read_rpa_archive(path, issues, budget, translations_only=translations_only):
             budget -= len(data)
             if len(files) >= 10000:
                 issues.append(dict(file=rel, reason='脚本数量上限'))
@@ -53,10 +57,14 @@ def _extra(rel):
     return re.fullmatch(r'(trailer|preview|test(?:_.*)?|debug)', Path(rel).stem, re.I)
 
 
-def extract_scripts(game_dir, glossary):
+def extract_scripts(game_dir, glossary, *, translations=None):
     sources, compiled, issues = script_index(game_dir)
     excluded = sorted(rel for rel in sources if _extra(rel))
     story = {rel: lines for rel, lines in sources.items() if rel not in excluded}
+    if translations is None:
+        translations = TranslationTable(game_dir)
+    translations.add_sources(story)
+    issues.extend(issue for issue in translations.issues if issue.get('stage') != 'rpa_read')
     stems = {name[:-4].lower() for name in sources}
     duplicate, standalone = {}, {}
     for rel, data in compiled.items():
@@ -66,14 +74,15 @@ def extract_scripts(game_dir, glossary):
             standalone[rel] = data
     # Compare shadowed bytecode for review only. Its lines never enter the translation queue.
     failures = []
-    shadow = parse_compiled(duplicate, glossary, failures)
+    shadow = parse_compiled(duplicate, glossary, failures, translations=translations)
     recovered = [i['file'] for i in failures if not _extra(i['file']) and i['file'][:-5].lower() in stems]
     unread = []
     candidates = {}
-    other = parse_compiled(standalone, glossary, unread, candidates=candidates)
+    other = parse_compiled(standalone, glossary, unread, candidates=candidates, translations=translations, embedded=True)
     other['cast_candidates'] = candidates
     result = extract_renpy_game(game_dir, glossary, sources=story, compiled=other['glossary'])
     audit = result['audit']
+    audit['tl_imported'] = translations.apply(story, result, other)
     audit['alias_source'] = 'rpyc_partial' if standalone else 'source'
     all_failures = failures + unread + issues
     raw = set(unique_source_texts(result['contexts'], result['ui']))

@@ -115,7 +115,8 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
             "has_chinese": True, "source": "official", "evidence": "同版发行说明与内置语言核对",
             "expected_game_dir": str(game),
         })
-        self.assertTrue(reviewed["project"]["chinese_localization"]["verified"])
+        self.assertEqual(reviewed["project"]["chinese_localization"]["manual_source"], 'official')
+        self.assertIs(reviewed["project"]["chinese_localization"]["has_chinese"], False)
         self.assertEqual(reviewed["project"]["translation_mode"], "auto")
         code, missed = self._post(f"/api/projects/{proj.id}/import-missed", {})
         self.assertEqual((code, missed["result"]["imported"]), (200, 0))
@@ -157,18 +158,18 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         games = [official, soup, house]
         self.assertEqual(compute_library_analytics(games)["overview"]["translated_games"], 2)
         house.update_cache(soup.load_cache(), source="imported")
-        for game, expected in ((soup, (5145, 2, 17)), (house, (967, 0, 17))):
+        for game, expected in ((soup, (5145, 4697, 4712)), (house, (967, 2, 4712))):
             stats = game.stats()
             self.assertEqual((stats["total_unique"], stats["translated"], stats["cache_size"]), expected)
         overview = compute_library_analytics(games)["overview"]
-        self.assertEqual(overview["translated_games"], 2)
-        self.assertEqual(overview["dict_translated_games"], 1)
-        for action, total in (("patch", 17), ("ntpack", 17), ("renpy-tl", 17), ("mtool", 2)):
+        self.assertEqual(overview["translated_games"], 3)
+        self.assertEqual(overview["dict_translated_games"], 2)
+        for action, total in (("patch", 4712), ("ntpack", 4712), ("renpy-tl", 4712), ("mtool", 4697)):
             with self.subTest(action=action):
                 _, body = self._post(f"/api/projects/butterfly/export-{action}", {})
                 result = body["result"]
-                self.assertEqual(result["matched_extracted_count"], 2)
-                self.assertEqual(result["extra_entries_count"], total - 2)
+                self.assertEqual(result["matched_extracted_count"], 4697)
+                self.assertEqual(result["extra_entries_count"], total - 4697)
                 self.assertEqual(result["entries_count"], total)
                 self.assertEqual(result["total" if action == "mtool" else "entries"], total)
 
@@ -301,9 +302,9 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         path = f"/api/projects/{proj.id}/extract"
         _, first = self._post(path, {"source_language": "zh"})
         project = first["project"]
-        self.assertEqual((project["total_unique"], project["translated"], project["missing"]), (1, 0, 0))
-        self.assertEqual(project["wolf_summary"]["skipped_localized"], 1)
-        self.assertEqual(project["wolf_summary"]["translation_total"], 0)
+        self.assertEqual((project["total_unique"], project["translated"], project["missing"]), (1, 1, 0))
+        self.assertEqual(project["wolf_summary"]["skipped_localized"], 0)
+        self.assertEqual(project["wolf_summary"]["translation_total"], 1)
         request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/projects/{proj.id}/estimate",
                                          headers={"X-NT-Token": app_mod.API_TOKEN})
         with urllib.request.urlopen(request, timeout=5) as resp:
@@ -395,12 +396,14 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         self.assertEqual(translate_project(proj, {})["reused"], 1)
 
         _, selected = self._post(path, {"source_language": "zh"})
-        self.assertEqual(selected["project"]["wolf_summary"]["skipped_localized"], 1)
+        self.assertEqual(selected["project"]["wolf_summary"]["existing_translations"], 1)
         self.assertEqual(estimate_project_translation(proj, {})["missing_lines"], 0)
         self.assertEqual(translate_project(proj, {})["total_items"], 0)
-        with self.assertRaises(urllib.error.HTTPError) as error:
-            self._post(f"/api/projects/{proj.id}/live-retranslate", {"src": "一起踏上旅程吧"})
-        self.assertEqual(error.exception.code, 400)
+        line = {"src": "一起踏上旅程吧", "dst": "一起出发吧"}
+        with mock.patch("server.routes_translate.retranslate_single_line", return_value=line) as translate:
+            _, response = self._post(f"/api/projects/{proj.id}/live-retranslate", {"src": line["src"]})
+            self.assertEqual(response["dst"], line["dst"])
+            translate.assert_called_once()
 
         _, failed = self._post(path, {"source_language": "ko"})
         self.assertTrue(failed["project"]["wolf_summary"]["retained"])

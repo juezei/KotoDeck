@@ -19,7 +19,7 @@ def fingerprint(directory, engine):
     extensions = {
         'renpy': ('.rpy', '.rpyc', '.rpa'), 'rpgmaker': ('.json', '.js'),
         'rpgmaker_rgss': ('.rgssad', '.rgss2a', '.rgss3a', '.rvdata', '.rvdata2', '.rxdata'),
-        'tyrano': ('.ks', '.asar', '.nw'), 'unity': ('.assets', '.bundle', '.unity3d', '.txt'),
+        'tyrano': ('.ks', '.asar', '.nw'), 'unity': ('.assets', '.bundle', '.unity3d', '.ab', '.txt', '.json', '.csv', '.tsv'),
         'godot': ('.exe', '.pck', '.tscn', '.gd', '.csv', '.po', '.tres', '.dtl'),
         'nscripter': ('.txt', '.dat', '.nsa', '.ns2', '.ns3', '.sar', '.json'),
         'kirikiri': ('.ks', '.xp3', '.scn', '.exe', '.json'),
@@ -30,7 +30,8 @@ def fingerprint(directory, engine):
         dirs[:] = sorted(d for d in dirs if d.lower() not in ('cache', 'saves', 'save', 'logs', '__pycache__'))
         for name in sorted(files):
             low = name.lower()
-            if not low.endswith(extensions) or low.startswith(('nexttrans', '00_nexttrans')):
+            mtool = low.startswith('manualtransfile') and low.endswith('.json')
+            if not (mtool or low.endswith(extensions)) or low.startswith(('nexttrans', '00_nexttrans')):
                 continue
             path = os.path.join(folder, name)
             try:
@@ -138,7 +139,20 @@ def extract_snapshot(adapter, proj, directory, progress, stop, *, review=None):
                 new = set(unique_source_texts(contexts, ui)) - old
                 coverage['added_characters'] = sum(map(len, new))
                 coverage['added_sources'] = len(new)
-                result['review_budget'] = len(new) >= 500 and len(new) > len(old)
+                from .translation_sources import prepare_translations
+                from .text_updates import compare_snapshot
+                writes, covered = prepare_translations(proj, contexts, ui, audit, stage, directory)
+                if stage.additions:
+                    extras = set(stage.additions).difference(unique_source_texts(contexts, ui))
+                    existing = proj.get_cached_many(extras)
+                    for src in extras:
+                        if not existing.get(src):
+                            writes['imported'][src] = stage.additions[src]
+                compare_snapshot(proj, contexts, ui, audit, coverage)
+                result.update(existing_chinese=len(covered), missing=audit['missing'])
+                coverage['has_mtool'] = audit['has_mtool']
+                pending = len(new.difference(covered))
+                result['review_budget'] = pending >= 500 and pending > len(old)
                 reports = dict(current.get('text_extractions', {}))
                 now = int(time.time())
                 reports[key] = dict(at=now, engine=adapter.name, fingerprint=signature,
@@ -146,9 +160,7 @@ def extract_snapshot(adapter, proj, directory, progress, stop, *, review=None):
                 paths = [proj.contexts_path, proj.ui_path, proj.audit_path, proj.glossary_path, proj.meta_path]
                 if runtime['texts']:
                     paths.append(proj.runtime_path)
-                cached = proj.get_cached_many(stage.additions)
-                additions = {s: d for s, d in stage.additions.items() if not cached.get(s)}
-                if additions:
+                if writes:
                     paths.append(proj.cache_db_path)
                 from . import extraction_review
                 if review:
@@ -174,8 +186,8 @@ def extract_snapshot(adapter, proj, directory, progress, stop, *, review=None):
                     # 暂存区已含旧卡，由适配器按角色来源合并，提交时保留完整列表。
                     chars = load_json(stage.glossary_path, glossary)
                     save_json(proj.glossary_path, chars)
-                    if additions:
-                        proj.update_cache(additions, source='imported', respect_locked=True, return_dict=False)
+                    for source, additions in writes.items():
+                        proj.update_cache(additions, source=source, respect_locked=True, return_dict=False)
                     undo = None
                     if review:
                         updated = {**current, 'text_extractions': reports}

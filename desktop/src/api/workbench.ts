@@ -3,7 +3,16 @@ import { isTerminalTaskStatus, type TaskItem } from './projects'
 import type { ProjectEstimateResponse } from './budgetQueue'
 import type { WolfLanguage } from './wolf'
 
+export type UpdateStatus = 'added' | 'changed'
+export type TranslationScope = 'missing' | 'full' | UpdateStatus
+export interface TranslationOptions extends Record<string, unknown> {
+  translation_scope?: TranslationScope
+}
+
 export interface DictEntry {
+  update_status?: UpdateStatus | ''
+  previous_src?: string
+  previous_dst?: string
   src: string
   dialogue_text?: string
   dst: string
@@ -86,7 +95,7 @@ export function extractProject(projectId: string, option?: ExtractionOption) {
   )
 }
 
-export function startTranslate(projectId: string, body: Record<string, unknown> = {}, signal?: AbortSignal) {
+export function startTranslate(projectId: string, body: TranslationOptions = {}, signal?: AbortSignal) {
   return apiRequest<{ task_id: string; queue_id?: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/translate`,
     { method: 'POST', signal, body: JSON.stringify(body) }
@@ -135,7 +144,7 @@ export function startRetranslate(
   )
 }
 
-export function startAutoPipeline(projectId: string, body: Record<string, unknown> = {}) {
+export function startAutoPipeline(projectId: string, body: TranslationOptions = {}) {
   return apiRequest<{ task_id: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/auto-pipeline`,
     { method: 'POST', body: JSON.stringify(body) }
@@ -233,11 +242,12 @@ export function deleteContextOverride(projectId: string, contextHash: string) {
 
 export function fetchEntries(
   projectId: string,
-  params: { q?: string; filter?: string; file?: string; role?: string; speaker_id?: string; kind?: string; scene?: string; positions?: boolean; page?: number; size?: number }
+  params: { q?: string; filter?: string; update_status?: UpdateStatus; file?: string; role?: string; speaker_id?: string; kind?: string; scene?: string; positions?: boolean; page?: number; size?: number }
 ) {
   const qs = new URLSearchParams()
   if (params.q) qs.set('q', params.q)
   if (params.filter) qs.set('filter', params.filter)
+  if (params.update_status) qs.set('update_status', params.update_status)
   if (params.file) qs.set('file', params.file)
   if (params.role) qs.set('role', params.role)
   if (params.speaker_id) qs.set('speaker_id', params.speaker_id)

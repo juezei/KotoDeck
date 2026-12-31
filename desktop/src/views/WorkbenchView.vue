@@ -76,7 +76,9 @@ const togglingMount = ref(false)
 const caps = computed(() => getProjectCapabilities(props.project))
 
 const flattenedTabs = computed<{ key: WorkbenchTabKey; label: string; badge?: string }[]>(() => {
+  const missing = props.project.missing
   const total = getProjectTotalLines(props.project)
+  const coverage = missing == null ? '已提取 ' + total : '待补 ' + missing
   return [
     { key: 'overview', label: '1. 概览与启动' },
     {
@@ -87,7 +89,7 @@ const flattenedTabs = computed<{ key: WorkbenchTabKey; label: string; badge?: st
     {
       key: 'proofread',
       label: '3. 校对工作台',
-      badge: total > 0 ? `${total}` : undefined,
+      badge: total && !props.project.wolf_summary?.retained ? coverage : undefined,
     },
     { key: 'ocr', label: '4. 图片 OCR' },
     { key: 'export', label: '5. 导出与存档' },
@@ -409,7 +411,8 @@ async function handleToggleMount() {
       <!-- Tab 5: 导出与存档 -->
       <div v-else class="h-full overflow-y-auto p-5 sm:p-6">
         <div class="mx-auto max-w-5xl space-y-6">
-          <TabExport :key="guideExtractionKey(project)" :project="project" />
+          <TabExport :key="guideExtractionKey(project)" :project="project"
+            @import-mtool="pipelineMode = 'existing'; app.workbenchTab = 'pipeline'" />
           <ProjectSavesCard :project="project" />
         </div>
       </div>

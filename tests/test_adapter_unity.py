@@ -9,6 +9,7 @@ from unittest.mock import patch
 from adapters.unity.adapter import UnityAdapter
 import core.library.project as project_mod
 from core.library.project import Project
+from core.common import load_json
 
 
 class UnityAdapterReiPatcherTests(unittest.TestCase):
@@ -59,9 +60,8 @@ class UnityAdapterReiPatcherTests(unittest.TestCase):
         proj = Project("kamiiro_test")
         ext = ad.extract(proj, str(gdir))
         self.assertEqual(ext["ui_items"], 2)
-        self.assertEqual(ext["imported_existing"], 0)
         self.assertTrue(ext["xunity_detected"])
-        self.assertNotIn("こんにちは", proj.load_cache())
+        self.assertEqual(load_json(proj.ui_path)["items"][0]["dst"], "你好")
         reference = ad.localization_preview(str(gdir))
         self.assertEqual(reference["rows"][0]["dst"], "你好")
         self.assertTrue(reference["rows"][0]["machine"])

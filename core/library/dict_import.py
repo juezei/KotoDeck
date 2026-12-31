@@ -97,7 +97,7 @@ def _check_preview_freshness(
                 reasons.append("词典文件内容在预览后已变化，请重新比对")
             if not preview["project_fingerprint"].startswith(exp_p):
                 reasons.append("项目词库或提取原文在预览后已变化，请重新比对")
-            if exp_m != preview["mode"]:
+            if exp_m != preview['preview_token'].rsplit(':', 1)[1]:
                 reasons.append("导入模式与预览时不一致，请重新比对")
     if expected_file_fingerprint and preview["file_fingerprint"] != expected_file_fingerprint:
         if "词典文件内容在预览后已变化，请重新比对" not in reasons:
@@ -120,11 +120,12 @@ def apply_dict_import(
     sync_names: bool = True,
     create_snapshot: bool = True,
     pack_only: bool = False,
+    reuse_mtool: bool = False,
 ) -> dict:
     """安全导入现成词典：校验预览新鲜度、应用前保存完整快照、保护锁定项与上下文人工修改。"""
     norm_mode = normalize_safe_mode(mode)
     with importing(proj):
-        preview = preview_dict_import(proj, src_path, mode=norm_mode, limit=0)
+        preview = preview_dict_import(proj, src_path, mode=norm_mode, limit=0, reuse_mtool=reuse_mtool)
         _check_preview_freshness(
             preview,
             preview_token=preview_token,
@@ -134,11 +135,13 @@ def apply_dict_import(
         to_write = {it["src"]: it["dst"] for it in preview["items"] if it["will_apply"]}
         glossary = terms = None
         synced_chars = synced_terms = 0
-        if sync_names:
+        if sync_names and not reuse_mtool:
             parsed = parse_dict_file(src_path)
             glossary, terms, synced_chars, synced_terms = _plan_name_sync(proj, parsed["raw_dict"])
 
-        has_changes = bool(to_write or synced_chars or synced_terms)
+        from .translation_sources import ignores_mtool, mtool_mode_updates
+        enable_reuse = reuse_mtool and bool(to_write or ignores_mtool(proj.meta))
+        has_changes = bool(to_write or synced_chars or synced_terms or enable_reuse)
         snapshot_id = ""
         snapshot_path = ""
         if create_snapshot and has_changes:
@@ -156,16 +159,18 @@ def apply_dict_import(
 
         if has_changes:
             targets = [proj.cache_db_path, proj.glossary_path, proj.terms_path]
-            if pack_only and to_write:
+            if (pack_only and to_write) or enable_reuse:
                 targets.append(proj.meta_path)
             journal = CrossMediaJournal(proj.dir, "import_dict").begin(targets)
             try:
+                if enable_reuse:
+                    proj.save_meta(translation_mode='auto', mtool_imported=True, **mtool_mode_updates(proj.meta, True))
                 if to_write:
-                    if pack_only:
+                    if pack_only and not reuse_mtool:
                         proj.save_meta(translation_mode="pack_only", display_verified=False)
                     proj.update_cache(
                         to_write,
-                        source="imported",
+                        source="mtool" if reuse_mtool else "imported",
                         status="auto",
                         respect_locked=True,
                         return_dict=False,

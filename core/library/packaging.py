@@ -183,7 +183,10 @@ def export_ntpack(proj, out_path=None, pack_label="", pack_id="", source_tag="nt
 
 def _export_ntpack(proj, out_path, pack_label, pack_id, source_tag, *, allow_empty=True):
     dst_path = out_path or os.path.join(proj.dir, f"{proj.id}.ntpack")
-    cache = proj.load_cache(exclude_sources=("ocr",))
+    if hasattr(proj, 'load_archival_cache'):
+        cache = proj.load_cache(exclude_sources=("ocr",), include_inactive=True)
+    else:
+        cache = proj.load_cache(exclude_sources=("ocr",))
     meta_map = proj.get_cache_meta()
     entries = [
         {

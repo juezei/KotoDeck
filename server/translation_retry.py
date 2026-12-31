@@ -31,6 +31,11 @@ def retry_preview(proj, body, cfg, store):
 def prepare_payload(proj, action, body, cfg, store, *, resume):
     """Only the server can create a retry selection. Persist the approved list for restart."""
     payload = dict(body)
+    if 'translation_scope' in body:
+        from core.translation.comparison import check_scope
+        check_scope(body['translation_scope'])
+        if action not in ('translate', 'auto-pipeline') or 'runtime_selection' in body or body.get('polish_all'):
+            raise ValueError('请选择一种送译范围')
     if action == 'translate' and any(key in body for key in ('texts', 'selection_token', 'confirmed', 'scope_sources')):
         raise ValueError('选句和确认信息必须放在 runtime_selection 内')
     if not resume and any(key in body for key in ('retry_task_id', 'retry_queue_id', 'preview_token', 'preview')):

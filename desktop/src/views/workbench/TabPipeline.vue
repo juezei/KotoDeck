@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { FileJson, Sparkles } from 'lucide-vue-next'
-import { getProjectTotalLines, type ProjectSummary } from '@/api/client'
+import { comparisonLabel, getProjectTotalLines, type ProjectSummary } from '@/api/client'
 import BudgetEstimateCard from '@/views/workbench/BudgetEstimateCard.vue'
 import ExistingTranslationPanel from '@/views/workbench/ExistingTranslationPanel.vue'
 import PipelineAutoCard from '@/views/workbench/PipelineAutoCard.vue'
@@ -31,8 +31,12 @@ import {
   startAutoPipeline,
   startTranslate,
   type ExtractionEncoding,
+  type TranslationOptions,
+  type TranslationScope,
 } from '@/api/workbench'
-import { guideProjectKey } from '@/stores/firstGuide'
+import type { ProjectEstimateResponse } from '@/api/budgetQueue'
+import { scopeLabels } from './translationScope'
+import { guideExtractionKey, guideProjectKey } from '@/stores/firstGuide'
 import { usePipelineTask } from '@/composables/usePipelineTask'
 import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
@@ -52,7 +56,15 @@ const caps = computed(() => getProjectCapabilities(props.project))
 const kirikiri = computed(() => caps.value.engine === 'kirikiri')
 const summary = computed(() => props.project.extraction_summary)
 const encoding = ref<ExtractionEncoding>('auto')
-const { wolf, sourceLanguage, confirmed, warning, changed, translationBlock, retranslationBlock } = useWolfExtraction(() => props.project)
+const scope = ref<TranslationScope>('missing')
+const estimate = ref<ProjectEstimateResponse['estimated']>()
+const estimateKey = computed(() => {
+  const p = props.project
+  return JSON.stringify([guideExtractionKey(p), p.missing, p.mtool_excluded, p.locked_count, p.update_added, p.update_changed,
+    p.wolf_summary?.untranslated, p.total_unique, p.total_lines, p.translated, p.existing_chinese, p.active_pack_id])
+})
+watch([scope, estimateKey, workMode], () => { estimate.value = undefined })
+const { wolf, sourceLanguage, confirmed, warning, changed, translationBlock, retranslationBlock } = useWolfExtraction(() => props.project, scope)
 const extractionOption = computed(() => {
   if (wolf.value) return { source_language: sourceLanguage.value }
   return kirikiri.value ? encoding.value : undefined
@@ -60,6 +72,7 @@ const extractionOption = computed(() => {
 const retryScope = ref<'task' | 'project'>()
 watch(() => guideProjectKey(props.project), () => {
   encoding.value = 'auto'
+  scope.value = 'missing'
   retryScope.value = undefined
 })
 const busyStep = ref<string | null>(null)
@@ -82,8 +95,23 @@ const {
   appendLog,
   watchTask,
 } = usePipelineTask(() => props.project, app, toast)
-const running = computed(() => activeTask.value?.status === 'running' ||
-  (wolf.value && activeTask.value?.type === 'extract' && activeTask.value.status === 'queued'))
+const running = computed(() => activeTask.value?.status === 'running' || activeTask.value?.status === 'queued')
+const scopeBlock = computed(() => {
+  if (translationBlock.value) return translationBlock.value
+  if (scope.value === 'missing' && props.project.mtool_excluded) return ''
+  if (scope.value === 'added' && (!props.project.update_added || props.project.missing === 0)) return '没有新增未译条目'
+  if (scope.value === 'changed' && !props.project.update_changed) return '没有改句'
+  if (scope.value === 'missing' && props.project.missing === 0) return '没有待补条目'
+  if (estimate.value?.missing_lines === 0) return '当前范围没有可送译条目'
+  return ''
+})
+
+function translationOptions(): TranslationOptions {
+  const options: TranslationOptions = { translation_scope: scope.value }
+  if (budgetLimitCny.value > 0) options.budget_limit_cny = budgetLimitCny.value
+  if (stylePreset.value !== 'default') options.style_preset = stylePreset.value
+  return options
+}
 
 function syncUnityEnv(result: Record<string, unknown> | undefined) {
   const raw = result?.unity_env as UnityEnvInfo | undefined
@@ -155,12 +183,12 @@ async function handleExtract(confirmEmpty?: string, token?: string) {
         appendLog('重提预览完成，请核对后应用')
         return
       }
-      if (project?.wolf_summary && guideProjectKey(project) === guideProjectKey(props.project)) app.upsertProject(project)
+      if (project && guideProjectKey(project) === guideProjectKey(props.project)) app.upsertProject(project)
       syncUnityEnv(extraction)
       const retained = project?.wolf_summary?.retained
       const count = retained ? 0 : getProjectTotalLines(project)
       const reason = getProjectCapabilities(project).extractionReason || String(extraction?.reason || '')
-      const result = retained ? '本次提取保留了旧快照' : count ? `静态文本提取完成（共 ${count} 句）` : '提取到 0 句'
+      const result = (project && comparisonLabel(project)) || (retained ? '本次提取保留了旧快照' : count ? `静态文本提取完成（共 ${count} 句）` : '提取到 0 句')
       const message = extraction?.skipped && !retained ? reason || '已跳过提取' : [result, reason].filter(Boolean).join(' · ')
       appendLog(message)
       if (count && !extraction?.skipped) toast.success(message)
@@ -174,15 +202,15 @@ async function handleExtract(confirmEmpty?: string, token?: string) {
 }
 
 async function handleTranslate() {
-  if (translationBlock.value) return
+  if (scopeBlock.value || busyStep.value || running.value) return
+  const mode = scope.value
+  const projectKey = guideProjectKey(props.project)
   confirmed.value = false
   busyStep.value = 'translate'
   try {
-    const payload: Record<string, unknown> = {}
-    if (budgetLimitCny.value > 0) payload.budget_limit_cny = budgetLimitCny.value
-    if (stylePreset.value !== 'default') payload.style_preset = stylePreset.value
-    const res = await startTranslate(props.project.id, payload)
-    watchTask(res.task_id, '智能翻译', undefined, true)
+    const res = await startTranslate(props.project.id, translationOptions())
+    if (guideProjectKey(props.project) !== projectKey) return
+    watchTask(res.task_id, scopeLabels[mode], undefined, mode === 'missing' || mode === 'added')
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动翻译失败')
   } finally {
@@ -212,20 +240,16 @@ async function handleToggleMount() {
 }
 
 async function handleAutoPipeline() {
-  if (!caps.value.canMount) return
+  if (!caps.value.canMount || busyStep.value || running.value) return
+  const projectKey = guideProjectKey(props.project)
+  const mode = scope.value
   busyStep.value = 'auto'
   try {
-    const payload: Record<string, unknown> = {
+    const res = await startAutoPipeline(props.project.id, {
+      ...translationOptions(),
       mount_on_partial_failure: mountOnPartialFailure.value,
-    }
-    if (budgetLimitCny.value > 0) {
-      payload.budget_limit_cny = budgetLimitCny.value
-    }
-    if (stylePreset.value !== 'default') {
-      payload.style_preset = stylePreset.value
-    }
-    const res = await startAutoPipeline(props.project.id, payload)
-    watchTask(res.task_id, '一键全自动流水线')
+    })
+    if (guideProjectKey(props.project) === projectKey) watchTask(res.task_id, '一键全自动流水线 · ' + scopeLabels[mode])
   } catch (err) {
     toast.error(err instanceof Error ? err.message : '启动全自动流水线失败')
   } finally {
@@ -304,7 +328,7 @@ async function handleCancelActive() {
       <div class="flex flex-wrap items-center gap-2 px-2 text-[11px]">
         <span class="kt-text-muted">
           <template v-if="kirikiri">吉里吉里 · {{ caps.tierLabel }} · 暂不支持挂载和一键全自动</template>
-          <template v-else-if="workMode === 'existing'">导入现成精修词典，无需配置 API Key</template>
+          <template v-else-if="workMode === 'existing'">导入 MTool JSON 或离线词典</template>
           <template v-else>{{ caps.canMount ? '提取、调用模型翻译并挂载' : caps.pipelineStep4Text }}</template>
         </span>
         <button type="button" class="kt-border rounded-md border px-2.5 py-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
@@ -344,31 +368,44 @@ async function handleCancelActive() {
         </label>
       </div>
       <p v-if="caps.extractionReason" class="kt-text-sec break-all select-text">{{ caps.extractionReason }}</p>
-      <p class="kt-text-sec">可导入现成词典。提取后可分步翻译、校对和导出 MTool JSON，有译文时可导出 .ntpack。</p>
-      <div class="flex flex-wrap gap-3 text-[var(--accent)]">
+      <p v-if="!caps.comparisonUnknown" class="kt-text-sec">可导入现成词典。提取后可分步翻译、校对和导出 MTool JSON，有译文时可导出 .ntpack。</p>
+      <div v-if="!caps.comparisonUnknown || totalLines || project.cache_size" class="flex flex-wrap gap-3 text-[var(--accent)]">
         <button v-if="totalLines" type="button" @click="app.workbenchTab = 'proofread'">去校对</button>
         <button v-if="totalLines || project.cache_size" type="button" @click="app.workbenchTab = 'export'">导出词典与译文包</button>
-        <button type="button" @click="$emit('toggleOverlay')">局内 OCR 伴随窗</button>
+        <button v-if="!caps.comparisonUnknown" type="button" @click="$emit('toggleOverlay')">局内 OCR 伴随窗</button>
       </div>
     </section>
     <WolfExtractionPanel
       v-else-if="wolf" v-model="sourceLanguage" v-model:confirmed="confirmed"
       :summary="project.wolf_summary" :reason="caps.extractionReason" :warning="warning"
       :disabled="busyStep !== null || running"
-      :changed="changed" :has-lines="totalLines > 0" :existing="workMode === 'existing'"
+      :changed="changed" :retranslating="scope === 'full' || scope === 'changed'" :has-lines="totalLines > 0" :existing="workMode === 'existing'"
       @confirm-empty="handleExtract"
       @show-steps="workMode = 'autonomous'" @proofread="app.workbenchTab = 'proofread'"
       @toggle-overlay="$emit('toggleOverlay')"
     />
 
-    <div class="flex justify-end">
+    <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="space-y-1 tabular-nums">
+        <strong v-if="comparisonLabel(project)">{{ comparisonLabel(project) }}</strong>
+        <p v-if="project.update_changed || project.update_removed" class="kt-text-sec">改句 {{ project.update_changed ?? 0 }} 条 · 已移除 {{ project.update_removed ?? 0 }} 条</p>
+        <p v-if="project.mtool_excluded" class="kt-text-sec">当前已排除 MTool 译文，选择「合并复用」可重新合并并补译。</p>
+        <p v-else-if="project.has_mtool" class="kt-text-sec">检测到 MTool JSON，提取时自动合并有效译文。</p>
+      </div>
+      <label v-if="workMode === 'autonomous'" class="flex flex-wrap items-center gap-2">
+        翻译范围
+        <select v-model="scope" aria-label="翻译范围" :disabled="!!busyStep || running"
+          class="kt-elevated kt-border max-w-full rounded-lg border px-2 py-1.5 disabled:opacity-50">
+          <option v-for="(label, key) in scopeLabels" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </label>
       <button type="button" class="kt-text-sec text-xs hover:underline disabled:opacity-50"
         :disabled="!!(retranslationBlock || warning || busyStep || running || retryScope)"
         @click="retryScope = 'project'">预览项目失败项</button>
     </div>
     <template v-if="workMode === 'existing'">
       <ExistingTranslationPanel
-        :project="project"
+        :key="guideProjectKey(project)" :project="project"
         :extraction-option="extractionOption"
         @extracting="busyStep = $event ? 'extract' : null"
         @switch-to-autonomous="workMode = 'autonomous'"
@@ -377,14 +414,18 @@ async function handleCancelActive() {
     </template>
 
     <template v-else>
-      <UnityEnvGuideBanner v-if="unityEnv" :env="unityEnv" @dismiss="unityEnv = null" />
+      <UnityEnvGuideBanner v-if="unityEnv && !caps.comparisonUnknown" :env="unityEnv" @dismiss="unityEnv = null" />
+      <p v-if="scope === 'added'" class="kt-text-sec text-xs">仅将本次更新的新增未译条目加入独立队列。</p>
+      <p v-if="scope === 'full' || scope === 'changed'" class="text-xs text-[var(--amber)]">
+        {{ scope === 'full' ? '全量重译会替换已有译文' : '仅替换本次更新改句的译文' }}，跳过人工锁定。
+      </p>
       <PipelineStepsGrid
         :project="project"
         :total-lines="totalLines"
         :translation-total="progress.total"
         :translated-lines="progress.done"
         :progress-pct="progress.pct"
-        :translation-block="translationBlock"
+        :translation-block="scopeBlock" :scope="scope"
         :busy-step="busyStep"
         :running="running"
         :extraction-task="activeTask?.type === 'extract' ? activeTask : null"
@@ -401,14 +442,15 @@ async function handleCancelActive() {
       <!-- 费用预估、预算上限与文风/质量控制折叠区（避免首次进入被大量参数劝退） -->
       <details class="kt-surface kt-border rounded-xl border">
         <summary class="kt-text-sec flex cursor-pointer select-none items-center justify-between px-4 py-2.5 text-xs font-medium hover:text-[var(--text-primary)]">
-          <span>预算估算、文风预设与多模型分工设置（点击展开）</span>
+          <span>预算估算、文风与模型设置</span>
+          <strong v-if="estimate" class="tabular-nums text-[var(--accent)]">本次 {{ estimate.missing_lines }} 条 · 预估 ¥{{ estimate.cost_cny.toFixed(4) }}</strong>
           <span class="kt-text-muted font-mono text-[11px]">
             文风：{{ stylePreset }}<template v-if="budgetLimitCny"> · 预算上限 ¥{{ budgetLimitCny }}</template>
           </span>
         </summary>
         <div class="kt-border space-y-4 border-t p-4">
           <BudgetEstimateCard v-if="!project.wolf_summary?.retained" v-model="budgetLimitCny" :project-id="project.id"
-            :key="wolf ? project.last_extract_at : undefined" :refresh-key="wolf ? project.wolf_summary?.untranslated : totalLines" />
+            :scope="scope" :refresh-key="estimateKey" @estimate="estimate = $event" />
           <QualityControlsCard
             v-model="stylePreset"
             :project-id="project.id"
@@ -421,7 +463,7 @@ async function handleCancelActive() {
 
       <PipelineAutoCard
         v-model:mount-on-partial-failure="mountOnPartialFailure"
-        :caps="caps"
+        :caps="caps" :scope="scope"
         :total-lines="totalLines"
         :last-extract-at="project.last_extract_at"
         :busy-step="busyStep"

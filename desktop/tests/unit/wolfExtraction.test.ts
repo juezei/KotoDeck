@@ -176,7 +176,7 @@ test.each([
   await button('开始翻译').trigger('click')
   await flushPromises()
   expect(translate).toHaveBeenCalledTimes(1)
-  expect(translate).toHaveBeenCalledWith(project.id, {})
+  expect(translate).toHaveBeenCalledWith(project.id, { translation_scope: 'missing' })
   expect(confirm.element.checked).toBe(false)
   wrapper.unmount()
 })

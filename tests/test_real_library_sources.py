@@ -27,7 +27,7 @@ class LibrarySources(unittest.TestCase):
         games = scan_games_root(str(root), [])
         self.assertEqual(len(games), 15)
         expected = {'kirikiri-true-remembrance': 5157, 'renpy-butterfly-soup': 5145, 'renpy-old-digital': 323,
-                    'renpy8-charlies-trial': 344, 'rpgmv-3dcube': 176, 'rpgvx-witchhouse': 967, 'tyrano-sky-above': 182}
+                    'renpy8-charlies-trial': 344, 'rpgmv-3dcube': 175, 'rpgvx-witchhouse': 967, 'tyrano-sky-above': 182}
         titles = {'renpy-old-digital': 'Digital: A Love Story', 'rpgvx-witchhouse': "The Witch's House",
                   'nscripter-maysky': 'May Sky', 'tyrano-christmas-eve': '文字の消えた聖夜に捧ぐ',
                   'tyrano-sky-above': 'The_Sky_Above'}
@@ -60,6 +60,9 @@ class LibrarySources(unittest.TestCase):
                 covers[project.meta.get('cover_source') or 'empty'] += 1
                 result = get_adapter(engine).extract(project, path)
                 self.assertEqual(project.stats()['total_unique'], expected.get(name, 0))
+                if name == 'rpgmv-3dcube':
+                    self.assertEqual(project.stats()['existing_chinese'], 175)
+                    self.assertNotIn('MAP001', project.extracted_sources())
                 if name not in expected:
                     self.assertTrue(result.get('reason'))
                 dc = load_json(project.contexts_path, {})

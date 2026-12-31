@@ -27,18 +27,50 @@ def active_installation(meta):
 
 
 def active_localization(meta):
-    return active_installation(meta).get(FIELD) or {}
+    value = active_installation(meta).get(FIELD)
+    return with_comparison(value, None, 0) if value else {}
 
 
 def verified_official(localization):
-    return (localization.get("has_chinese") is True and localization.get("source") == "official"
-            and localization.get("verified") is True)
+    """Compatibility for old automation callers. Tags never disable automation."""
+    return False
 
 
 def _manually_reviewed(localization):
     return isinstance(localization, dict) and (
         localization.get("manual_source") in SOURCES or localization.get("reviewed") is True
     )
+
+
+def _manual_tag(value):
+    if not _manually_reviewed(value):
+        return {}
+    source = value.get("manual_source", value.get("source"))
+    note = value.get("manual_evidence")
+    if note is None and isinstance(value.get("evidence"), list) and value["evidence"]:
+        note = value["evidence"][0]
+    return {"manual_source": source if source in SOURCES else "unknown",
+            "reviewed": True, "manual_evidence": note or ""}
+
+
+def with_comparison(localization, existing, total, *, sealed=False):
+    """Derive presence from this installation's aligned rows, without I/O or metadata edits."""
+    value = localization if isinstance(localization, dict) else {}
+    evidence = value.get("evidence") if isinstance(value.get("evidence"), list) else []
+    if _manually_reviewed(value) and "manual_evidence" not in value:
+        evidence = []  # Legacy review notes lived in the evidence list.
+    present = None
+    comparable = total is not None and total > 0 and existing is not None
+    if comparable and existing > 0:
+        state, present, reason = "present", True, "提取对照发现已有中文"
+    elif sealed:
+        state, reason = "unknown", "封包内容无法完整对照，中文情况未知"
+    elif comparable and existing == 0:
+        state, present, reason = "absent", False, "本次可对照的原文中未找到已有中文"
+    else:
+        state, reason = "pending", "待提取对照"
+    return {"has_chinese": present, "comparison_state": state, "source": "unknown", "verified": False,
+            "reason": reason, "evidence": list(evidence), **_manual_tag(value)}
 
 
 def preserve_manual_reviews(current, incoming, *, reviewed_installation_id):
@@ -61,14 +93,18 @@ def preserve_manual_reviews(current, incoming, *, reviewed_installation_id):
 
 def classify(installation, *, previous=None, refresh=False):
     known = (previous or {}).get(FIELD)
-    if _manually_reviewed(known) and previous.get("id") == installation.get("id"):
-        return known
+    if not isinstance(known, dict):
+        known = {}
     same_release = previous and all(
         previous.get(key, "") == installation.get(key, "") for key in ("engine", "version", "edition", "platform")
     ) and _path(previous.get("game_dir")) == _path(installation.get("game_dir"))
-    if known and same_release and (not refresh or known.get("verified")):
+    same_installation = previous and previous.get("id") == installation.get("id")
+    if same_installation and same_release and not refresh and known.get("comparison_state") == "pending":
         return known
-    return detect_bundled_chinese(installation.get("game_dir", ""), installation.get("engine", ""))
+    result = detect_bundled_chinese(installation.get("game_dir", ""), installation.get("engine", ""))
+    if same_installation:
+        result.update(_manual_tag(known))
+    return result
 
 
 def review_installation(proj, install_id, *, manual_source=_OMITTED, source=None,
@@ -93,37 +129,24 @@ def review_installation(proj, install_id, *, manual_source=_OMITTED, source=None
             raise ValueError("安装目录已变更，请重新核验")
         if legacy and not os.path.isdir(target["game_dir"]):
             raise ValueError("安装目录不可用，无法核验当前版本")
-        if manual_source is None:
-            localization = classify(target)
-        else:
-            if has_chinese is _OMITTED:
-                has_chinese = ((target.get(FIELD) or {}).get("has_chinese")
-                               if manual_source == "unknown" else None)
-            localization = _manual_localization(manual_source, has_chinese, evidence)
+        tag = {} if manual_source is None else _manual_localization(manual_source, has_chinese, evidence)
+        localization = {**classify(target), **tag}
         target[FIELD] = localization
         proj.save_meta(installations=installations, chinese_review_installation_id=install_id)
     return localization
 
 
 def _manual_localization(source, has_chinese, evidence):
-    if source not in SOURCES or (has_chinese is not None and type(has_chinese) is not bool):
+    if source not in SOURCES:
+        raise ValueError("中文来源无效")
+    if has_chinese is not _OMITTED and has_chinese is not None and not isinstance(has_chinese, bool):
         raise ValueError("中文情况或来源无效")
-    if source != "unknown" and has_chinese is False:
-        raise ValueError("选定中文来源时须确认该安装含中文")
     if evidence is not None and not isinstance(evidence, str):
         raise ValueError("核验依据须为文本")
     evidence = (evidence or "").strip()
     if len(evidence) > 2000:
         raise ValueError("核验依据不能超过 2000 字")
-    return {
-        "has_chinese": True if source != "unknown" else has_chinese,
-        "source": source,
-        "manual_source": source,
-        "verified": source != "unknown",
-        "reviewed": True,
-        "reason": evidence or "用户已手动设置中文来源",
-        "evidence": [evidence] if evidence else [],
-    }
+    return {"manual_source": source, "reviewed": True, "manual_evidence": evidence}
 
 
 def _cached_translations(proj, sources):
@@ -157,5 +180,6 @@ def preview_translations(proj, install_id="", *, offset=0, limit=50):
         result = adapter.localization_preview(path, offset=offset, limit=limit)
         existing = _cached_translations(proj, [row["src"] for row in result["rows"]])
         for row in result["rows"]:
+            row.pop("machine", None)  # XUnity filenames do not establish the translation's origin.
             row["cached"] = existing.get(row["src"], "")
         return {**result, "installation_id": target.get("id", ""), "offset": offset, "limit": limit}
