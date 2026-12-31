@@ -4,6 +4,7 @@ import time
 import urllib.parse
 
 from core.common import load_json, save_json, validate
+from core.library.character_cards import read_cards, save_cards
 from core.library.dict_import import list_dict_snapshots
 from core.library.project_lifecycle import ProjectConflict, project_write_activity
 from core.library.quality_files import read_qa_report
@@ -71,7 +72,7 @@ def handle_project_translate_get(handler, proj: Project, sub: str, qs: str, *, l
         handler._send_json(200, _estimate_translation(proj, load_settings_fn()))
         return True
     if sub == "glossary":
-        handler._send_json(200, {"glossary": load_json(proj.glossary_path, [])})
+        handler._send_json(200, read_cards(proj))
         return True
     if sub == "terms":
         handler._send_json(200, {"terms": load_json(proj.terms_path, {})})
@@ -180,6 +181,16 @@ def handle_project_translate_post(
         return True
     if action == "extract":
         options = {}
+        if 'undo_token' in body:
+            from core.library.extraction_review import undo_extraction
+            undo_extraction(proj, body['undo_token'])
+            handler._send_json(200, {'project': proj.stats(), 'result': {'restored': True}})
+            return True
+        if 'review' in body:
+            if (not body.get('background') or ad.name in ('kirikiri', 'wolf')
+                    or not isinstance(body['review'], str) or not body['review']):
+                raise ValueError('请通过后台提取任务核对预览')
+            options['review'] = body['review']
         if ad.name == "kirikiri":
             encoding = body.get("encoding", "auto")
             if encoding not in ("auto", "utf-8", "cp932", "utf-16-le", "utf-16-be"):
@@ -241,8 +252,7 @@ def handle_project_translate_post(
         return True
 
     if action == "glossary":
-        save_json(proj.glossary_path, body.get("glossary") or [])
-        handler._send_json(200, {"result": {"saved": len(body.get("glossary") or [])}})
+        handler._send_json(200, save_cards(proj, body.get('glossary'), body.get('revision')))
         return True
 
     if action == "terms":

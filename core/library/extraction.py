@@ -87,7 +87,7 @@ class _Cancelled(Exception):
     pass
 
 
-def extract_snapshot(adapter, proj, directory, progress, stop):
+def extract_snapshot(adapter, proj, directory, progress, stop, *, review=None):
     if not hasattr(proj, 'cache_db_path'):
         return adapter._extract(proj, directory, progress, stop)
     meta = proj.meta
@@ -113,6 +113,8 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
             with importing(proj):
                 current = proj.meta
                 if (current.get('game_dir') != meta.get('game_dir') or current.get('engine') != meta.get('engine')
+                        or current.get('installation_revision', 0) != meta.get('installation_revision', 0)
+                        or current.get('active_installation_id') != meta.get('active_installation_id')
                         or (current.get('game_dir') and _make_install_id(current['game_dir']) != key)
                         or fingerprint(directory, adapter.name) != signature):
                     raise ValueError('提取期间安装、引擎或源文件改变，请重新提取')
@@ -148,20 +150,38 @@ def extract_snapshot(adapter, proj, directory, progress, stop):
                 additions = {s: d for s, d in stage.additions.items() if not cached.get(s)}
                 if additions:
                     paths.append(proj.cache_db_path)
+                from . import extraction_review
+                if review:
+                    preview = extraction_review.compare(proj, current, contexts, ui,
+                                                        load_json(stage.glossary_path, []), signature)
+                    if review == 'preview':
+                        return {'review': preview, 'skipped': True}
+                    if review != preview['token']:
+                        raise ValueError('提取预览已过期，请重新核对')
+                backup = extraction_review.undo_file(proj)
+                if review or backup.exists():
+                    paths.append(str(backup))
                 with transaction(proj, paths):
+                    if review:
+                        checksum = extraction_review.save_previous(proj, current, key)
+                    else:
+                        backup.unlink(missing_ok=True)
                     save_json(proj.contexts_path, contexts, indent=None)
                     save_json(proj.ui_path, ui, indent=None)
                     if runtime['texts']:
                         save_json(proj.runtime_path, runtime)
                     save_json(proj.audit_path, audit)
-                    chars = load_json(stage.glossary_path, [])
-                    if adapter.name not in ('renpy', 'tyrano'):
-                        found = {c.get('var') for c in chars}
-                        chars += [c for c in glossary if c.get('var') not in found]
+                    # 暂存区已含旧卡，由适配器按角色来源合并，提交时保留完整列表。
+                    chars = load_json(stage.glossary_path, glossary)
                     save_json(proj.glossary_path, chars)
                     if additions:
                         proj.update_cache(additions, source='imported', respect_locked=True, return_dict=False)
-                    proj.save_meta(text_extractions=reports, last_extract_at=now,
+                    undo = None
+                    if review:
+                        updated = {**current, 'text_extractions': reports}
+                        undo = dict(installation=key, state=extraction_review.state(proj, updated),
+                                    digest=checksum, token=review)
+                    proj.save_meta(text_extractions=reports, extraction_undo=undo, last_extract_at=now,
                                    last_extract_reason=reports[key]['reason'],
                                    text_primary_installation=_primary_installation(current) or key)
                     if stop and stop.is_set():

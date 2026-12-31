@@ -20,7 +20,7 @@ from .work_groups import plan_group_removal
 from .storage_migration import HigherVersionDataError, PROJECT_META_SCHEMA_VERSION, check_json_schema_version
 
 _PROJECT_FILES = frozenset({
-    "meta.json", "translation_cache.json", "glossary.json", "terms.json", "rules.json",
+    "meta.json", "extraction_undo.json", "translation_cache.json", "glossary.json", "terms.json", "rules.json",
     "failed_items.json", "google_fallback.json", "qa_report.json",
     "images_ocr.json", "ocr_regions.json", "ocr_history.json", "quality_queue.json", "polished_keys.json",
     "prompt_runs.json", "usage_ledger.json", "name_locks.json", "name_conflicts.json", "scene_summaries.json",

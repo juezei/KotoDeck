@@ -5,6 +5,7 @@ import os
 import re
 
 from adapters.base import EngineAdapter
+from core.library.character_cards import merge_cast
 from adapters.rpgmaker_rgss.marshal_reader import RubyObject, load_ruby_marshal, to_text
 from adapters.rpgmaker_rgss.rgss_archive import find_rgss_archive, read_rgss_data_files
 from core.common import load_json, save_json
@@ -196,7 +197,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                 return sorted(archive_files.keys())
             return sorted(os.listdir(data_dir))
 
-        old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
+        saved = load_json(proj.glossary_path, [])
 
         # 1. 地图事件
         maps = [fn for fn in _list_data_files() if re.fullmatch(rf"Map\d+{re.escape(ext)}", fn, re.I)]
@@ -280,13 +281,8 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                 nm = to_text(it.get("@name"))
                 if base == "Actors" and _meaningful(nm):
                     var = f"actor_{iid}"
-                    old = old_g.get(var, {})
                     glossary.append({
-                        "var": var,
-                        "name": nm,
-                        "zh": old.get("zh", ""),
-                        "style": old.get("style", ""),
-                        "relations": old.get("relations", ""),
+                        "var": var, "speaker_id": var, "name": nm,
                         "aliases": [],
                         "note": to_text(it.get("@description"))[:80],
                         "defined_at": f"{fn}:{iid}",
@@ -329,6 +325,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
         if stop_event and stop_event.is_set():
             return {}
         progress_cb({"message": "正在保存提取结果", "done": len(maps) + 3, "total": total})
+        glossary = merge_cast(glossary, saved)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {
             "engine": "RPG Maker RGSS",

@@ -257,6 +257,8 @@ class Project(ProjectInstallations, ProjectCache):
             "release_links": m.get("release_links") or [],
             "installations": insts,
             "active_installation_id": active_inst_id,
+            'extraction_undo_token': (m.get('extraction_undo') or {}).get('token', '')
+                if (m.get('extraction_undo') or {}).get('installation') == active_inst_id else '',
             "version_count": len(insts),
             FIELD: active_localization(m) or None,
             "game_dir": m.get("game_dir", ""),

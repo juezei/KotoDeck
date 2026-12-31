@@ -228,13 +228,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
     source_vars = set(chars)
     for char in compiled:
         chars.setdefault(char['var'], char)
-    by_name = {}
     for var, char in chars.items():
-        name = char.get('name', '')
-        if name and name not in ('?', '???', 'None') and 'canonical' not in char:
-            primary = by_name.setdefault(name, var)
-            if var != primary:
-                chars[primary]['aliases'].append(var)
         v2c.setdefault(var, char)
         for alias in char['aliases']:
             v2c[alias] = char

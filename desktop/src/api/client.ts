@@ -149,6 +149,7 @@ export interface ProjectSummary extends TitleProvenance, StoreIdentity {
   rj_code?: string
   steam_app_id?: string
   installations?: InstallationItem[]
+  extraction_undo_token?: string
   active_installation_id?: string
   version_count?: number
   engine: string

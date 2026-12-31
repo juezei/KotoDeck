@@ -10,6 +10,7 @@ import PreserveNamesModal from '@/views/workbench/PreserveNamesModal.vue'
 import QualityControlsCard from '@/views/workbench/QualityControlsCard.vue'
 import TranslationPacksManager from '@/views/workbench/TranslationPacksManager.vue'
 import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityEnvGuideBanner.vue'
+import ExtractionReview, { type SnapshotReview } from './ExtractionReview.vue'
 import TextCoverage from './TextCoverage.vue'
 import WolfExtractionPanel from './WolfExtractionPanel.vue'
 import RuntimeObservationsPanel from '@/components/RuntimeObservationsPanel.vue'
@@ -120,18 +121,36 @@ async function handleRedetectEngine() {
   }
 }
 
-async function handleExtract(confirmEmpty?: string) {
+const preview = ref<SnapshotReview>()
+watch(() => [props.project.id, props.project.active_installation_id, props.project.engine], () => {
+  preview.value = undefined
+})
+
+async function handleExtract(confirmEmpty?: string, token?: string) {
   confirmed.value = false
   busyStep.value = 'extract'
   try {
     const option = confirmEmpty
       ? { source_language: sourceLanguage.value, confirm_empty: confirmEmpty }
       : extractionOption.value
-    const res = await startProjectExtraction(props.project.id, option)
+    const review = token || (totalLines.value && !kirikiri.value && !wolf.value ? 'preview' : undefined)
+    const projectId = props.project.id
+    const installation = props.project.active_installation_id
+    const res = review
+      ? await startProjectExtraction(projectId, option, review)
+      : await startProjectExtraction(projectId, option)
+    if (props.project.id !== projectId || props.project.active_installation_id !== installation) return
+    preview.value = undefined
     if (wolf.value) activeTask.value = { id: res.task_id, type: 'extract', status: 'running' }
     watchTask(res.task_id, '提取文本', (task) => {
       const extraction = task.result?.result as Record<string, unknown> | undefined
       const project = task.result?.project as ProjectSummary | undefined
+      if (props.project.id !== projectId || props.project.active_installation_id !== installation) return
+      if (extraction?.review) {
+        preview.value = extraction.review as SnapshotReview
+        appendLog('重提预览完成，请核对后应用')
+        return
+      }
       if (project?.wolf_summary && guideProjectKey(project) === guideProjectKey(props.project)) app.upsertProject(project)
       syncUnityEnv(extraction)
       const retained = project?.wolf_summary?.retained
@@ -374,6 +393,9 @@ async function handleCancelActive() {
         @translate="handleTranslate"
         @toggle-mount="handleToggleMount"
       />
+
+      <ExtractionReview v-if="preview || project.extraction_undo_token" :project="project" :preview="preview"
+        :disabled="Boolean(busyStep) || running" @apply="handleExtract(undefined, $event)" @close="preview = undefined" />
 
       <!-- 费用预估、预算上限与文风/质量控制折叠区（避免首次进入被大量参数劝退） -->
       <details class="kt-surface kt-border rounded-xl border">

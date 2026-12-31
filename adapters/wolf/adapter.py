@@ -128,6 +128,7 @@ class WolfAdapter(EngineAdapter):
             raise ValueError("不支持的 Wolf 源语言")
         if stop_event and stop_event.is_set():
             return {}
+        revision = getattr(proj, 'meta', {}).get('installation_revision', 0)
         if progress_cb:
             progress_cb({"message": "正在检查 Wolf 词典与语言目录"})
         root = os.path.abspath(game_dir)
@@ -357,7 +358,7 @@ class WolfAdapter(EngineAdapter):
         if source_language == "unlocalized" and not report["unique_sources"]:
             excluded = {f"{folder}/{name}" for folder, code, names in folders if code for name in names}
         return publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, signature, cancel_event=stop_event,
-                            excluded=excluded, confirm_empty=confirm_empty)
+                            excluded=excluded, confirm_empty=confirm_empty, revision=revision)
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {"skipped": True, "reason": "Wolf RPG 适配器当前专注离线提取与词库桥接"}

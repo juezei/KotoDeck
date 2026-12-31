@@ -3,6 +3,8 @@ import json
 import re
 
 from core.common import load_json, save_json
+from core.library.character_cards import manual_fields
+from core.library.project_lifecycle import ProjectConflict
 from core.translator import call_llm
 
 PROFILE_PROMPT = """你是视觉小说本地化策划。根据角色的设定备注和抽样英文台词，总结该角色的中文翻译指导。
@@ -26,9 +28,15 @@ def build_profiles(proj, cfg, force=False, limit=0, samples=25, progress_cb=None
     for ch in glossary:
         if limit and updated >= limit:
             break
-        if not force and ch.get("style") and ch.get("relations"):
+        if not ch.get('var') or (not force and ch.get('style') and ch.get('relations')):
             continue
-        lines = sample_lines(contexts_data, {ch["var"], *ch.get("aliases", [])}, max_n=samples)
+        protected = manual_fields(ch)
+        auto = ch.get('auto_fields') or {}
+        targets = [key for key in ('zh', 'style', 'relations') if key not in protected
+                   and (not ch.get(key) or (force and key != 'zh' and key in auto))]
+        if not targets:
+            continue
+        lines = sample_lines(contexts_data, {ch['var'], *(ch.get('aliases') or [])}, max_n=samples)
         if len(lines) < 3:
             continue
         payload = {"name": ch.get("name", ""), "existing_zh": ch.get("zh", ""), "note": ch.get("note", ""), "sample_lines": lines}
@@ -40,13 +48,16 @@ def build_profiles(proj, cfg, force=False, limit=0, samples=25, progress_cb=None
             raw = m.group(1).strip()
         s, e = raw.find("{"), raw.rfind("}")
         res = json.loads(raw[s:e + 1] if s != -1 and e > s else raw)
-        if not ch.get("zh") and isinstance(res.get("zh"), str) and res["zh"].strip():
-            ch["zh"] = res["zh"].strip()
-        for k in ("style", "relations"):
-            if isinstance(res.get(k), str) and res[k].strip():
-                ch[k] = res[k].strip()
+        changes = {k: res[k].strip() for k in targets if isinstance(res.get(k), str) and res[k].strip()}
+        if not changes:
+            continue
+        with proj.write_scope():
+            if load_json(proj.glossary_path, []) != glossary:
+                raise ProjectConflict('生成人设期间卡片已修改，请重新核对', 'glossary_changed')
+            ch.update(changes)
+            ch.setdefault('auto_fields', {}).update(changes)
+            save_json(proj.glossary_path, glossary)
         updated += 1
-        save_json(proj.glossary_path, glossary)
         if progress_cb:
             progress_cb({"updated": updated, "character": ch.get("name")})
     return {"updated": updated, "total": len(glossary)}

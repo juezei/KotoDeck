@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -134,3 +135,66 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(before, [f.read_bytes() for f in files])
         p.activate_installation(self.key)
         self.assertTrue(p.stats()['snapshot_stale'])
+
+    def review(self, token='preview'):
+        return self.adapter.extract_with_progress(self.p, str(self.a), lambda _: None, None, review=token)
+
+    def test_reextract_preview_undo_and_late_edits(self):
+        from core.library.extraction_review import undo_extraction
+        old = self.p.extracted_sources()
+        text = 'Charlie always said no, and always ended up saying yes.'
+        (self.a / 'story.rpy').write_text(f'label start:\n    "{text}"\n')
+        result = self.review()['review']
+        self.assertEqual(result['removed_sources'], 2)
+        self.assertEqual(result['after']['positions'], 1)
+        self.assertEqual(self.p.extracted_sources(), old)
+        self.review(result['token'])
+        self.p = Project('paper', projects_dir=self.root / 'projects')
+        self.assertEqual(self.p.extracted_sources(), (text,))
+        self.p.update_cache({text: '人工确认'}, source='manual', status='locked')
+        undo_extraction(self.p, self.p.stats()['extraction_undo_token'])
+        self.assertEqual(self.p.extracted_sources(), old)
+        self.assertEqual(self.p.get_cached(text), '人工确认')
+        token = self.review()['review']['token']
+        self.review(token)
+        saved = [{'name': 'Alpha', 'var': '', 'zh': '阿尔法'}]
+        save_json(self.p.glossary_path, saved)
+        with self.assertRaisesRegex(ValueError, '无法撤回'):
+            undo_extraction(self.p, token)
+        with self.assertRaisesRegex(ValueError, '预览已过期'):
+            self.review(token)
+        self.assertEqual(load_json(self.p.glossary_path), saved)
+
+    def test_authorized_charlie_preview_replay_and_restore(self):
+        from core.library.extraction_review import undo_extraction
+        from scripts.audit_text import SAMPLES
+        root = os.getenv('KOTODECK_REAL_SAMPLES')
+        if not root or not (game := Path(root, SAMPLES['charlie'][1])).is_dir():
+            self.skipTest('需 Charlie 授权隔离样本 KOTODECK_REAL_SAMPLES')
+        p = Project('charlie', projects_dir=self.root / 'projects')
+        p.add_or_update_installation(str(game), engine='renpy')
+        self.adapter.extract(p, str(game))
+        original = p.extracted_sources()
+        self.assertGreater(len(original), 200)
+        cards = load_json(p.glossary_path)
+        preview = self.adapter.extract_with_progress(p, str(game), lambda _: None, None, review='preview')['review']
+        self.assertEqual(preview['before'], preview['after'])
+        self.assertEqual(preview['removed_sources'], 0)
+        self.adapter.extract_with_progress(p, str(game), lambda _: None, None, review=preview['token'])
+        undo_extraction(p, preview['token'])
+        self.assertEqual(p.extracted_sources(), original)
+        self.assertEqual(load_json(p.glossary_path), cards)
+
+    def test_a_b_a_during_extraction_rejects_late_commit(self):
+        original = self.adapter._extract
+
+        def switch(*args):
+            result = original(*args)
+            self.p.add_or_update_installation(str(self.b), engine='renpy')
+            self.p.activate_installation(self.key)
+            return result
+
+        before = Path(self.p.contexts_path).read_bytes()
+        with patch.object(self.adapter, '_extract', side_effect=switch), self.assertRaisesRegex(ValueError, '改变'):
+            self.adapter.extract(self.p, str(self.a))
+        self.assertEqual(Path(self.p.contexts_path).read_bytes(), before)

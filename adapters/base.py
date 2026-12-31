@@ -40,12 +40,12 @@ class EngineAdapter:
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         raise NotImplementedError
 
-    def extract_with_progress(self, proj, game_dir: str, progress_cb, stop_event) -> dict:
+    def extract_with_progress(self, proj, game_dir: str, progress_cb, stop_event, *, review=None) -> dict:
         progress_cb({"message": "正在扫描游戏资源"})
         from core.library.extraction import extract_snapshot
         if stop_event and stop_event.is_set():
             return {}
-        return extract_snapshot(self, proj, game_dir, progress_cb, stop_event)
+        return extract_snapshot(self, proj, game_dir, progress_cb, stop_event, review=review)
 
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True) -> dict:
         raise NotImplementedError

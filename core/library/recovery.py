@@ -1,13 +1,15 @@
 """Recover interrupted project updates only after checking every required backup."""
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import hashlib
 from threading import local
 from pathlib import Path
+import shutil
 import sqlite3
+import uuid
 
 from core.common import load_json
 from .project_cache import get_cache_lock
-from .storage_migration import MigrationVerificationError, restore_file_from_backup
+from .storage_migration import MigrationVerificationError
 
 
 _state = local()
@@ -33,37 +35,126 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def restore_all(project_dir, backups, existed, hashes=None):
-    root = Path(project_dir).resolve()
-    if not backups or backups.keys() != existed.keys() or not isinstance(hashes, (dict, type(None))):
-        raise MigrationVerificationError('恢复日志不完整，保留现场')
-    plan = []
-    for target, backup in backups.items():
-        dest = Path(target)
-        parent = dest.resolve().parent
-        # 译文包事务只允许访问项目直属包目录内的登记表和包文件。
-        pack_file = (parent == root / 'translation_packs' and hashes is not None
-                     and dest.suffix == '.json' and (dest.name == 'registry.json' or dest.name.startswith('pack_')))
-        if (parent != root and not pack_file) or type(existed[target]) is not bool:
-            raise MigrationVerificationError('恢复目标与项目不匹配')
-        if not existed[target]:
-            if backup:
-                raise MigrationVerificationError('恢复记录冲突')
+def _verify_sqlite(staged, dest, *, verified_hash):
+    if not staged.stat().st_size:
+        raise MigrationVerificationError(f'SQLite 备份为空：{dest.name}')
+    with closing(sqlite3.connect(staged.as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
+        if db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+            raise MigrationVerificationError(f'SQLite 备份损坏：{dest.name}')
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        # A fresh v0 database can have no tables yet. Only trust its recorded pre-write digest.
+        if version == 0 and not tables and verified_hash:
+            return
+        required = set()
+        if dest.name == 'cache.db':
+            required = {'entries'}
+            if version >= 2:
+                required.add('context_entries')
+        elif dest.name == 'game_catalog.db':
+            required = {'catalog_games', 'catalog_aliases', 'catalog_external_ids'}
+        if not required.issubset(tables):
+            raise MigrationVerificationError(f'SQLite 备份缺少关键表：{dest.name}')
+
+
+def _verify_snapshot(staged, dest, expected_hash):
+    if expected_hash is not None and digest(staged) != expected_hash:
+        raise MigrationVerificationError(f'备份校验失败：{dest.name}')
+    try:
+        if dest.suffix == '.db':
+            _verify_sqlite(staged, dest, verified_hash=expected_hash is not None)
+        elif dest.suffix == '.json':
+            data = load_json(staged)
+            if dest.name == 'glossary.json':
+                if not isinstance(data, list) or not all(isinstance(card, dict) for card in data):
+                    raise MigrationVerificationError('人设备份格式异常')
+            elif not isinstance(data, dict):
+                raise MigrationVerificationError(f'备份格式异常：{dest.name}')
+    except (ValueError, sqlite3.DatabaseError) as exc:
+        raise MigrationVerificationError(f'备份损坏：{dest.name}，保留现场') from exc
+
+
+@contextmanager
+def stage_restore(dest, backup, existed, expected_hash=None):
+    """Verify the exact bytes to publish, including copies made for a single migration rollback."""
+    if dest.is_symlink() or (dest.exists() and not dest.is_file()):
+        raise MigrationVerificationError(f'恢复目标异常：{dest.name}')
+    if not existed:
+        if backup:
+            raise MigrationVerificationError('恢复记录冲突')
+        yield None
+        return
+    if not backup or not Path(backup).is_file() or Path(backup).is_symlink():
+        raise MigrationVerificationError(f'缺少恢复备份，保留当前文件：{dest.name}')
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staged = dest.with_name(f'{dest.name}.restore.{uuid.uuid4().hex}')
+    try:
+        shutil.copy2(backup, staged)
+        _verify_snapshot(staged, dest, expected_hash)
+        yield staged
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def publish_restore(dest, staged):
+    # Keep WAL pages recoverable if Windows refuses to replace the main file.
+    parked = []
+    with ExitStack() as rollback:
+        if dest.suffix == '.db':
+            for suffix in ('-wal', '-shm', '-journal'):
+                sidecar = dest.with_name(dest.name + suffix)
+                if sidecar.is_file():
+                    saved = sidecar.replace(sidecar.with_name(f'{sidecar.name}.restore.{uuid.uuid4().hex}'))
+                    parked.append(saved)
+                    rollback.callback(saved.replace, sidecar)
+        if staged is None:
+            dest.unlink(missing_ok=True)
         else:
+            staged.replace(dest)
+        rollback.pop_all()
+    for saved in parked:
+        saved.unlink()
+
+
+def _restore_plan(root, backups, existed, hashes):
+    if (not isinstance(backups, dict) or not backups or not isinstance(existed, dict)
+            or backups.keys() != existed.keys()):
+        raise MigrationVerificationError('恢复日志不完整，保留现场')
+    if hashes is not None and (not isinstance(hashes, dict)
+                               or hashes.keys() != {k for k, present in existed.items() if present}
+                               or not all(isinstance(value, str) for value in hashes.values())):
+        raise MigrationVerificationError('恢复日志校验信息异常，保留现场')
+    plan = {}
+    sources = set()
+    for target, backup in backups.items():
+        if not isinstance(target, str) or not isinstance(backup, str) or type(existed[target]) is not bool:
+            raise MigrationVerificationError('恢复记录格式异常')
+        dest = Path(target)
+        pack_file = (dest.parent == root / 'translation_packs' and hashes is not None
+                     and dest.suffix == '.json' and (dest.name == 'registry.json' or dest.name.startswith('pack_')))
+        if (dest.parent != root and not pack_file) or dest.resolve() != dest or dest in plan:
+            raise MigrationVerificationError('恢复目标与项目不匹配')
+        if dest.name.lower() == '.migration_journal.json' or dest.suffix not in ('.json', '.db'):
+            raise MigrationVerificationError('恢复目标异常，保留现场')
+        if backup:
             src = Path(backup)
-            if not src.is_file() or src.resolve().parent != parent or src.resolve() == dest.resolve():
-                raise MigrationVerificationError(f'备份缺失或路径不符：{dest.name}，保留现场')
-            if hashes is not None and hashes.get(target) != digest(src):
-                raise MigrationVerificationError(f'备份校验失败：{dest.name}')
-            if dest.suffix == '.db':
-                with closing(sqlite3.connect(src.resolve().as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
-                    if not src.stat().st_size or db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
-                        raise MigrationVerificationError('SQLite 备份损坏')
-            elif dest.suffix == '.json':
-                load_json(src)
-        plan.append((target, backup))
-    for target, backup in plan:
-        restore_file_from_backup(target, backup, existed=existed[target])
+            if (src.parent != dest.parent or src.resolve() != src or src in sources
+                    or src.name.lower() == '.migration_journal.json'):
+                raise MigrationVerificationError(f'备份路径不符：{dest.name}，保留现场')
+            sources.add(src)
+        plan[dest] = (backup, existed[target], hashes.get(target) if hashes is not None else None)
+    if plan.keys() & sources:
+        raise MigrationVerificationError('恢复目标与备份重叠，保留现场')
+    return plan
+
+
+def restore_all(project_dir, backups, existed, hashes=None):
+    plan = _restore_plan(Path(project_dir).resolve(), backups, existed, hashes)
+    # A full disk or a damaged last backup must leave even the first target untouched.
+    with ExitStack() as stack:
+        staged = {dest: stack.enter_context(stage_restore(dest, *args)) for dest, args in plan.items()}
+        for dest, snapshot in staged.items():
+            publish_restore(dest, snapshot)
 
 
 def recover_interrupted_journal(project_dir):
@@ -71,13 +162,18 @@ def recover_interrupted_journal(project_dir):
     with get_cache_lock(path.parent.name):
         if path.parent in getattr(_state, 'active', ()) or not path.exists():
             return {'recovered': False}
-        data = load_json(path)
-        if data.get('status') == 'committed':
+        try:
+            data = load_json(path)
+        except ValueError as exc:
+            raise MigrationVerificationError('恢复日志损坏，保留现场') from exc
+        if not isinstance(data, dict) or data.get('status') not in ('committed', 'in_progress'):
+            raise MigrationVerificationError('无法识别恢复日志，保留现场')
+        if data['status'] == 'committed':
             path.unlink()
             return {'recovered': False}
-        if data.get('status') != 'in_progress':
-            raise MigrationVerificationError('无法识别恢复日志，保留现场')
-        backups = data.get('backups') or {}
-        restore_all(path.parent, backups, data.get('existed') or {}, data.get('hashes'))
+        if 'hashes' in data and data['hashes'] is None:
+            raise MigrationVerificationError('恢复日志校验信息异常，保留现场')
+        backups = data.get('backups')
+        restore_all(path.parent, backups, data.get('existed'), data.get('hashes'))
         path.unlink()
         return {'recovered': True, 'operation': data.get('operation', 'unknown'), 'restored_files': list(backups)}

@@ -100,3 +100,8 @@
 
 - 单开、识别、扫描和批量入库可返回 `ambiguous_candidates`。多候选时 `matched_project` 为空，`candidate_projects` 按项目 ID 顺序列出编号、目录、`candidate_version` 和 `candidate_revision`。桌面确认归入或替换时回传所选修订值。过期返回 409 或批次行错误 `installation_changed`。单独入库沿用 `force_new`。
 - 卡组核对失败时列表返回 `work_group_warning` 和可选的 `work_group_owner_id` 供撤销。展示时展开各项目，成员搜索命中可直达自己的工作台。
+
+## 人设与重提（v0.20.35）
+
+- 项目 `glossary` 接口返回卡片和 `revision`。保存时可带回该修订值，拒绝过期写入和编号冲突。旧请求仍可按唯一非空引擎变量关联。
+- 通用后台 `extract` 请求可传 `review: "preview"`，结果 `result.review` 给出前后数量、减少的原文数、消失的角色和确认 token。传回 `review: token` 重新提取并核对。用项目摘要中的 `extraction_undo_token` 作为 `undo_token` 可撤回最近一次确认。Wolf 和 KAG 继续使用专用参数。

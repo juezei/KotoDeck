@@ -91,7 +91,7 @@ def _retain_previous(proj, contexts, ui_items, result, excluded):
 
 
 def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result, signature, cancel_event=None,
-                 *, excluded=None, confirm_empty=None):
+                 *, excluded=None, confirm_empty=None, revision=0):
     """扫描在锁外完成，在锁内复核安装、缓存和取消状态。升级预览只写临时 JSON。"""
     persistent = hasattr(proj, "cache_db_path")
     with importing(proj) if persistent else nullcontext():
@@ -100,7 +100,7 @@ def publish_wolf(proj, game_dir, contexts, ui_items, audit, translations, result
         key = _make_install_id(game_dir)
         meta = proj.meta if persistent else {}
         if ((meta.get("game_dir") and (_make_install_id(meta["game_dir"]) != key or meta.get("engine") != "wolf"))
-                or fingerprint(game_dir, 'wolf') != signature):
+                or meta.get('installation_revision', 0) != revision or fingerprint(game_dir, 'wolf') != signature):
             raise ValueError(f"安装 {key} 的目录、引擎或源文件已变化，请重新提取")
         if persistent:
             proj._bind_extraction_files(meta)

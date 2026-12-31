@@ -106,7 +106,8 @@ class RenPyAdapter(EngineAdapter):
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         _, gdir = resolve_renpy_game_dir(game_dir)
         existing_glossary = load_json(proj.glossary_path, [])
-        res, rpyc_res = extract_scripts(gdir, existing_glossary)
+        # 先取纯脚本声明，避免把上次的人设备注、已撤销的别名当作新证据。
+        res, rpyc_res = extract_scripts(gdir, [])
         rpyc_files = res["audit"]["rpyc_files"]
         if rpyc_files > 0:
             # 合并角色表

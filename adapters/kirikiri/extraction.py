@@ -124,12 +124,13 @@ def summarize(stats, details, issues, keys):
             "choices": choices, "dictionary": keys, "ui": hints, "reason": "；".join(reasons)}
 
 
-def publish(proj, root, contexts, ui, audit, translations, stop_event, signature):
+def publish(proj, root, contexts, ui, audit, translations, stop_event, signature, revision=0):
     """在项目锁内复查安装与现有译文，失败时成组回滚。"""
     with importing(proj):
         meta = proj.meta
         key = _make_install_id(str(root))
         if ((meta.get("game_dir") and Path(meta["game_dir"]).absolute() != root)
+                or meta.get('installation_revision', 0) != revision or meta.get('engine', 'kirikiri') != 'kirikiri'
                 or fingerprint(root, "kirikiri") != signature):
             raise ValueError(f"提取期间切换安装或源文件已变化（{key}），请重新提取")
         if stop_event and stop_event.is_set():

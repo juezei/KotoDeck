@@ -35,7 +35,12 @@ export interface EntriesPage {
 
 export interface SpeakerOption { id: string; label: string; count: number }
 
+export type CharacterField = 'name' | 'zh' | 'style' | 'relations' | 'note' | 'aliases' | 'manual_aliases'
+
 export interface GlossaryItem {
+  card_id?: string
+  manual_fields?: string[]
+  field_conflicts?: Partial<Record<CharacterField, string | string[]>>
   var?: string
   speaker_id?: string
   aliases?: string[]
@@ -87,10 +92,17 @@ export function startTranslate(projectId: string, body: Record<string, unknown> 
   )
 }
 
-export function startProjectExtraction(projectId: string, option?: ExtractionOption) {
+export function undoExtraction(projectId: string, token: string) {
+  return apiRequest<{ project: ProjectSummary }>(
+    `/api/projects/${encodeURIComponent(projectId)}/extract`,
+    { method: 'POST', body: JSON.stringify({ undo_token: token }) }
+  )
+}
+
+export function startProjectExtraction(projectId: string, option?: ExtractionOption, review?: string) {
   return apiRequest<{ task_id: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/extract`,
-    { method: 'POST', body: JSON.stringify({ background: true, ...extractionParams(option) }) }
+    { method: 'POST', body: JSON.stringify({ background: true, review, ...extractionParams(option) }) }
   )
 }
 
@@ -276,15 +288,15 @@ export function importReviewCsv(projectId: string, path: string) {
 }
 
 export function fetchGlossary(projectId: string) {
-  return apiRequest<{ glossary: GlossaryItem[] }>(
+  return apiRequest<{ glossary: GlossaryItem[]; revision?: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/glossary`
   )
 }
 
-export function saveGlossary(projectId: string, glossary: GlossaryItem[]) {
-  return apiRequest<{ result: { saved: number } }>(
+export function saveGlossary(projectId: string, glossary: GlossaryItem[], revision?: string) {
+  return apiRequest<{ result: { saved: number }; glossary?: GlossaryItem[]; revision?: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/glossary`,
-    { method: 'POST', body: JSON.stringify({ glossary }) }
+    { method: 'POST', body: JSON.stringify({ glossary, revision }) }
   )
 }
 

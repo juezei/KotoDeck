@@ -4,6 +4,7 @@ import re
 import shutil
 
 from adapters.base import EngineAdapter
+from core.library.character_cards import merge_cast
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.asar_probe import (
     asar_is_tyrano,
@@ -53,7 +54,12 @@ def _meaningful(s):
 
 
 def _attribute_speech(scenes, chars, saved):
-    by_name = {card['name']: var for var, card in chars.items()}
+    by_name = {}
+    for var, card in chars.items():
+        name = card['name']
+        by_name[name] = None if name in by_name else var
+    for var, card in chars.items():
+        card['speaker_id'] = 'name:' + card['name'] if by_name[card['name']] else 'var:' + var
     active = set()
     for scene in scenes:
         for entry in scene['entries']:
@@ -65,31 +71,22 @@ def _attribute_speech(scenes, chars, saved):
             match = RE_QUOTED_SPEECH.match(line) or RE_QUOTED_SPEECH.match(RE_LEADING_TAG.sub('', line))
             if match:
                 name = (match[1] or match[2]).strip()
-                if name in by_name or name in chars or (RE_JAPANESE_NAME.fullmatch(name)
-                                                        and match[3].rstrip().endswith(('」', '』'))):
-                    speaker = name if name in chars else by_name.get(name, name)
+                # 仅凭同名署名无法选定角色，保留显式 #变量。
+                inferred = RE_JAPANESE_NAME.fullmatch(name) and match[3].rstrip().endswith(('」', '』'))
+                target = name if name in chars else by_name.get(name, name if inferred else None)
+                if target:
+                    speaker = target
                     entry.update(speaker_raw=name, dialogue_text=match[3])
             if not speaker:
                 continue
-            card = chars.setdefault(speaker, {'var': speaker, 'name': speaker, 'aliases': [],
+            card = chars.setdefault(speaker, {'var': speaker, 'name': speaker, 'speaker_id': 'name:' + speaker, 'aliases': [],
                                                'defined_at': entry['id']})
             if previous != card['name']:
                 entry['context_speaker'] = previous or '旁白'
-            entry.update(type='dialogue', speaker=card['name'], speaker_var=speaker, speaker_id='name:' + card['name'])
+            entry.update(type='dialogue', speaker=card['name'], speaker_var=speaker, speaker_id=card['speaker_id'])
             active.add(speaker)
 
-    manual_fields = ('zh', 'style', 'relations', 'note', 'manual_name', 'manual_aliases', 'previous_edits')
-    result = []
-    for var in dict.fromkeys([*chars, *saved]):
-        old = saved.get(var, {})
-        if var not in active and not any(old.get(key) for key in manual_fields):
-            continue
-        card = {**old, **chars.get(var, {})}
-        if old.get('manual_name'):
-            card['name'] = old['name']
-        card['speaker_id'] = 'name:' + (chars.get(var) or card)['name']
-        result.append(card)
-    return result
+    return merge_cast(chars.values(), saved, active=active)
 
 
 RE_LANGS_ENTRY = re.compile(r'["\']([A-Za-z0-9_.\-]+)["\']\s*:\s*(["\'])((?:\\.|(?!\2).)+)\2')
@@ -150,6 +147,11 @@ class TyranoAdapter(EngineAdapter):
         in_script = False
         ents = []
 
+        def declare(var, name, line):
+            # 旧调用可传入已有字段。正常提取只收集剧本实际声明，最后一次性合并旧卡。
+            chars[var] = {**old_g.get(var, {}), 'var': var, 'name': name, 'aliases': [],
+                          'defined_at': f'{rel}:{line}'}
+
         def flush_scene():
             nonlocal ents
             if ents:
@@ -189,17 +191,7 @@ class TyranoAdapter(EngineAdapter):
                 spk_name = st[1:].strip()
                 speaker = spk_name or None
                 if spk_name and spk_name not in chars:
-                    old = old_g.get(spk_name, {})
-                    chars[spk_name] = {
-                        "var": spk_name,
-                        "name": spk_name,
-                        "zh": old.get("zh", ""),
-                        "style": old.get("style", ""),
-                        "relations": old.get("relations", ""),
-                        "aliases": [],
-                        "note": old.get("note", ""),
-                        "defined_at": f"{rel}:{ln}",
-                    }
+                    declare(spk_name, spk_name, ln)
                 continue
 
             if st.startswith("@"):
@@ -207,19 +199,7 @@ class TyranoAdapter(EngineAdapter):
                 cname = cmd_parts[0].lower() if cmd_parts else ""
                 attrs = _parse_attrs(cmd_parts[1] if len(cmd_parts) > 1 else "")
                 if cname == "chara_new" and attrs.get("name"):
-                    v = attrs["name"]
-                    jname = attrs.get("jname") or v
-                    old = old_g.get(v, {})
-                    chars[v] = {
-                        "var": v,
-                        "name": jname,
-                        "zh": old.get("zh", ""),
-                        "style": old.get("style", ""),
-                        "relations": old.get("relations", ""),
-                        "aliases": [],
-                        "note": old.get("note", ""),
-                        "defined_at": f"{rel}:{ln}",
-                    }
+                    declare(attrs['name'], attrs.get('jname') or attrs['name'], ln)
                 elif cname in ("glink", "button") and _meaningful(attrs.get("text", "")):
                     ents.append({
                         "id": f"{rel}:{ln}#glink{len(ents)}", "line": ln,
@@ -237,19 +217,7 @@ class TyranoAdapter(EngineAdapter):
                 tname = parts[0].lower() if parts else ""
                 attrs = _parse_attrs(parts[1] if len(parts) > 1 else "")
                 if tname == "chara_new" and attrs.get("name"):
-                    v = attrs["name"]
-                    jname = attrs.get("jname") or v
-                    old = old_g.get(v, {})
-                    chars[v] = {
-                        "var": v,
-                        "name": jname,
-                        "zh": old.get("zh", ""),
-                        "style": old.get("style", ""),
-                        "relations": old.get("relations", ""),
-                        "aliases": [],
-                        "note": old.get("note", ""),
-                        "defined_at": f"{rel}:{ln}",
-                    }
+                    declare(attrs['name'], attrs.get('jname') or attrs['name'], ln)
                 elif tname in ("glink", "button") and _meaningful(attrs.get("text", "")):
                     ents.append({
                         "id": f"{rel}:{ln}#glink{len(ents)}", "line": ln,
@@ -275,7 +243,7 @@ class TyranoAdapter(EngineAdapter):
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = resolve_tyrano_root(game_dir)
         scen_dir = os.path.join(root, "data", "scenario")
-        old_g = {g.get("var"): g for g in load_json(proj.glossary_path, []) if isinstance(g, dict)}
+        saved = load_json(proj.glossary_path, [])
         chars = {}
         scenes, ui_items = [], []
         failures = []
@@ -307,24 +275,24 @@ class TyranoAdapter(EngineAdapter):
                         failures.append(dict(file=rel, stage='read', reason=str(exc)))
                         continue
                     _count_iscript(lines)
-                    self._parse_ks_lines(lines, rel, old_g, chars, scenes)
+                    self._parse_ks_lines(lines, rel, {}, chars, scenes)
         elif asar_is_tyrano(game_dir):
             source_kind = "asar"
             for rel, content in iter_asar_tyrano_ks(game_dir):
                 ks_files += 1
                 lines = content.splitlines()
                 _count_iscript(lines)
-                self._parse_ks_lines(lines, rel, old_g, chars, scenes)
+                self._parse_ks_lines(lines, rel, {}, chars, scenes)
         elif nwjs_exe_is_tyrano(game_dir):
             source_kind = "nwjs"
             for rel, content in iter_nwjs_tyrano_ks(game_dir):
                 ks_files += 1
                 lines = content.splitlines()
                 _count_iscript(lines)
-                self._parse_ks_lines(lines, rel, old_g, chars, scenes)
+                self._parse_ks_lines(lines, rel, {}, chars, scenes)
 
         lang_items_count = _extract_tyrano_langs_js(root, ui_items)
-        glossary = _attribute_speech(scenes, chars, old_g)
+        glossary = _attribute_speech(scenes, chars, saved)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count, "ks_files": ks_files}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})

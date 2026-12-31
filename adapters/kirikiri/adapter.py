@@ -35,6 +35,7 @@ class KirikiriAdapter(EngineAdapter):
         if stop_event and stop_event.is_set():
             return {}
         root = Path(game_dir).absolute()
+        revision = proj.meta.get('installation_revision', 0)
         signature = fingerprint(root, self.name)
         if progress_cb:
             progress_cb({"message": "检查 XP3 索引与 KAG 散件"})
@@ -66,7 +67,7 @@ class KirikiriAdapter(EngineAdapter):
         ui = {"count": len(items), "items": items}
         coverage = annotate(contexts, ui, audit, game_dir)
         summary['coverage_summary'] = coverage
-        imported = publish(proj, root, contexts, ui, audit, translations, stop_event, signature)
+        imported = publish(proj, root, contexts, ui, audit, translations, stop_event, signature, revision)
         if imported is None:
             return {}
         return {

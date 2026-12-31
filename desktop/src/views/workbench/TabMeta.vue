@@ -11,6 +11,7 @@ import {
   saveGlossary,
   saveTerms,
   type GlossaryItem,
+  type CharacterField,
 } from '@/api/workbench'
 import RulesPanel from '@/views/workbench/RulesPanel.vue'
 import { useToastStore } from '@/stores/toast'
@@ -24,46 +25,84 @@ const termRows = ref<{ src: string; dst: string }[]>([])
 const loading = ref(false)
 const savingGlossary = ref(false)
 const savingTerms = ref(false)
-let loadedNames = new Map<string, string>()
+let revision: string | undefined
+let generation = 0
+let edited = false
+const loadError = ref(false)
+const newCards = new Set<string>()
+const labels: Record<CharacterField, string> = {
+  name: '原名', zh: '中文译名', style: '说话语气', note: '备注', relations: '称谓关系',
+  aliases: '别名', manual_aliases: '手工合并变量',
+}
+
+function identify(item: GlossaryItem) {
+  return { ...item, card_id: item.card_id || crypto.randomUUID() }
+}
 
 async function loadData() {
+  const request = ++generation
   loading.value = true
+  loadError.value = false
+  edited = false
+  newCards.clear()
   try {
     const [g, t] = await Promise.all([
       fetchGlossary(props.project.id),
       fetchTerms(props.project.id),
     ])
-    glossary.value = g.glossary || []
-    loadedNames = new Map(glossary.value.map(item => [item.speaker_id || item.var || item.name, item.name]))
+    if (request !== generation) return
+    glossary.value = (g.glossary || []).map(identify)
+    revision = g.revision
     termRows.value = Object.entries(t.terms || {}).map(([src, dst]) => ({ src, dst }))
   } catch (err) {
+    if (request !== generation) return
+    loadError.value = true
     toast.error(err instanceof Error ? err.message : '加载人设与术语失败')
   } finally {
-    loading.value = false
+    if (request === generation) loading.value = false
   }
 }
 
+function markManual(item: GlossaryItem, key: CharacterField) {
+  edited = true
+  if (key === 'name') item.manual_name = true
+  item.manual_fields ??= []
+  if (!item.manual_fields.includes(key)) item.manual_fields.push(key)
+  if (item.field_conflicts) delete item.field_conflicts[key]
+}
+
+function changeAliases(item: GlossaryItem, event: Event) {
+  item.manual_aliases = (event.target as HTMLInputElement).value.split(/[,，]/).map(value => value.trim()).filter(Boolean)
+  markManual(item, 'manual_aliases')
+}
+
 function addGlossaryRow() {
-  glossary.value.push({ var: '', name: '', zh: '', style: '', note: '' })
+  const item = identify({ var: '', name: '', zh: '', style: '', note: '', relations: '' })
+  newCards.add(item.card_id)
+  glossary.value.push(item)
+  edited = true
 }
 
 function removeGlossaryRow(idx: number) {
   glossary.value.splice(idx, 1)
+  edited = true
 }
 
 async function handleSaveGlossary() {
+  const request = generation
   savingGlossary.value = true
   try {
-    const clean = glossary.value.filter((x) => x.name.trim() || x.zh.trim()).map(item => {
-      const previous = loadedNames.get(item.speaker_id || item.var || item.name)
-      return previous !== undefined && item.name !== previous ? { ...item, manual_name: true } : item
-    })
-    await saveGlossary(props.project.id, clean)
-    glossary.value = clean
-    loadedNames = new Map(clean.map(item => [item.speaker_id || item.var || item.name, item.name]))
+    const clean = glossary.value.filter(item => !newCards.has(item.card_id || '') ||
+      [item.name, item.zh, item.style, item.note, item.relations].some(value => value?.trim()))
+    const result = await saveGlossary(props.project.id, clean, revision)
+    if (request !== generation) return
+    glossary.value = result.glossary || clean
+    revision = result.revision
+    edited = false
+    newCards.clear()
     toast.success(`已保存 ${clean.length} 条角色人设`)
   } catch (err) {
-    toast.error(err instanceof Error ? err.message : '保存角色人设失败')
+    if (request === generation) toast.error(err instanceof Error ? err.message : '保存角色人设失败')
   } finally {
     savingGlossary.value = false
   }
@@ -114,7 +153,9 @@ async function handleAutoTerms() {
   }
 }
 
-watch(() => [props.project.id, props.project.last_extract_at], loadData)
+watch([() => props.project.id, () => props.project.last_extract_at], ([id], [previousId]) => {
+  if (id !== previousId || !edited) void loadData()
+})
 onMounted(loadData)
 </script>
 
@@ -124,11 +165,12 @@ onMounted(loadData)
     <span>加载中...</span>
   </div>
 
+  <button v-else-if="loadError" class="text-sm text-[var(--accent)]" @click="loadData">重新加载人设与术语</button>
   <div v-else class="space-y-5">
   <!-- 左右双栏（在同屏抽屉 compact 模式下纵向堆叠，避免窄栏挤压竖排） -->
   <div class="grid grid-cols-1 gap-5" :class="compact ? '' : 'lg:grid-cols-2'">
     <!-- 左栏：角色人设卡 -->
-    <section class="kt-surface kt-border flex flex-col rounded-xl border">
+    <fieldset :disabled="savingGlossary" class="kt-surface kt-border flex min-w-0 flex-col rounded-xl border">
       <div class="kt-border flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <h3 class="whitespace-nowrap text-sm font-semibold">角色人设卡 ({{ glossary.length }})</h3>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -165,15 +207,20 @@ onMounted(loadData)
         <div v-if="glossary.length === 0" class="py-10 text-center text-xs text-zinc-400">
           暂无角色人设，可点击「AI 生成」或手动新增
         </div>
-        <div v-for="(item, idx) in glossary" :key="idx" class="space-y-2 py-2.5 first:pt-0">
-          <div class="grid grid-cols-[1fr_1fr_auto] gap-2">
+        <div v-for="(item, idx) in glossary" :key="item.card_id" class="space-y-2 py-2.5 first:pt-0">
+          <div v-for="(candidate, field) in item.field_conflicts" :key="field"
+            class="break-words text-xs text-[var(--amber)]">
+            {{ labels[field] }}冲突，原值「{{ item[field]?.toString() || '空' }}」，提取值「{{ candidate?.toString() || '空' }}」
+            <button type="button" class="underline" @click="markManual(item, field)">保留原值</button>
+          </div>
+          <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
             <input
-              v-model="item.name"
+              v-model="item.name" @input="markManual(item, 'name')"
               placeholder="原名"
               class="kt-elevated kt-border rounded-lg border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
             <input
-              v-model="item.zh"
+              v-model="item.zh" @input="markManual(item, 'zh')"
               placeholder="中文译名"
               class="kt-elevated kt-border rounded-lg border px-2.5 py-1 text-xs outline-none focus:border-[var(--accent)]"
             />
@@ -185,15 +232,14 @@ onMounted(loadData)
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </div>
-          <input
-            v-model="item.style"
-            placeholder="说话语气 / 称谓关系 / 人设备注"
+          <input v-for="field in (['style', 'relations', 'note'] as const)" :key="field"
+            v-model="item[field]" :placeholder="labels[field]" @input="markManual(item, field)"
             class="kt-elevated kt-border w-full rounded-lg border px-2.5 py-1 text-xs kt-text-sec outline-none focus:border-[var(--accent)]"
           />
           <label v-if="project.engine === 'renpy' && item.var" class="kt-text-muted block text-xs">
             合并其他角色变量（保存后重提）
             <input :value="item.manual_aliases?.join(', ')" placeholder="以逗号分隔" class="kt-elevated kt-border ml-2 rounded border px-2 py-1"
-              @change="item.manual_aliases = ($event.target as HTMLInputElement).value.split(/[,，]/).map(value => value.trim()).filter(Boolean)" />
+              @change="changeAliases(item, $event)" />
           </label>
           <details v-if="item.previous_edits?.length" class="kt-text-muted text-xs">
             <summary class="cursor-pointer">合并前的其他人设编辑</summary>
@@ -201,7 +247,7 @@ onMounted(loadData)
           </details>
         </div>
       </div>
-    </section>
+    </fieldset>
 
     <!-- 右栏：固定术语表 -->
     <section class="kt-surface kt-border flex flex-col rounded-xl border">

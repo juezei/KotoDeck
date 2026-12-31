@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Callable
 
 from core.common import load_json, save_json
@@ -68,25 +69,12 @@ def backup_file_consistent(file_path: str, tag: str = "pre") -> str:
     return bak_path
 
 
-def restore_file_from_backup(target_path: str, backup_path: str, *, existed=True) -> None:
-    if existed and (not backup_path or not os.path.isfile(backup_path)):
-        raise MigrationVerificationError(f"缺少恢复备份，保留当前文件：{target_path}")
-    staged = target_path + '.restore.' + uuid.uuid4().hex
-    try:
-        if existed:
-            os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-            shutil.copy2(backup_path, staged)
-        if target_path.endswith('.db'):
-            for suffix in ('-wal', '-shm'):
-                if os.path.exists(target_path + suffix):
-                    os.remove(target_path + suffix)
-        if existed:
-            os.replace(staged, target_path)
-        elif os.path.isfile(target_path):
-            os.remove(target_path)
-    finally:
-        if os.path.isfile(staged):
-            os.remove(staged)
+def restore_file_from_backup(target_path: str, backup_path: str, *, existed=True, expected_hash=None) -> None:
+    from .recovery import publish_restore, stage_restore
+
+    dest = Path(target_path).absolute()
+    with stage_restore(dest, backup_path, existed, expected_hash) as staged:
+        publish_restore(dest, staged)
 
 
 def check_json_schema_version(data: dict, target: str, max_version: int) -> int:
@@ -146,7 +134,9 @@ def _run_sqlite_migration(
     else:
         cur_ver = 0
 
+    from .recovery import digest
     backup_path = backup_sqlite_consistent(db_path, cur_ver) if existed_before else ""
+    backup_hash = digest(backup_path) if existed_before else None
     try:
         conn = sqlite3.connect(db_path, timeout=30.0)
         try:
@@ -166,7 +156,7 @@ def _run_sqlite_migration(
         finally:
             conn.close()
     except Exception:
-        restore_file_from_backup(db_path, backup_path, existed=existed_before)
+        restore_file_from_backup(db_path, backup_path, existed=existed_before, expected_hash=backup_hash)
         raise
 
     return {
@@ -408,7 +398,9 @@ def migrate_project_meta_file(meta_path: str, step_hook: Callable[[str], None] |
     if cur_ver == PROJECT_META_SCHEMA_VERSION and complete and step_hook is None:
         return {"migrated": False, "version": cur_ver, "backup_path": ""}
 
+    from .recovery import digest
     backup_path = backup_file_consistent(meta_path, f"v{cur_ver}")
+    backup_hash = digest(backup_path)
     try:
         m = normalize_project_meta(raw)
         if step_hook:
@@ -419,7 +411,7 @@ def migrate_project_meta_file(meta_path: str, step_hook: Callable[[str], None] |
         if int(load_json(meta_path, {}).get("schema_version") or 0) != PROJECT_META_SCHEMA_VERSION:
             raise MigrationVerificationError("meta.json 升级后 schema_version 校验失败")
     except Exception:
-        restore_file_from_backup(meta_path, backup_path)
+        restore_file_from_backup(meta_path, backup_path, expected_hash=backup_hash)
         raise
 
     return {"migrated": True, "from_version": cur_ver, "version": PROJECT_META_SCHEMA_VERSION, "backup_path": backup_path}

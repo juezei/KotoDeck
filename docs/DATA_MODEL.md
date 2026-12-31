@@ -19,6 +19,7 @@
 | `<PROJECTS_DIR>/<project_id>/meta.json` | JSON（原子写入） | `schema_version: 2` | 作品名称、中译名/隐藏检索译名（`search_title_zh`，不展示不入名称库）/原名/别名/RJ 号/Steam AppID（`steam_app_id`）、多版本 `installations[]`、激活版本、指纹、独立 `runtime_token`、游玩状态与统计 |
 | `<PROJECTS_DIR>/<project_id>/cache.db` | SQLite WAL | `PRAGMA user_version = 2` + `schema_migrations` | 双层词库：`entries`（全局译文与锁定状态）与 `context_entries`（场景/说话人/前后句覆盖层） |
 | `<PROJECTS_DIR>/<project_id>/translation_cache.json` | JSON（历史兼容） | 无（v0.9.x 遗留） | 旧版全量词库 JSON；首次打开旧项目时自动导入 `cache.db` 并保留原文件作只读留档 |
+| `<PROJECTS_DIR>/<project_id>/extraction_undo.json` | JSON 对象 | 可选 | 通用手动重提保留上次确认前的原文、审计、人设、运行期记录及安装提取摘要。元数据 `extraction_undo` 绑定安装、状态和文件摘要。撤回前检查一致性，已写入的词库译文保留。 |
 | `<PROJECTS_DIR>/<project_id>/glossary.json` | JSON 列表 | 兼容无版本字段 | 角色人设卡与玩家确认的人名/昵称/称呼（`var`/`name`、`zh`、`style`、`relations`、`note`） |
 | `<PROJECTS_DIR>/<project_id>/terms.json` | JSON 字典 | 兼容无版本字段 | 固定术语表（原文 → 译文，强制注入提示词与 QA 术语一致性校验） |
 | `<PROJECTS_DIR>/<project_id>/rules.json` | JSON 对象 | `schema_version: 2` | 三层规则与条件词典：`pre_replace`、`post_replace`、`dnt`、`conditional` |
@@ -39,6 +40,9 @@
 ---
 
 ## 2. 长期标识体系（Identifiers）
+
+- `glossary.json` 以 `card_id` 区分同名卡和手工卡。旧行按内容和行号生成稳定标识，保存时持久化。引擎编号只用于关联剧本。以 `manual_fields` 标记手工值（含清空），`auto_fields` 记录自动基线，来源不明的旧值保留，差异存入 `field_conflicts`。
+- 中断恢复先暂存并校验整组备份，再逐项替换。新日志带文件摘要，旧日志核对路径、结构及 SQLite 完整性。异常时保留日志用于重试。
 
 - 项目根目录的 _work_groups.json（schema_version 1）按主卡 ID 保存以主卡开头的成员 ID 数组。各项目独立持有词库。移入回收站保留关联，恢复后重新核对。彻删先持久化清理标记和组变更，再删除项目文件。删除主卡或剩一张卡时解除整组，其他情况只移除该成员。损坏或高版本的组表阻止彻删，保留原件。
 - 替换原路径会更新激活安装的目录、启动文件和安装 ID，递增安装修订。旧目录快照按原 ID 隔离，新目录使用自己的快照。人工确认的中文来源随该安装保留。后台重判遵守人工标记。原项目 ID 由迁出项目继续持有，同路径新建时遇到已占用目录会追加数字后缀。

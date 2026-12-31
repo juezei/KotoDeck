@@ -5,6 +5,7 @@ import re
 import shutil
 
 from adapters.base import EngineAdapter
+from core.library.character_cards import merge_cast
 from .speakers import EventSpeakers
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.installations import _make_install_id
@@ -254,7 +255,7 @@ class RPGMakerAdapter(EngineAdapter):
             if _has_rm_core_js(jdir):
                 ui_items = []
                 plugin_param_count = _extract_plugins_js(jdir, ui_items)
-                save_json(proj.glossary_path, [])
+                save_json(proj.glossary_path, load_json(proj.glossary_path, []))
                 save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": 0, "stats": {"scenes": 0, "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": []})
                 save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
                 failures = [dict(file='data/System.json', reason='数据文件缺失，主数据可能已封包')]
@@ -285,7 +286,7 @@ class RPGMakerAdapter(EngineAdapter):
                 failures.append(dict(file=fn, reason=str(exc)))
                 return fallback
 
-        old_g = {g.get("var"): g for g in load_json(proj.glossary_path, [])}
+        saved = load_json(proj.glossary_path, [])
         glossary = []
 
         faces = {}
@@ -351,10 +352,8 @@ class RPGMakerAdapter(EngineAdapter):
                 iid = it.get("id", 0)
                 if fn == "Actors.json" and _meaningful(it.get("name", "")):
                     var = f"actor_{iid}"
-                    old = old_g.get(var, {})
                     glossary.append({
-                        "var": var, "speaker_id": var, "name": it["name"], "zh": old.get("zh", ""),
-                        "style": old.get("style", ""), "relations": old.get("relations", ""),
+                        "var": var, "speaker_id": var, "name": it["name"],
                         "aliases": [], "note": it.get("profile", "")[:80], "defined_at": f"Actors.json:{iid}",
                     })
                 for fld in fields:
@@ -388,7 +387,8 @@ class RPGMakerAdapter(EngineAdapter):
 
         plugin_param_count = _extract_plugins_js(jdir, ui_items)
 
-        glossary.extend(speakers.extra_cards(old_g))
+        glossary.extend(speakers.extra_cards({}))
+        glossary = merge_cast(glossary, saved)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
