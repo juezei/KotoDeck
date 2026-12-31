@@ -17,9 +17,11 @@ import {
   launchMessage,
   launchProject,
   openProject,
+  type TaskItem,
 } from '@/api/projects'
 import { reportLaunchFailure } from '@/api/launchHelper'
 import { restoreTrashedProject } from '@/api/projectTrash'
+import { visibleWorkCards } from '@/api/workGroups'
 import { namedAsync } from '@/components/asyncView'
 import LibraryCollectionsBar from '@/components/LibraryCollectionsBar.vue'
 import LibraryGuide from '@/components/LibraryGuide.vue'
@@ -37,6 +39,7 @@ const LibraryStatsModal = namedAsync('LibraryStatsModal', () => import('@/compon
 const ScanModal = namedAsync('ScanModal', () => import('@/components/ScanModal.vue'))
 const ProjectTrashModal = namedAsync('ProjectTrashModal', () => import('@/components/ProjectTrashModal.vue'))
 const ChineseMigrationModal = namedAsync('ChineseMigrationModal', () => import('@/components/ChineseMigrationModal.vue'))
+const WorkGroupModal = namedAsync('WorkGroupModal', () => import('@/components/WorkGroupModal.vue'))
 const VersionMatchModal = namedAsync('VersionMatchModal', () => import('@/components/VersionMatchModal.vue'))
 import { normalizePlayStatus } from '@/constants/playStatus'
 import { useAppStore } from '@/stores/app'
@@ -44,6 +47,13 @@ import { useToastStore } from '@/stores/toast'
 import { matchesProjectSearch } from '@/utils/projectSearch'
 
 const app = useAppStore()
+const runningTranslations = computed(() => {
+  const byProject = new Map<string, TaskItem>()
+  for (const task of app.tasks) {
+    if (task.project_id && task.type === 'translate' && task.status === 'running') byProject.set(task.project_id, task)
+  }
+  return byProject
+})
 const guide = useFirstGuide()
 const libraryContent = ref<HTMLElement | null>(null)
 
@@ -96,6 +106,7 @@ function toggleDrawerCollapsed() {
 const showScanModal = ref(false)
 const trashSelection = ref<string | null>(null)
 const showChineseMigration = ref(false)
+const workGroupSelection = ref<string | null>(null)
 const showStatsModal = ref(false)
 const showBatchScrapeModal = ref(false)
 const versionMatchCtx = ref<VersionMatchContext | null>(null)
@@ -138,7 +149,7 @@ const filteredProjects = computed(() => {
     return matchesProjectSearch(p, q)
   })
   const stamp = (p: ProjectSummary, key: 'last_launched_at' | 'created_at' | 'updated_at') => Number(p[key] || 0)
-  return matching.sort((a, b) => {
+  return visibleWorkCards(matching, app.projects).sort((a, b) => {
     if (sortOrder.value === 'name') return getProjectDisplayTitle(a).localeCompare(getProjectDisplayTitle(b), 'zh-CN')
     if (sortOrder.value === 'coverage') {
       return getTranslationProgress(b).ratio - getTranslationProgress(a).ratio
@@ -345,6 +356,7 @@ onMounted(() => {
         @open-stats="showStatsModal = true"
         @open-trash="trashSelection = ''"
         @open-chinese-migration="showChineseMigration = true"
+        @open-work-group="workGroupSelection = drawerProject?.id ?? app.projects[0]?.id ?? ''"
         @refresh-titles="handleRefreshZhTitles"
       />
 
@@ -433,6 +445,7 @@ onMounted(() => {
             v-for="proj in filteredProjects"
             :key="proj.id"
             :project="proj"
+            :translation-task="runningTranslations.get(proj.id)"
             :portrait-mode="portraitMode"
             :can-load-covers="app.canLoadCovers"
             :cover-rev="app.coverRev"
@@ -442,6 +455,7 @@ onMounted(() => {
             @click="handleCardClick(proj)"
             @dblclick="!batchMode && app.openWorkbench(proj.id, 'overview')"
             @launch="handleLaunch(proj)"
+            @open-work-group="workGroupSelection = proj.id"
           />
         </div>
       </div>
@@ -470,6 +484,7 @@ onMounted(() => {
     <ScanModal v-if="showScanModal" @close="showScanModal = false" @open-trash="showScanModal = false; trashSelection = $event" />
     <ProjectTrashModal v-if="trashSelection !== null" :highlight-id="trashSelection" @close="trashSelection = null" @restored="loadCollections" />
     <ChineseMigrationModal v-if="showChineseMigration" @close="showChineseMigration = false" />
+    <WorkGroupModal v-if="workGroupSelection !== null" :initial-project-id="workGroupSelection" @close="workGroupSelection = null" />
     <LibraryStatsModal v-if="showStatsModal" @close="showStatsModal = false" />
     <BatchScrapeModal v-if="showBatchScrapeModal" @close="showBatchScrapeModal = false" />
     <VersionMatchModal

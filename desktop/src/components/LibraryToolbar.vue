@@ -8,6 +8,7 @@ import {
   Filter,
   FolderKanban,
   FolderSearch,
+  GitMerge,
   Globe,
   Languages,
   MoreHorizontal,
@@ -57,6 +58,7 @@ const emit = defineEmits<{
   openStats: []
   openTrash: []
   openChineseMigration: []
+  openWorkGroup: []
   refreshTitles: []
 }>()
 
@@ -366,6 +368,12 @@ onBeforeUnmount(() => window.removeEventListener('click', closePops))
           >
             <Languages class="h-3.5 w-3.5 text-[var(--accent)]" />
             <span>中文来源复核</span>
+          </button>
+          <button type="button" :disabled="!app.backendReady || !app.projects.length"
+            class="kt-text-sec flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45"
+            @click="openPop = null; emit('openWorkGroup')">
+            <GitMerge class="h-3.5 w-3.5" />
+            <span>归并同作品卡片</span>
           </button>
           <button
             type="button"

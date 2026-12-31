@@ -46,7 +46,7 @@ test('Wolf 游戏库、详情和流水线按可送翻原文计算进度，提取
   expect(wrapper.text()).toContain('进度 99% (688/689)')
   expect(drawer.text()).toContain('99%')
   expect(detail.text()).toContain('译文 99% (688/689)')
-  expect(card.text()).toContain('翻译中 99%')
+  expect(card.text()).toContain('已译 99%')
   const views = [drawer, detail, card, wrapper]
   for (const view of views) {
     await view.setProps({ project: { ...mixed, wolf_summary: { skipped_localized: 2, untranslated: 0 } } })

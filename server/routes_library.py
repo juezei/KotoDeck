@@ -59,6 +59,18 @@ def handle_library_get(handler, path: str, qs: str) -> bool:
 
 
 def handle_library_post(handler, path: str, body, *, load_settings_fn=None, save_settings_fn=None) -> bool:
+    if path == '/api/library/work-groups':
+        from core.library.work_groups import reconcile
+        from core.project import PROJECTS_DIR
+
+        primary = body.get('primary_id')
+        sources = body.get('source_ids', [])
+        if (not isinstance(primary, str) or not isinstance(sources, list) or len(sources) > 100
+                or any(not isinstance(pid, str) or pid == primary for pid in sources)):
+            raise ValueError('请选择主卡与其他项目')
+        handler._send_json(200, reconcile(PROJECTS_DIR, primary, sources, action=body.get('action', 'preview'),
+                                          token=body.get('token', '')))
+        return True
     if path == "/api/library/chinese-localization-migration":
         from core.library import chinese_migration
         action = body.get("action", "preview")

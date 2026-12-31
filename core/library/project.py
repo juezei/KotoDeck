@@ -138,7 +138,7 @@ class Project(ProjectInstallations, ProjectCache):
         require_active(self.id, meta, self._generation)
         return meta
 
-    def save_meta(self, **updates):
+    def save_meta(self, *, chinese_review_installation_id="", **updates):
         claims = "game_dir" in updates or "installations" in updates
         with self.write_scope(), (INSTALLATION_OWNERSHIP_LOCK if claims else nullcontext()):
             _sm.migrate_project_meta_file(self.meta_path)
@@ -146,6 +146,10 @@ class Project(ProjectInstallations, ProjectCache):
             _sm.check_json_schema_version(m, "meta.json", _sm.PROJECT_META_SCHEMA_VERSION)
             if claims:
                 reject_reserved_installations(self.projects_dir, installation_paths(m | updates) - installation_paths(m))
+            if updates.get("installations"):
+                from .chinese_localization import preserve_manual_reviews
+                preserve_manual_reviews(m.get("installations") or [], updates["installations"],
+                                        reviewed_installation_id=chinese_review_installation_id)
             self._prepare_installation_update(m, updates)
             from .store_provenance import sync_identity
             sync_identity(m, updates)
@@ -473,4 +477,5 @@ def list_projects(*, project_ids=None):
     projects = list_project_objects(project_ids=project_ids, records=records)
     out = [project.stats() for project in projects]
     out.sort(key=lambda x: max(x.get("last_launched_at", 0), x.get("updated_at", 0), x.get("created_at", 0)), reverse=True)
-    return out
+    from .work_groups import annotate_grouped_projects
+    return annotate_grouped_projects(out, PROJECTS_DIR, records)

@@ -11,6 +11,7 @@ from core.library.project_cache import get_cache_lock
 
 FIELD = "chinese_localization"
 SOURCES = ("official", "community", "machine", "unknown")
+_OMITTED = object()
 
 
 def _path(value):
@@ -34,43 +35,95 @@ def verified_official(localization):
             and localization.get("verified") is True)
 
 
+def _manually_reviewed(localization):
+    return isinstance(localization, dict) and (
+        localization.get("manual_source") in SOURCES or localization.get("reviewed") is True
+    )
+
+
+def preserve_manual_reviews(current, incoming, *, reviewed_installation_id):
+    """Keep the latest user choice when a writer saves an earlier installation snapshot."""
+    localizations = {item["id"]: item.get(FIELD) for item in current
+                     if isinstance(item, dict) and item.get("id")}
+    for item in incoming:
+        if not isinstance(item, dict):
+            continue
+        install_id = item.get("id")
+        if install_id == reviewed_installation_id or install_id not in localizations:
+            continue
+        latest = localizations[install_id]
+        if _manually_reviewed(latest) or _manually_reviewed(item.get(FIELD)):
+            if latest is None:
+                item.pop(FIELD, None)
+            else:
+                item[FIELD] = latest
+
+
 def classify(installation, *, previous=None, refresh=False):
     known = (previous or {}).get(FIELD)
+    if _manually_reviewed(known) and previous.get("id") == installation.get("id"):
+        return known
     same_release = previous and all(
         previous.get(key, "") == installation.get(key, "") for key in ("engine", "version", "edition", "platform")
     ) and _path(previous.get("game_dir")) == _path(installation.get("game_dir"))
-    if known and same_release and (not refresh or known.get("reviewed") or known.get("verified")):
+    if known and same_release and (not refresh or known.get("verified")):
         return known
     return detect_bundled_chinese(installation.get("game_dir", ""), installation.get("engine", ""))
 
 
-def review_installation(proj, install_id, *, source, has_chinese, evidence, expected_game_dir=""):
-    evidence = str(evidence or "").strip()
-    if source not in SOURCES or (has_chinese is not None and type(has_chinese) is not bool) or not evidence:
-        raise ValueError("请选择中文情况与来源，并填写当前安装版本的核验依据")
-    if source != "unknown" and has_chinese is not True:
-        raise ValueError("确认来源前须核验该安装含中文")
-    if len(evidence) > 2000:
-        raise ValueError("核验依据不能超过 2000 字")
-    with get_cache_lock(proj.id):
+def review_installation(proj, install_id, *, manual_source=_OMITTED, source=None,
+                        has_chinese=_OMITTED, evidence=None, expected_game_dir=""):
+    legacy = manual_source is _OMITTED
+    if legacy:
+        manual_source = source
+        evidence = str(evidence or "").strip()
+        if has_chinese is _OMITTED:
+            has_chinese = None
+        if not evidence or manual_source not in SOURCES:
+            raise ValueError("请选择中文情况与来源，并填写当前安装版本的核验依据")
+        if manual_source != "unknown" and has_chinese is not True:
+            raise ValueError("确认来源前须核验该安装含中文")
+
+    with proj.write_scope():
         installations = proj.get_installations()
         target = next((i for i in installations if i.get("id") == install_id), None)
         if not target:
             raise ValueError("未找到指定版本安装记录")
         if expected_game_dir and _path(expected_game_dir) != _path(target["game_dir"]):
             raise ValueError("安装目录已变更，请重新核验")
-        if not os.path.isdir(target["game_dir"]):
+        if legacy and not os.path.isdir(target["game_dir"]):
             raise ValueError("安装目录不可用，无法核验当前版本")
-        target[FIELD] = {
-            "has_chinese": has_chinese,
-            "source": source,
-            "verified": source != "unknown",
-            "reviewed": True,
-            "reason": evidence,
-            "evidence": [evidence],
-        }
-        proj.save_meta(installations=installations)
-    return target[FIELD]
+        if manual_source is None:
+            localization = classify(target)
+        else:
+            if has_chinese is _OMITTED:
+                has_chinese = ((target.get(FIELD) or {}).get("has_chinese")
+                               if manual_source == "unknown" else None)
+            localization = _manual_localization(manual_source, has_chinese, evidence)
+        target[FIELD] = localization
+        proj.save_meta(installations=installations, chinese_review_installation_id=install_id)
+    return localization
+
+
+def _manual_localization(source, has_chinese, evidence):
+    if source not in SOURCES or (has_chinese is not None and type(has_chinese) is not bool):
+        raise ValueError("中文情况或来源无效")
+    if source != "unknown" and has_chinese is False:
+        raise ValueError("选定中文来源时须确认该安装含中文")
+    if evidence is not None and not isinstance(evidence, str):
+        raise ValueError("核验依据须为文本")
+    evidence = (evidence or "").strip()
+    if len(evidence) > 2000:
+        raise ValueError("核验依据不能超过 2000 字")
+    return {
+        "has_chinese": True if source != "unknown" else has_chinese,
+        "source": source,
+        "manual_source": source,
+        "verified": source != "unknown",
+        "reviewed": True,
+        "reason": evidence or "用户已手动设置中文来源",
+        "evidence": [evidence] if evidence else [],
+    }
 
 
 def _cached_translations(proj, sources):

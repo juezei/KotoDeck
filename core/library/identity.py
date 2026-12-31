@@ -35,6 +35,7 @@ from .merge_guard import (
     finalize_match as _finalize_match,
     match_store_ids,
 )
+from .work_identity import documented_title_key
 
 _LOG = logging.getLogger("kotodeck.library.identity")
 CONTENT_SIM_THRESHOLD = 0.45
@@ -59,6 +60,9 @@ def _release_titles(*names) -> dict[str, str]:
             key = parsed["normalized_key"]
             if key:
                 titles[key] = parsed["version"] or titles.get(key, "")
+            if documented_title_key(name):
+                alias = 'documented:scarletlaw'
+                titles[alias] = parsed['version'] or titles.get(alias, '')
     return titles
 
 
@@ -126,7 +130,7 @@ def match_existing_project(game_dir: str, engine_name: str, projects: list, *, s
         candidates = {}
         for key, version in titles.items():
             for previous_version, previous in scan_versions.get((engine_name, key), []):
-                if previous_version != version:
+                if previous_version != version or key == 'documented:scarletlaw':
                     candidates[previous.meta["game_dir"]] = previous
         if candidates:
             match = _match_candidates(list(candidates.values()), abs_dir, engine_name, parsed, anchors, hard_fp, dir_sig)
@@ -213,12 +217,15 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
     # L3: 多段标准化作品名 / 别名匹配（保留续作号，防止 Game 与 Game 2 误合并）
     nkey = parsed.get("normalized_key") or ""
     # 带社团的内部原名可跨目录召回同名作品，避免把模板标题作为唯一线索。
-    internal_key = normalize_title_key(anchors.get("internal_title")) if anchors.get("developer") else ""
+    internal_key = parse_release_name(anchors.get('internal_title'))['normalized_key'] if anchors.get('developer') else ''
     title_keys = {key for key in (internal_key, nkey) if len(key) >= 3}
     internal = parse_release_name(anchors.get("internal_title") or "")
     release_key = internal["normalized_key"]
     version_candidate = None
-    if title_keys or len(release_key) >= 3:
+    known_title = (documented_title_key(anchors.get('internal_title')) or documented_title_key(parsed['raw_name'])
+                   if engine_name == 'renpy' else '')
+    known_projects = []
+    if title_keys or len(release_key) >= 3 or known_title:
         for p in projects:
             meta = _safe_project_meta(p)
             titles = _project_titles(meta)
@@ -234,6 +241,8 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
                     "content_sig": dir_sig,
                     "parsed": parsed,
                 })
+            if known_title and same_eng and 'documented:scarletlaw' in titles:
+                known_projects.append(p)
             # 无社团的内部原名仅在明确的版本差异下补召回，不抢占目录名的直接命中。
             if (same_eng and version_candidate is None and len(release_key) >= 3
                     and release_key in titles and titles[release_key] != internal["version"]):
@@ -274,6 +283,13 @@ def _match_candidates(projects, abs_dir, engine_name, parsed, anchors, hard_fp, 
                         })
         except Exception:
             pass
+
+    if known_projects:
+        return _ret({
+            'matched': True, 'match_type': 'title_alias', 'confidence': 0.78, 'project': known_projects[0],
+            'reason': '命中历史 Scarlet Law 中英文作品名，请核对安装',
+            'fingerprint': hard_fp, 'content_sig': dir_sig, 'parsed': parsed,
+        })
 
     # L3.8: 通用引擎同名特征主程序 + 标题前缀包含（如 清掃員伝説 与 清掃員伝説EX 共享 Cleaner_Densetsu.exe）
     if (engine_name or "").strip().lower() == "generic" and len(nkey) >= 3:

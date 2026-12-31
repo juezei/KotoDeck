@@ -48,9 +48,10 @@ def handle_project_media_post(handler, proj: Project, gdir: str, action: str, bo
         try:
             install_id = str(body.get("installation_id") or "")
             if body.get("action", "preview") == "review":
+                fields = {key: body[key] for key in ("manual_source", "source", "has_chinese", "evidence")
+                          if key in body}
                 result = review_installation(
-                    proj, install_id, source=body.get("source"), has_chinese=body.get("has_chinese"),
-                    evidence=body.get("evidence"), expected_game_dir=str(body.get("expected_game_dir") or ""),
+                    proj, install_id, expected_game_dir=str(body.get("expected_game_dir") or ""), **fields,
                 )
                 handler._send_json(200, {"localization": result, "project": proj.stats()})
             elif body.get("action", "preview") == "preview":

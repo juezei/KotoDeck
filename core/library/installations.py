@@ -163,7 +163,9 @@ class ProjectInstallations:
         lbl = (label or raw_base).strip()
         now = int(time.time())
 
-        insts = self.get_installations()
+        with self.write_scope():
+            m = self.meta
+            insts = self.get_installations()
         target = previous = None
         for item in insts:
             if os.path.normcase(os.path.abspath(item["game_dir"])) == norm_key:
@@ -201,7 +203,6 @@ class ProjectInstallations:
         from .chinese_localization import FIELD, classify
         target[FIELD] = classify(target, previous=previous)
 
-        m = self.meta
         aliases = list(m.get("aliases") or [])
         for cand in (raw_base, parsed.get("canonical_name") or ""):
             c = cand.strip()
@@ -212,9 +213,6 @@ class ProjectInstallations:
             "installations": insts,
             "aliases": aliases,
         }
-        from .id_evidence import active_fields
-        identity = active_fields(m, target)
-
         should_activate = activate or len(insts) == 1
         if should_activate and len(insts) > 1:
             cur_id = m.get("active_installation_id") or ""
@@ -233,23 +231,30 @@ class ProjectInstallations:
                 elif cur_ver and not new_ver:
                     should_activate = False
 
-        if should_activate:
-            upd.update(identity)
-            fp = compute_game_fingerprint(norm_dir, eng) or m.get("fingerprint", "")
-            csig = compute_content_signature_from_dir(norm_dir, eng)
-            upd.update({
-                "active_installation_id": target["id"],
-                "game_dir": target["game_dir"],
-                "exe_path": target.get("exe_path", ""),
-                "engine": target.get("engine") or eng,
-                "fingerprint": fp,
-            })
-            if csig:
-                upd["content_sig"] = csig
-        elif not m.get("active_installation_id") and insts:
-            upd["active_installation_id"] = insts[0]["id"]
-
-        self.save_meta(**upd)
+        from .id_evidence import active_fields
+        from .project_lifecycle import ProjectConflict
+        from .work_identity import conflicting_ids
+        with self.write_scope():
+            current = self.meta
+            if any(current.get(key) != m.get(key) for key in ('installations', 'game_dir', 'active_installation_id')):
+                raise ProjectConflict('项目安装已变化，请重新核对', 'installation_changed')
+            identity = active_fields(current, target)
+            if previous is None and (reason := conflicting_ids(current, target)):
+                raise ProjectConflict(reason, 'installation_id_conflict')
+            if should_activate:
+                upd.update(identity)
+                upd.update({
+                    "active_installation_id": target["id"],
+                    "game_dir": target["game_dir"],
+                    "exe_path": target.get("exe_path", ""),
+                    "engine": target.get("engine") or eng,
+                    "fingerprint": compute_game_fingerprint(norm_dir, eng) or current.get("fingerprint", ""),
+                    "content_sig": compute_content_signature_from_dir(norm_dir, eng),
+                })
+            elif not current.get("active_installation_id") and insts:
+                upd["active_installation_id"] = insts[0]["id"]
+            upd['aliases'] = list(dict.fromkeys([*(current.get('aliases') or []), *aliases]))
+            self.save_meta(**upd)
         return target
 
     def activate_installation(self, install_id: str) -> dict:

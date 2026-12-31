@@ -2,13 +2,14 @@
 import { computed } from 'vue'
 import { Check, Play, Star } from 'lucide-vue-next'
 import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
-import { chineseLocalizationLabel, verifiedOfficial } from '@/api/chineseLocalization'
-import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle } from '@/api/projects'
+import { chineseLocalizationLabel, showChineseLocalization, verifiedOfficial } from '@/api/chineseLocalization'
+import { getProjectCapabilities, getProjectDisplayTitle, getProjectSubtitle, getTaskPercent, type TaskItem } from '@/api/projects'
 import CoverImage from '@/components/CoverImage.vue'
 import { getPlayStatusMeta } from '@/constants/playStatus'
 
 const props = defineProps<{
   project: ProjectSummary
+  translationTask?: TaskItem
   portraitMode: boolean
   canLoadCovers: boolean
   coverRev: number
@@ -21,6 +22,7 @@ const emit = defineEmits<{
   click: []
   dblclick: []
   launch: []
+  openWorkGroup: []
 }>()
 
 const versionCount = computed(() => props.project.installations?.length || props.project.version_count || 0)
@@ -28,7 +30,20 @@ const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const statusBadge = computed(() => {
   const p = props.project
-  if (p.chinese_localization?.has_chinese || p.translation_mode === 'official_zh') {
+  const task = props.translationTask
+  if (task) {
+    const percent = getTaskPercent(task)
+    const phase = typeof task.progress === 'object' ? task.progress?.phase : undefined
+    const otherStage = phase && ['extract', 'profiles', 'extract_terms', 'mount', 'done'].includes(phase)
+    const label = otherStage ? '流水线运行中' : '翻译中'
+    return {
+      label: percent > 0 ? `${label} ${percent}%` : label,
+      title: task.title,
+      textClass: 'text-[var(--amber)]',
+      dotClass: 'bg-[var(--amber)]',
+    }
+  }
+  if (showChineseLocalization(p)) {
     const official = verifiedOfficial(p.chinese_localization)
     return {
       label: chineseLocalizationLabel(p.chinese_localization),
@@ -62,7 +77,7 @@ const statusBadge = computed(() => {
       return { label: '已译完', textClass: 'text-emerald-400', dotClass: 'bg-emerald-400', title: `已译完 ${translated.toLocaleString()} / ${total.toLocaleString()} 句` }
     }
     return {
-      label: `翻译中 ${pct}%`,
+      label: pct ? `已译 ${pct}%` : '已译 <1%',
       textClass: 'text-[var(--amber)]',
       dotClass: 'bg-[var(--amber)]',
       title: `已翻译 ${translated.toLocaleString()} / ${total.toLocaleString()} 句`,
@@ -82,7 +97,12 @@ const statusBadge = computed(() => {
   if (engineCaps.value.tier === 'extract_only') {
     return { label: '离线提取', textClass: 'text-sky-400/90', dotClass: 'bg-sky-400/80', title: engineCaps.value.tierTitle }
   }
-  return { label: '未翻译', textClass: 'kt-text-muted', dotClass: 'bg-[var(--text-muted)]/50', title: undefined }
+  return {
+    label: p.last_extract_at ? '未提取到文本' : '待提取',
+    title: p.last_extract_reason,
+    textClass: 'kt-text-muted',
+    dotClass: 'bg-[var(--text-muted)]/50',
+  }
 })
 
 function formatHours(sec?: number): string {
@@ -165,6 +185,10 @@ function formatHours(sec?: number): string {
       <p class="kt-text-muted min-h-[15px] truncate text-[11px] leading-[15px]">
         {{ getProjectSubtitle(project) || '\u00A0' }}
       </p>
+      <button v-if="project.work_group_id === project.id && !batchMode" type="button"
+        class="text-[11px] text-[var(--accent)] hover:underline" @click.stop="emit('openWorkGroup')" @dblclick.stop>
+        查看归并安装
+      </button>
       <div class="kt-text-muted flex items-center justify-between gap-2 pt-0.5 font-mono text-[10.5px] tabular-nums">
         <span class="truncate">
           {{ engineCaps.engine === 'kirikiri' ? '吉里吉里' : project.engine || 'unknown' }}<template v-if="versionCount > 1"> · {{ versionCount }}版</template><template v-if="project.rj_code"> · {{ project.rj_code }}</template><template v-else-if="project.play_seconds"> · {{ formatHours(project.play_seconds) }}</template>

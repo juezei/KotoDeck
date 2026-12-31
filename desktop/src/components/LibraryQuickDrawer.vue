@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import { getCoverUrl, getTranslationProgress, type ProjectSummary } from '@/api/client'
-import { chineseLocalizationLabel, verifiedOfficial } from '@/api/chineseLocalization'
+import { chineseLocalizationLabel, showChineseLocalization, verifiedOfficial } from '@/api/chineseLocalization'
 import {
   describeMountResponse,
   getProjectCapabilities,
@@ -48,7 +48,7 @@ const togglingMount = ref(false)
 const togglingFav = ref(false)
 
 const isOfficialZh = computed(() => verifiedOfficial(props.project.chinese_localization))
-const showChinese = computed(() => props.project.chinese_localization?.has_chinese || props.project.translation_mode === 'official_zh')
+const showChinese = computed(() => showChineseLocalization(props.project))
 const engineCaps = computed(() => getProjectCapabilities(props.project))
 
 const activeVersionLabel = computed(() => {
@@ -63,7 +63,7 @@ const progress = computed(() => getTranslationProgress(props.project))
 const coverageDisplay = computed(() => {
   if (!engineCaps.value.canStaticExtract) return engineCaps.value.tierLabel
   if (progress.value.status) return progress.value.status
-  if (!progress.value.total) return props.project.extraction_summary ? '0 句' : '未提取'
+  if (!progress.value.total) return props.project.last_extract_at || props.project.extraction_summary ? '0 句' : '未提取'
   return progress.value.pct + '%'
 })
 
@@ -73,6 +73,9 @@ const coverageTitle = computed(() => {
   if (status) return engineCaps.value.extractionReason || status
   const cacheSize = Number(props.project.cache_size || 0)
   if (!total) {
+    if (props.project.last_extract_at || props.project.extraction_summary) {
+      return props.project.last_extract_reason || '上次提取未找到原文'
+    }
     return cacheSize > 0
       ? `尚未提取原文（当前词库已有 ${cacheSize.toLocaleString()} 条，尚未计算覆盖率）`
       : '尚未提取原文且词库为空'

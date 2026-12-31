@@ -16,9 +16,12 @@ export interface HandshakeResponse {
   token?: string
 }
 
+export type ChineseLocalizationSource = 'official' | 'community' | 'machine' | 'unknown'
+
 export interface ChineseLocalization {
   has_chinese: boolean | null
-  source: 'official' | 'community' | 'machine' | 'unknown'
+  source: ChineseLocalizationSource
+  manual_source?: ChineseLocalizationSource
   verified: boolean
   reviewed?: boolean
   reason: string
@@ -130,6 +133,7 @@ export interface CoverageSummary {
 
 export interface ProjectSummary extends TitleProvenance, StoreIdentity {
   id: string
+  work_group_id?: string
   name: string
   title_zh?: string
   title_zh_confirmed?: boolean

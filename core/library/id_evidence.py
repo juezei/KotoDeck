@@ -48,7 +48,10 @@ def active_fields(meta, target):
     fields = {'internal_title': target.get('internal_title', '')}
     for site, field in [('steam', 'steam_app_id'), ('dlsite', 'rj_code')]:
         values = {r['value'] for r in target.get('id_evidence') or [] if r['site'] == site}
-        if not confirmed(meta, site) and (site in pending_sites(meta) or values):
+        # A manually cleared number is also a decision. Keep it cleared on version changes.
+        if site not in (meta.get('confirmed_store_ids') or {}) and not confirmed(meta, site) and (
+            site in pending_sites(meta) or values
+        ):
             fields[field] = next(iter(values)) if len(values) == 1 else ''
     return fields
 

@@ -55,6 +55,9 @@ export function applyPrivacyDom(on: boolean) {
 }
 
 export function mergeProjectTitle(current: ProjectSummary, incoming: ProjectSummary): ProjectSummary {
+  if (incoming.work_group_id === undefined && current.work_group_id) {
+    incoming = { ...incoming, work_group_id: current.work_group_id }
+  }
   const revision = current.title_zh_revision || ''
   const nextRevision = incoming.title_zh_revision || ''
   const isNewer = revision.length > nextRevision.length ||

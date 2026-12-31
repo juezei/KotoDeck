@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from core.common import save_json
 from core.library import chinese_migration
@@ -12,6 +12,9 @@ from core.library.chinese_localization import preview_translations, review_insta
 from core.library.project import Project
 from core.translation.pipeline import upgrade_project_version
 from adapters import get_adapter
+from server.routes_project_media import handle_project_media_post
+from server.routes_runtime_records import handle_project_runtime_records
+from server.routes_translate import handle_project_translate_post
 
 
 class ChineseLocalizationTests(unittest.TestCase):
@@ -26,6 +29,30 @@ class ChineseLocalizationTests(unittest.TestCase):
         game.mkdir(parents=True)
         (game / "script.rpy").write_text('label start:\n    "Hello traveler."\n', encoding="utf-8")
         return root
+
+    def _recorded_bully(self):
+        # ID and names from test_metadata_recorded_samples; layout from the Dec 30 report.
+        # Script and runtime text are synthetic; the report established only the presence of loose scripts.
+        self.project = Project("PC_My_Bully_is_My_Lover_18d2e8", projects_dir=self.projects)
+        self.project.save_meta(name="My Bully is My Lover", original_title="My Bully is My Lover",
+                               title_zh="我的爱人是霸凌女")
+        game = self._renpy("【PC】My Bully is My Lover")
+        tl = game / "game" / "tl" / "chinese"
+        tl.mkdir(parents=True)
+        for index in range(29):
+            (tl / f"fixture_{index:02d}.rpy").write_text(
+                f'# Generated translation\ntranslate chinese fixture_{index}:\n'
+                f'    # "Fixture line {index}."\n    "占位译文 {index}。"\n', encoding="utf-8"
+            )
+        install = self.project.add_or_update_installation(str(game), engine="renpy")
+        return game, install
+
+    def _review(self, install, **fields):
+        handler = Mock()
+        self.assertTrue(handle_project_media_post(handler, self.project, install["game_dir"], "chinese-localization", {
+            "action": "review", "installation_id": install["id"], **fields,
+        }))
+        return handler._send_json.call_args.args
 
     def test_migration_preview_rejects_stale_token_and_rolls_back_only_its_fields(self):
         game = self._renpy("Edition [official Chinese]")
@@ -56,7 +83,8 @@ class ChineseLocalizationTests(unittest.TestCase):
         review_installation(self.project, official["id"], source="official", has_chinese=True,
                             evidence="核验了该安装的发行说明和中文语言文件")
         self.assertFalse(self.project.stats()["chinese_localization"]["verified"])
-        result = upgrade_project_version(self.project, str(new), {}, migrate_saves=False)
+        vault = str(self.root / "saves")
+        result = upgrade_project_version(self.project, str(new), {}, vault_dir=vault, migrate_saves=False)
         self.assertEqual(result["pipeline"]["stages"], {})
         self.assertTrue(self.project.stats()["chinese_localization"]["verified"])
         adapter = get_adapter("renpy")
@@ -68,14 +96,129 @@ class ChineseLocalizationTests(unittest.TestCase):
         self.project.activate_installation(official["id"])
         self.assertEqual(self.project.stats()["chinese_localization"]["source"], "official")
         with patch("core.translation.pipeline.run_auto_pipeline", return_value={"stages": {}}) as pipe:
-            upgrade_project_version(self.project, str(new), {}, migrate_saves=False,
+            upgrade_project_version(self.project, str(new), {}, vault_dir=vault, migrate_saves=False,
                                     auto_translate=True, auto_mount=False)
         pipe.assert_called_once()
 
+    def test_recorded_bully_official_manual_extract_and_runtime_miss(self):
+        game, install = self._recorded_bully()
+        self.assertEqual(install["chinese_localization"]["source"], "unknown")
+        self.assertTrue(install["chinese_localization"]["has_chinese"])
+        code, reviewed = self._review(install, manual_source="official", has_chinese=None,
+                                      evidence="用户确认本安装为官中，仍有漏抓", expected_game_dir=str(game))
+        self.assertEqual(code, 200)
+        loc = reviewed["localization"]
+        self.assertEqual((loc["manual_source"], loc["has_chinese"], loc["verified"]), ("official", True, True))
+        self.assertEqual(reviewed["project"]["chinese_localization"], loc)
+        self.assertEqual(reviewed["project"]["installations"][0]["chinese_localization"], loc)
+        self.assertEqual((reviewed["project"]["last_extract_at"], reviewed["project"]["total_lines"]), (0, 0))
+        self.assertFalse(chinese_migration.preview(self.projects)["projects"][0]["default_automation"])
+        with patch("core.translation.pipeline.run_auto_pipeline") as pipeline:
+            result = upgrade_project_version(self.project, str(game), {}, vault_dir=str(self.root / "saves"),
+                                             migrate_saves=False)
+        self.assertEqual(result["pipeline"]["stages"], {})
+        pipeline.assert_not_called()
+
+        source_hashes = self._hashes(game)
+        preview = preview_translations(self.project, install["id"], limit=2)
+        self.assertEqual(len(preview["rows"]), 2)
+        self.assertTrue(preview["has_more"])
+        self.assertEqual(self.project.load_cache(), {})
+        handler = Mock()
+        self.assertTrue(handle_project_translate_post(
+            handler, self.project, get_adapter("renpy"), str(game), "extract", {},
+            load_settings_fn=dict, live_lock=None, live_recent=None, live_overrides=None,
+        ))
+        self.assertEqual(handler._send_json.call_args.args[0], 200)
+        self.assertIn("Hello traveler.", self.project.extracted_sources())
+        self.assertEqual(self._hashes(game), source_hashes)
+        self.assertFalse(any(row["cached"] for row in preview_translations(self.project)["rows"]))
+
+        missing = "This fixture line only appeared at runtime."
+        save_json(game / "game/nexttrans_missed.json", {missing: ""})
+        handler.reset_mock()
+        self.assertTrue(handle_project_runtime_records(
+            handler, self.project, "runtime-observations", {"op": "refresh", "installation": install["id"]},
+            load_settings_fn=dict,
+        ))
+        code, runtime = handler._send_json.call_args.args
+        self.assertEqual((code, runtime["result"]["imported"]), (200, 1))
+        row, = runtime["items"]
+        self.assertEqual((row["text"], row["status"]), (missing, "missing_static"))
+        handler.reset_mock()
+        handle_project_runtime_records(
+            handler, self.project, "runtime-observations",
+            {"installation": install["id"], "confirm": missing, "source": row["source"], "region": row["region"]},
+            load_settings_fn=dict,
+        )
+        self.assertEqual(handler._send_json.call_args.args[0], 200)
+        self.assertIn(missing, self.project.extracted_sources())
+
+    def test_recorded_bully_manual_sources_survive_recheck_and_clear_is_explicit(self):
+        game, install = self._recorded_bully()
+        other = self.project.add_or_update_installation(str(self._renpy("Other install")), engine="renpy", activate=False)
+        other_loc = other["chinese_localization"]
+        for source in ("official", "community", "machine", "unknown"):
+            with self.subTest(source=source):
+                payload = {"has_chinese": None} if source == "unknown" else {}
+                status, result = self._review(install, manual_source=source, **payload)
+                self.assertEqual(status, 200)
+                loc = result["localization"]
+                self.assertEqual(loc["manual_source"], source)
+                self.assertEqual(loc["source"], source)
+                self.assertIs(loc["has_chinese"], None if source == "unknown" else True)
+                self.assertEqual(loc["verified"], source != "unknown")
+                self.project = Project(self.project.id, projects_dir=self.projects)
+                report = chinese_migration.preview(self.projects)["projects"][0]
+                self.assertEqual(report["installations"][0]["after"], loc)
+                self.assertEqual(report["default_automation"], source != "official")
+                self.assertEqual(self.project.stats()["chinese_localization"], loc)
+        self.project.set_engine("generic")
+        updated = self.project.add_or_update_installation(str(game), engine="renpy", version="1.0")
+        self.assertEqual(updated["chinese_localization"]["manual_source"], "unknown")
+        self.project.save_meta(translation_mode="official_zh")
+        report = chinese_migration.preview(self.projects)
+        applied = chinese_migration.apply(report["preview_token"], self.projects)
+        self.assertEqual(applied["updated"], 1)
+        self.assertEqual(self.project.stats()["chinese_localization"]["manual_source"], "unknown")
+        status, result = self._review(install, manual_source=None)
+        self.assertEqual(status, 200)
+        auto = result["localization"]
+        self.assertEqual((auto["source"], auto["has_chinese"], auto["verified"]), ("unknown", True, False))
+        self.assertNotIn("manual_source", auto)
+        self.assertEqual(result["project"]["installations"][1]["chinese_localization"], other_loc)
+        self.assertEqual(chinese_migration.rollback(applied["migration_id"], self.projects)["conflicts"], 1)
+        self.assertEqual(self.project.stats()["chinese_localization"], auto)
+
+    def test_delayed_installation_write_cannot_clobber_or_resurrect_review(self):
+        _, install = self._recorded_bully()
+        before = self.project.get_installations()
+        report = chinese_migration.preview(self.projects)
+        self.assertEqual(self._review(install, manual_source="official")[0], 200)
+        with self.assertRaisesRegex(ValueError, "预览已过期"):
+            chinese_migration.apply(report["preview_token"], self.projects)
+        self.project.save_meta(installations=before)
+        self.assertEqual(self.project.stats()["chinese_localization"]["manual_source"], "official")
+        stale_review = self.project.get_installations()
+        self.assertEqual(self._review(install, manual_source=None)[0], 200)
+        self.project.save_meta(installations=stale_review)
+        self.assertNotIn("manual_source", self.project.stats()["chinese_localization"])
+
+    def test_manual_source_rejects_invalid_source_presence_and_stale_path(self):
+        _, install = self._recorded_bully()
+        original = Path(self.project.meta_path).read_bytes()
+        for fields in ({"manual_source": "invalid"}, {"manual_source": "official", "has_chinese": False},
+                       {"manual_source": "unknown", "has_chinese": 1}, {"manual_source": "unknown", "evidence": {}},
+                       {"manual_source": None, "expected_game_dir": str(self.root / "stale")}):
+            with self.subTest(fields=fields):
+                self.assertEqual(self._review(install, **fields)[0], 400)
+                self.assertEqual(Path(self.project.meta_path).read_bytes(), original)
+
     def test_real_my_bully_reference_pairs_do_not_change_cache_or_game(self):
-        source = Path(os.environ.get("KOTODECK_MY_BULLY_SAMPLE") or
-                      "D:/Telegram Desktop/My Bully is My Lover/【PC】My Bully is My Lover")
-        tl = source / "game" / "tl" / "chinese"
+        source = os.environ.get("KOTODECK_MY_BULLY_SAMPLE")
+        if not source:
+            self.skipTest("set KOTODECK_MY_BULLY_SAMPLE to an authorized isolated copy")
+        tl = Path(source) / "game" / "tl" / "chinese"
         if not tl.is_dir():
             self.skipTest("My Bully is My Lover Chinese scripts unavailable")
         game = self._renpy("My Bully test copy")

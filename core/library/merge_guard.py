@@ -7,6 +7,7 @@ import re
 from core.library.import_hygiene import resolve_meaningful_dir_name
 from core.library.name_parser import normalize_title_key, parse_release_name
 from core.library.scrape_matcher import normalize_developer, parse_work_title
+from .work_identity import conflicting_ids, observed_ids
 
 AUTO_MERGE_TITLE_THRESHOLD = 0.55
 AUTO_MERGE_CONFIDENCE_THRESHOLD = 0.85
@@ -121,18 +122,14 @@ def _same_script_family(name_a: str, name_b: str) -> bool:
     return bool(_RE_CJK_CHAR.search(str(name_a or ""))) == bool(_RE_CJK_CHAR.search(str(name_b or "")))
 
 
-def _store_values(*values) -> set[str]:
-    return {str(v).strip().upper() for v in values if v and str(v).strip()}
-
-
 def match_store_ids(rj: str, app_id: str, projects_with_meta) -> tuple[dict | None, list]:
     """先收集各编号的全部归属，避免另一编号冲突把多义命中筛成唯一。"""
     compatible = []
     hits = []
     for project, meta in projects_with_meta:
-        external = meta.get("external_ids") if isinstance(meta.get("external_ids"), dict) else {}
-        rjs = _store_values(meta.get("rj_code"), external.get("dlsite"))
-        apps = _store_values(meta.get("steam_app_id"), external.get("steam"))
+        ids = observed_ids(meta)
+        rjs, apps = ids.get('dlsite', set()), ids.get('steam', set())
+        owner = observed_ids(meta, include_installation_hints=False)
         conflicts = []
         if rj and rjs - {rj}:
             conflicts.append("作品编号不同")
@@ -140,7 +137,7 @@ def match_store_ids(rj: str, app_id: str, projects_with_meta) -> tuple[dict | No
             conflicts.append("Steam AppID 不同")
         if not conflicts:
             compatible.append(project)
-        if rj in rjs or app_id in apps:
+        if rj in owner.get('dlsite', ()) or app_id in owner.get('steam', ()):
             hits.append((project, {
                 "id": project.id, "name": meta.get("name") or project.id,
                 "title_zh": meta.get("title_zh", ""), "developer": meta.get("developer", ""),
@@ -211,6 +208,10 @@ def finalize_match(res: dict, game_dir: str, parsed: dict, anchors: dict | None 
     title_sim = compute_title_path_similarity(game_dir, parsed, proj)
     conf = float(res.get("confidence") or 0.0)
     reason = str(res.get("reason") or "")
+    anchors = anchors or {}
+    left, right = anchors.get('internal_title'), proj.meta.get('internal_title')
+    if left and right and mtype in ('hard_fingerprint', 'content_similarity', 'title_alias'):
+        title_sim = max(title_sim, _pair_title_similarity(left, right))
 
     if mtype in ("rj_code", "steam_app_id"):
         from .id_evidence import confirmed, conflicts
@@ -222,7 +223,7 @@ def finalize_match(res: dict, game_dir: str, parsed: dict, anchors: dict | None 
         same_title = normalize_title_key(anchors.get("internal_title")) == normalize_title_key(proj.meta.get("internal_title"))
         dev = normalize_developer(anchors.get("developer"))
         verified = same_title and bool(anchors.get("internal_title")) and dev and dev == normalize_developer(proj.meta.get("developer"))
-        review = _review_reason(res, parsed, anchors, proj.meta) or conflicts(proj.meta)
+        review = _review_reason(res, parsed, anchors, proj.meta) or conflicts(proj.meta) or conflicting_ids(proj.meta, anchors)
         if anchors.get('internal_title') and proj.meta.get('internal_title') and not same_title:
             review = '两份安装的内部原名不同'
         if not same_title and anchors.get('internal_title') and proj.meta.get('original_title'):
@@ -253,7 +254,7 @@ def finalize_match(res: dict, game_dir: str, parsed: dict, anchors: dict | None 
         auto_merge = False
 
     if mtype not in ("rj_code", "steam_app_id"):
-        review = _review_reason(res, parsed, anchors or {}, proj.meta)
+        review = conflicting_ids(proj.meta, anchors) or _review_reason(res, parsed, anchors, proj.meta)
         if review:
             auto_merge = False
             conf = min(conf, 0.78)
