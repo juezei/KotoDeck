@@ -28,6 +28,8 @@ RE_INLINE_CTRL = re.compile(r"\[(?:p|l|r|lr|cm|ct|er|resetfont|endlink|wait[^\]]
 RE_LEADING_TAG = re.compile(r'^(?:\[[A-Za-z_]\w*(?:\s+[^\[\]]*)?\]\s*)+')
 RE_QUOTED_SPEECH = re.compile(r'^(?:\[([^\[\]]+)\]|([^「『\[\]]+?))\s*([「『].*)$')
 RE_JAPANESE_NAME = re.compile(r'[ぁ-ゖァ-ヺ一-龯々ー・]{1,12}')
+_PRESENTATION = re.compile(r'^(?:\[(?:playse|chara_mod|font(?:_\w+)?)(?:\s+[^\[\]]*)?\]\s*)+', re.I)
+_NAME_MACRO = re.compile(r'\[macro\s+name="?([\wー・]+)"?\]\s*\[emb\s+exp="[\w.]+"\](?:くん|さん)?\s*\[endmacro\]', re.I)
 
 
 def resolve_tyrano_root(game_dir):
@@ -65,7 +67,7 @@ def _meaningful(s):
     return bool(plain) and not is_resource_path(plain)
 
 
-def _attribute_speech(scenes, chars, saved):
+def _attribute_speech(scenes, chars, saved, name_macros):
     by_name = {}
     for var, card in chars.items():
         name = card['name']
@@ -80,6 +82,15 @@ def _attribute_speech(scenes, chars, saved):
             previous = entry['speaker']
             speaker = entry['speaker_var']
             line = entry['text']
+            # A leading macro emits its own text before the runtime text command.
+            # Inside the line the same macro is a placeholder and must stay intact.
+            prefix = RE_TAG.match(line)
+            if prefix and prefix[1] in name_macros and _meaningful(line[prefix.end():]):
+                entry.setdefault('raw_text', line)
+                line = entry['text'] = line[prefix.end():].strip()
+                if line.startswith(('「', '『', '（')) and RE_JAPANESE_NAME.fullmatch(prefix[1]):
+                    speaker = prefix[1]
+                    entry.update(speaker_raw=speaker, dialogue_text=line)
             match = RE_QUOTED_SPEECH.match(line) or RE_QUOTED_SPEECH.match(RE_LEADING_TAG.sub('', line))
             if match:
                 name = (match[1] or match[2]).strip()
@@ -202,11 +213,15 @@ class TyranoAdapter(EngineAdapter):
                 add_choice(line, text)
                 return
             choice_group = None
+            raw_text = text
+            text = _PRESENTATION.sub('', text)
             if _meaningful(text) and not (text.startswith('[') and text.endswith(']')):
                 suffix = f'#{offset}' if offset else ''
                 ents.append(dict(id=f'{rel}:{line}{suffix}', line=line, type='dialogue' if speaker else 'narration',
                                  speaker_var=speaker, speaker=chars[speaker]['name'] if speaker in chars else speaker,
                                  text=text, dst=''))
+                if raw_text != text:
+                    ents[-1]['raw_text'] = raw_text
 
         def flush_scene():
             nonlocal ents, literals, choice_group, in_link
@@ -263,9 +278,14 @@ class TyranoAdapter(EngineAdapter):
                 if not parts:
                     continue
                 name = parts[0].lower()
-                if name in ('glink', 'button', 'link', 'endlink'):
+                if name in ('glink', 'button', 'ptext', 'link', 'endlink'):
                     add_text(ln, st[start:begin], start)
-                    if name in ('glink', 'button'):
+                    if name == 'ptext':
+                        label = _parse_attrs(body).get('text', '')
+                        if _meaningful(label) and not label.startswith(('&', '%')):
+                            ents.append(dict(id=f'{rel}:{ln}#ptext{begin}', line=ln, type='ui', kind='ui',
+                                             speaker_var=None, speaker=None, text=label, dst=''))
+                    elif name in ('glink', 'button'):
                         attrs = _parse_attrs(parts[1] if len(parts) > 1 else '')
                         add_choice(ln, attrs.get('text', ''))
                     else:
@@ -293,9 +313,11 @@ class TyranoAdapter(EngineAdapter):
         ks_files = 0
         iscript_blocks = image_commands = 0
         source_kind = "loose"
+        name_macros = set()
 
         def _count_iscript(lines_seq):
             nonlocal iscript_blocks, image_commands
+            name_macros.update(_NAME_MACRO.findall('\n'.join(lines_seq)))
             for raw in lines_seq:
                 low = raw.strip().lower()
                 image_commands += len(re.findall(r'(?:\[|^@)(?:bg|image|chara_show|ptext)\b', low))
@@ -335,7 +357,7 @@ class TyranoAdapter(EngineAdapter):
                 self._parse_ks_lines(lines, rel, {}, chars, scenes)
 
         lang_items_count = _extract_tyrano_langs_js(root, ui_items)
-        glossary = _attribute_speech(scenes, chars, saved)
+        glossary = _attribute_speech(scenes, chars, saved, name_macros)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count, "ks_files": ks_files}, "scenes": scenes})
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})

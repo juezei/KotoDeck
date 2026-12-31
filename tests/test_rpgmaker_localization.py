@@ -99,8 +99,10 @@ class RPGMakerLocalizationTests(TestCase):
             command(357, 'Voice', 'play', '', {'name': 'washArea_brushTeethTogether1'}),
         ], number=10))
         self.write('JP/MapEventDialogueJP001.json', {'10': {'objectName': '剣士', '1': ['ここ', '行こう'],
+                                                           'sentouryoku': ['秘密です', '???', '321'],
                                                            '2': ['次です'], '12.5': ['まだ']}})
         self.write('CN/MapEventDialogueCN001.json', {'10': {'objectName': '谜之剑士', '1': ['这里', '出发吧'],
+                                                           'sentouryoku': ['这是秘密', '未知', '321'],
                                                            '2': [], '12.5': ['还没'], 'description': ['村落出身']}})
         self.write('TW/MapEventDialogueTW001.json', {'10': {'1': ['這裡']}})
         self.write('CN/MapCommonEventDialogueCN.json', {'ninja': {'0': ['已解锁']}})
@@ -109,6 +111,9 @@ class RPGMakerLocalizationTests(TestCase):
         self.write('CN/systemFeatureText_CN.json', {'battle': '战斗'})
         self.extract()
         self.assert_builtin('ここ', '这里')
+        self.assert_builtin('秘密です', '这是秘密')
+        self.assertNotIn('???', self.rows)
+        self.assertNotIn('321', self.rows)
         self.assert_builtin('行こう', '出发吧')
         self.assert_builtin('まだ', '还没')
         self.assert_builtin('已解锁')

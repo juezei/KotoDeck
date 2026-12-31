@@ -1,10 +1,13 @@
 """Extract one source column and align Chinese cells in Godot locale CSVs."""
 import csv
+from collections import defaultdict
 import io
+import json
 from pathlib import PurePosixPath
 import re
 
 from core.common import CJK_RE, HANGUL_RE, KANA_RE, validate
+from core.library.text_evidence import classify_text
 
 
 _ORIGINAL_COLUMN = ('source', 'src', 'original', '原文')
@@ -70,7 +73,7 @@ def localized_csv(rel, content):
     entries = []
     for cells in rows:
         src = _cell(cells, source)
-        if not any(char.isalpha() for char in src):
+        if not src:
             continue
         dst = next((value for index in chinese if _chinese_pair(src, value := _cell(cells, index))), '')
         line = rows.line_num
@@ -80,4 +83,46 @@ def localized_csv(rel, content):
         if kind == 'dialogue':
             row.update(speaker=None, speaker_known=False)
         entries.append(row)
+    return entries
+
+
+def dialogue_resource(rel, content):
+    """Dialogue Manager serializes lines in lexicographic ID order, with a duplicate raw script."""
+    body = content.partition('\nraw_text =')[0].partition('\nlines = {')[2]
+    blocks = re.split(r'(?m)^"([0-9]{1,12})": \{\s*$', body)
+    groups = defaultdict(list)
+    title = ''
+    decoder = json.JSONDecoder(strict=False)
+    for line, block in sorted(zip(blocks[1::2], blocks[2::2]), key=lambda pair: int(pair[0])):
+        tag = re.search(r'(?m)^"type": &"(title|dialogue|response)"', block)
+        if not tag:
+            continue
+        value, _ = decoder.raw_decode(block.partition('"text": ')[2])
+        if not isinstance(value, str) or re.search(r'[\0\ud800-\udfff]', value):
+            raise ValueError('invalid DialogueResource text')
+        if tag[1] == 'title':
+            title = value
+        elif value.strip():
+            speaker = re.search(r'(?m)^"character": "([^"\\]{1,32})"', block)
+            kind = 'choice' if tag[1] == 'response' else 'dialogue'
+            groups[title].append((int(line), kind, value, speaker[1] if speaker else None))
+    entries = []
+    for title, rows in groups.items():
+        target = []
+        if title.endswith(('Jap', 'Chi', 'Eng')):
+            prefix = title[:-3]
+            source = next(k for k in ('Jap', 'Eng', 'Chi') if prefix + k in groups)
+            if title != prefix + source:
+                continue
+            if source != 'Chi':
+                target = groups.get(prefix + 'Chi', [])
+                if [r[1] for r in target] != [r[1] for r in rows]:
+                    target = []
+        for i, (line, kind, src, speaker) in enumerate(rows):
+            dst = target[i][2] if target and _chinese_pair(src, target[i][2]) else ''
+            row = dict(id=f'{rel}:{line}', file=rel, line=line, type=kind, text=src, dst=dst,
+                       **classify_text(src, kind=kind, speaker=speaker))
+            if dst:
+                row['translation_source'] = 'builtin'
+            entries.append(row)
     return entries

@@ -210,7 +210,7 @@ class TrashBatchTests(unittest.TestCase):
             before = hashlib.file_digest(stream, "sha256").hexdigest()
         p = project.open_or_create_project(str(game), "renpy")
         get_adapter("renpy").extract(p, str(game))
-        self.assertEqual(p.stats()["total_unique"], 5145)
+        self.assertEqual(p.stats()["total_unique"], 5202)
         p.update_cache({"Yes": "是"}, source="manual", status="locked")
         p.save_meta(title_zh="蝴蝶汤", title_zh_kind="manual", favorite=True, play_seconds=600)
         (Path(p.dir) / "cover.png").write_bytes(b"\x89PNG\r\n\x1a\ncover")

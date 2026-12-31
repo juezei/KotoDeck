@@ -31,7 +31,7 @@ RE_NAME_DEFAULT = re.compile(r'^\s*(?:default|define)\s+([A-Za-z_]\w*)\s*=\s*(.*
 RE_NAME_INTERPOLATION = re.compile(r'\[([A-Za-z_]\w*)(?:!t)?\]')
 RE_ALIAS_DEF = re.compile(r'^\s*define\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*(?:#.*)?$')
 RE_LABEL = re.compile(r'^\s*label\s+(\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\s*(?:\([^)]*\))?\s*:')
-RE_MENU = re.compile(r'^\s*menu(?:\s+[A-Za-z_]\w*)?\s*(?:(?P<args>\(.*\))\s*)?:')
+RE_MENU = re.compile(r'^\s*menu(?:\s+(?P<local>\.)?[A-Za-z_]\w*)?\s*(?:(?P<args>\(.*\))\s*)?:')
 RE_BRANCH = re.compile(r'^\s*(if|elif|else)\b(.*):')
 RE_UI_TEXT = re.compile(r'\b(textbutton|text|tooltip|Notify|renpy\.notify)\s*\(?\s*(?:_\(\s*)?([\'"])((?:\\.|(?!\2).)*)\2')
 RE_TRANS_FUNC = re.compile(r'_\(\s*([\'"])((?:\\.|(?!\1).)*)\1\s*\)')
@@ -93,6 +93,12 @@ def is_meaningful(text):
     t = text.strip()
     c = re.sub(r"\[[^\]]+\]|\{[^}]+\}", "", t).strip()
     return bool(c) and not is_resource_path(c) and not re.fullmatch(r"[\d\s\W_]+", c)
+
+
+def spoken_name(text):
+    """A speaker can call out a substituted name with no other words."""
+    plain = re.sub(r'\{[^}]+\}', '', text)
+    return bool(re.search(r'\[\w+(?:![cul])?\]', plain) and re.search(r'[!！?？…~]|\.{2,}', plain))
 
 
 def collect_characters(sources):
@@ -220,6 +226,8 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 if alias not in char['aliases']:
                     char['aliases'].append(alias)
                 v2c[alias] = char
+    from .cast import source_chat_callbacks
+    callbacks, continuations = source_chat_callbacks(sources)
     display_functions = _display_functions(sources)
     signatures = phone_signatures(sources.values())
     contexts, ui_items, audit_missed = [], [], []
@@ -283,12 +291,14 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
             cur_ents.append(e)
             stats[kind] += 1
 
+        turn = None
         for ln, raw in enumerate(lines, 1):
             if ln <= skip_until:
                 continue
             st = raw.strip()
             if not st or st.startswith("#"):
                 continue
+            previous, turn = turn, None
             ind = len(raw) - len(raw.lstrip(" \t"))
             if not ind:
                 in_translation = st.startswith('translate ')
@@ -325,7 +335,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 if not cur_lbl and not ind:
                     cur_lbl = "pre_label"
                 # An enclosing plain menu already exposed nested captions to the old parser.
-                new_choices = bool(match['args']) and (menu is None or menu[1])
+                new_choices = bool(match['args'] or match['local']) and (menu is None or menu[1])
                 bstack.append((ind, "menu", (ln, new_choices)))
                 continue
             if RE_BRANCH.match(raw) and not in_py and not in_scr:
@@ -404,11 +414,21 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     p = parse_quoted_prefix(tail)
                     if not p:
                         p, skip_until = _continued_speech(lines, ln, tail)
-                if p and is_meaningful(p[0]):
+                # Even a filtered emoticon starts a new turn. Only adjacent NVL lines may inherit it.
+                if p and sv in callbacks:
+                    turn = callbacks[sv], ind, sv
+                elif p and previous and previous[:2] == (continuations.get(sv), ind):
+                    turn = previous
+                natural = p and is_meaningful(p[0])
+                if p and (natural or spoken_name(p[0])):
                     char = v2c[sv]
                     actor = char.get('canonical')
                     add_ent(ln, "dialogue", p[0], actor or char['var'], actor or char['name'])
                     cur_ents[-1]['speaker_raw'] = sv
+                    if turn and turn[2] != sv:
+                        cur_ents[-1]['_cast_target'] = turn[2]
+                    if not natural:
+                        cur_ents[-1]['inserted_position'] = True
                     if skip_until > ln:
                         cur_ents[-1].update(end_line=skip_until, inserted_position=not tail.startswith(('"""', "'''")))
                     if char.get('bare_name_reference'):

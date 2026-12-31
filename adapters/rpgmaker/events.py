@@ -20,6 +20,18 @@ RE_SCRIPT_MSG = re.compile(r'\$gameMessage\.add\s*\(\s*([\'"])((?:\\.|(?!\1).)+)
 _WINDOW = re.compile(r"""\bTalkWinCng\s*\(\s*['"]([男女ナ])['"]\s*\)""")
 _BUBBLE = re.compile(r'<ActiveMessage\s*[:：]\s*([^<>]+)>', re.I)
 _CONDITIONS = re.compile(r'^(?:(?:if|en)\((?:[^()]|\([^()]*\))*\)\s*|<<[^<>]+>>\s*)+', re.I)
+_REACTION = re.compile(r'[…！？!?♡♥♪]|[.．･・]{2,}|[~～]{2,}')
+_BUBBLE_LABEL = re.compile(r'\\pop\[[\d, -]+\].*?【\d+】', re.I)
+
+
+def visible_message(text):
+    if not isinstance(text, str):
+        return False
+    if _meaningful(text):
+        return True
+    # A reaction or a room number can be the whole message. Ignore wait-only events.
+    plain = re.sub(r'\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^{}]', '', text)
+    return bool(_REACTION.search(plain) or _BUBBLE_LABEL.search(text))
 
 
 def command_shape(commands):
@@ -73,7 +85,7 @@ def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None, speakers
         nonlocal buf
         if buf:
             txt = "\n".join(buf)
-            if _meaningful(txt):
+            if visible_message(txt):
                 entry = {"id": f"{scene_id}:{idx}", "node": start,
                          "type": "dialogue" if speaker or (face and face[0]) else "narration",
                          "speaker_var": speaker, "speaker": speaker, "text": txt, "dst": ""}
@@ -115,7 +127,7 @@ def _extract_event_list(cmds, scene_id, entries, faces=None, gaps=None, speakers
                 if not isinstance(raw, str):
                     continue
                 ch = _CONDITIONS.sub('', raw)
-                if _meaningful(ch):
+                if visible_message(ch):
                     entries.append({"id": f"{scene_id}:{idx}#c{ci}", "type": "choice", "node": idx,
                                     "speaker_var": None, "speaker": None, "text": ch, "dst": ""})
                     if ch != raw:

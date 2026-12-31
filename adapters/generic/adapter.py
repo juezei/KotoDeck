@@ -2,8 +2,10 @@
 from pathlib import Path
 
 from adapters.base import EngineAdapter
-from adapters.generic.text_scanner import scan_generic_game_texts
+from adapters.generic.text_scanner import message_lines, scan_generic_game_texts
+from adapters.generic.unreal_text import extract_unreal
 from core.common import load_json, save_json, unique_source_texts, validate
+from core.library.character_cards import merge_cast
 from core.library.import_hygiene import detect_generic_game_signature, get_generic_signature_label, unreal_signature_paths
 
 
@@ -30,11 +32,29 @@ class GenericAdapter(EngineAdapter):
         scanned_files = scan["scanned_files"]
         glossary = load_json(proj.glossary_path, [])
         details = scan.setdefault("scan", {})
+        if Path(game_dir, 'package.json').is_file() and Path(game_dir, 'Game.exe').is_file():
+            from adapters import get_adapter
+            gaps = []
+            embedded = get_adapter('rpgmaker').read_embedded(game_dir, scan['failed_files'], gaps)
+            if embedded:
+                messages, labels, actors, _ = embedded
+                scenes.extend(messages)
+                scenes.extend(message_lines(messages))
+                ui_items.extend(labels)
+                glossary = merge_cast(actors, glossary if isinstance(glossary, list) else [])
+                details.update(embedded_mz=True, unparsed_plugins=len(gaps))
+                scanned_files += 1
         unreal_files = details.get("unreal_files", [])
+        if unreal_files:
+            localized = extract_unreal(game_dir, unreal_files, scan['failed_files'], stop_event)
+            ui_items.extend(localized)
+            details['unreal_localized'] = len(localized)
+            scanned_files += len({row['file'] for row in localized})
+            details['unreal_files'] = unreal_files[:3]
         markers = unreal_signature_paths(game_dir) if unreal_files or not scenes else []
-        markers.extend(path for path in unreal_files if path not in markers)
+        markers.extend(path for path in unreal_files[:3] if path not in markers)
         asar = Path(game_dir, "resources", "app.asar").is_file()
-        sealed = asar or bool(unreal_files)
+        sealed = asar or bool(unreal_files or details.get('embedded_mz'))
         details["sealed"] = sealed
 
         pre_tr = scan.get("pre_translations") or {}
@@ -74,7 +94,11 @@ class GenericAdapter(EngineAdapter):
             "sealed": sealed,
         }
         evidence = f"目录特征 · {'、'.join(markers[:6])}。" if markers else ""
-        if sealed:
+        if details.get('embedded_mz'):
+            out['reason'] = '已从封包读取 RPG Maker 明文数据库与事件，其他资源覆盖情况未知。'
+        elif details.get('unreal_localized'):
+            out['reason'] = f"已读取 Unreal Engine 本地化文本 {details['unreal_localized']} 处，其他资源覆盖情况未知。"
+        elif sealed:
             package = "Electron resources/app.asar" if asar else "Unreal Engine 本地化资源（PAK / IoStore / .locres）"
             out["reason"] = f"{package} 内的文本尚未解析。{evidence}封包内中文情况未知。"
         elif total_lines == 0:

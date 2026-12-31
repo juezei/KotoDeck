@@ -3,7 +3,7 @@ from collections import defaultdict
 import re
 
 from adapters.base import is_resource_path
-from .events import _meaningful
+from .events import _meaningful, visible_message
 from .localization import CHINESE, ORIGINAL, chinese, clear_chinese
 
 _REFERENCE = re.compile(
@@ -15,7 +15,7 @@ _UI_FILES = ('Quests', 'QuestContent', 'Text', 'Dialog', 'TipsText', 'Location',
              'Group', 'Effect', 'CharacterLabel', 'DairyShed', 'PlaceGroup', 'DairyLivestock', 'Calendar', 'Toilet')
 _LOCALIZED = ('N_YariMan', 'N_Yarimon_DB', 'N_Localize')
 _SKIP = {'id', 'icon', 'image', 'filename', 'file', 'path', 'sound', 'bgm', 'se', 'script', 'condition',
-         'switch', 'variable', 'key', 'type', 'note', 'code', 'symbol', 'sentouryoku'}
+         'switch', 'variable', 'key', 'type', 'note', 'code', 'symbol'}
 
 
 def _leaves(node, path=()):
@@ -34,6 +34,16 @@ def _language(record, languages):
     return next((lookup[tag] for tag in languages if tag in lookup), None)
 
 
+def _variants(records):
+    values = {}
+    for item in records:
+        if isinstance(item, dict):
+            language = item.get('locName', item.get('name'))
+            if isinstance(language, str):
+                values.setdefault(language, item.get('value', item.get('str')))
+    return _language(values, CHINESE)
+
+
 def _embedded(node, characters, path=(), actor=None):
     """Read only language fields, skipping IDs, scripts and the other locale columns."""
     if isinstance(node, list):
@@ -42,6 +52,9 @@ def _embedded(node, characters, path=(), actor=None):
     if not isinstance(node, dict):
         return
     actor = node.get('id', node.get('ID', node.get('Id', actor)))
+    if isinstance(node.get('trnDatas'), list) and 'jp' in node:
+        yield from _paired(node['jp'], _variants(node['trnDatas']), (*path, 'trnDatas'))
+        return
     original, target = _language(node, ORIGINAL), _language(node, CHINESE)
     if target is not None or original is not None:
         if path and path[-1].lower() in ('name_locs', 'name') and str(actor).isdigit():
@@ -51,6 +64,15 @@ def _embedded(node, characters, path=(), actor=None):
         yield from _paired(original, target, path)
         return
     for key, value in node.items():
+        if key.endswith('_Locs') and isinstance(value, list):
+            source = node.get(key[:-5])
+            translated = _variants(value)
+            if characters is not None and key == 'name_Locs' and str(actor).isdigit():
+                name = translated or source
+                if isinstance(name, str) and name.strip():
+                    characters[int(actor)] = name
+            yield from _paired(source, translated, (*path, key))
+            continue
         yield from _embedded(value, characters, (*path, key), key if key.isdecimal() else actor)
 
 
@@ -65,7 +87,7 @@ def _paired(source, translated, prefix=()):
         elif src == dst and not clear_chinese(src):
             # An unchanged Japanese/English string in a Chinese column can be a fallback.
             dst = ''
-        if _meaningful(src) and not is_resource_path(src):
+        if (_meaningful(src) or (dst.strip() and visible_message(src))) and not is_resource_path(src):
             yield path, src, dst
 
 
@@ -156,7 +178,7 @@ class TextTables:
                     section = 'msg' if path[-2] == 'messages' else path[-2]
                     self.terms[f'System.json:{section}:{path[-1]}'] = dst
         for path, src, dst in _paired(source, translated):
-            if any(k.lower() in _SKIP for k in path):
+            if any(k.lower() in _SKIP for k in path) or ('sentouryoku' in path and not _meaningful(src)):
                 continue
             if event_table and len(path) >= 2 and re.fullmatch(r'\d+(?:\.\d+)?', path[1]):
                 event, number = path[:2]

@@ -2,9 +2,11 @@
 import csv
 import io
 import json
+import re
 from pathlib import PurePosixPath
 
 from .languages import CHINESE, SOURCES, SURROGATE, bundle_locale, locale, localized_row, split_locale, valid_text
+from .structured import component_rows, indexed_rows, naninovel
 
 
 _METADATA = {'id', 'key', 'code', 'guid', 'path', 'file', 'filename', 'speaker', 'sender', 'defaultlocale',
@@ -20,6 +22,8 @@ def _identity(obj):
 
 
 def _columns(obj):
+    if 'english_text' in obj and 'chinese_text' in obj:
+        return {'en': obj['english_text'], 'hans': obj['chinese_text'], 'hant': obj.get('cn_text')}
     fields = {}
     for key, value in obj.items():
         lang = locale(key)
@@ -52,6 +56,8 @@ def _csv_rows(text, lang, group, location, tables):
     reader = csv.reader(io.StringIO(text, newline=''), delimiter=separator)
     header = next(reader, [])
     columns = {locale(key): i for i, key in enumerate(header) if locale(key)}
+    if '原文' in header and '訳' in header and lang in CHINESE:
+        columns[lang] = header.index('訳')
     if columns.keys() & set(CHINESE) and not columns.keys() & set(SOURCES):
         for i, key in enumerate(header):
             if key.casefold() in ('text', 'line', 'value'):
@@ -188,6 +194,10 @@ class Tables:
             return
         name = tree.get('m_Name')
         name = name if valid_text(name) else 'MonoBehaviour'
+        rows = component_rows(tree, rel, name)
+        if rows is not None:
+            self.rows.extend(rows)
+            return
         if 'm_Identifier' in tree and 'm_LocaleName' in tree:
             return
         group, lang = _file_locale(rel, name)
@@ -197,18 +207,28 @@ class Tables:
             tree = {k: v for k, v in tree.items() if not k.startswith('m_')}
         self._walk(tree, dict(file=rel, asset=name), group, lang)
 
-    def document(self, text, rel, name, *, embedded=False):
+    def document(self, text, rel, name, *, embedded=False, resource=''):
         """Return False only for unstructured TextAssets handled by the legacy reader."""
         text = text.lstrip('\ufeff')
         location = dict(file=rel, asset=name)
         group, lang = _file_locale(rel, name)
+        if embedded and naninovel(text, location, resource, lang, self):
+            return True
+        if resource.startswith('lang/') and '原文' in text.partition('\n')[0]:
+            lang = locale(resource.split('/')[1])
+            if lang not in CHINESE:
+                return True
         if text.lstrip().startswith(('{', '[')):
             try:
-                obj = json.loads(text)
+                obj = json.loads(text, strict=not embedded)
             except json.JSONDecodeError:
                 if embedded:
                     return False  # e.g. [speaker]「line」
                 raise
+            indexed = indexed_rows(obj, name, location)
+            if indexed is not None:
+                self.rows.extend(indexed)
+                return True
             before = len(self.rows)
             size = len(self.tables)
             if name.casefold() in ('scenetexts', 'textlist', 'list'):
@@ -220,6 +240,12 @@ class Tables:
             self.rows.extend(dict(location, **row) for row in rows)
             return True
         if lang or (embedded and name.casefold() in ('scenetexts', 'textlist', 'list')):
+            if embedded and name.casefold().startswith('letter_'):
+                if lang == 'en':
+                    text = re.sub(r'(?<=[a-z])\r?\n(?=[a-z])', ' ', text)
+                for index, line in enumerate(filter(str.strip, text.splitlines())):
+                    self.store(group, lang, index, line.strip(), dict(location, node=[index]))
+                return True
             for number, line in enumerate(text.splitlines(), 1):
                 key, sep, value = line.partition('=')
                 self.store(group, lang or 'original', key if sep else number, value if sep else line,

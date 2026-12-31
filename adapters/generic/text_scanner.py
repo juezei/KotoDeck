@@ -236,6 +236,27 @@ def _extract_from_file(fp: str, rel: str, ext: str, *, in_text_dir: bool) -> tup
     return [], {}
 
 
+def message_lines(scenes):
+    """Generic MTool consumers also look up each 401/405 command separately."""
+    known = {entry['text'] for scene in scenes for entry in scene['entries']}
+    for scene in scenes:
+        rows = []
+        for entry in scene['entries']:
+            if entry['type'] not in ('dialogue', 'narration') or not isinstance(entry.get('node'), int):
+                continue
+            for index, text in enumerate(entry['text'].split('\n'), 1):
+                if text in known or not is_meaningful_generic_text(text):
+                    continue
+                known.add(text)
+                code = entry.get('raw_type', '401')
+                rows.append(dict(id=f"{entry['id']}:line{index}", node=[entry['node'], index],
+                                 type=entry['type'], raw_type=f'generic_{code}', text=text,
+                                 speaker=entry.get('speaker'), speaker_id=entry.get('speaker_id'), dst=''))
+        if rows:
+            yield dict(scene_id=scene['scene_id'] + '::lines', file=scene['file'],
+                       label=scene['label'] + ' · 分行', entries=rows, count=len(rows))
+
+
 def scan_generic_game_texts(game_dir: str) -> dict:
     """只读扫描通用游戏目录下的常见明文文本资源，返回 scenes / ui_items / pre_translations / scanned_files。"""
     root = os.path.abspath(game_dir)
@@ -267,7 +288,7 @@ def scan_generic_game_texts(game_dir: str) -> dict:
 
         for fn in sorted(files):
             ext = os.path.splitext(fn)[1].lower()
-            if len(unreal_files) < 3 and (
+            if (
                 ("/content/paks/" in folder and ext in (".utoc", ".ucas", ".pak"))
                 or ("/content/localization/" in folder and ext == ".locres")
             ):

@@ -158,18 +158,18 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         games = [official, soup, house]
         self.assertEqual(compute_library_analytics(games)["overview"]["translated_games"], 2)
         house.update_cache(soup.load_cache(), source="imported")
-        for game, expected in ((soup, (5145, 4697, 4712)), (house, (967, 2, 4712))):
+        for game, expected in ((soup, (5202, 4713, 4718)), (house, (967, 2, 4718))):
             stats = game.stats()
             self.assertEqual((stats["total_unique"], stats["translated"], stats["cache_size"]), expected)
         overview = compute_library_analytics(games)["overview"]
         self.assertEqual(overview["translated_games"], 3)
         self.assertEqual(overview["dict_translated_games"], 2)
-        for action, total in (("patch", 4712), ("ntpack", 4712), ("renpy-tl", 4712), ("mtool", 4697)):
+        for action, total in (("patch", 4718), ("ntpack", 4718), ("renpy-tl", 4718), ("mtool", 4713)):
             with self.subTest(action=action):
                 _, body = self._post(f"/api/projects/butterfly/export-{action}", {})
                 result = body["result"]
-                self.assertEqual(result["matched_extracted_count"], 4697)
-                self.assertEqual(result["extra_entries_count"], total - 4697)
+                self.assertEqual(result["matched_extracted_count"], 4713)
+                self.assertEqual(result["extra_entries_count"], total - 4713)
                 self.assertEqual(result["entries_count"], total)
                 self.assertEqual(result["total" if action == "mtool" else "entries"], total)
 

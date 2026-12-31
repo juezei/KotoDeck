@@ -6,15 +6,17 @@ import re
 from adapters.base import CHINESE_LANGUAGE_KEYS, is_resource_path
 from core.common import CJK_RE, HANGUL_RE, KANA_RE, RENPY_RE, validate
 from .extractor import parse_quoted_prefix
+from .interface_strings import InterfaceStrings, compiled_expressions
 from .rpyc_reader import _unpickle_rpyc_stmts
 
 
 _CHINESE = CHINESE_LANGUAGE_KEYS | {
+    'chinese_simplified', 'chinese_traditional',
     'tw', 'zhcn', 'zhtw', 'zhhans', 'zhhant', 'simplifiedchinese', 'traditionalchinese',
     '中文', '简体', '繁體', '繁体', '简体中文', '繁體中文', '繁体中文',
 }
 _TRADITIONAL = {'tw', 'tchinese', 'cht', 'zh_tw', 'zh_hant', 'zhtw', 'zhhant',
-                'traditional_chinese', 'traditionalchinese', '繁體', '繁体', '繁體中文', '繁体中文'}
+                'traditional_chinese', 'chinese_traditional', 'traditionalchinese', '繁體', '繁体', '繁體中文', '繁体中文'}
 _BLOCK = re.compile(r'^translate\s+([\w-]+)\s+([\w.]+)\s*:')
 _LOCATION = re.compile(r'^#\s*(?:game/)?(.+?\.rpy)c?:(\d{1,9})\s*$', re.I)
 _EXPLICIT_ID = re.compile(r'''["']\s+id\s+([\w.]+)\b''')
@@ -186,6 +188,7 @@ class TranslationTable:
                 self.issues.append(dict(file=rel, stage='unpickle', reason='empty_or_unreadable_rpyc'))
             self.units.extend(_compiled_units(rel, stmts))
         self.needs_identifiers = {u.identifier for u in self.units if u.identifier and not u.src}
+        self.interface = InterfaceStrings(self.units)
 
     def add_sources(self, sources):
         for rel, lines in sources.items():
@@ -196,6 +199,7 @@ class TranslationTable:
                         self.needs_identifiers.add(unit.identifier)
 
     def embedded(self, rel, stmts):
+        self.interface.scan(rel, compiled_expressions(stmts))
         for unit in _compiled_units(rel, stmts, embedded=True):
             self.units.append(unit)
             if unit.identifier:
@@ -249,6 +253,7 @@ class TranslationTable:
                 yield unit, src, location, ''
 
     def apply(self, sources, *results):
+        self.interface.append(sources, results)
         if self.needs_identifiers:
             self.index_sources(sources)
             self.index_scenes(results)

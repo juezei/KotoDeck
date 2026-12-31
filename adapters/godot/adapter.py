@@ -6,11 +6,13 @@ import struct
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json
 
-from .localization import csv_rows, localized_csv
+from .compiled import CompiledScripts
+from .localization import csv_rows, dialogue_resource, localized_csv
 
 _PCK_MAGIC = b"GDPC"
 _MAX_ENTRY_BYTES = 4 * 1024 * 1024
 _MAX_PCK_ENTRIES = 5000
+_MAX_PCK_READ = 128 << 20
 _SKIP_DIRS = {".godot", ".import", "__pycache__"}
 _TEXT_EXTS = (".po", ".csv", ".tscn", ".tres", ".gd", ".dtl")
 _COMPILED_BIN_EXTS = (".scn", ".res", ".gdc", ".translation", ".remap")
@@ -128,13 +130,17 @@ def _read_pck_entries(pck_path: str, stats: dict | None = None) -> tuple[list[tu
             meta_entries = []
             for _ in range(file_count):
                 path_len = struct.unpack("<I", f.read(4))[0]
+                if path_len > 16384:
+                    raise ValueError('invalid PCK path length')
                 raw_path = f.read(path_len).rstrip(b"\x00").decode("utf-8", errors="replace")
                 offset, size = struct.unpack("<QQ", f.read(16))
                 f.read(16)  # md5
                 eflags = struct.unpack("<I", f.read(4))[0] if pack_ver >= 2 else 0
                 norm_path = raw_path.replace("\\", "/")
                 low_path = norm_path.lower()
-                if low_path.endswith(_TEXT_EXTS):
+                if stats is not None and low_path.endswith(_COMPILED_BIN_EXTS):
+                    stats["compiled_binary_entries"] = stats.get("compiled_binary_entries", 0) + 1
+                if low_path.endswith((*_TEXT_EXTS, '.gdc')):
                     if eflags & 1:  # encrypted file
                         failed.append({"file": norm_path, "reason": "encrypted_entry"})
                         continue
@@ -142,12 +148,18 @@ def _read_pck_entries(pck_path: str, stats: dict | None = None) -> tuple[list[tu
                         meta_entries.append((norm_path, file_base + offset, size))
                     else:
                         failed.append(dict(file=norm_path, reason='size_limit' if size > _MAX_ENTRY_BYTES else 'count_limit'))
-                elif stats is not None and low_path.endswith(_COMPILED_BIN_EXTS):
-                    stats["compiled_binary_entries"] = stats.get("compiled_binary_entries", 0) + 1
 
+            budget = _MAX_PCK_READ
             for norm_path, abs_off, size in meta_entries:
+                if size > budget:
+                    failed.append(dict(file=norm_path, reason='pck_read_limit'))
+                    continue
+                if abs_off + size > os.fstat(f.fileno()).st_size:
+                    failed.append(dict(file=norm_path, reason='truncated_entry'))
+                    continue
                 f.seek(abs_off)
                 out.append((norm_path, f.read(size)))
+                budget -= size
     except Exception as exc:
         failed.append({"file": os.path.basename(pck_path), "reason": str(exc)[:160]})
     return out, failed
@@ -180,17 +192,6 @@ def _extract_text_from_content(rel_path: str, content: str) -> list[tuple[str, s
             val = _unescape(m.group(2))
             if _is_meaningful(val):
                 found.append(("godot_gd", val))
-    elif low.endswith(".dtl"):
-        for line in content.splitlines():
-            s = line.strip()
-            if not s or s.startswith(("#", "-", "[", "join ", "leave ", "jump ", "call ", "set ", "if ", "else", "elif")):
-                continue
-            if ":" in s and not s.startswith('"'):
-                _, right = s.split(":", 1)
-                s = right.strip()
-            s = _RE_DTL_ID_TAIL.sub("", s).strip()
-            if _is_meaningful(s):
-                found.append(("godot_dtl", s))
     return found
 
 
@@ -227,6 +228,7 @@ class GodotAdapter(EngineAdapter):
         root = os.path.abspath(game_dir)
         ui_items: list[dict] = []
         scenes = []
+        compiled = CompiledScripts()
         seen_files: set[str] = set()
         failed: list[dict] = []
         pck_files = 0
@@ -236,6 +238,11 @@ class GodotAdapter(EngineAdapter):
 
         def _ingest(rel: str, text: str):
             low = rel.lower()
+            if low.endswith('.tres') and 'script_class="DialogueResource"' in text[:256]:
+                entries = dialogue_resource(rel, text)
+                if entries:
+                    scenes.append(dict(scene_id=rel, file=rel, label=rel, entries=entries, count=len(entries)))
+                    return
             if low.endswith('.csv'):
                 entries = localized_csv(rel, text)
                 if entries is not None:
@@ -248,6 +255,10 @@ class GodotAdapter(EngineAdapter):
                 entries = []
                 for line, raw in enumerate(text.splitlines(), 1):
                     value = _RE_DTL_ID_TAIL.sub('', raw.strip()).strip()
+                    prompt = re.match(r'\[text_input\b.*?\btext="((?:\\.|[^"\\])+)"', value)
+                    if prompt:
+                        ui_items.append(dict(id=f'{rel}:{line}', file=rel, line=line, type='godot_dtl',
+                                             kind='ui', text=_unescape(prompt[1]), dst=''))
                     if not value or value.startswith(('#', '[', 'join ', 'leave ', 'jump ', 'call ', 'set ', 'if ', 'else', 'elif')):
                         continue
                     speaker = None
@@ -258,19 +269,24 @@ class GodotAdapter(EngineAdapter):
                         kind = 'dialogue'
                     else:
                         kind = 'narration'
-                    if _is_meaningful(value):
+                    if _is_meaningful(value) or re.fullmatch(r'[一-龥ぁ-ヺ]', value):
                         entries.append(dict(id=f'{rel}:{line}', line=line, type=kind, text=value, speaker=speaker, dst=''))
                 if entries:
                     scenes.append(dict(scene_id=rel, file=rel, label=rel, entries=entries, count=len(entries)))
                 return
             for idx, (kind, val) in enumerate(_extract_text_from_content(rel, text), 1):
-                ui_items.append({
-                    "id": f"{rel}:{idx}",
-                    "file": rel,
-                    "type": kind,
-                    "text": val,
-                    "dst": "",
-                })
+                ui_items.append(dict(id=f'{rel}:{idx}', file=rel, type=kind, text=val, dst=''))
+
+        def read_resource(rel, raw):
+            try:
+                if rel.lower().endswith('.gdc'):
+                    ui_items.extend(compiled.ingest(rel, raw))
+                else:
+                    _ingest(rel, raw.decode('utf-8-sig', errors='replace'))
+            except (ValueError, ImportError, struct.error, OverflowError) as exc:
+                failed.append(dict(file=rel, reason=str(exc)[:160]))
+                return False
+            return True
 
         # 1. 先扫散落明文文件（开发态或已解包目录）
         for r, dirs, files in os.walk(root):
@@ -278,7 +294,7 @@ class GodotAdapter(EngineAdapter):
             for fn in sorted(files):
                 if fn.lower().endswith(".translation"):
                     sealed = True
-                if not fn.lower().endswith(_TEXT_EXTS):
+                if not fn.lower().endswith((*_TEXT_EXTS, '.gdc')):
                     continue
                 fp = os.path.join(r, fn)
                 rel = os.path.relpath(fp, root).replace("\\", "/")
@@ -286,10 +302,12 @@ class GodotAdapter(EngineAdapter):
                     if os.path.getsize(fp) > _MAX_ENTRY_BYTES:
                         failed.append(dict(file=rel, reason='size_limit'))
                         continue
-                    with open(fp, "r", encoding="utf-8-sig", errors="replace") as f:
+                    with open(fp, 'rb') as f:
                         content = f.read()
+                    if fn.lower().endswith('.gdc'):
+                        pck_stats['compiled_binary_entries'] += 1
                     seen_files.add(rel.lower())
-                    _ingest(rel, content)
+                    read_resource(rel, content)
                 except OSError as exc:
                     failed.append({"file": rel, "reason": str(exc)[:160]})
 
@@ -310,9 +328,11 @@ class GodotAdapter(EngineAdapter):
                 if norm_rel.lower() in seen_files:
                     continue
                 seen_files.add(norm_rel.lower())
-                pck_entries_read += 1
-                _ingest(norm_rel, raw.decode("utf-8-sig", errors="replace"))
+                if read_resource(norm_rel, raw):
+                    pck_entries_read += 1
 
+        ui_items.extend(compiled.entries())
+        pck_stats['gdc_read'] = compiled.read
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
         save_json(proj.contexts_path, {
             "engine": "Godot",
@@ -322,10 +342,11 @@ class GodotAdapter(EngineAdapter):
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
         binary_count = pck_stats["compiled_binary_entries"]
+        binary_count -= compiled.read
         sealed |= bool(binary_count or (pck_files and not scenes and not ui_items))
         save_json(proj.audit_path, {
             "missed_count": None, "failed_files": failed, "samples": failed[:50],
-            "audit_note": "只检查可读取的明文资源，无法核定未提取句数",
+            "audit_note": "已检查可读取的明文和支持的 GDC 资源，无法核定未提取句数",
             "gaps": ([dict(kind="unparsed_segment", reason="二进制编译资源未解析", count=binary_count)]
                      if binary_count else []),
             "scan": {**pck_stats, "read": len(seen_files), "skipped": len(failed), "sealed": sealed},
@@ -341,7 +362,7 @@ class GodotAdapter(EngineAdapter):
             "failed_count": len(failed),
         }
         if not ui_items and not scenes:
-            if failed:
+            if failed and not (pck_files and binary_count):
                 sample_reason = _humanize_godot_reason(failed[0].get("reason", ""))
                 ret["reason"] = f"共 {len(failed)} 个文件或封包读取失败（示例：{sample_reason}）"
             elif pck_files > 0 and pck_stats["compiled_binary_entries"] > 0:
@@ -350,7 +371,7 @@ class GodotAdapter(EngineAdapter):
                 ret["reason"] = (
                     f"已解析 Godot {gv} 封包（PCK v{pv}，共 {pck_stats['total_entries']} 个资源，含 "
                     f"{pck_stats['compiled_binary_entries']} 个二进制编译资源 .scn/.res/.gdc/.translation），"
-                    "未发现可提取的明文对白，Godot 二进制资源暂未解析"
+                    "未在支持的资源中发现可提取的对白"
                 )
             elif pck_files > 0 and pck_stats["total_entries"] > 0:
                 gv = pck_stats["godot_version"] or "4.x"

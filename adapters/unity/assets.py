@@ -5,15 +5,19 @@ from pathlib import Path
 import re
 
 from core.library.text_evidence import classify_text
+from .bundle_v9 import string_tables
 from .languages import SURROGATE as _RE_SURROGATE
 from .raw_string_table import read_raw_string_table
 from .tables import Tables
+from .worksheets import read_worksheet
 
 _MAX_GENERIC_FILES = 80
 _MAX_GENERIC_ITEMS = 20000
 _MAX_TEXT_BYTES = 16 << 20
 _PLAIN = ('.json', '.csv', '.tsv')
-_PRIORITY = re.compile(r'locali[sz]|string[-_ ]?table|nani[-_]|s\.event|dialog|language|简体|繁體|zh[-_]', re.I)
+_PRIORITY = re.compile(r'locali[sz]|string[-_ ]?table|nani[-_]|s\.event|dialog|language|简体|繁體|zh[-_]'
+                       r'|graph\.asset\.bundle$|json_assets_', re.I)
+_HASHED_BUNDLE = re.compile(r'(.+)_[a-f0-9]{32}\.bundle$', re.I)
 _UNITY_SKIP_ASSET_PREFIXES = ("linebreaking",)
 _RE_UNITY_CODE_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-/]*$")
 _RE_UNITY_EXT = re.compile(r"\.(?:png|jpg|jpeg|webp|ogg|mp3|wav|mp4|webm|shader|cginc|hlsl|dll|exe|prefab|mat|asset)$", re.I)
@@ -74,6 +78,33 @@ def _extract_strings_from_text_asset(raw_text: str) -> list[dict]:
     return found
 
 
+def _active_bundles(binary):
+    """Discard superseded hashed copies only if the catalog positively names a sibling."""
+    groups = {}
+    for path in binary:
+        match = _HASHED_BUNDLE.fullmatch(path.name)
+        if match:
+            groups.setdefault((path.parent, match[1]), []).append(path)
+    catalogs, obsolete = {}, set()
+    for (parent, _), copies in groups.items():
+        if len(copies) < 2:
+            continue
+        directory = next((p for p in (parent, *parent.parents) if p.name.lower() == 'aa'), None)
+        if not directory:
+            continue
+        if directory not in catalogs:
+            path = directory / 'catalog.json'
+            try:
+                data = path.read_text('utf-8-sig') if path.stat().st_size <= _MAX_TEXT_BYTES else ''
+                catalogs[directory] = set(re.findall(r'(?<![\w.-])[\w.-]{1,255}_[a-fA-F0-9]{32}\.bundle', data))
+            except (OSError, UnicodeError):
+                catalogs[directory] = set()
+        active = [p for p in copies if p.name in catalogs[directory]]
+        if active:
+            obsolete.update(set(copies) - set(active))
+    return [p for p in binary if p not in obsolete]
+
+
 def _targets(root):
     streams = []
     binary, plain = [], []
@@ -99,7 +130,7 @@ def _targets(root):
                 ):
                     plain.append(path)
     priority, generic = [], []
-    for path in binary:
+    for path in _active_bundles(binary):
         if path.name.lower() == 'resources.assets' or _PRIORITY.search(path.relative_to(root).as_posix()):
             priority.append(path)
         else:
@@ -118,7 +149,24 @@ def _plain(tables, path, rel, scan):
     scan['plain_read'] += 1
 
 
-def _text_asset(obj, tables, rel, scan, fallback):
+def _resource_names(path, module, scan):
+    manager = path.with_name('globalgamemanagers')
+    if path.name.lower() != 'resources.assets' or not manager.is_file():
+        return {}
+    try:
+        with manager.open('rb') as stream:
+            for obj in module.load(stream).objects:
+                if obj.type.name != 'ResourceManager':
+                    continue
+                files = {i for i, ref in enumerate(obj.assets_file.externals, 1)
+                         if Path(ref.path).name.lower() == 'resources.assets'}
+                return {ptr.path_id: name.lower() for name, ptr in obj.read().m_Container if ptr.m_FileID in files}
+    except Exception as exc:
+        scan['failed_files'].append(dict(file=manager.name, stage='ResourceManager', reason=str(exc)))
+    return {}
+
+
+def _text_asset(obj, tables, rel, scan, fallback, resource):
     data = obj.read()
     name = str(getattr(data, 'm_Name', None) or getattr(data, 'name', None) or 'TextAsset')
     if _RE_SURROGATE.search(name):
@@ -141,7 +189,7 @@ def _text_asset(obj, tables, rel, scan, fallback):
     encoding = 'utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'
     text = raw.decode(encoding, errors='surrogateescape')
     scan['text_assets'] += 1
-    if tables.document(text, rel, name, embedded=True):
+    if tables.document(text, rel, name, embedded=True, resource=resource):
         return
     # Keep legacy positions, including repeated lines. This cap never cuts a paired table.
     if len(fallback) >= _MAX_GENERIC_ITEMS:
@@ -154,16 +202,24 @@ def _text_asset(obj, tables, rel, scan, fallback):
         fallback.append(dict(file=rel, asset=name, dst='', **row))
 
 
-def _binary(env, rel, tables, scan, fallback, stop_event):
+def _binary(env, rel, tables, scan, fallback, stop_event, names):
     bad_components = 0
+    graph = rel.lower().endswith('graph.asset.bundle')
     for obj in getattr(env, 'objects', ()):
         if stop_event and stop_event.is_set():
             return
         kind = getattr(getattr(obj, 'type', None), 'name', '')
+        resource = names.get(getattr(obj, 'path_id', None), '')
         try:
             if kind == 'TextAsset':
-                _text_asset(obj, tables, rel, scan, fallback)
+                _text_asset(obj, tables, rel, scan, fallback, resource)
             elif kind == 'MonoBehaviour':
+                schema = getattr(getattr(obj, 'serialized_type', None), 'node', None)
+                if graph and schema and not any(c.m_Name == 'Nodes' for c in schema.m_Children):
+                    continue
+                if schema is None and hasattr(obj, 'peek_name') and rel.lower().endswith('.assets'):
+                    if read_worksheet(obj, rel, resource, tables):
+                        continue
                 try:
                     tree = obj.read_typetree()
                 except Exception:
@@ -214,7 +270,15 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
             else:
                 # UnityPy retains its input in a reference cycle. Own the handle so Windows releases it here.
                 with path.open('rb') as stream:
-                    _binary(unitypy_module.load(stream), rel, tables, scan, fallback, stop_event)
+                    version9 = string_tables(stream, rel)
+                    if version9 is not None:
+                        for tree in version9:
+                            tables.string_table(tree, rel)
+                        scan['raw_string_tables'] += len(version9)
+                        scan['read'] += 1
+                        continue
+                    names = _resource_names(path, unitypy_module, scan)
+                    _binary(unitypy_module.load(stream), rel, tables, scan, fallback, stop_event, names)
         except Exception as exc:
             scan['failed'] += 1
             scan['skipped'].append(rel)

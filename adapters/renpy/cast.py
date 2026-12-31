@@ -1,4 +1,5 @@
 """Resolve script declarations and saved character cards to one cast."""
+import ast
 import re
 from unicodedata import normalize
 
@@ -44,6 +45,29 @@ def _merge_edits(card, old):
         conflicts.append(alternate)
     if conflicts:
         card['previous_edits'] = conflicts
+
+
+def source_chat_callbacks(sources):
+    """Use the same NVL declarations as compiled scripts, before filtering short chat lines."""
+    from .compiled_cast import _binding
+    from .extractor import RE_CHAR_DEF
+
+    callbacks, continuations = {}, {}
+    for lines in sources.values():
+        for line in lines:
+            if 'callback' not in line or not (match := RE_CHAR_DEF.match(line)):
+                continue
+            var = match[1]
+            try:
+                expression = ast.parse(line.partition('=')[2].strip(), mode='eval')
+                value = _binding(expression.body)
+            except (SyntaxError, ValueError, RecursionError):
+                continue
+            if value and value[0] == 'character' and value[4]:
+                callbacks[var] = value[4]
+            elif value and value[0] == 'unnamed_nvl' and var.casefold().endswith('same'):
+                continuations[var] = value[1]
+    return callbacks, continuations
 
 
 def normalize_cast(scenes, declarations, saved):

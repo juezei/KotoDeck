@@ -118,6 +118,20 @@ label digits:
         self.assertEqual(self.project.extracted_sources(), ('Go', 'Save Progress'))
         self.assertEqual(self.billable(), 2)
 
+    def test_tyrano_cross_file_speaker_macro_and_inline_variable(self):
+        self.write('data/scenario/macro.ks', '[macro name="花"][emb exp="f.name"][endmacro]')
+        self.write('data/scenario/opening.ks', '''*opening
+[花]「今日もいい天気」[p]
+[playse storage="rain.ogg"]待って、[花]さん！[p]
+[ptext text="開始"]
+''')
+        self.extract('tyrano')
+        entries = [e for scene in load_json(self.project.contexts_path)['scenes'] for e in scene['entries']]
+        self.assertEqual([r['text'] for r in entries], ['「今日もいい天気」', '待って、[花]さん！', '開始'])
+        self.assertEqual(entries[0]['speaker'], '花')
+        self.assertEqual(entries[0]['raw_text'], '[花]「今日もいい天気」')
+        self.assertEqual(entries[-1]['kind'], 'ui')
+
     def test_tyrano_choice_order_and_labels(self):
         # HOME #165 的凪署名与报告省略号，脚本容器为本地回放。
         self.write('data/scenario/start.ks', '''*start

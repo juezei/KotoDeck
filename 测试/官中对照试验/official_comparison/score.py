@@ -102,9 +102,11 @@ def compare(reference: dict, observed: dict, build: dict) -> dict:
     if len(actual) != len(observed["entries"]):
         raise ValueError("unique-row API returned duplicate source keys")
     positions = defaultdict(list)
+    files = set()
     for row in observed.get("positions", []):
         address = _address(row, reference=False)
         if address is not None:
+            files.add(address[0])
             positions[address].append(row)
     by_src = defaultdict(set)
     for row in expected:
@@ -123,6 +125,11 @@ def compare(reference: dict, observed: dict, build: dict) -> dict:
     rows = []
     for row in expected:
         address = _address(row, reference=True)
+        # Ren'Py translation blocks cite .rpy even in bytecode-only installations.
+        # Match only the same file and line, never a shadowed script or a different source key.
+        if (observed['engine'] == 'renpy' and address and address[0].endswith('.rpy')
+                and address[0] not in files and address[0] + 'c' in files):
+            address = address[0] + 'c', address[1]
         rows.append(_row(row, actual.get(row["src"]), sorted(by_src[row["src"]]), positions.get(address, []),
                          positions_available="positions" in observed))
     outside = [actual[src] for src in sorted(actual.keys() - by_src.keys())]

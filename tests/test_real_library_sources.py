@@ -26,7 +26,8 @@ class LibrarySources(unittest.TestCase):
         temp = self.enterContext(TemporaryDirectory())
         games = scan_games_root(str(root), [])
         self.assertEqual(len(games), 15)
-        expected = {'kirikiri-true-remembrance': 5157, 'renpy-butterfly-soup': 5145, 'renpy-old-digital': 323,
+        expected = {'kirikiri-true-remembrance': 5157, 'renpy-butterfly-soup': 5202, 'renpy-old-digital': 323,
+                    'godot4-survivor-wuxia': 1360,
                     'renpy8-charlies-trial': 344, 'rpgmv-3dcube': 175, 'rpgvx-witchhouse': 967, 'tyrano-sky-above': 182}
         titles = {'renpy-old-digital': 'Digital: A Love Story', 'rpgvx-witchhouse': "The Witch's House",
                   'nscripter-maysky': 'May Sky', 'tyrano-christmas-eve': '文字の消えた聖夜に捧ぐ',

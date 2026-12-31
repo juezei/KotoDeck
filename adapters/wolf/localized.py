@@ -12,6 +12,8 @@ from .report import language_path
 
 _STORY = re.compile(r"(?:mainScenario|scenario|story|bath|event|scene|answer|choice|dialogue)", re.I)
 _CHOICE = re.compile(r"(?:answer|choice)", re.I)
+_NUMBERED = re.compile(r'\d[^/]*\.txt$', re.I)
+_COUNTER = re.compile(r'(?:×\s*\\v\[\d+\]|\\v\[\d+\]%)', re.I)
 _FOREIGN = re.compile(r"[ぁ-ゖァ-ヺｦ-ﾝ가-힣�]")
 _LANGUAGE_FILE_LIMIT = 50000
 _TRADITIONAL = re.compile(r"(?:^|/)(?:cht|tchinese|繁體中文|[^/]+[-_](?:tw|hant))(?:/|$)", re.I)
@@ -137,11 +139,11 @@ def scan_plain(root, folders, requested, selected, coverage, languages, record_f
         name = os.path.basename(rel)
         if code and name.lower().endswith(".txt"):
             block = _block(rows)
-            if len(block) <= 2000 and (_STORY.match(name) or _wolf_signature(block)
-                                       or block.startswith(("「", "『", "“", r"\E"))):
+            story = bool(_STORY.match(name) or _wolf_signature(block)
+                         or block.startswith(("「", "『", "“", r"\E")))
+            if len(block) <= 2000 and (story or (target and _NUMBERED.search(name) and len(rows) > 1)):
                 rows = {1: block}
                 translations = {1: _block(translations)}
-                story = True
             else:
                 story = False
                 if len(rows) != len(translations):
@@ -151,7 +153,9 @@ def scan_plain(root, folders, requested, selected, coverage, languages, record_f
         idx = 0
         for key, value in rows.items():
             text = value.strip()
-            if text.startswith("/") or (not code and len(text) > 500) or not is_meaningful_wolf_text(text):
+            display = target and (_COUNTER.search(text) or (text.startswith(r'\E') and re.search(r'[…！？♪]', text)))
+            if (text.startswith('/') or (not code and len(text) > 500)
+                    or not (is_meaningful_wolf_text(text) or (display and len(text) <= 2000))):
                 continue
             if emitted[localized_file] >= max_items:
                 coverage.truncated += 1

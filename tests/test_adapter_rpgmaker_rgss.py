@@ -66,6 +66,7 @@ class TestRPGMakerRGSSAdapter(unittest.TestCase):
 
             sys_obj = _m_obj("RPG::System", {
                 "@game_title": _m_str("Dragon Trial"),
+                "@currency_unit": _m_str("G"),
                 "@elements": _m_arr([b"0", _m_str("Fire"), _m_str("Ice")]),
             })
             with open(os.path.join(data_dir, "System.rvdata2"), "wb") as f:
@@ -94,6 +95,7 @@ class TestRPGMakerRGSSAdapter(unittest.TestCase):
             with open(proj.ui_path, "r", encoding="utf-8") as f:
                 ui_texts = {it["text"] for it in json.load(f)["items"]}
             self.assertIn("Dragon Trial", ui_texts)
+            self.assertIn("G", ui_texts)
             self.assertIn("Ancient Village", ui_texts)
             self.assertIn("Fire", ui_texts)
 

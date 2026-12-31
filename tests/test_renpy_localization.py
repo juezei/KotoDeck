@@ -28,6 +28,47 @@ def rpc2(*slots):
 
 
 class RenPyLocalizationTests(unittest.TestCase):
+    def test_compiled_player_input_preserves_character_variable_and_interpolation(self):
+        self.write('actor.rpyc', rpc2([
+            node('Define', 1, varname='p', code='Character("[hero]")'),
+            node('Define', 2, varname='phone', code='Character("[hero](Phone)")'),
+            node('Define', 3, varname='npc', code='Character("[someone](Phone)")'),
+            node('Label', 4, name='start', block=[
+                node('Python', 5, code='hero = renpy.input("Name")'),
+                node('Say', 6, who='p', what='Hello there'),
+                node('Say', 7, who='phone', what='Calling now'),
+                node('Say', 8, who='npc', what='Who is this?'),
+            ]),
+        ]))
+        self.extract()
+        self.assertEqual([(e['speaker_id'], e['speaker']) for e in self.entries[:2]],
+                         [('p', '[hero]'), ('phone', '[hero](Phone)')])
+        self.assertIsNone(self.entries[2]['speaker_id'])
+
+    def test_same_turn_requires_an_adjacent_nvl_speaker_with_matching_callback(self):
+        self.write('script.rpy', '''define a = Character("Anna", kind=nvl, callback=chat)
+define b = Character("Bo", kind=nvl, callback=chat)
+define cSame = Character(None, kind=nvl, callback=chat)
+define otherSame = Character(None, kind=nvl, callback=other)
+label start:
+    a "Hello there"
+    cSame "Still here"
+    b "..."
+    cSame "New turn"
+    cSame "One more"
+    otherSame "Different callback"
+    b "Last line"
+label elsewhere:
+    cSame "New label"
+''')
+        self.extract()
+        turns = {row['text']: row.get('speaker_id') for row in self.entries}
+        self.assertEqual(turns['Still here'], 'a')
+        self.assertEqual(turns['New turn'], 'b')
+        self.assertEqual(turns['One more'], 'b')
+        self.assertIsNone(turns['Different callback'])
+        self.assertIsNone(turns['New label'])
+
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.game = root / 'novel/game'
@@ -47,6 +88,41 @@ class RenPyLocalizationTests(unittest.TestCase):
         self.entries = [row for scene in scenes for row in scene['entries']]
         self.ui = load_json(self.project.ui_path)['items']
         return result
+
+    def test_active_ui_declarations_and_shadowed_compiled_literals(self):
+        self.write('story.rpy', '''define m = Character("Mai")
+label start:
+    m "[mc]?!"
+    menu .answer:
+        "Go back":
+            pass
+    $ ui = ["Look around"]  # "Stale"
+translate chinese strings:
+    old "Inactive"
+    new "过时"
+''')
+        self.write('story.rpyc', rpc2([node('SLDisplayable', 12, positional=['"Stale"'])]))
+        self.write('extra.rpyc', rpc2([node('SLDisplayable', 7, positional=['get("Check bag")'])]))
+        self.write('tl/chinese/story.rpy', '''translate chinese strings:
+    old "Stale"
+    new "过时"
+    old "Look around"
+    new "环顾四周"
+    old "Check bag"
+    new "查看背包"
+    old "Inactive"
+    new "过时"
+''')
+        self.write('tl/chinese/common.rpy', '''translate chinese strings:
+    old "Show history"
+    new "显示历史"
+    old "No translation"
+    new ""
+''')
+        self.extract()
+        self.assertEqual([r['text'] for r in self.entries], ['[mc]?!', 'Go back'])
+        self.assertEqual({r['text']: r['dst'] for r in self.ui if r['type'] == 'ui_ts'},
+                         {'Look around': '环顾四周', 'Check bag': '查看背包', 'Show history': '显示历史'})
 
     def test_my_bully_messages_in_branches_history_and_script(self):
         # My Bully CSV ch2ep1:110, phone:2901/2906 and ch2ep3:1118. Calls are synthetic.

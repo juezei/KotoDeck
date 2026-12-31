@@ -26,6 +26,14 @@ def _observed(entries, **fields):
 
 
 class OfficialComparisonTests(unittest.TestCase):
+    def test_renpy_compiled_address_only_when_source_file_is_absent(self):
+        reference = _reference([dict(position="line", src="Hi", dst="", file="s.rpy", api_position=1)])
+        observed = _observed([dict(src="Hi", dst="")], positions=[dict(src="Hi", dst="", file="s.rpyc", position=1)])
+        observed['engine'] = 'renpy'
+        self.assertEqual(compare(reference, observed, {})['counts']['position'], {'match': 1})
+        observed['positions'].append(dict(src="Hi", dst="", file="s.rpy", position=2))
+        self.assertEqual(compare(reference, observed, {})['counts']['position'], {'missing': 1})
+
     def test_variant_conflict_and_exact_position_are_separate(self):
         reference = _reference([
             dict(position="row-1", src="Hi", dst="你好", file="story.rpy", api_position="10", kind="dialogue", speaker="A"),

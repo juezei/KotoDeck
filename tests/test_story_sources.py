@@ -33,9 +33,11 @@ class StorySources(unittest.TestCase):
     def test_butterfly_source_and_compiled_differences(self):
         path = next(self.sample('renpy-butterfly-soup').rglob('archive.rpa')).parents[1]
         proj, info = self.extract(path)
-        self.assertEqual(proj.stats()['total_unique'], 5145)
+        self.assertEqual(proj.stats()['total_unique'], 5202)
+        framework = [row for row in load_json(proj.ui_path)['items'] if row['file'].endswith('/common.rpy')]
+        self.assertEqual(len(framework), 57)
         self.assertEqual([info[k] for k in ('dialogue', 'narration', 'choices', 'ui', 'failed', 'missed')],
-                         [4111, 876, 111, 379, 0, 0])
+                         [4111, 876, 111, 436, 0, 0])
         self.assertEqual((info['read'], info['recovered'], info['excluded']), (9, [], ['trailer.rpy']))
         self.assertEqual(Counter(d['file'].split(':')[0] for d in info['differences']),
                          {'screens.rpyc': 5, '1_diya.rpyc': 6, '2_noelle.rpyc': 2, '3_akarsha.rpyc': 1, '4_min.rpyc': 8})
@@ -64,16 +66,16 @@ class StorySources(unittest.TestCase):
             choices = get_scene_entries(proj, scene['index'], reading=True, kind='choice')['items']
             self.assertEqual([(r['position'], r['src']) for r in choices if r.get('literal')], expected)
             self.assertTrue(sources.isdisjoint(text for _, text in expected))
-        self.assertEqual(info['actors']['Diya'], 845)
-        self.assertEqual(info['unknown_speaker'], 181)
+        self.assertEqual(info['actors']['Diya'], 856)
+        self.assertEqual(info['unknown_speaker'], 15)
         page = search_entries(proj, '', 'all', 1, 100, role='Diya', kind='dialogue')
         self.assertEqual(len(page['items']), 100)
         self.assertTrue(all(e['speaker_id'] == 'Diya' and e['scene_label'] for e in page['items']))
         self.assertTrue(all(row['text'] not in proj.extracted_sources() for row in info['differences']))
         scenes = list_project_scenes(proj, role='Diya')
-        self.assertEqual(sum(s['total'] for s in scenes['scenes']), 845)
+        self.assertEqual(sum(s['total'] for s in scenes['scenes']), 856)
         rows = [e for s in scenes['scenes'] for e in get_scene_entries(proj, s['index'])['items'] if e['speaker'] == 'Diya']
-        self.assertEqual({r['speaker_raw'] for r in rows}, {'Diya', 'DiyaT', 'cDiya'})
+        self.assertEqual(Counter(r['speaker_raw'] for r in rows), {'Diya': 504, 'DiyaT': 320, 'cDiya': 21, 'cSame': 11})
         self.assertTrue(all(r['file'] and r['position'] and r['sequence'] for r in rows))
         self.assertTrue(any(r['prev_src'] and r['next_src'] for r in rows))
         self.assertEqual(len({s['file'] for s in scenes['scenes']}), 4)

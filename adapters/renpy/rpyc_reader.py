@@ -8,7 +8,7 @@ import zlib
 from collections import OrderedDict, defaultdict
 
 from adapters.base import is_numeric_choice
-from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, parse_quoted_prefix, unescape_renpy
+from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, parse_quoted_prefix, spoken_name, unescape_renpy
 from .compiled_cast import compiled_cast, label_name
 from .python_text import compiled_phone_call, compiled_phone_messages
 
@@ -249,7 +249,7 @@ def _walk_ast(stmts, rel_path, state):
                 continue
             what = getattr(node, "what", "")
             who = getattr(node, "who", None)
-            if isinstance(what, str) and is_meaningful(what):
+            if isinstance(what, str) and (is_meaningful(what) or (who and spoken_name(what))):
                 who_s = who.strip() if isinstance(who, str) else ""
                 literal = parse_quoted_prefix(who_s)
                 character = {}

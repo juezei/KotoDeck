@@ -30,6 +30,10 @@ def detect_target_triple() -> str:
 
 def build_sidecar(console: bool = False) -> str:
     sep = ";" if os.name == "nt" else ":"
+    codec_dir = os.path.join(ROOT, 'build', 'ue-blocks')
+    subprocess.run(['cargo', 'build', '--release', '--locked', '--manifest-path', 'scripts/ue_blocks/Cargo.toml',
+                    '--target-dir', codec_dir], cwd=ROOT, check=True)
+    codec = os.path.join(codec_dir, 'release', 'ue_blocks.exe' if os.name == 'nt' else 'ue_blocks')
     icon_path = os.path.join(ROOT, "assets", "icon.ico")
     datas = [
         (os.path.join(ROOT, "adapters", "renpy", "loader_template.rpy"), os.path.join("adapters", "renpy")),
@@ -44,6 +48,8 @@ def build_sidecar(console: bool = False) -> str:
         "--onedir",
         "--contents-directory", "_internal",
         "--noupx",
+        "--add-binary", f"{codec}{sep}.",
+        "--collect-all", "zstandard",
         # UnityPy loads its schema via importlib.resources and fsspec resolves local files dynamically.
         "--collect-all", "UnityPy",
         "--hidden-import", "fsspec.implementations.local",

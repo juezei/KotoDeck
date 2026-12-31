@@ -54,6 +54,47 @@ def _build_pck_v2(path: str, files: dict[str, bytes]) -> None:
 
 
 class TestGodotAdapter(unittest.TestCase):
+    @staticmethod
+    def dictionary(pairs):
+        import zstandard
+        strings = bytearray()
+        tokens = bytearray()
+        for i, pair in enumerate(pairs):
+            for value in pair:
+                data = value.encode('utf-8')
+                strings.extend(struct.pack('<II', 4, len(data)) + data + bytes(-len(data) % 4))
+            for token in (0x83 + (2 * i << 8), 0xd4, 0x83 + ((2 * i + 1) << 8)):
+                tokens.extend(struct.pack('<II', token, 1))
+        body = struct.pack('<IIII', 0, len(pairs) * 2, 0, len(tokens) // 8) + strings + tokens
+        return struct.pack('<4sII', b'GDSC', 101, len(body)) + zstandard.ZstdCompressor().compress(body)
+
+    def test_compiled_dictionary_pairs_keys_and_rejects_damaged_resource(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        game = root / 'game'
+        game.mkdir()
+        en = self.dictionary([('a', 'Hello'), ('b', 'Wait %s'), ('c', 'Later')])
+        cn = self.dictionary([('b', '等待'), ('a', '你好'), ('d', '其他')])
+        _build_pck_v2(game / 'game.pck', {'res://locale/en.gdc': en, 'res://locale/zh_CN.gdc': cn,
+                                         'res://damaged.gdc': en[:-4]})
+        project = Project('gd', projects_dir=root / 'projects')
+        project.save_meta(engine='godot', game_dir=str(game))
+        summary = GodotAdapter().extract(project, str(game))
+        self.assertEqual((summary['pck_entries_read'], summary['failed_count']), (2, 1))
+        self.assertEqual([(r['text'], r['dst']) for r in load_json(project.ui_path)['items']],
+                         [('Hello', '你好'), ('Wait %s', ''), ('Later', '')])
+
+    def test_dialogue_resource_numeric_order_and_branch_shape(self):
+        from adapters.godot.localization import dialogue_resource
+        block = '\n"%d": {\n"type": &"%s",\n"text": "%s"\n},'
+        records = [(10, 'title', 'introChi'), (11, 'dialogue', '你好'), (12, 'response', '继续'),
+                   (2, 'title', 'introJap'), (3, 'dialogue', 'こんにちは'), (4, 'response', '進む')]
+        script = '\nlines = {' + ''.join(block % r for r in records) + '\nraw_text = "duplicate"'
+        rows = dialogue_resource('dialog.tres', script)
+        self.assertEqual([(r['line'], r['kind'], r['dst']) for r in rows],
+                         [(3, 'dialogue', '你好'), (4, 'choice', '继续')])
+        mismatch = script.replace('"response"', '"dialogue"', 1)
+        self.assertFalse(any(row['dst'] for row in dialogue_resource('dialog.tres', mismatch)))
+
     def test_detect_and_extract_pck_v2_and_loose(self):
         with tempfile.TemporaryDirectory() as td:
             gdir = os.path.join(td, "game")

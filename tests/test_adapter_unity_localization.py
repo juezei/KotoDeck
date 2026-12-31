@@ -54,6 +54,35 @@ class UnityLocalizationTests(unittest.TestCase):
         self.audit = load_json(self.project.audit_path)
         return load_json(self.project.ui_path)['items']
 
+    def test_graph_after_eighty_bundles_and_active_catalog(self):
+        folder = self.stream / 'aa' / 'Windows'
+        for i in range(82):
+            self.write(folder / f'{i:03}.bundle', '')
+        graph = 'last_graph.asset.bundle'
+        old, new = ('json_assets_labels_' + x * 32 + '.bundle' for x in 'ab')
+        for name in (graph, old, new):
+            self.write(folder / name, '')
+        self.write(folder.parent / 'catalog.json', {'m_InternalIds': ['Windows/' + new]})
+        node = dict(TextEng='Good morning!', TextChina='早上好！', Name='Ann',
+                    Choices=[dict(TextEng='Come in', TextChinaTrad='請進')])
+        rows = self.extract({graph: [component(dict(Nodes=[node]))],
+                             old: [text_asset('labels', '{"english_text":"Stale","chinese_text":"过期"}')],
+                             new: [text_asset('labels', '{"english_text":"Exit","chinese_text":"退出"}')]})
+        self.assertEqual({r['text']: r['dst'] for r in rows},
+                         {'Good morning!': '早上好！', 'Come in': '請進', 'Exit': '退出'})
+        speakers = {r['kind']: r.get('speaker') for r in rows}
+        self.assertEqual((speakers['dialogue'], speakers['choice']), ('Ann', None))
+
+    def test_language_ids_and_naninovel_use_keys_instead_of_row_order(self):
+        self.write(self.stream / 'locale.bundle', '')
+        fields = dict(m_languageKeys=['en', 'zh-CN'], m_languageValues=[87, 4], m_fieldKeys=['exit'],
+                      m_fieldValues=[dict(m_keys=[4, 87], m_values=['退出', 'Quit'])])
+        en = "; <en> localization document for 'Day1'\n# line_2\nMorning\n# line_1\nEvening\n"
+        zh = "; <zh-CN> localization document for 'Day1'\n# line_1\n晚上\n# line_2\n; comment\n早晨\n"
+        rows = self.extract({'locale.bundle': [component(fields), text_asset('day', zh), text_asset('day', en)]})
+        self.assertEqual({r['text']: r['dst'] for r in rows},
+                         {'Quit': '退出', 'Morning': '早晨', 'Evening': '晚上'})
+
     def test_fallen_collection_and_large_id_not_order_or_row_count(self):
         # Fallen-中英对照标准答案.csv, first pair. Same ID in an unrelated synthetic table.
         table = 'GameEvent_ChapterMissionData'

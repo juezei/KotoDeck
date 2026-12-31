@@ -23,6 +23,9 @@ def _expression(node, *, character_name=False):
 
 
 def _binding(node):
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'input'
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == 'renpy'):
+        return ('input',)
     if isinstance(node, ast.IfExp):
         left = _binding(node.body)
         return left if left == _binding(node.orelse) else None
@@ -53,6 +56,10 @@ def _binding(node):
         return 'unnamed_nvl', callback
     value = _expression(args[0], character_name=True)
     if not value:
+        if not dynamic and isinstance(args[0], ast.Constant) and isinstance(args[0].value, str):
+            match = re.fullmatch(r'\[([A-Za-z_]\w*)\]\([^()\[\]{}\r\n\x00]{1,40}\)', args[0].value)
+            if match:
+                return 'input_variant', match[1], args[0].value, callback if nvl else ''
         return None
     kind, name = value
     if dynamic:
@@ -371,6 +378,18 @@ def compiled_cast(parsed_files, positions=None, candidates=None):
             stable[var] = None
 
     _link_variants(stable, bindings, values, labels, conditional)
+
+    # A player-entered name is not constant, but the declaring Character still has a stable ID.
+    # Preserve the interpolation and keep distinct variants (e.g. voice effects) separate.
+    inputs = {key for key, options in values.items() if ('input',) in options}
+    for var, binding in stable.items():
+        if not binding:
+            continue
+        if binding[0] == 'input_variant' and binding[1] in inputs:
+            stable[var] = ('character', 'literal', binding[2], binding[2], binding[3])
+        elif (binding[:2] == ('character', 'reference') and binding[2] in inputs
+              and RE_NAME_INTERPOLATION.fullmatch(binding[3])):
+            stable[var] = ('character', 'literal', binding[3], *binding[3:])
 
     chars, aliases = {}, {}
     for var, value in stable.items():

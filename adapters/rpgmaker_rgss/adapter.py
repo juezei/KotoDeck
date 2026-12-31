@@ -60,7 +60,9 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
             # Historical cache and context keys omit empty commands. The reader
             # renders dialogue_text with the original line breaks.
             txt = "\n".join(line for line in buf if line)
-            if _meaningful(txt):
+            reaction = re.sub(r'\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^{}]', '', txt)
+            if _meaningful(txt) or (re.search(r'[…！？!?♡♥～♪・。]', reaction)
+                                    and re.fullmatch(r'[「『（(]?[\s\d…！？!?♡♥～♪・。]+[」』）)]?', reaction.strip())):
                 entries.append({
                     "id": f"{scene_id}:{idx}",
                     "type": "dialogue" if header == 101 else "narration",
@@ -314,6 +316,9 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                     title = to_text(sys_obj.get("@game_title"))
                     if _meaningful(title):
                         ui_items.append({"id": f"{sys_fn}:game_title", "file": sys_fn, "type": "ui_title", "text": title, "dst": ""})
+                    currency = to_text(sys_obj.get('@currency_unit'))
+                    if _meaningful(currency):
+                        ui_items.append(dict(id=f'{sys_fn}:currency_unit', file=sys_fn, type='ui_term', text=currency, dst=''))
                     for sec in ("@elements", "@skill_types", "@weapon_types", "@armor_types", "@equip_types"):
                         for i, v in enumerate(sys_obj.get(sec) or []):
                             vt = to_text(v)

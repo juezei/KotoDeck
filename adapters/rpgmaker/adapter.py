@@ -1,14 +1,16 @@
 """RPG Maker MV / MZ 引擎适配器：结构化提取地图/公共事件/数据库 + 非侵入式 JS 插件挂载/卸载。"""
-import json
 import os
 import re
 import shutil
+from tempfile import TemporaryDirectory
 
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.character_cards import merge_cast
 from core.library.installations import _make_install_id
-from .events import _extract_event_list, _meaningful, _walk_plugin_args, command_shape
+from .events import _extract_event_list, _meaningful, command_shape
+from .embedded import read_database
+from .plugin_messages import extract_plugins_js as _extract_plugins_js
 from .localization import LanguageData, apply_translations, pair_standard
 from .speakers import EventSpeakers
 from .tables import TextTables
@@ -46,48 +48,6 @@ def resolve_rm_dirs(game_dir):
 
 
 RE_NOTE_TAG = re.compile(r"<(?:desc|help|name|title|subtitle|SG説明|br)\s*[:：]([^<>]+)>", re.I)
-RE_PLUGINS_JS_ARR = re.compile(r"var\s+\$plugins\s*=\s*(\[[\s\S]*\])\s*;?\s*$")
-
-
-def _extract_plugins_js(jdir: str, ui_items: list) -> int:
-    """解析 js/plugins.js 中已启用插件的 parameters，按白名单键提取可翻译界面文本。"""
-    p = os.path.join(jdir, "plugins.js")
-    if not os.path.isfile(p):
-        return 0
-    try:
-        with open(p, "r", encoding="utf-8-sig", errors="replace") as f:
-            raw = f.read()
-    except OSError:
-        return 0
-    m = RE_PLUGINS_JS_ARR.search(raw)
-    if not m:
-        return 0
-    try:
-        plugins = json.loads(m.group(1))
-    except Exception:
-        return 0
-    if not isinstance(plugins, list):
-        return 0
-    added = 0
-    for pl in plugins:
-        if not isinstance(pl, dict) or not pl.get("status"):
-            continue
-        pname = str(pl.get("name") or "plugin").strip()
-        params = pl.get("parameters")
-        if not isinstance(params, dict):
-            continue
-        p_texts = []
-        _walk_plugin_args(params, p_texts)
-        for pi, pt in enumerate(p_texts):
-            ui_items.append({
-                "id": f"plugins.js:{pname}:{pi}",
-                "file": "plugins.js",
-                "type": "plugin_param",
-                "text": pt,
-                "dst": "",
-            })
-            added += 1
-    return added
 
 
 class RPGMakerAdapter(EngineAdapter):
@@ -113,9 +73,19 @@ class RPGMakerAdapter(EngineAdapter):
             )
         return _has_rm_core_js(jdir)
 
+    def read_embedded(self, game_dir, failures, gaps):
+        with TemporaryDirectory(prefix='kotodeck-mz-') as temporary:
+            if read_database(game_dir, temporary):
+                _, data, js = resolve_rm_dirs(temporary)
+                return self._read_data(temporary, data, js, failures, gaps)
+
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         _, ddir, jdir = resolve_rm_dirs(game_dir)
-        if not os.path.isdir(ddir) or not os.path.isfile(os.path.join(ddir, "System.json")):
+        failures, gaps = [], []
+        embedded = not os.path.isfile(os.path.join(ddir, 'System.json'))
+        result = (self.read_embedded(game_dir, failures, gaps) if embedded
+                  else self._read_data(game_dir, ddir, jdir, failures, gaps))
+        if not result:
             if _has_rm_core_js(jdir):
                 ui_items = []
                 plugin_param_count = _extract_plugins_js(jdir, ui_items)
@@ -137,8 +107,18 @@ class RPGMakerAdapter(EngineAdapter):
                 "ui_items": 0,
                 "reason": "未在游戏目录找到 RPG Maker MV/MZ 的 data/System.json，请确认引擎选择是否正确或点击「重新识别」",
             }
-        failures, gaps = [], []
+        scenes, ui_items, glossary, plugin_param_count = result
         saved = load_json(proj.glossary_path, [])
+        glossary = merge_cast(glossary, saved)
+        save_json(proj.glossary_path, glossary)
+        save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": scenes})
+        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
+        save_json(proj.audit_path, {"missed_count": None, "failed_files": failures, "samples": failures[:50],
+                                   "unparsed_plugins": len(gaps), "plugin_samples": gaps[:50]})
+        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items),
+                "plugin_params": plugin_param_count, "failed_count": len(failures), **({'sealed': True} if embedded else {})}
+
+    def _read_data(self, game_dir, ddir, jdir, failures, gaps):
         data = LanguageData(game_dir, ddir, failures)
         tables = TextTables(data)
         scenes, ui_items, glossary, speakers, locale = self._standard_data(
@@ -147,18 +127,10 @@ class RPGMakerAdapter(EngineAdapter):
             targets, labels, *_ = self._standard_data(data.parallel, failures, None, None, True)
             pair_standard(scenes, ui_items, targets, labels, data.parallel, speakers)
         tables.finish(scenes, ui_items, speakers)
-        plugin_param_count = _extract_plugins_js(jdir, ui_items)
-
+        plugin_param_count = _extract_plugins_js(jdir, ui_items, scenes, speakers)
         apply_translations(scenes, ui_items, data, locale, tables.terms)
         glossary.extend(speakers.extra_cards({}))
-        glossary = merge_cast(glossary, saved)
-        save_json(proj.glossary_path, glossary)
-        save_json(proj.contexts_path, {"engine": "RPG Maker MV/MZ", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "plugin_params": plugin_param_count}, "scenes": scenes})
-        save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        save_json(proj.audit_path, {"missed_count": None, "failed_files": failures, "samples": failures[:50],
-                                   "unparsed_plugins": len(gaps), "plugin_samples": gaps[:50]})
-        return {"characters": len(glossary), "scenes": len(scenes), "ui_items": len(ui_items),
-                "plugin_params": plugin_param_count, "failed_count": len(failures)}
+        return scenes, ui_items, glossary, plugin_param_count
 
     @staticmethod
     def _standard_data(ddir, failures, gaps, tables, paired):
