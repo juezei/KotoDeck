@@ -1,4 +1,4 @@
-//! Batch-decompress ordinary Kraken blocks for the offline reference builder.
+//! Batch-decompress length-prefixed Kraken blocks. No file or archive access.
 use oozextract::Extractor;
 use std::io::{self, Read, Write};
 

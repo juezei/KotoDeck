@@ -9,7 +9,7 @@ from run_comparison import REPO
 
 
 def _decode(blocks):
-    helper = REPO / 'cache/official-comparison/ue-blocks/release/ue_blocks.exe'
+    helper = REPO / 'build/ue-blocks/release/ue_blocks.exe'
     if not helper.is_file():
         raise FileNotFoundError('建库需先编译 ue_blocks，请见 09-全库固定参考集.md')
     payload = bytearray()
