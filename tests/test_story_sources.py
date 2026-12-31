@@ -9,6 +9,7 @@ from adapters import get_adapter
 from core.common import load_json, save_json, validate
 from core.project import Project
 from core.translation.token_protection import prepare_line, finish_line
+from scripts.text_audit_sources import targets
 from server.workbench_queries import get_scene_entries, list_project_scenes, search_entries
 
 
@@ -32,14 +33,39 @@ class StorySources(unittest.TestCase):
     def test_butterfly_source_and_compiled_differences(self):
         path = next(self.sample('renpy-butterfly-soup').rglob('archive.rpa')).parents[1]
         proj, info = self.extract(path)
-        self.assertEqual(proj.stats()['total_unique'], 5140)
+        self.assertEqual(proj.stats()['total_unique'], 5145)
         self.assertEqual([info[k] for k in ('dialogue', 'narration', 'choices', 'ui', 'failed', 'missed')],
-                         [4108, 876, 109, 379, 0, 2])
+                         [4111, 876, 111, 379, 0, 0])
         self.assertEqual((info['read'], info['recovered'], info['excluded']), (9, [], ['trailer.rpy']))
         self.assertEqual(Counter(d['file'].split(':')[0] for d in info['differences']),
-                         {'screens.rpyc': 9, '1_diya.rpyc': 8, '2_noelle.rpyc': 2, '3_akarsha.rpyc': 1, '4_min.rpyc': 8})
+                         {'screens.rpyc': 5, '1_diya.rpyc': 6, '2_noelle.rpyc': 2, '3_akarsha.rpyc': 1, '4_min.rpyc': 8})
+        sources = set(proj.extracted_sources())
+        self.assertTrue({'>Yeah', '>No'} <= sources)
+        self.assertFalse(any(d['text'].lower().endswith('.png') for d in info['differences']))
+        numeric_options = {
+            'noelle1': [(45, '12'), (47, '-3'), (49, '3565')],
+            'america': [(110, r'50\%'), (116, r'80\%'), (121, r'100\%')],
+        }
+        scenes = list_project_scenes(proj, kind='choice')['scenes']
+        expected_choices = [(p.file, int(p.address), p.text) for p in targets('butterfly', path) if p.kind == 'choice']
+        chapters = {file for file, _, _ in expected_choices}
+        actual_choices = [(s['file'], r['position'], r['src']) for s in scenes if s['file'] in chapters
+                          for r in get_scene_entries(proj, s['index'], reading=True, kind='choice')['items']]
+        self.assertEqual(len(expected_choices), 108)
+        self.assertEqual(sorted(actual_choices), sorted(expected_choices))
+        [menu] = [s for s in scenes if s['id'] == '1_diya.rpy::ay']
+        rows = get_scene_entries(proj, menu['index'], reading=True)['items']
+        self.assertEqual([(r['position'], r['src']) for r in rows if r['display_group'] == 'choice:2646'],
+                         [(2647, '>Yeah'), (2663, '>No')])
+        by_line = {r['position']: r for r in rows}
+        self.assertEqual([by_line[n]['branch'] for n in (2650, 2665)], ['">Yeah"', '">No"'])
+        for label, expected in numeric_options.items():
+            [scene] = [s for s in scenes if s['label'] == label]
+            choices = get_scene_entries(proj, scene['index'], reading=True, kind='choice')['items']
+            self.assertEqual([(r['position'], r['src']) for r in choices if r.get('literal')], expected)
+            self.assertTrue(sources.isdisjoint(text for _, text in expected))
         self.assertEqual(info['actors']['Diya'], 845)
-        self.assertEqual(info['unknown_speaker'], 178)
+        self.assertEqual(info['unknown_speaker'], 181)
         page = search_entries(proj, '', 'all', 1, 100, role='Diya', kind='dialogue')
         self.assertEqual(len(page['items']), 100)
         self.assertTrue(all(e['speaker_id'] == 'Diya' and e['scene_label'] for e in page['items']))
@@ -55,7 +81,7 @@ class StorySources(unittest.TestCase):
         self.assertEqual(len(cards), 16)
         self.assertEqual(len({card['name'].casefold() for card in cards}), 16)
         self.assertEqual({card['speaker_id']: card['name'] for card in cards}, info['speaker_names'])
-        self.assertEqual(info['audit_missed'], 2)
+        self.assertEqual(info['audit_missed'], 0)
         save_json(proj.glossary_path, cards + [dict(var='diyaName', name='diyaName', style='保留编辑'),
                                               dict(var='', name=''), dict(var='', name='')])
         get_adapter('renpy').extract(proj, str(path))

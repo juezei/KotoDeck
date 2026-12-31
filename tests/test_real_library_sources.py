@@ -12,6 +12,7 @@ from core.library.cover_extractor import extract_and_save_auto_cover, is_rpgmake
 from core.library.local_anchors import extract_local_game_anchors
 from core.library.chinese_detector import extract_local_chinese_title
 from core.project import Project
+from scripts.text_audit_sources import targets
 
 
 class LibrarySources(unittest.TestCase):
@@ -25,8 +26,8 @@ class LibrarySources(unittest.TestCase):
         temp = self.enterContext(TemporaryDirectory())
         games = scan_games_root(str(root), [])
         self.assertEqual(len(games), 15)
-        expected = {'kirikiri-true-remembrance': 5157, 'renpy-butterfly-soup': 5140, 'renpy-old-digital': 323,
-                    'renpy8-charlies-trial': 344, 'rpgmv-3dcube': 176, 'rpgvx-witchhouse': 967, 'tyrano-sky-above': 192}
+        expected = {'kirikiri-true-remembrance': 5157, 'renpy-butterfly-soup': 5145, 'renpy-old-digital': 323,
+                    'renpy8-charlies-trial': 344, 'rpgmv-3dcube': 176, 'rpgvx-witchhouse': 967, 'tyrano-sky-above': 182}
         titles = {'renpy-old-digital': 'Digital: A Love Story', 'rpgvx-witchhouse': "The Witch's House",
                   'nscripter-maysky': 'May Sky', 'tyrano-christmas-eve': '文字の消えた聖夜に捧ぐ',
                   'tyrano-sky-above': 'The_Sky_Above'}
@@ -65,7 +66,11 @@ class LibrarySources(unittest.TestCase):
                 entries = [e for sc in dc.get('scenes', []) for e in sc['entries']]
                 self.assertEqual(len({e['position_id'] for e in entries}), len(entries))
                 if name == 'tyrano-sky-above':
-                    self.assertEqual(dc['stats']['by_kind']['choice'], 32)
+                    self.assertEqual(dc['stats']['by_kind'], {'narration': 153, 'choice': 32, 'ui': 10})
+                    words = [p for p in targets('sky', Path(path)) if p.file == 'tyrano/lang.js']
+                    ui = load_json(project.ui_path)['items']
+                    self.assertEqual([(row['id'], row['text']) for row in ui],
+                                     [(f'{p.file}:{p.address}:{i}', p.text) for i, p in enumerate(words, 1)])
                 if name == 'tyrano-christmas-eve':
                     self.assertEqual(result['coverage_summary']['scan']['iscript_blocks'], 48)
         self.assertEqual(len(templates), 2)

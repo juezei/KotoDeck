@@ -7,6 +7,7 @@ import struct
 import zlib
 from collections import OrderedDict, defaultdict
 
+from adapters.base import is_numeric_choice
 from adapters.renpy.extractor import SKIP_DIRS, is_meaningful, parse_quoted_prefix, unescape_renpy
 from .compiled_cast import compiled_cast, label_name
 
@@ -276,13 +277,18 @@ def _walk_ast(stmts, rel_path, state):
         elif short == "Menu":
             items = getattr(node, "items", None) or []
             sc = state["scene"]
+            key = (rel_path, sc)
             for idx, item in enumerate(items):
                 if not isinstance(item, tuple) or len(item) < 3:
                     continue
                 cap, _, blk = item[0], item[1], item[2]
-                if isinstance(cap, str) and is_meaningful(cap):
-                    state["scenes"][(rel_path, sc)].append({
-                        "id": f"{rel_path}:{ln}:m{idx}",
+                choice_id = f"{rel_path}:{ln}:m{idx}"
+                if isinstance(cap, str) and is_numeric_choice(cap):
+                    before = len(state["scenes"][key])
+                    state["literal_choices"][key].append(dict(id=choice_id, text=cap, node=ln, before=before))
+                elif isinstance(cap, str) and is_meaningful(cap):
+                    state["scenes"][key].append({
+                        "id": choice_id, "choice_group": ln,
                         "type": "menu_choice",
                         "line": ln, "branch": state["branch"],
                         "speaker_var": "",
@@ -292,9 +298,14 @@ def _walk_ast(stmts, rel_path, state):
                     state["stats"]["menu_choice"] += 1
                 if blk:
                     old_br = state["branch"]
-                    state["branch"] = (cap[:28] if isinstance(cap, str) else "")
+                    # Identical captions can lead to distinct branches, including nested menus.
+                    branch = f"menu:{ln}:{idx}"
+                    if isinstance(cap, str) and is_meaningful(cap):
+                        branch += f" {cap[:28]}"
+                    state["branch"] = f"{old_br} | {branch}" if old_br else branch
                     _walk_ast(blk, rel_path, state)
                     state["branch"] = old_br
+                    state["scene"] = sc
         elif short == "If":
             for entry in getattr(node, "entries", None) or []:
                 if isinstance(entry, tuple) and len(entry) >= 2:
@@ -369,6 +380,7 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=No
         "branch": "",
         "chars": {},
         "scenes": defaultdict(list),
+        "literal_choices": defaultdict(list),
         "explicit_labels": set(),
         "ui": [],
         "stats": defaultdict(int),
@@ -407,8 +419,8 @@ def parse_compiled(rpyc_blobs, existing_glossary, failed_files, *, candidates=No
         })
 
     scenes = [dict(scene_id=f'{rel}::{sid}', file=rel, label=sid, label_explicit=(rel, sid) in state['explicit_labels'],
-                   count=len(ents), entries=ents)
-              for (rel, sid), ents in state["scenes"].items() if ents]
+                   count=len(ents), entries=ents, literal_choices=state['literal_choices'].get((rel, sid), []))
+              for (rel, sid), ents in state["scenes"].items() if ents or (rel, sid) in state['literal_choices']]
     return {
         "glossary": glossary,
         "contexts": {"total_scenes": len(scenes), "stats": dict(state["stats"]), "scenes": scenes},

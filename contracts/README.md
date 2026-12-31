@@ -87,7 +87,7 @@
 ## 6. 剧本目录与定位
 
 - `GET /api/projects/{id}/scenes` 支持按人物、来源、类型和场景过滤。`directory_label` 为显式标签或表示文件入口的 null，缺省沿用 label。地图摘要可含 map_id、event_id、event_name 和零起算的 page。locate_scene 和 locate_index 同时命中优先，索引失效时按唯一场景或 locate_position 定位。歧义返回 409。
-- `GET /api/projects/{id}/scene-entries` 支持 scene_id、position_id、entry_index、speaker_id、actor_scenes、scene_search、kind、status、origin、only_issues、q、page 和 size。指定 size 时最多 100 处，原调用缺省时保留单场景完整正文。reading=true 可返回 literal 数字选项，仅用于阅读。display_group 仅在同场景内分组。两个路由收到已失效的 installation_id 均返回 409。
+- `GET /api/projects/{id}/scene-entries` 支持 scene_id、position_id、entry_index、speaker_id、actor_scenes、scene_search、kind、status、origin、only_issues、q、page 和 size。指定 size 时最多 100 处，原调用缺省时保留单场景完整正文。reading=true 可返回 literal 数字选项，仅用于阅读。Ren’Py 和 Tyrano 的该类条目可通过原脚本行号定位。RGSS 可返回含原空行的 dialogue_text，沿用 src 保存和送译。Wolf 数据库同文可对应多个独立 position_id。display_group 仅在同场景内分组。两个路由收到已失效的 installation_id 均返回 409。
 - 校对单句重翻可传 installation_id。安装发生切换或等待模型期间同一词条被修改时返回 409，保留当前文本及锁定状态。
 
 ## 7. 基线与跨版本升级

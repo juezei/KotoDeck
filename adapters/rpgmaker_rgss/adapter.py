@@ -4,8 +4,8 @@ from __future__ import annotations
 import os
 import re
 
-from adapters.base import EngineAdapter
 from core.library.character_cards import merge_cast
+from adapters.base import EngineAdapter, is_resource_path
 from adapters.rpgmaker_rgss.marshal_reader import RubyObject, load_ruby_marshal, to_text
 from adapters.rpgmaker_rgss.rgss_archive import find_rgss_archive, read_rgss_data_files
 from core.common import load_json, save_json
@@ -14,7 +14,7 @@ _EXT_PRIORITY = (".rvdata2", ".rvdata", ".rxdata")
 
 
 def _meaningful(s: str) -> bool:
-    if not isinstance(s, str):
+    if not isinstance(s, str) or is_resource_path(s):
         return False
     t = re.sub(r"\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^]", "", s).strip()
     return bool(t) and not re.fullmatch(r"[\d\s\W_]+", t)
@@ -55,7 +55,9 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
     def flush_buf(idx: int):
         nonlocal header, speaker
         if buf:
-            txt = "\n".join(buf)
+            # Historical cache and context keys omit empty commands. The reader
+            # renders dialogue_text with the original line breaks.
+            txt = "\n".join(line for line in buf if line)
             if _meaningful(txt):
                 entries.append({
                     "id": f"{scene_id}:{idx}",
@@ -66,6 +68,8 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
                     "text": txt,
                     "dst": "",
                 })
+                if "" in buf:
+                    entries[-1]["dialogue_text"] = "\n".join(buf)
             buf.clear()
         header = speaker = None
 
@@ -80,17 +84,13 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
             speaker = to_text(params[4]) if code == 101 and len(params) > 4 else None
             start = idx
             # XP 的 101 第一行就在 params[0]
-            if code == 101 and len(params) == 1:
-                t0 = to_text(params[0])
-                if t0:
-                    buf.append(t0)
+            if code == 101 and len(params) == 1 and isinstance(params[0], (str, bytes, bytearray)):
+                buf.append(to_text(params[0]))
         elif code in (401, 405):
             if header is None:
                 start, header = idx, code
-            if params:
-                t0 = to_text(params[0])
-                if t0:
-                    buf.append(t0)
+            if params and isinstance(params[0], (str, bytes, bytearray)):
+                buf.append(to_text(params[0]))
         elif code == 102:
             flush_buf(idx)
             if params and isinstance(params[0], list):

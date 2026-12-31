@@ -102,7 +102,13 @@ class WolfExtractionTests(unittest.TestCase):
             self.skipTest("Wolf 3.739 官方示例不可用")
         shutil.copytree(root, self.data)
         baseline = self.extract("auto")
-        self.assertEqual((baseline["scenes"], baseline["ui_items"], baseline["unique_sources"]), (67, 415, 687))
+        self.assertEqual((baseline["scenes"], baseline["ui_items"], baseline["unique_sources"]), (67, 451, 686))
+        self.assertEqual((baseline["duplicate_positions"], baseline["translation_total"]), (50, 686))
+        items = json.loads(Path(self.proj.ui_path).read_bytes())["items"]
+        self.assertEqual(len({item["text"] for item in items}), 414)
+        self.assertEqual(len({item["position_id"] for item in items}), 451)
+        self.assertEqual(len({(item["file"], item["source"]["offset"]) for item in items}), 451)
+        self.assertEqual(sum(item["source"]["duplicate"] for item in items), 37)
         self.assertEqual((baseline["dialogue_count"], baseline["choice_count"]), (244, 41))
         self.assertEqual((baseline["source_counts"]["map"], baseline["source_counts"]["common_event"]), (222, 63))
         summary = baseline["coverage_summary"]
@@ -117,15 +123,15 @@ class WolfExtractionTests(unittest.TestCase):
         for language in ("auto", "ja", "en", "ko", "zh"):
             result = self.extract(language)
             stats = self.proj.stats()
-            self.assertEqual((stats["total_unique"], stats["translated"]), (691, 0))
-            expected = 689 if language == "zh" else 691
+            self.assertEqual((stats["total_unique"], stats["translated"]), (690, 0))
+            expected = 688 if language == "zh" else 690
             self.assertEqual((stats["missing"], result["translation_total"]), (expected, expected))
         self.proj.update_cache({"Welcome to Chinese.": "你好", "Shared story sentence.": "共同剧情"})
         stats = self.proj.stats()
-        self.assertEqual((stats["translated"], stats["missing"]), (2, 688))
+        self.assertEqual((stats["translated"], stats["missing"]), (2, 687))
         summary = stats["wolf_summary"]
-        self.assertEqual((summary["translation_covered"], summary["translation_total"]), (1, 689))
-        self.assertEqual(self.extract("unlocalized")["unique_sources"], 689)
+        self.assertEqual((summary["translation_covered"], summary["translation_total"]), (1, 688))
+        self.assertEqual(self.extract("unlocalized")["unique_sources"], 688)
 
     def test_legacy_snapshot_without_summary_uses_directory_not_cache_size(self):
         Path(self.proj.contexts_path).write_text(json.dumps({"engine": "Wolf RPG Editor", "scenes": []}))

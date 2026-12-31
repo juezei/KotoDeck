@@ -4,6 +4,8 @@ import re
 import textwrap
 from collections import defaultdict
 
+from adapters.base import is_numeric_choice, is_resource_path
+
 SKIP_DIRS = {"tl", "cache", "saves", "__pycache__"}
 UI_ONLY_FILES = {"gui.rpy", "options.rpy", "screens.rpy", "010audio.rpy", "010transforms.rpy"}
 RENPY_KEYWORDS = {
@@ -28,7 +30,7 @@ RE_NAME_DEFAULT = re.compile(r'^\s*(?:default|define)\s+([A-Za-z_]\w*)\s*=\s*(.*
 RE_NAME_INTERPOLATION = re.compile(r'\[([A-Za-z_]\w*)(?:!t)?\]')
 RE_ALIAS_DEF = re.compile(r'^\s*define\s+([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*(?:#.*)?$')
 RE_LABEL = re.compile(r'^\s*label\s+(\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?)\s*(?:\([^)]*\))?\s*:')
-RE_MENU = re.compile(r'^\s*menu(?:\s+[A-Za-z_]\w*)?\s*:')
+RE_MENU = re.compile(r'^\s*menu(?:\s+[A-Za-z_]\w*)?\s*(?:(?P<args>\(.*\))\s*)?:')
 RE_BRANCH = re.compile(r'^\s*(if|elif|else)\b(.*):')
 RE_UI_TEXT = re.compile(r'\b(textbutton|text|tooltip|Notify|renpy\.notify)\s*\(?\s*(?:_\(\s*)?([\'"])((?:\\.|(?!\2).)*)\2')
 RE_TRANS_FUNC = re.compile(r'_\(\s*([\'"])((?:\\.|(?!\1).)*)\1\s*\)')
@@ -52,6 +54,23 @@ def parse_quoted_prefix(s):
             return unescape_renpy(s[1:i]), s[i + 1:]
         i += 1
     return None
+
+
+def _continued_speech(lines, line_no, tail):
+    """Read a quoted statement across physical lines without swallowing the next statement."""
+    fragments = [tail]
+    for end in range(line_no, len(lines)):
+        line = lines[end].rstrip('\r\n')
+        if re.match(r'''\s*(?:label\s|menu\b|(?:if|elif|else)\b|\$|(?:\w+\s+)*["'])''', line):
+            break
+        fragments.append(line)
+        if tail[0] in line:
+            parsed = parse_quoted_prefix('\n'.join(fragments))
+            if parsed:
+                if not parsed[1].strip() or parsed[1].lstrip().startswith('#'):
+                    return parsed, end + 1
+                break
+    return None, line_no
 
 
 def consume_triple_quoted(lines, line_no, tail):
@@ -82,7 +101,7 @@ def _is_natural_ast_string(s):
         return False
     if t.startswith(("#", "/", "./", "http://", "https://", "renpy.", "gui.", "config.")):
         return False
-    if RE_FILE_EXT.search(t) or RE_CODE_IDENT.match(t):
+    if is_resource_path(t) or RE_FILE_EXT.search(t) or RE_CODE_IDENT.match(t):
         return False
     plain = re.sub(r"\[[^\]]+\]|\{[^}]+\}", "", t).strip()
     if not plain or re.fullmatch(r"[\d\s\W_]+", plain):
@@ -120,10 +139,8 @@ def extract_python_block_strings(py_lines):
 
 def is_meaningful(text):
     t = text.strip()
-    if not t:
-        return False
     c = re.sub(r"\[[^\]]+\]|\{[^}]+\}", "", t).strip()
-    return bool(c) and not re.fullmatch(r"[\d\s\W_]+", c)
+    return bool(c) and not is_resource_path(c) and not re.fullmatch(r"[\d\s\W_]+", c)
 
 
 def collect_characters(sources):
@@ -256,7 +273,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
     def _extract_file(lines, rel):
         cur_lbl = parent_lbl = None
         label_explicit = False
-        cur_ents, bstack, skip_until = [], [], -1
+        cur_ents, literals, bstack, skip_until = [], [], [], -1
         py_buf, py_start_ln = [], 0
 
         def flush_py():
@@ -267,23 +284,40 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 py_buf, py_start_ln = [], 0
 
         def flush():
-            nonlocal cur_ents, cur_lbl
-            if cur_lbl and cur_ents:
-                if any(e.get('new_dynamic_position') for e in cur_ents):
-                    old_entries = [e for e in cur_ents if not e.pop('new_dynamic_position', False)]
+            nonlocal cur_ents, literals
+            if cur_lbl and (cur_ents or literals):
+                # Preserve position IDs and context keys when adding captions or continued speech.
+                old_entries = []
+                inserted = 0
+                for ordinal, entry in enumerate(cur_ents, 1):
+                    if entry.pop('inserted_position', False):
+                        inserted += 1
+                        continue
+                    if inserted:
+                        entry['position_ordinal'] = ordinal - inserted
+                    if not entry.pop('new_dynamic_position', False):
+                        old_entries.append(entry)
+                if len(old_entries) != len(cur_ents):
                     for i, entry in enumerate(old_entries):
                         entry.update(context_prev_src=old_entries[i - 1]['text'] if i else '',
                                      context_next_src=old_entries[i + 1]['text'] if i + 1 < len(old_entries) else '')
                 contexts.append({"scene_id": f"{rel}::{cur_lbl}", "file": rel, "label": cur_lbl,
-                                 "label_explicit": label_explicit, "count": len(cur_ents), "entries": cur_ents})
-            cur_ents = []
+                                 "label_explicit": label_explicit, "count": len(cur_ents), "entries": cur_ents,
+                                 "literal_choices": literals})
+            cur_ents, literals = [], []
+
+        def branch_path():
+            return " | ".join(d[0] if k == 'menu_arm' else d for _, k, d in bstack if k in ('branch', 'menu_arm'))
 
         def add_ent(ln, kind, txt, spk_var=None, spk=None):
             nonlocal cur_ents
-            br = " | ".join(d for _, k, d in bstack if k == "branch")
+            br = branch_path()
             e = {"id": f"{rel}:{ln}", "line": ln, "type": kind, "speaker_var": spk_var, "speaker": spk, "text": txt, "dst": ""}
             if br:
                 e["branch"] = br
+            arm = next((value[1] for _, kind, value in reversed(bstack) if kind == 'menu_arm'), None)
+            if arm is not None:
+                e['branch_position'] = arm
             cur_ents.append(e)
             stats[kind] += 1
 
@@ -299,7 +333,7 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
             in_py = any(k == "python" for _, k, _ in bstack)
             if not in_py and py_buf:
                 flush_py()
-            in_menu = any(k == "menu" for _, k, _ in bstack)
+            menu = next((value for _, kind, value in reversed(bstack) if kind == "menu"), None)
             in_scr = any(k == "screen" for _, k, _ in bstack)
 
             if not in_scr and not in_py:
@@ -321,8 +355,13 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 bstack.append((ind, "python", st))
                 py_start_ln = ln + 1
                 continue
-            if RE_MENU.match(raw):
-                bstack.append((ind, "menu", "menu")); continue
+            if match := RE_MENU.match(raw):
+                if not cur_lbl and not ind:
+                    cur_lbl = "pre_label"
+                # An enclosing plain menu already exposed nested captions to the old parser.
+                new_choices = bool(match['args']) and (menu is None or menu[1])
+                bstack.append((ind, "menu", (ln, new_choices)))
+                continue
             if RE_BRANCH.match(raw) and not in_py and not in_scr:
                 bstack.append((ind, "branch", st.rstrip(":"))); continue
             if st.startswith("$"):
@@ -368,11 +407,17 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     stats['audit_missed'] += 1
                     audit_missed.append(f'{rel}:{ln}: 动态消息，需复核')
                 continue
-            if in_menu and st[0] in ('"', "'"):
+            if menu and st[0] in ('"', "'"):
+                menu_line, new_choices = menu
                 p = parse_quoted_prefix(st)
                 if p and (p[1].strip().startswith("if ") or p[1].strip().startswith(":")):
                     if is_meaningful(p[0]):
                         add_ent(ln, "choice", p[0])
+                        cur_ents[-1].update(choice_group=menu_line, inserted_position=new_choices)
+                    elif is_numeric_choice(p[0]):
+                        literals.append(dict(id=f'{rel}:{ln}', text=p[0], node=menu_line, position=ln,
+                                             before=len(cur_ents), branch=branch_path() or None))
+                    bstack.append((ind, 'menu_arm', (st.rsplit(':', 1)[0], ln)))
                     continue
             ms = re.match(r"^([A-Za-z_]\w*)(?:\s+[A-Za-z_@-][\w-]*)*\s*(['\"].*)$", st)
             if ms and ms.group(1) not in RENPY_KEYWORDS and ms.group(1) in v2c:
@@ -382,11 +427,15 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     p = (t, "")
                 else:
                     p = parse_quoted_prefix(tail)
+                    if not p:
+                        p, skip_until = _continued_speech(lines, ln, tail)
                 if p and is_meaningful(p[0]):
                     char = v2c[sv]
                     actor = char.get('canonical')
                     add_ent(ln, "dialogue", p[0], actor or char['var'], actor or char['name'])
                     cur_ents[-1]['speaker_raw'] = sv
+                    if skip_until > ln:
+                        cur_ents[-1].update(end_line=skip_until, inserted_position=not tail.startswith(('"""', "'''")))
                     if char.get('bare_name_reference'):
                         cur_ents[-1]['context_speaker'] = '未知人物'
                         if p[1].strip() or tail.startswith(('"""', "'''")):

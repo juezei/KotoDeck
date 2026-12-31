@@ -29,6 +29,31 @@ def _norm_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
+def _ui_scenes(file, asset, lines):
+    page_size = 100
+    prefix = f'UI:{file}:{asset or ""}:'
+    if lines[0].get('type') == 'wolf_dat':
+        # Before database repeats were visible, overrides used the neighbours and
+        # 100-row page of the first occurrence. Preserve that projection for hashing.
+        original = []
+        for row in lines:
+            source = row.get('source')
+            if isinstance(source, dict) and source.get('duplicate') and 'offset' in source:
+                row['context_scene_id'] = f"{prefix}offset:{source['offset']}"
+            else:
+                original.append(row)
+        if len(original) < len(lines):
+            for start in range(0, len(original), page_size):
+                page = original[start:start + page_size]
+                for index, row in enumerate(page):
+                    row.update(context_scene_id=f'{prefix}{start}',
+                               context_prev_src=page[index - 1]['text'] if index else '',
+                               context_next_src=page[index + 1]['text'] if index + 1 < len(page) else '')
+    for offset in range(0, len(lines), page_size):
+        yield dict(file=file, label=f'{asset or "界面"} · {offset + 1}', scene_id=f'{prefix}{offset}',
+                   entries=lines[offset:offset + page_size])
+
+
 def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...], dict[str, frozenset[str]], tuple[str, ...]]:
     if hasattr(proj, '_bind_extraction_files'):
         proj._bind_extraction_files(proj.meta)
@@ -69,9 +94,7 @@ def _load_extracted_bundle(proj) -> tuple[list, tuple[str, ...], dict[str, froze
         groups.setdefault((fn or 'UI', row.get('asset')), []).append(row)
     scenes = list(scenes)
     for (file, asset), lines in groups.items():
-        for offset in range(0, len(lines), 100):
-            scenes.append(dict(file=file, label=f'{asset or "界面"} · {offset + 1}', scene_id=f'UI:{file}:{asset or ""}:{offset}',
-                               entries=lines[offset:offset + 100]))
+        scenes.extend(_ui_scenes(file, asset, lines))
     file_index = {k: frozenset(v) for k, v in file_sets.items()}
     files = tuple(sorted(file_index.keys()))
     srcs = tuple(sources)

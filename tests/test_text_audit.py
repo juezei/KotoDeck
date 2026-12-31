@@ -96,11 +96,14 @@ class AuthorizedTextAudit(unittest.TestCase):
 
     def test_butterfly_soup_chapters_menus_and_screens(self):
         result = self.replay('butterfly')
-        self.check_window(result, 'dialogue', 4111, 4108)
+        self.check_window(result, 'dialogue', 4111, 4111)
         self.check_window(result, 'narration', 877, 877)
-        self.check_window(result, 'choice', 108, 100, 100 / 109)
+        # The reading snapshot tests pin the six numeric choices and their positions.
+        self.check_window(result, 'choice', 108, 108, 108 / 117)
+        self.assertEqual(result['metrics']['choice']['precision']['total'], 117)
+        self.assertEqual(result['structure']['segment']['hits'], 3)
         self.check_window(result, 'ui', 388, 379)
-        self.assertLessEqual(result['errors']['multiline_missing'], 3)
+        self.assertEqual(result['errors']['multiline_missing'], 0)
 
     def test_charlies_trial_chapter_titles_and_controls(self):
         result = self.replay('charlie')
@@ -119,7 +122,8 @@ class AuthorizedTextAudit(unittest.TestCase):
 
     def test_witch_house_maps_and_common_events(self):
         result = self.replay('witch')
-        self.check_window(result, 'dialogue', 1308, 1135, 1135 / 1308)
+        self.check_window(result, 'dialogue', 1308, 1308)
+        self.assertEqual(result['structure']['segment']['hits'], 1308)
         self.check_window(result, 'choice', 6, 6)
         self.check_window(result, 'ui', 119, 119)
         self.assertEqual(result['errors']['line_join'], result['errors']['wrong_text'])
@@ -128,7 +132,10 @@ class AuthorizedTextAudit(unittest.TestCase):
         result = self.replay('sky')
         self.check_window(result, 'narration', 152, 152, 152 / 153)
         self.check_window(result, 'choice', 28, 28, 28 / 32)
-        self.check_window(result, 'ui', 12, 10, 10 / 20)
+        self.check_window(result, 'ui', 12, 10)
+        self.assertEqual(result['metrics']['ui']['precision']['total'], 10)
+        self.assertEqual(result['errors']['missing'], 0)
+        self.assertEqual(result['errors']['extra'], 3)  # _preview.ks 的 1 句旁白和 2 个选项
 
     def test_may_sky_preview_only(self):
         result = self.replay('may_sky')
@@ -161,7 +168,9 @@ class AuthorizedTextAudit(unittest.TestCase):
         result = audit('wolf', data)
         self.check_window(result, 'dialogue', 244, 244)
         self.check_window(result, 'choice', 41, 41)
-        self.check_window(result, 'ui', 451, 414, 414 / 415)
+        self.check_window(result, 'ui', 451, 451)
+        self.assertEqual(result['metrics']['ui']['precision']['total'], 451)
+        self.assertEqual(result['errors']['extra'], 0)
         self.assertEqual(result['nonlexical'], 13)
         self.assertEqual(result['all_commands']['dialogue']['recall']['total'], 254)
         self.assertEqual(result['all_commands']['choice']['recall']['total'], 44)

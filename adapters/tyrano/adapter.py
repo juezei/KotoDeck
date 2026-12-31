@@ -3,8 +3,9 @@ import os
 import re
 import shutil
 
-from adapters.base import EngineAdapter
+from adapters.base import EngineAdapter, is_numeric_choice, is_resource_path
 from core.library.character_cards import merge_cast
+from core.cache_store import compute_context_hash
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.asar_probe import (
     asar_is_tyrano,
@@ -38,6 +39,14 @@ def resolve_tyrano_root(game_dir):
     return p
 
 
+def _tags(line):
+    if line.startswith('@'):
+        yield 0, len(line), line[1:]
+        return
+    for match in RE_TAG.finditer(line):
+        yield match.start(), match.end(), match[1]
+
+
 def _parse_attrs(s):
     out = {}
     for m in RE_ATTR.finditer(s or ""):
@@ -46,11 +55,14 @@ def _parse_attrs(s):
     return out
 
 
+def _plain_text(s):
+    plain = RE_TAG.sub("", s).strip() if isinstance(s, str) else ''
+    return '' if re.fullmatch(r"[\d\s\W_]+", plain) else plain
+
+
 def _meaningful(s):
-    if not isinstance(s, str):
-        return False
-    plain = RE_TAG.sub("", s).strip()
-    return bool(plain) and not re.fullmatch(r"[\d\s\W_]+", plain)
+    plain = _plain_text(s)
+    return bool(plain) and not is_resource_path(plain)
 
 
 def _attribute_speech(scenes, chars, saved):
@@ -104,17 +116,33 @@ def _extract_tyrano_langs_js(root: str, ui_items: list) -> int:
                 raw = f.read()
         except OSError:
             continue
+        original, resources = [], set()
         for idx, m in enumerate(RE_LANGS_ENTRY.finditer(raw), 1):
             key, val = m.group(1), m.group(3).replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
-            if _meaningful(val):
-                ui_items.append({
-                    "id": f"tyrano/{fn}:{key}:{idx}",
-                    "file": f"tyrano/{fn}",
-                    "type": "tyrano_lang",
-                    "text": val,
-                    "dst": "",
-                })
-                added += 1
+            plain = _plain_text(val)
+            if not plain:
+                continue
+            if is_resource_path(plain):
+                resources.add(len(original))
+            original.append(dict(id=f'tyrano/{fn}:{key}:{idx}', file=f'tyrano/{fn}',
+                                 type='tyrano_lang', text=val, dst=''))
+        # The previous workbench grouped all language entries into 100-row pages per file.
+        # Keep only the hash of the old neighbourhood so filenames never reach translation jobs.
+        visible = 0
+        for index, item in enumerate(original):
+            if index in resources:
+                continue
+            if visible != index or index + 1 in resources:
+                start = index // 100 * 100
+                item['position_ordinal'] = index + 1
+                item['legacy_context_hash'] = compute_context_hash(
+                    item['text'], speaker='界面', scene_id=f'UI:tyrano/{fn}::{start}', engine='tyrano',
+                    prev_src=original[index - 1]['text'] if index > start else '',
+                    next_src=original[index + 1]['text'] if index + 1 < min(start + 100, len(original)) else '',
+                )
+            ui_items.append(item)
+            visible += 1
+        added += visible
     return added
 
 
@@ -145,16 +173,46 @@ class TyranoAdapter(EngineAdapter):
         label_explicit = False
         speaker = None
         in_script = False
-        ents = []
+        ents, literals = [], []
+        choice_group = None
+        in_link = False
 
         def declare(var, name, line):
             # 旧调用可传入已有字段。正常提取只收集剧本实际声明，最后一次性合并旧卡。
             chars[var] = {**old_g.get(var, {}), 'var': var, 'name': name, 'aliases': [],
                           'defined_at': f'{rel}:{line}'}
 
+        def add_choice(line, text):
+            nonlocal choice_group
+            if choice_group is None:
+                choice_group = line
+            if is_numeric_choice(text):
+                literals.append(dict(id=f'{rel}:{line}#literal{len(literals)}', text=text, position=line,
+                                     node=choice_group, before=len(ents)))
+            elif _meaningful(text):
+                ents.append(dict(id=f'{rel}:{line}#glink{len(ents)}', line=line, type='choice',
+                                 choice_group=choice_group, speaker_var=None, speaker=None, text=text, dst=''))
+
+        def add_text(line, fragment, offset):
+            nonlocal choice_group
+            text = RE_INLINE_CTRL.sub('', fragment).strip()
+            if not text:
+                return
+            if in_link:
+                add_choice(line, text)
+                return
+            choice_group = None
+            if _meaningful(text) and not (text.startswith('[') and text.endswith(']')):
+                suffix = f'#{offset}' if offset else ''
+                ents.append(dict(id=f'{rel}:{line}{suffix}', line=line, type='dialogue' if speaker else 'narration',
+                                 speaker_var=speaker, speaker=chars[speaker]['name'] if speaker in chars else speaker,
+                                 text=text, dst=''))
+
         def flush_scene():
-            nonlocal ents
-            if ents:
+            nonlocal ents, literals, choice_group, in_link
+            choice_group = None
+            in_link = False
+            if ents or literals:
                 scenes.append({
                     "scene_id": f"{rel}::{cur_label}",
                     "file": rel,
@@ -162,8 +220,9 @@ class TyranoAdapter(EngineAdapter):
                     "label_explicit": label_explicit,
                     "count": len(ents),
                     "entries": ents,
+                    "literal_choices": literals,
                 })
-                ents = []
+                ents, literals = [], []
 
         for ln, raw in enumerate(lines, 1):
             st = raw.strip()
@@ -171,6 +230,8 @@ class TyranoAdapter(EngineAdapter):
                 continue
             low = st.lower()
             if low.startswith("[iscript") or low.startswith("@iscript"):
+                choice_group = None
+                in_link = False
                 in_script = True
                 continue
             if low.startswith("[endscript") or low.startswith("@endscript"):
@@ -188,56 +249,38 @@ class TyranoAdapter(EngineAdapter):
                 continue
 
             if st.startswith("#"):
+                choice_group = None
                 spk_name = st[1:].strip()
                 speaker = spk_name or None
                 if spk_name and spk_name not in chars:
                     declare(spk_name, spk_name, ln)
                 continue
 
-            if st.startswith("@"):
-                cmd_parts = st[1:].split(None, 1)
-                cname = cmd_parts[0].lower() if cmd_parts else ""
-                attrs = _parse_attrs(cmd_parts[1] if len(cmd_parts) > 1 else "")
-                if cname == "chara_new" and attrs.get("name"):
+            command = st.startswith("@")
+            start = 0
+            for begin, end, body in _tags(st):
+                parts = body.split(None, 1)
+                if not parts:
+                    continue
+                name = parts[0].lower()
+                if name in ('glink', 'button', 'link', 'endlink'):
+                    add_text(ln, st[start:begin], start)
+                    if name in ('glink', 'button'):
+                        attrs = _parse_attrs(parts[1] if len(parts) > 1 else '')
+                        add_choice(ln, attrs.get('text', ''))
+                    else:
+                        in_link = name == 'link'
+                    start = end
+                elif name == 'chara_new':
+                    attrs = _parse_attrs(parts[1] if len(parts) > 1 else '')
+                    if not attrs.get('name'):
+                        continue
                     declare(attrs['name'], attrs.get('jname') or attrs['name'], ln)
-                elif cname in ("glink", "button") and _meaningful(attrs.get("text", "")):
-                    ents.append({
-                        "id": f"{rel}:{ln}#glink{len(ents)}", "line": ln,
-                        "type": "choice",
-                        "speaker_var": None,
-                        "speaker": None,
-                        "text": attrs["text"],
-                        "dst": "",
-                    })
-                continue
-
-            for tm in RE_TAG.finditer(st):
-                inner = tm.group(1).strip()
-                parts = inner.split(None, 1)
-                tname = parts[0].lower() if parts else ""
-                attrs = _parse_attrs(parts[1] if len(parts) > 1 else "")
-                if tname == "chara_new" and attrs.get("name"):
-                    declare(attrs['name'], attrs.get('jname') or attrs['name'], ln)
-                elif tname in ("glink", "button") and _meaningful(attrs.get("text", "")):
-                    ents.append({
-                        "id": f"{rel}:{ln}#glink{len(ents)}", "line": ln,
-                        "type": "choice",
-                        "speaker_var": None,
-                        "speaker": None,
-                        "text": attrs["text"],
-                        "dst": "",
-                    })
-
-            cleaned = RE_INLINE_CTRL.sub("", st).strip()
-            if _meaningful(cleaned) and not (cleaned.startswith("[") and cleaned.endswith("]")):
-                ents.append({
-                    "id": f"{rel}:{ln}", "line": ln,
-                    "type": "dialogue" if speaker else "narration",
-                    "speaker_var": speaker,
-                    "speaker": (chars[speaker]["name"] if speaker in chars else speaker),
-                    "text": cleaned,
-                    "dst": "",
-                })
+                elif command or name in ('s', 'cm', 'ct', 'if', 'elsif', 'else', 'endif', 'jump'):
+                    choice_group = None
+                    in_link = False
+            if not command:
+                add_text(ln, st[start:], start)
         flush_scene()
 
     def _extract(self, proj, game_dir, progress_cb, stop_event):

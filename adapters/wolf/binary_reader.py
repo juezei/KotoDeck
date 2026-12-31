@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import struct
 
+from adapters.base import is_resource_path
 from core.library.text_evidence import signed_message
 from core.translation.engine_tokens import WOLF_RE
 from .event_layout import EventReader, InvalidLayout
@@ -38,7 +39,7 @@ _RE_CODE_ID = re.compile(r"[a-z][A-Z]|[A-Za-z]\.[A-Za-z]")
 _FONT_NAMES = {
     "ms gothic", "ms pgothic", "ms mincho", "ms pmincho",
     "meiryo", "meiryo ui", "yu gothic", "yu mincho",
-    "arial", "consolas", "tahoma", "verdana", "simsun", "simhei",
+    "arial", "arial black", "consolas", "tahoma", "verdana", "simsun", "simhei",
 }
 
 
@@ -159,7 +160,7 @@ def is_meaningful_wolf_text(s: str) -> bool:
         return False
     if low.startswith(("http://", "https://", "//", "./", "../", "#")):
         return False
-    if _RE_ASSET_PREFIX.match(t) or _RE_ASSET_EXT.search(t):
+    if _RE_ASSET_PREFIX.match(t) or _RE_ASSET_EXT.search(t) or is_resource_path(t):
         return False
     plain = WOLF_RE.sub("", t).strip()
     if _RE_CJK_KANA.search(plain):
@@ -295,25 +296,23 @@ def extract_wolf_event_entries(
         return _event_entries(data, scene_id, candidates, max_entries)
 
 
-def extract_wolf_dat_strings(
-    data: bytes,
-    *,
-    max_items: int = 5000,
-) -> list[str]:
-    """扫描 BasicData/*.dat 中的长度前缀 NUL 结尾有效文本（自动解压 v3 LZ4 块，去重保序）。"""
+def extract_wolf_dat_positions(data: bytes, *, max_items: int = 5000) -> list[tuple[int, str]]:
+    """Return every text occurrence at its length prefix in the decompressed file."""
     data, _ = maybe_decompress_wolf_binary(data, is_map=False)
     n = len(data)
-    found: list[str] = []
-    seen: set[str] = set()
+    found: list[tuple[int, str]] = []
     pos = 0
     while pos + 6 <= n and len(found) < max_items:
         item = _read_lp_cstr(data, pos, _MAX_DAT_STR_LEN)
         if item is not None:
             text, end = item
-            if text and is_meaningful_wolf_text(text) and text not in seen:
-                seen.add(text)
-                found.append(text)
+            if text and is_meaningful_wolf_text(text):
+                found.append((pos, text))
                 pos = end
                 continue
         pos += 1
     return found
+
+
+def extract_wolf_dat_strings(data: bytes, *, max_items: int = 5000) -> list[str]:
+    return [text for _, text in extract_wolf_dat_positions(data, max_items=max_items)]

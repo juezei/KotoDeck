@@ -1,4 +1,23 @@
 """引擎适配器抽象基类。每接入一个新引擎，只需继承并实现这 5 个方法。"""
+import re
+
+_RESOURCE_PATH = re.compile(
+    r'(?:https?://\S+|(?:[^\s/\\<>"|]*[/\\][^\r\n<>"|]+|[^\s/\\<>"|]+)\.'
+    r'(?:png|jpe?g|webp|gif|bmp|svg|ico|avif|ogg|mp3|wav|m4a|opus|webm|mp4|ogv|ttf|otf|woff2?|ks|rpyc?|js|css|json)'
+    r'(?:[?#]\S*)?)', re.I,
+)
+
+
+_NUMERIC_CHOICE = re.compile(r'[+\-−＋－]?\d+(?:[.．]\d+)?(?:\\?[%％])?')
+
+
+def is_numeric_choice(text: str) -> bool:
+    return bool(_NUMERIC_CHOICE.fullmatch(text.strip()))
+
+
+def is_resource_path(text: str) -> bool:
+    """Filter complete asset references, preserving prose mentioning a filename."""
+    return bool(_RESOURCE_PATH.fullmatch(text.strip()))
 
 
 CHINESE_LANGUAGE_KEYS = frozenset({

@@ -77,7 +77,9 @@ def _reading_groups(entries, engine):
     group = None
     for i, entry in enumerate(entries):
         raw = entry.get('type') if isinstance(entry, dict) else None
-        if engine in ('rpgmaker', 'wolf') and raw == 'choice':
+        if raw in ('choice', 'menu_choice') and entry.get('choice_group') is not None:
+            group = f"choice:{entry['choice_group']}"
+        elif engine in ('rpgmaker', 'wolf') and raw == 'choice':
             choice = _CHOICE_ID.search(str(entry.get('id') or ''))
             command = entry.get('node')
             if command is None and choice:
@@ -86,6 +88,7 @@ def _reading_groups(entries, engine):
         elif engine == 'renpy' and raw == 'extend' and i:
             previous = entries[i - 1]
             if (isinstance(previous, dict) and (entry.get('branch') or '') == (previous.get('branch') or '')
+                    and previous.get('branch_position') == entry.get('branch_position')
                     and origin_for(previous) == origin_for(entry)
                     and isinstance(previous.get('line'), int) and previous['line'] > 0
                     and previous['line'] + 1 == entry.get('line')
@@ -156,7 +159,8 @@ def _prepare(summary, scene, positions, qa_map, engine):
         if index < 0:
             literal = scene['literal_choices'][-index - 1]
             prepared.append(dict(index=index, id=pid, display_group=group, speaker='', type='choice',
-                                 kind='choice', origin='static', file=summary['file'], position=literal['node'],
+                                 kind='choice', origin='static', file=summary['file'],
+                                 position=literal.get('position', literal.get('line', literal['node'])),
                                  src=literal['text'], dst='', prev_src='', next_src='', literal=True))
             continue
         entry = entries[index]
@@ -164,8 +168,9 @@ def _prepare(summary, scene, positions, qa_map, engine):
         speaker = entry.get('role') or entry.get('speaker') or ''
         prev = _adjacent_text(entries, index - 1)
         following = _adjacent_text(entries, index + 1)
-        context_hash = compute_context_hash(
-            src, speaker=entry.get('context_speaker', speaker), scene_id=scene.get('context_scene_id', summary['id']),
+        context_hash = entry.get('legacy_context_hash') or compute_context_hash(
+            src, speaker=entry.get('context_speaker', speaker),
+            scene_id=entry.get('context_scene_id') or scene.get('context_scene_id', summary['id']),
             prev_src=entry.get('context_prev_src', prev), next_src=entry.get('context_next_src', following), engine=engine,
         )
         location = entry.get('position')

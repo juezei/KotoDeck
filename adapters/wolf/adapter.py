@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from adapters.base import EngineAdapter
 from adapters.wolf.binary_reader import (
-    extract_wolf_dat_strings,
+    extract_wolf_dat_positions,
     extract_wolf_event_entries,
     is_meaningful_wolf_text,
 )
@@ -311,11 +311,22 @@ class WolfAdapter(EngineAdapter):
                 group.scanned += 1
                 if kind == "database":
                     remaining = _MAX_ITEMS - len(ui_items)
-                    values = extract_wolf_dat_strings(raw, max_items=remaining + 1)
+                    values = extract_wolf_dat_positions(raw, max_items=remaining + 1)
                     if len(values) > remaining:
                         group.truncated += 1
-                    for idx, val in enumerate(values[:remaining], 1):
-                        add_ui({"id": f"{rel}:{idx}", "file": rel, "type": "wolf_dat", "text": val, "dst": ""})
+                    # Keep the historical file-local ordinal of each first occurrence.
+                    # Later occurrences need their own IDs even across UI pages.
+                    file_texts = set()
+                    for offset, val in values[:remaining]:
+                        repeated = val in file_texts
+                        file_texts.add(val)
+                        address = f"offset:{offset}" if repeated else len(file_texts)
+                        item = dict(id=f"{rel}:{address}", file=rel, type="wolf_dat", text=val, dst="",
+                                    source=dict(offset=offset, duplicate=val in seen))
+                        if repeated:
+                            item["node"] = address
+                        ui_items.append(item)
+                        seen.add(val)
                     continue
                 entries = extract_wolf_event_entries(raw, rel, max_entries=_MAX_EVENT_ENTRIES + 1)
                 if len(entries) > _MAX_EVENT_ENTRIES:

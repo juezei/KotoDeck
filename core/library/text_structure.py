@@ -46,7 +46,9 @@ def position(entry, key, engine, scene, sequence, ordinal, *, ui=False, previous
     origin = {'runtime': 'runtime', 'unity_txt': 'runtime', 'unity_mtool': 'imported',
               'mtool': 'imported'}.get(raw, 'static')
     identifier = node if node is not None else entry.get('line') or entry.get('id') or ordinal
-    record = ExtractedText(id=f'{key}:{sid}:{identifier}:{ordinal}', engine=engine, text=entry['text'],
+    # Filtering or recovering a row can change reading order while old links still use its original ordinal.
+    position_ordinal = entry.get('position_ordinal', ordinal)
+    record = ExtractedText(id=f'{key}:{sid}:{identifier}:{position_ordinal}', engine=engine, text=entry['text'],
                            file_path=file, scene_id=sid, line=entry.get('line'), speaker=entry.get('speaker'),
                            speaker_id=actor if known else None, kind=kind, order=sequence,
                            order_in_scene=ordinal, origin=origin)
