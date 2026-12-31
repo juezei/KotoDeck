@@ -1,6 +1,6 @@
 """Per-job prompt construction and contextual translation dispatch."""
 from .name_enforcement import build_locked_name_hints
-from .translation_jobs import _speaker_label
+from .translation_jobs import _speaker_label, scene_window
 
 
 class TranslationWorker:
@@ -8,14 +8,12 @@ class TranslationWorker:
         kind = job["kind"]
         ran = False
         if kind == "scene":
-            hist_n, look_n = self.cfg.get("history", 5), self.cfg.get("lookahead", 3)
             for b in job["batches"]:
                 if not self._slot():
                     return ran
                 ran = True
                 seg, s, e = b["seg"], b["start"], b["end"]
-                win, hist = seg[s:e], seg[max(0, s - hist_n):s]
-                nxt = seg[e:e + look_n] if look_n > 0 else []
+                hist, win, nxt = scene_window(b, self.cfg)
                 items, i2k = [], {}
                 for idx_in_win, row in enumerate(win):
                     abs_idx = s + idx_in_win
@@ -29,7 +27,7 @@ class TranslationWorker:
                         "next_src": next_s,
                         "scope": "dialogue" if spk else "narration",
                     }
-                    if row["id"] in b["pending"] and not self.is_done(row["text"]):
+                    if abs_idx in b["pending"] and not self.is_done(row["text"]):
                         ctx_hit = self.proj.resolve_cached(
                             row["text"], speaker=spk, scene_id=job["label"],
                             prev_src=prev_s, next_src=next_s,
@@ -49,7 +47,7 @@ class TranslationWorker:
                         if include_old and self.get(row["text"]):
                             it["old_dst"] = self.get(row["text"])
                         items.append(it)
-                        i2k[row["id"]] = k
+                        i2k[idx_in_win] = k
                 if not items:
                     continue
                 chars, terms = self.hints.build(hist + win + nxt)
@@ -66,8 +64,8 @@ class TranslationWorker:
                     old_map = {x["key"]: x.get("old_dst", "") for x in items}
                     pre_map = {x["key"]: x.get("_pre_src", x["src"]) for x in items}
                     lines = []
-                    for r in win:
-                        k, d = i2k.get(r["id"]), {"speaker": _speaker_label(r), "src": r["text"]}
+                    for idx, r in enumerate(win):
+                        k, d = i2k.get(idx), {"speaker": _speaker_label(r), "src": r["text"]}
                         if k in ak:
                             d["id"] = k
                             d["src"] = pre_map.get(k, r["text"])

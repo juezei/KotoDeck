@@ -73,9 +73,9 @@ export function estimateRuntimeSelection(target: ObservationTarget, texts: strin
   return request<ProjectEstimateResponse>(target, { op: 'estimate', texts }, signal)
 }
 
-export function submitRuntimeSelection(target: ObservationTarget, texts: string[], signal: AbortSignal) {
+export function submitRuntimeSelection(target: ObservationTarget, texts: string[], signal: AbortSignal, token?: string) {
   return startTranslate(target.projectId, {
-    runtime_selection: { installation: target.installation, texts, confirmed: true },
+    runtime_selection: { installation: target.installation, texts, confirmed: true, selection_token: token },
   }, signal)
 }
 

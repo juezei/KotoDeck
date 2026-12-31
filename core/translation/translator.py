@@ -12,10 +12,9 @@ from core.common import (
     detect_source_lang,
     google_translate,
     load_json,
-    save_json,
     unique_source_texts,
 )
-from core.library.quality_files import read_quality_map
+from core.library.runtime_sources import RuntimeConflict
 from core.llm import NonRetryableHTTP, call_llm, call_llm_with_usage
 from core.rules import load_rules
 from core.runtime_guard import (
@@ -50,7 +49,8 @@ from core.runtime_translator import (
 from .batch_fallbacks import run_fallback_llm_batch, run_google_fallback_batch
 from .budget import BudgetGuard, RateLimitBackoff, record_actual_usage, resolve_model_pricing
 from .name_enforcement import check_locked_names_in_line, format_name_conflict_feedback
-from .name_locks import load_name_locks, name_conflicts_path
+from .name_locks import load_name_locks
+from .translation_scope import checked_scope, drop_blank_auto_entries, snapshot
 from .quality_presets import resolve_role_cfg
 from .scene_summary import load_scene_summary_texts
 from .token_protection import finish_line, prepare_line, protect_references
@@ -61,6 +61,7 @@ from .translation_jobs import (
     _split_branches as _split_branches,
     build_jobs,
     build_retranslate_jobs,
+    job_sources,
 )
 from .translation_cache import TranslationCacheMixin
 from .translation_worker import TranslationWorker
@@ -85,12 +86,13 @@ class Translator(TranslationWorker, TranslationCacheMixin):
         self.unsaved = self.batches = self.translated = 0
         self._dirty = {}
         self._dirty_ctx = []
+        self.completed = set()
         self.failed, self.google_used = {}, {}
         self.name_conflicts = []
         self.failure_stats = {}
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
         self.pricing = resolve_model_pricing(cfg)
-        self.budget = BudgetGuard(self.pricing, float(cfg.get("budget_limit_cny") or 0.0), stop_event=self.stop)
+        self.budget = BudgetGuard(self.pricing, float(cfg.get("budget_limit_cny") or 0.0))
         self.backoff = RateLimitBackoff(
             base_delay=float(cfg.get("rate_limit_base_delay") or 1.0),
             max_delay=float(cfg.get("rate_limit_max_delay") or 30.0),
@@ -111,12 +113,17 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                 self._sessions[session_key] = sess
             return sess
 
-    def _record_usage(self, u):
+    @property
+    def stopped(self):
+        return self.stop.is_set() or self.budget.paused
+
+    def _record_usage(self, u, call_cfg):
         if isinstance(u, dict):
             with self.lock:
-                for uk in ("prompt_tokens", "completion_tokens", "cached_tokens"):
-                    self.usage[uk] += int(u.get(uk) or 0)
-            self.budget.record_usage(u)
+                self.budget.record_usage(u, resolve_model_pricing(call_cfg))
+                self.usage = dict(self.budget.usage)
+                if '_attempt' in self.cfg:
+                    self.cfg['_attempt'].update(usage=self.usage, actual_cost_cny=self.budget.actual_cost_cny)
 
     def _record_failure_kind(self, kind: str):
         with self.lock:
@@ -125,7 +132,7 @@ class Translator(TranslationWorker, TranslationCacheMixin):
     def _slot(self):
         lim = self.cfg.get("limit", 0)
         with self.lock:
-            if self.stop.is_set() or (lim and self.batches >= lim):
+            if self.stopped or (lim and self.batches >= lim):
                 return False
             self.batches += 1
             return True
@@ -162,14 +169,16 @@ class Translator(TranslationWorker, TranslationCacheMixin):
         use_session = (self.context_mode in ("hybrid", "multi_turn")) and (session_key is not None)
         sess = self._get_session(session_key) if use_session else None
         for rnd in range(rounds):
-            if not pending or self.stop.is_set():
+            if not pending or self.stopped:
                 break
             sz = max(1, math.ceil(len(pending) / (2 ** rnd)))
             nxt = []
             for k in range(0, len(pending), sz):
-                if self.stop.is_set():
+                if self.stopped:
                     break
-                chunk = pending[k:k + sz]
+                chunk = self.pending_for_dispatch(pending[k:k + sz])
+                if not chunk:
+                    continue
                 req_err = None
                 req_exc = None
                 raw_out = ""
@@ -184,9 +193,11 @@ class Translator(TranslationWorker, TranslationCacheMixin):
                         msgs.extend(sess.prepare_history(batch_span=batch_span))
                     msgs.append({"role": "user", "content": user_content})
                     raw_out, u = call_llm_with_usage(active_cfg, msgs)
-                    self._record_usage(u)
+                    self._record_usage(u, active_cfg)
                     got = parse_json_array(raw_out)
-                except NonRetryableHTTP:
+                except NonRetryableHTTP as exc:
+                    self.stop.set()
+                    self.record_worker_failure((it['src'] for it in chunk), exc)
                     self._record_failure_kind("auth")
                     if sess is not None:
                         sess.reset()
@@ -271,7 +282,8 @@ class Translator(TranslationWorker, TranslationCacheMixin):
             has_locks=has_locks,
             google_translate_fn=google_translate,
         )
-        if pending and not self.budget.paused:
+        if pending and not self.stopped:
+            pending = self.pending_for_dispatch(pending)
             with self.lock:
                 for it in pending:
                     self.failed[it["src"]] = reasons.get(it["key"], "未完成")
@@ -284,15 +296,11 @@ _LOGGER = logging.getLogger("kotodeck.translator")
 
 def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     runtime_installation = cfg.get("runtime_installation")
-    if runtime_installation:
-        from core.library.runtime_sources import require_installation
-        with proj.write_scope():
-            meta = proj.meta
-            require_installation(meta, runtime_installation)
-            contexts_path, ui_path, _, _ = proj.extraction_paths(meta)
-            dc = load_json(contexts_path, {"scenes": []})
-            ui = load_json(ui_path, {"items": []})
-    else:
+    with checked_scope(proj, cfg):
+        if runtime_installation and not cfg.get('translation_snapshot'):
+            cfg = dict(cfg, translation_snapshot=snapshot(proj))
+        if runtime_installation or cfg.get("translation_snapshot"):
+            proj._bind_extraction_files(proj.meta)
         dc = load_json(proj.contexts_path, {"scenes": []})
         ui = load_json(proj.ui_path, {"items": []})
     wolf_language = None
@@ -307,10 +315,9 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     if runtime_installation:
         selected = set(cfg.get('scope_sources') or [])
         if not selected or not selected.issubset(all_sources):
-            from core.library.runtime_sources import RuntimeConflict
             raise RuntimeConflict('所选原文已变更，请刷新')
         all_sources = selected
-        pending_sources = selected.difference(cache)
+        drop_blank_auto_entries(proj, cache, selected)
     hints = Hints(load_json(proj.glossary_path, []), load_json(proj.terms_path, {}))
     name_locks = load_name_locks(proj)
     polished_path = os.path.join(proj.dir, "polished_keys.json")
@@ -324,19 +331,29 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         jobs = build_jobs(dc, ui, cache, cfg, done_set=polished_set)
     else:
         polished_set = set()
-        jobs = build_retranslate_jobs(cfg["retranslate"], cache, cfg) if is_retranslate else build_jobs(dc, ui, cache, cfg)
-        if is_retranslate and dc.get("engine") == "Wolf RPG Editor":
+        skip_set = set(cache).union(cfg['scope_completed']) if cfg.get('scope_completed') else cache
+        if is_retranslate:
+            jobs = build_retranslate_jobs(cfg["retranslate"], cache, cfg)
+        else:
+            jobs = build_jobs(dc, ui, cache, cfg, done_set=skip_set)
+        retry_failed = is_retranslate and os.fspath(cfg['retranslate']) == proj.failed_path
+        if is_retranslate and (retry_failed or runtime_installation or dc.get("engine") == "Wolf RPG Editor"):
             # 旧失败清单可能来自另一种语言或另一个安装。
             current = set(all_sources)
+            if retry_failed:
+                current.difference_update(cache)
+                current.difference_update(proj.get_locked_keys())
             for job in jobs:
                 job["items"] = [item for item in job["items"] if item["src"] in current]
                 job["size"] = len(job["items"])
             jobs = [job for job in jobs if job["size"]]
     total_items = sum(j["size"] for j in jobs)
+    if '_attempt' in cfg:
+        cfg['_attempt'].update(total_items=total_items, translated=0)
     if is_retranslate:
         reused_count, skipped_base = 0, 0
     else:
-        skip_ref = polished_set if (polish_all or preserve_retranslate) else cache
+        skip_ref = polished_set if (polish_all or preserve_retranslate) else skip_set
         reused_count = sum(1 for s in all_sources if s in skip_ref)
         skipped_base = max(0, len(all_sources) - reused_count - total_items)
     if progress_cb:
@@ -346,6 +363,8 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             "translated": 0, "reused": reused_count, "failed": 0, "skipped": skipped_base,
             "total_items": 0, "google_fallback": 0, "cache_size": len(cache),
             "partial_failure": False, "all_failed": False, "cancelled": False,
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0},
+            "actual_cost_cny": 0.0, "budget_limit_cny": cfg.get('budget_limit_cny', 0),
         }
 
     src_lang = (cfg.get("source_lang") or proj.meta.get("source_lang") or "auto").strip().lower()
@@ -367,6 +386,7 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     pool = ThreadPoolExecutor(max_workers=cfg.get("workers", 4))
     done = 0
     worker_errors = []
+    fatal_error = None
     try:
         futs = {pool.submit(tr.run, j): j for j in jobs}
         for fut in as_completed(futs):
@@ -374,20 +394,22 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
             ran = True
             try:
                 ran = fut.result()
-            except NonRetryableHTTP:
+            except NonRetryableHTTP as exc:
+                # Drain the other in-flight workers so a concurrent exception retains its targets too.
+                tr.stop.set()
+                fatal_error = fatal_error or exc
+                continue
+            except RuntimeConflict:
                 tr.stop.set()
                 raise
             except Exception as exc:
+                tr.record_worker_failure(job_sources(job), exc)
                 label = job.get("label") or job.get("id") or f"job#{done + 1}"
                 _LOGGER.exception("Translation worker failed for %s: %s", label, exc)
                 worker_errors.append({
                     "job": str(label),
                     "error": f"{type(exc).__name__}: {exc}",
                 })
-                for it in job.get("items") or []:
-                    txt = it.get("text") if isinstance(it, dict) else None
-                    if isinstance(txt, str) and txt and txt not in tr.cache:
-                        tr.failed.setdefault(txt, f"worker_error: {type(exc).__name__}: {exc}")
             if ran is not False:
                 done += 1
                 if progress_cb:
@@ -397,33 +419,18 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
                                  "worker_errors": len(worker_errors),
                                  "google_fallback": len(tr.google_used), "usage": dict(tr.usage),
                                  "actual_cost_cny": tr.budget.actual_cost_cny, "budget_limit_cny": tr.budget.limit_cny})
+        if fatal_error:
+            raise fatal_error
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
-        tr.save()
-        if tr.google_used:
-            gf = load_json(proj.google_path, {})
-            gf.update(tr.google_used)
-            save_json(proj.google_path, gf)
-        failures = tr.failed
-        conflicts = tr.name_conflicts
-        if runtime_installation:
-            attempted = set(tr.failed) | pending_sources.intersection(tr.cache)
-            failures = {src: reason for src, reason in read_quality_map(proj.failed_path).items()
-                        if src not in attempted} | tr.failed
-            old_conflicts = read_quality_map(name_conflicts_path(proj)).get("conflicts")
-            if isinstance(old_conflicts, list):
-                conflicts = [row for row in old_conflicts if isinstance(row, dict)
-                             and row.get("src") not in attempted] + tr.name_conflicts
-        if failures:
-            save_json(proj.failed_path, failures)
-        elif os.path.exists(proj.failed_path):
-            os.remove(proj.failed_path)
-        nc_path = name_conflicts_path(proj)
-        if conflicts:
-            save_json(nc_path, {"conflicts": conflicts})
-        elif os.path.exists(nc_path):
-            os.remove(nc_path)
-    paused_by_budget = bool(tr.budget.paused)
+        with checked_scope(proj, cfg):
+            tr.save_outcome()
+            paused_by_budget = tr.budget.paused and tr.translated + len(tr.failed) < total_items
+            rec_info = record_actual_usage(
+                proj, tr.usage, tr.pricing, actual_cost_cny=tr.budget.actual_cost_cny,
+                run_kind="retranslate" if is_retranslate or cfg.get('_retry_failed_only') else "translate",
+                translated=tr.translated, failed=len(tr.failed), paused_by_budget=paused_by_budget,
+            )
     was_cancelled = bool(stop_event and stop_event.is_set()) and not paused_by_budget
     if progress_cb:
         progress_cb({
@@ -437,11 +444,6 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
     unprocessed = max(0, total_items - tr.translated - len(tr.failed))
     skipped_total = skipped_base + unprocessed
     all_failed = (tr.translated == 0) and (len(tr.failed) > 0 or bool(worker_errors))
-    rec_info = record_actual_usage(
-        proj, tr.usage, tr.pricing,
-        run_kind="retranslate" if is_retranslate else "translate",
-        translated=tr.translated, failed=len(tr.failed), paused_by_budget=paused_by_budget,
-    )
     result_payload = {
         "translated": tr.translated, "reused": reused_count, "failed": len(tr.failed),
         "skipped": skipped_total, "total_items": total_items,
@@ -449,7 +451,7 @@ def translate_project(proj, cfg, progress_cb=None, stop_event=None):
         "source_lang": src_lang, "usage": dict(tr.usage),
         "actual_cost_cny": rec_info["cost_cny"], "pricing": tr.pricing,
         "budget_limit_cny": tr.budget.limit_cny, "paused_by_budget": paused_by_budget,
-        "pause_reason": tr.budget.pause_reason, "rate_limit_retries": tr.backoff.events_count,
+        "pause_reason": tr.budget.pause_reason if paused_by_budget else '', "rate_limit_retries": tr.backoff.events_count,
         "worker_errors": worker_errors, "name_conflicts": list(tr.name_conflicts),
         "partial_failure": bool(worker_errors or tr.failed or tr.name_conflicts or paused_by_budget),
         "all_failed": all_failed, "cancelled": was_cancelled, "provenance": provenance,

@@ -194,7 +194,7 @@ export function useRuntimeObservations(
     return operation(async (target, signal) => {
       // A retry requires a new estimate and a separate confirmation click.
       quote.value = null
-      const task = await submitRuntimeSelection(target, confirmed.texts, signal)
+      const task = await submitRuntimeSelection(target, confirmed.texts, signal, confirmed.estimate.selection_token)
       if (signal.aborted) return
       selected.value = new Set()
       notice.value = '翻译任务已提交，可在任务中心查看进度'

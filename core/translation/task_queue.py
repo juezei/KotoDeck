@@ -6,6 +6,7 @@ import uuid
 
 from core.common import load_json, save_json
 import core.library.project as project_mod
+from .translation_scope import queue_binding, snapshot
 
 QUEUE_FILENAME = "_task_queue.json"
 QUEUE_SCHEMA_VERSION = 1
@@ -50,7 +51,10 @@ class TaskQueueStore:
     def _save_unlocked(self, items: list[dict]) -> None:
         p = self.path
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        trimmed = items[-MAX_QUEUE_ITEMS:]
+        # Keep active work resumable even when newer history fills the queue.
+        active = [item for item in items if item.get('status') in ('running', 'queued', 'interrupted', 'paused_budget')]
+        history = [item for item in items if item.get('status') not in ('running', 'queued', 'interrupted', 'paused_budget')]
+        trimmed = active + history[max(0, len(items) - MAX_QUEUE_ITEMS):]
         save_json(p, {
             "schema_version": QUEUE_SCHEMA_VERSION,
             "updated_at": int(time.time()),
@@ -88,6 +92,14 @@ class TaskQueueStore:
         task_id: str = "",
         budget_limit_cny: float = 0.0,
     ) -> dict:
+        self.recover_interrupted()
+        payload = _sanitize_payload(payload)
+        # Direct incremental callers bind here at creation. Never infer a missing scope at restart.
+        if (action == 'translate' and 'translation_snapshot' not in payload
+                and 'runtime_selection' not in payload and project_mod.project_dir_exists(project_id)):
+            proj = project_mod.Project(project_id, must_exist=True)
+            with proj.write_scope():
+                payload['translation_snapshot'] = snapshot(proj)
         now = int(time.time())
         qid = f"q_{now}_{uuid.uuid4().hex[:6]}"
         item = {
@@ -97,7 +109,7 @@ class TaskQueueStore:
             "title": str(title or action or "翻译任务"),
             "status": str(status or "queued"),
             "task_id": str(task_id or ""),
-            "payload": _sanitize_payload(payload),
+            "payload": payload,
             "budget_limit_cny": max(0.0, float(budget_limit_cny or 0.0)),
             "actual_cost_cny": 0.0,
             "actual_usage": {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0},
@@ -106,6 +118,7 @@ class TaskQueueStore:
             "created_at": now,
             "updated_at": now,
         }
+        item['scope_binding'] = queue_binding(item)
         with self._lock:
             items = self._load_unlocked()
             items.append(item)
@@ -150,10 +163,12 @@ class TaskQueueStore:
         out.sort(key=lambda x: (order.get(x.get("status", ""), 9), -(x.get("updated_at") or 0)))
         return out
 
-    def remove(self, queue_id: str) -> bool:
+    def remove(self, queue_id: str, *, failed_start=False) -> bool:
         qid = str(queue_id or "").strip()
         with self._lock:
             items = self._load_unlocked()
+            if not failed_start and any(x['id'] == qid and x.get('status') == 'running' for x in items):
+                return False
             nxt = [x for x in items if x["id"] != qid]
             if len(nxt) == len(items):
                 return False

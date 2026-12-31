@@ -132,6 +132,10 @@ function refresh() {
             <p v-if="quote.estimate.estimated.missing_lines" class="break-words tabular-nums">
               待译 {{ quote.estimate.estimated.missing_lines }} 条 · {{ quote.estimate.estimated.batches }} 批
               · 预估 ¥{{ quote.estimate.estimated.cost_cny.toFixed(4) }} · {{ quote.estimate.price_label }}
+              <span v-if="quote.estimate.estimated.context_lines">
+                · 含上下文 {{ quote.estimate.estimated.context_lines }} 行，约 {{ quote.estimate.estimated.context_tokens }} tokens
+                <template v-if="quote.estimate.estimated.context_cost_cny != null">（¥{{ quote.estimate.estimated.context_cost_cny.toFixed(4) }}）</template>
+              </span>
             </p>
             <p v-else>所选原文已有译文。</p>
             <div class="flex flex-wrap gap-2">

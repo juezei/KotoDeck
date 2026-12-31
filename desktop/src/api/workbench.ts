@@ -1,5 +1,6 @@
 import { API_BASE, apiRequest, getApiToken, type ProjectSummary } from './client'
 import { isTerminalTaskStatus, type TaskItem } from './projects'
+import type { ProjectEstimateResponse } from './budgetQueue'
 import type { WolfLanguage } from './wolf'
 
 export interface DictEntry {
@@ -106,14 +107,31 @@ export function startProjectExtraction(projectId: string, option?: ExtractionOpt
   )
 }
 
+export interface RetryPreview {
+  scope: 'task' | 'project'
+  installation: string
+  preview_token: string
+  texts: string[]
+  reasons?: Record<string, string>
+  estimated: ProjectEstimateResponse['estimated']
+}
+
+export function startRetranslate(
+  projectId: string,
+  source: 'failed',
+  extra: { confirmed: true; preview_token: string } & Record<string, unknown>,
+): Promise<{ task_id: string }>
+export function startRetranslate(projectId: string, source?: 'failed', extra?: Record<string, unknown>): Promise<RetryPreview>
+export function startRetranslate(projectId: string, source: 'qa' | 'google', extra?: Record<string, unknown>): Promise<{ task_id: string }>
 export function startRetranslate(
   projectId: string,
   source: 'failed' | 'qa' | 'google' = 'failed',
   extra: Record<string, unknown> = {}
 ) {
-  return apiRequest<{ task_id: string }>(
+  const preview = source === 'failed' && extra.confirmed !== true
+  return apiRequest<RetryPreview | { task_id: string }>(
     `/api/projects/${encodeURIComponent(projectId)}/retranslate`,
-    { method: 'POST', body: JSON.stringify({ source, ...extra }) }
+    { method: 'POST', body: JSON.stringify({ ...extra, source, preview: preview || undefined }) }
   )
 }
 

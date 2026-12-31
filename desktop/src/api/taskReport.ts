@@ -29,6 +29,7 @@ export interface TaskCompletionReport {
   mountError: string
   canRetryFailed: boolean
   canContinueMount: boolean
+  costs?: string
   detail: string
 }
 
@@ -144,18 +145,37 @@ export function buildTaskCompletionReport(t?: TaskItem | null): TaskCompletionRe
   if (t.status === 'cancelled' || t.status === 'stopped' || pipeline.cancelled === true) {
     outcome = 'cancelled'
     outcomeLabel = '已取消'
+  } else if (pipeline.paused_by_budget || tr?.paused_by_budget) {
+    outcome = 'partial'
+    outcomeLabel = '预算暂停'
   } else if (isAllFailed) {
     outcome = 'failed'
-    outcomeLabel = '全部失败'
+    outcomeLabel = translated ? '中途失败' : '全部失败'
   } else if (isTaskPartialFailure(t) || (failed ?? 0) > 0 || mount.status === 'failed' || mount.status === 'skipped_on_failure') {
     outcome = 'partial'
     outcomeLabel = '部分失败'
   }
 
+  const estimate = tr?.estimated as { cost_cny?: number; context_tokens?: number } | undefined
+  const usage = tr?.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined
+  const cumulative = result.queue_usage as typeof usage
+  const cumulativeTokens = (cumulative?.prompt_tokens ?? 0) + (cumulative?.completion_tokens ?? 0)
+  const tokens = (usage?.prompt_tokens ?? 0) + (usage?.completion_tokens ?? 0)
+  const costs = [
+    typeof estimate?.cost_cny === 'number' ? '预估 ¥' + estimate.cost_cny.toFixed(4) : '',
+    estimate?.context_tokens ? '含上下文约 ' + estimate.context_tokens + ' tokens' : '',
+    typeof tr?.actual_cost_cny === 'number' ? '本次实际 ¥' + tr.actual_cost_cny.toFixed(4) : '',
+    usage ? tokens + ' tokens' : '',
+    typeof tr?.budget_limit_cny === 'number' && tr.budget_limit_cny > 0 ? '本次限额 ¥' + tr.budget_limit_cny.toFixed(4) : '',
+    typeof result.queue_cost_cny === 'number' && result.queue_cost_cny !== tr?.actual_cost_cny
+      ? '队列累计 ¥' + result.queue_cost_cny.toFixed(4) : '',
+    cumulativeTokens > tokens ? '累计 ' + cumulativeTokens + ' tokens' : '',
+  ].filter(Boolean).join(' · ')
   const hasProject = Boolean(t.project_id)
-  const canRetryFailed = hasProject && ((failed ?? 0) > 0 || outcome === 'failed')
+  const canRetryFailed = hasProject && ((failed ?? 0) > 0 || (failed === null && outcome === 'failed'))
   const canContinueMount =
     hasProject &&
+    !pipeline.paused_by_budget && !tr?.paused_by_budget &&
     outcome !== 'cancelled' &&
     outcome !== 'failed' &&
     (mount.status === 'failed' || mount.status === 'skipped_on_failure')
@@ -164,6 +184,7 @@ export function buildTaskCompletionReport(t?: TaskItem | null): TaskCompletionRe
     hasReport: true,
     outcome,
     outcomeLabel,
+    costs,
     reused,
     translated,
     failed,

@@ -1,4 +1,5 @@
 """全自动一键汉化流水线 & 新版本一键升级一条龙编排。"""
+from contextlib import nullcontext
 import os
 
 from adapters import detect_adapter, get_adapter
@@ -10,6 +11,7 @@ from core.project import relocate_project
 from core.saves import _dir_stats, create_backup, detect_save_dirs, get_vault_dir, restore_backup
 from core.term_extractor import extract_terms
 from core.translator import translate_project
+from .translation_scope import checked_scope
 
 
 def _has_llm(cfg):
@@ -23,6 +25,16 @@ def _mount_adapter(adapter, proj, game_dir, capture_missed=True, auto_font=True)
     if adapter.name == "renpy":
         kw["auto_font"] = auto_font
     return adapter.install_hook(proj, game_dir, **kw)
+
+
+def _try_pipeline_mount(adapter, proj, directory, summary, capture_missed, auto_font):
+    try:
+        return _mount_adapter(adapter, proj, directory, capture_missed=capture_missed, auto_font=auto_font)
+    except Exception as exc:
+        summary['stages']['mount_error'] = str(exc)[:240]
+        summary['mount_status'] = 'failed'
+        summary['partial_failure'] = True
+        return None
 
 
 def run_auto_pipeline(
@@ -62,6 +74,10 @@ def run_auto_pipeline(
     if stop_event and stop_event.is_set():
         return _cancelled_return()
 
+    guard = cfg.get('_pipeline_guard')
+    if guard:
+        guard('start')
+
     # 1. 静态提取
     from core.library.extraction import fingerprint
     from core.library.installations import _make_install_id
@@ -70,21 +86,29 @@ def run_auto_pipeline(
     stale = report and report['fingerprint'] != fingerprint(gdir, ad.name)
     need_extract = force_extract or stale or not os.path.isfile(proj.contexts_path)
     if need_extract:
+        if guard:
+            guard('extract')
         emit("extract", 0, 5)
         if stop_event and hasattr(ad, 'extract_with_progress'):
             result = ad.extract_with_progress(proj, gdir, lambda _: None, stop_event)
         else:
             result = ad.extract(proj, gdir)
         summary["stages"]["extract"] = result
+        if guard:
+            cfg = dict(cfg, translation_snapshot=guard('extracted'))
         if result.get('review_budget'):
             summary.update(partial_failure=True, paused_by_budget=True, pause_reason='新增原文较多，请核对更新后的预算再继续翻译')
             return summary
     if stop_event and stop_event.is_set():
         return _cancelled_return()
 
+    if guard:
+        cfg = dict(cfg, translation_snapshot=guard('translate'))
     has_llm = _has_llm(cfg)
     # 2. 自动生成空白角色人设卡
     if auto_profiles and has_llm:
+        if guard:
+            guard('translate')
         gloss = load_json(proj.glossary_path, [])
         if any(isinstance(c, dict) and not (c.get("style") and c.get("relations")) for c in gloss):
             emit("profiles", 1, 5)
@@ -97,6 +121,8 @@ def run_auto_pipeline(
 
     # 3. 自动抽取高频术语
     if auto_terms and has_llm:
+        if guard:
+            guard('translate')
         terms = load_json(proj.terms_path, {})
         if not terms:
             emit("extract_terms", 2, 5)
@@ -141,18 +167,14 @@ def run_auto_pipeline(
             summary["mount_status"] = "skipped_on_failure"
         else:
             emit("mount", 4, 5)
-            try:
-                mount_res = _mount_adapter(
-                    ad, proj, gdir, capture_missed=capture_missed, auto_font=auto_font
-                )
+            scope = checked_scope(proj, cfg) if guard else nullcontext()
+            with scope:
+                mount_res = _try_pipeline_mount(ad, proj, gdir, summary, capture_missed, auto_font)
+            if mount_res is not None:
                 summary["stages"]["mount"] = mount_res
                 summary["mount_status"] = (
                     "skipped" if isinstance(mount_res, dict) and mount_res.get("skipped") else "mounted"
                 )
-            except Exception as exc:
-                summary["stages"]["mount_error"] = str(exc)[:240]
-                summary["mount_status"] = "failed"
-                summary["partial_failure"] = True
     emit("done", 5, 5)
     return summary
 

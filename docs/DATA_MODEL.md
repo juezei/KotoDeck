@@ -41,6 +41,8 @@
 
 ## 2. 长期标识体系（Identifiers）
 
+- 持久化队列 `config/task_queue.json` 沿用 schema_version 1。选句和失败重试将安装快照、确认目标保存在 payload，按队列项保存 scope_binding、failed_sources、completed_sources、report 和累计用量。重启续传时重新核对安装、快照和目标，跳过成功或已人工补译的原文。旧队列缺少绑定时须重新确认，历史失败表仍可按当前安装预览。
+
 - `glossary.json` 以 `card_id` 区分同名卡和手工卡。旧行按内容和行号生成稳定标识，保存时持久化。引擎编号只用于关联剧本。以 `manual_fields` 标记手工值（含清空），`auto_fields` 记录自动基线，来源不明的旧值保留，差异存入 `field_conflicts`。
 - 中断恢复先暂存并校验整组备份，再逐项替换。新日志带文件摘要，旧日志核对路径、结构及 SQLite 完整性。异常时保留日志用于重试。
 

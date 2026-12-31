@@ -1,26 +1,41 @@
 """B2 持久化翻译队列与重启续传路由模块。"""
+import math
 import urllib.parse
 
-from adapters import get_adapter
-from core.library.runtime_sources import RuntimeConflict, runtime_selection
+from core.library.runtime_sources import RuntimeConflict
+from core.translation.translation_scope import queue_binding, require_queue_binding
 from core.pipeline import run_auto_pipeline
 from core.project import Project
 from core.translation.task_queue import DEFAULT_TASK_QUEUE
 from core.translator import translate_project
 from server.settings_store import resolve_secret as _resolve_secret
 from server.tasks import TaskConflictError, start_bg_task
+from server.translation_retry import pipeline_guard, prepare_payload, retry_preview, scoped_config
 from core.library.project_lifecycle import project_write_activity
+
+
+def _budget_limit(limit):
+    if isinstance(limit, bool):
+        raise ValueError('预算必须是非负有限数字')
+    try:
+        limit = float(limit)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError('预算必须是非负有限数字') from exc
+    if limit < 0 or not math.isfinite(limit):
+        raise ValueError('预算必须是非负有限数字')
+    return limit
 
 
 def build_translate_cfg(proj: Project, body: dict, st: dict) -> dict:
     eng = body.get("engine") or st.get("engine", "llm")
     proto = body.get("protocol") or st.get("protocol", "openai")
+    limit = body.get('budget_limit_cny')
     cfg = {
         "engine": eng,
         "protocol": proto,
-        "api_base": body.get("api_base") or st["api_base"],
-        "api_key": _resolve_secret(body.get("api_key"), st["api_key"]) if "api_key" in body else st["api_key"],
-        "model": body.get("model") or st["model"],
+        "api_base": body.get("api_base") or st.get("api_base", ""),
+        "api_key": _resolve_secret(body.get("api_key"), st.get("api_key", "")) if "api_key" in body else st.get("api_key", ""),
+        "model": body.get("model") or st.get("model", ""),
         "temperature": float(body.get("temperature") if body.get("temperature") is not None else st.get("temperature", 0.3)),
         "batch_size": int(body.get("batch_size") or st.get("batch_size", 30)),
         "window": int(body.get("window") or 50),
@@ -37,7 +52,7 @@ def build_translate_cfg(proj: Project, body: dict, st: dict) -> dict:
         "polish_all": bool(body.get("polish_all", False)),
         "reset_polish": bool(body.get("reset_polish", False)),
         "google_fallback": True,
-        "budget_limit_cny": max(0.0, float(body.get("budget_limit_cny") if body.get("budget_limit_cny") is not None else st.get("budget_limit_cny", 0.0))),
+        "budget_limit_cny": _budget_limit(limit if limit is not None else st.get('budget_limit_cny') or 0),
         "price_input_per_m": body.get("price_input_per_m") if "price_input_per_m" in body else st.get("price_input_per_m"),
         "price_output_per_m": body.get("price_output_per_m") if "price_output_per_m" in body else st.get("price_output_per_m"),
         "price_cached_per_m": body.get("price_cached_per_m") if "price_cached_per_m" in body else st.get("price_cached_per_m"),
@@ -68,6 +83,11 @@ def _extract_tr_metrics(res) -> tuple[bool, str, float, dict]:
     return paused, reason, cost, usage
 
 
+def preview_failed_translation(proj, body, cfg):
+    with proj.write_scope():
+        return retry_preview(proj, body, cfg, DEFAULT_TASK_QUEUE)
+
+
 def start_queued_translation(
     proj: Project,
     action: str,
@@ -81,21 +101,15 @@ def start_queued_translation(
 ) -> tuple[str, str]:
     """启动翻译/全自动任务并同步写入持久化队列，支持预算暂停与重启续传。"""
     qstore = queue_store or DEFAULT_TASK_QUEUE
-    ad = get_adapter(proj.meta.get("engine", "renpy"))
-    gdir = proj.meta.get("game_dir", "")
     budget_limit = float(cfg.get("budget_limit_cny") or 0.0)
-    selection = None
-    if action == 'translate' and 'runtime_selection' in body:
-        selection = body['runtime_selection']
-        if not isinstance(selection, dict) or selection.get('confirmed') is not True:
-            raise ValueError('送译运行期原文需要明确确认')
-        texts = runtime_selection(proj, selection, require_observed=not existing_queue_id)
-        selection = {**selection, 'texts': texts}
-        body = {**body, 'runtime_selection': selection}
-
+    with proj.write_scope():
+        body = prepare_payload(proj, action, body, cfg, qstore, resume=bool(existing_queue_id))
+    prior = qstore.get(existing_queue_id) if existing_queue_id else {}
     if existing_queue_id:
         qid = existing_queue_id
-        qstore.update(qid, status="running", budget_limit_cny=budget_limit, pause_reason="", error="", payload=body)
+        if not prior or not qstore.update(qid, status="running", task_id="", budget_limit_cny=budget_limit,
+                                          pause_reason="", error="", payload=body):
+            raise RuntimeConflict('队列任务已移除，请刷新')
     else:
         qitem = qstore.enqueue(
             project_id=proj.id,
@@ -107,12 +121,35 @@ def start_queued_translation(
         )
         qid = qitem["id"]
 
+    def persist_snapshot():
+        binding = queue_binding(dict(id=qid, project_id=proj.id, action=action, payload=body))
+        qstore.update(qid, payload=body, scope_binding=binding)
+
+    completed = set(prior.get('completed_sources') or [])
+    attempt = {'budget_limit_cny': budget_limit}
+
+    def totals(cost, usage):
+        previous = prior.get('actual_usage') or {}
+        return dict(actual_cost_cny=round((prior.get('actual_cost_cny') or 0) + cost, 4),
+                    actual_usage={key: previous.get(key, 0) + usage.get(key, 0)
+                                  for key in ('prompt_tokens', 'completion_tokens', 'cached_tokens')})
+
+    def checkpoint(sources):
+        completed.update(sources)
+        qstore.update(qid, completed_sources=sorted(completed),
+                      **totals(attempt.get('actual_cost_cny', 0), attempt.get('usage', {})))
+
     def _wrapped(cb, stop_ev):
+        failed_sources = []
+        run_cfg = dict(cfg, _failed_sources=failed_sources, _attempt=attempt)
+        if body.get('selection_kind') or action == 'retranslate':
+            run_cfg['_checkpoint_sources'] = checkpoint
         try:
             if action == "auto-pipeline":
+                run_cfg['_pipeline_guard'] = guard
                 res = run_auto_pipeline(
-                    proj, cfg, adapter=ad, game_dir=gdir,
-                    force_extract=bool(body.get("force_extract", False)),
+                    proj, run_cfg, adapter=ad, game_dir=gdir,
+                    force_extract=not existing_queue_id and bool(body.get("force_extract", False)),
                     auto_profiles=bool(body.get("auto_profiles", True)),
                     auto_terms=bool(body.get("auto_terms", True)),
                     auto_mount=bool(body.get("auto_mount", True)),
@@ -122,54 +159,64 @@ def start_queued_translation(
                     progress_cb=cb, stop_event=stop_ev,
                 )
             else:
-                run_cfg = dict(cfg)
-                if selection is not None:
-                    run_cfg.update(scope_sources=runtime_selection(proj, selection, require_observed=False),
-                                   runtime_installation=selection['installation'],
-                                   polish_all=False, reset_polish=False)
-                if action == "retranslate":
+                with proj.write_scope():
+                    estimated = scoped_config(proj, body, run_cfg, completed)
+                    if estimated is not None:
+                        attempt['estimated'] = estimated
+                        if completed:
+                            checkpoint(())
+                if action == "retranslate" and 'retry_selection' not in body:
                     src_kind = body.get("source") or "qa"
-                    run_cfg["retranslate"] = (
-                        proj.failed_path if src_kind == "failed"
-                        else (proj.google_path if src_kind == "google" else proj.qa_path)
-                    )
+                    run_cfg['scope_completed'] = completed
+                    run_cfg["retranslate"] = proj.google_path if src_kind == "google" else proj.qa_path
                     run_cfg["category"] = body.get("category", "")
                 res = translate_project(proj, run_cfg, progress_cb=cb, stop_event=stop_ev)
 
+                if estimated is not None:
+                    res['estimated'] = estimated
             paused, reason, cost, usage = _extract_tr_metrics(res)
             if paused:
-                qstore.update(
-                    qid, status="paused_budget", pause_reason=reason,
-                    actual_cost_cny=cost, actual_usage=usage,
-                )
+                status = 'paused_budget'
             elif stop_ev.is_set():
-                qstore.update(
-                    qid, status="cancelled", pause_reason="用户已取消",
-                    actual_cost_cny=cost, actual_usage=usage,
-                )
+                status, reason = 'cancelled', '用户已取消'
             else:
-                qstore.update(
-                    qid, status="done", pause_reason="",
-                    actual_cost_cny=cost, actual_usage=usage,
-                )
+                status = 'done'
+            cumulative = totals(cost, usage)
+            summary = ((res.get('stages') or {}).get('translate') or res) if isinstance(res, dict) else {}
+            fields = ('estimated', 'actual_cost_cny', 'usage', 'reused', 'translated', 'skipped', 'failed',
+                      'total_items', 'budget_limit_cny', 'paused_by_budget', 'worker_errors')
+            report = {key: summary[key] for key in fields if key in summary}
+            qstore.update(qid, status=status, pause_reason=reason, payload=body, failed_sources=failed_sources,
+                          report=report, completed_sources=sorted(completed), **cumulative)
             if isinstance(res, dict):
-                res["queue_id"] = qid
+                res.update(queue_id=qid, queue_cost_cny=cumulative['actual_cost_cny'], queue_usage=cumulative['actual_usage'])
             return res
         except Exception as exc:
-            qstore.update(qid, status="error", error=str(exc)[:240])
+            cumulative = totals(attempt.get('actual_cost_cny', 0), attempt.get('usage', {}))
+            attempt['failed'] = len(failed_sources)
+            qstore.update(qid, status="error", error=str(exc)[:240], failed_sources=failed_sources,
+                          report=attempt, completed_sources=sorted(completed), **cumulative)
+            exc.task_result = dict(attempt, queue_id=qid, queue_cost_cny=cumulative['actual_cost_cny'],
+                                   queue_usage=cumulative['actual_usage'])
             raise
 
     try:
+        if action == 'auto-pipeline':
+            ad, gdir, guard = pipeline_guard(proj, body, persist_snapshot, resume=bool(existing_queue_id))
         tid = start_bg_task(
             _wrapped,
             task_type="translate",
             project_id=proj.id,
             project=proj,
+            queue_id=qid,
             title=title,
             exclusive=True,
         )
     except Exception:
-        qstore.update(qid, status="interrupted", pause_reason="任务启动冲突，可稍后续传")
+        if existing_queue_id:
+            qstore.update(qid, **prior)
+        else:
+            qstore.remove(qid, failed_start=True)
         raise
 
     qstore.update(qid, task_id=tid)
@@ -182,7 +229,14 @@ def handle_queue_get(handler, path: str, qs: str, *, queue_store=None) -> bool:
         params = urllib.parse.parse_qs(qs)
         pid = (params.get("project_id") or [""])[0].strip()
         inc = (params.get("include_finished") or ["0"])[0].strip().lower() in ("1", "true", "yes")
-        handler._send_json(200, {"items": qstore.list_items(project_id=pid, include_finished=inc)})
+        items = qstore.list_items(project_id=pid, include_finished=inc)
+        for item in items:
+            item['failed_count'] = len(item.pop('failed_sources', None) or [])
+            item.pop('completed_sources', None)
+            item.pop('scope_binding', None)
+            if params.get('summary') == ['1']:
+                item.pop('payload', None)
+        handler._send_json(200, {"items": items})
         return True
     return False
 
@@ -200,24 +254,37 @@ def handle_queue_post(handler, path: str, body: dict, *, load_settings_fn, queue
 
     if path == "/api/queue/resume":
         qid = str(body.get("queue_id") or "").strip()
+        qstore.recover_interrupted()
         item = qstore.get(qid)
         if not item:
             handler._send_json(404, {"error": f"未找到队列任务：{qid}"})
             return True
         proj = Project(item["project_id"], must_exist=True)
         st = load_settings_fn()
-        merged_body = dict(item.get("payload") or {})
-        if "budget_limit_cny" in body and body.get("budget_limit_cny") is not None:
-            merged_body["budget_limit_cny"] = float(body["budget_limit_cny"])
-        cfg = build_translate_cfg(proj, merged_body, st)
+        try:
+            require_queue_binding(item)
+        except RuntimeConflict as exc:
+            handler._send_json(409, {'error': str(exc)})
+            return True
+        merged_body = dict(item['payload'])
+        limit = body.get('budget_limit_cny', item.get('budget_limit_cny', merged_body.get('budget_limit_cny', 0)))
+        if type(limit) not in (int, float):
+            handler._send_json(400, {'error': '预算必须是非负有限数字'})
+            return True
+        merged_body['budget_limit_cny'] = limit
+        merged_body['reset_polish'] = False
+        try:
+            cfg = build_translate_cfg(proj, merged_body, st)
+        except ValueError as exc:
+            handler._send_json(400, {'error': str(exc)})
+            return True
         if cfg["engine"] != "google" and cfg["protocol"] != "ollama" and not cfg["api_key"]:
             handler._send_json(400, {"error": "请先在「大模型配置」中填写 API Key，或切换为本地 Ollama / 免费 Google 模式"})
             return True
         try:
-            with project_write_activity(proj):
-                if not qstore.get(qid):
-                    handler._send_json(404, {"error": f"未找到队列任务：{qid}"})
-                    return True
+            with project_write_activity(proj), proj.write_scope():
+                if qstore.get(qid) != item or item.get('status') not in ('paused_budget', 'interrupted', 'queued'):
+                    raise RuntimeConflict('队列状态已变化，请刷新后重试')
                 tid, _ = start_queued_translation(
                     proj, item["action"], merged_body, cfg, st,
                     title=f"续传 · {item.get('title') or item['action']}",

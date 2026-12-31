@@ -13,6 +13,7 @@ import UnityEnvGuideBanner, { type UnityEnvInfo } from '@/views/workbench/UnityE
 import ExtractionReview, { type SnapshotReview } from './ExtractionReview.vue'
 import TextCoverage from './TextCoverage.vue'
 import WolfExtractionPanel from './WolfExtractionPanel.vue'
+import FailedRetryDialog from '@/components/FailedRetryDialog.vue'
 import RuntimeObservationsPanel from '@/components/RuntimeObservationsPanel.vue'
 import { useWolfExtraction } from '@/composables/useWolfExtraction'
 import {
@@ -28,7 +29,6 @@ import {
 import {
   startProjectExtraction,
   startAutoPipeline,
-  startRetranslate,
   startTranslate,
   type ExtractionEncoding,
 } from '@/api/workbench'
@@ -57,7 +57,11 @@ const extractionOption = computed(() => {
   if (wolf.value) return { source_language: sourceLanguage.value }
   return kirikiri.value ? encoding.value : undefined
 })
-watch(() => guideProjectKey(props.project), () => { encoding.value = 'auto' })
+const retryScope = ref<'task' | 'project'>()
+watch(() => guideProjectKey(props.project), () => {
+  encoding.value = 'auto'
+  retryScope.value = undefined
+})
 const busyStep = ref<string | null>(null)
 const mountOnPartialFailure = ref(false)
 const budgetLimitCny = ref(0)
@@ -229,17 +233,9 @@ async function handleAutoPipeline() {
   }
 }
 
-async function handleRetryFailed() {
-  if (retranslationBlock.value || warning.value) return
-  busyStep.value = 'retry'
-  try {
-    const res = await startRetranslate(props.project.id, 'failed')
-    watchTask(res.task_id, '仅重试失败项')
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '启动失败重试失败')
-  } finally {
-    busyStep.value = null
-  }
+function retryStarted(taskId: string) {
+  retryScope.value = undefined
+  watchTask(taskId, '仅重试失败项')
 }
 
 async function handleContinueMount() {
@@ -365,6 +361,11 @@ async function handleCancelActive() {
       @toggle-overlay="$emit('toggleOverlay')"
     />
 
+    <div class="flex justify-end">
+      <button type="button" class="kt-text-sec text-xs hover:underline disabled:opacity-50"
+        :disabled="!!(retranslationBlock || warning || busyStep || running || retryScope)"
+        @click="retryScope = 'project'">预览项目失败项</button>
+    </div>
     <template v-if="workMode === 'existing'">
       <ExistingTranslationPanel
         :project="project"
@@ -431,11 +432,14 @@ async function handleCancelActive() {
         @cancel-active="handleCancelActive"
         @open-preserve-names="showPreserveNames = true"
         @run-auto="handleAutoPipeline"
-        @retry-failed="handleRetryFailed"
+        @retry-failed="retryScope = 'task'"
         @continue-mount="handleContinueMount"
       />
     </template>
 
+    <FailedRetryDialog v-if="retryScope" :key="project.id" :project-id="project.id"
+      :task="retryScope === 'task' ? activeTask ?? undefined : undefined"
+      @close="retryScope = undefined" @started="retryStarted" />
     <PreserveNamesModal
       v-if="showPreserveNames && !retranslationBlock"
       :project="project"

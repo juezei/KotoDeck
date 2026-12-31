@@ -27,12 +27,15 @@ def run_fallback_llm_batch(
     fb_cfg = tr.cfg.get("fallback_cfg")
     if not (
         pending
-        and not tr.stop.is_set()
+        and not tr.stopped
         and isinstance(fb_cfg, dict)
         and (fb_cfg.get("api_key") or fb_cfg.get("protocol") == "ollama")
     ):
         return pending
 
+    pending = tr.pending_for_dispatch(pending)
+    if not pending:
+        return pending
     still_fb, fb_ok, fb_ctx = [], {}, []
     try:
         payload = build_payload({it["key"] for it in pending}, fb)
@@ -50,7 +53,7 @@ def run_fallback_llm_batch(
             resolve_prompt_kind(fb_cfg),
             tr.source_lang,
         )
-        tr._record_usage(u_fb)
+        tr._record_usage(u_fb, fb_cfg)
         got_fb = parse_json_array(raw_fb)
     except Exception as e:
         got_fb = {}
@@ -99,7 +102,7 @@ def run_google_fallback_batch(
     google_translate_fn,
 ) -> list[dict]:
     """当开启 google_fallback 时，对多轮 LLM 仍未通过校验的残留句子逐句兜底。"""
-    if not (pending and not tr.stop.is_set() and tr.cfg.get("google_fallback", True)):
+    if not (pending and not tr.stopped and tr.cfg.get("google_fallback", True)):
         return pending
 
     still, g_ok, g_ctx = [], {}, []
@@ -107,6 +110,8 @@ def run_google_fallback_batch(
         src, dst, g_err = it["src"], None, None
         pre_src = it.get("_pre_src", src)
         for _ in range(2):
+            if not tr.pending_for_dispatch([it]):
+                break
             try:
                 raw_g = google_translate_fn(pre_src, engine=tr.engine, source_lang=tr.source_lang)
                 dst, g_err = finish_line(it, raw_g, tr.rules, dnt_map.get(it["key"]), tr.engine, tr.source_lang, strip=False)
@@ -134,6 +139,4 @@ def run_google_fallback_batch(
 
     if g_ok:
         tr.commit(g_ok, source="google", ctx_items=g_ctx)
-        with tr.lock:
-            tr.google_used.update(g_ok)
     return still

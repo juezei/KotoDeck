@@ -5,6 +5,8 @@ from core.library.runtime_sources import (
 )
 from core.ocr.runtime_observer import start_runtime_ocr, stop_runtime_ocr, tick_runtime_ocr
 from core.translation.budget import estimate_project_translation
+from core.translation.translation_scope import quote_token, snapshot
+from server.routes_queue import build_translate_cfg
 
 
 def handle_project_runtime_records(handler, proj, action, body, *, load_settings_fn):
@@ -32,7 +34,10 @@ def handle_project_runtime_records(handler, proj, action, body, *, load_settings
         elif op == 'estimate':
             with get_cache_lock(proj.id):
                 sources = runtime_selection(proj, body)
-                response = estimate_project_translation(proj, load_settings_fn(), sources=sources)
+                revision = snapshot(proj)
+                cfg = build_translate_cfg(proj, {}, load_settings_fn())
+                response = estimate_project_translation(proj, cfg, sources=sources)
+                response['selection_token'] = quote_token(proj, revision, sources, response)
         else:
             response = review_observations(proj, body)
     except RuntimeConflict as exc:

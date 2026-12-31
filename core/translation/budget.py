@@ -180,12 +180,13 @@ def record_actual_usage(
     translated: int = 0,
     failed: int = 0,
     paused_by_budget: bool = False,
+    actual_cost_cny: float | None = None,
 ) -> dict:
     """将单次翻译任务的实际 token 与费用追加记入项目 usage_ledger.json。"""
     pt = max(0, int((usage or {}).get("prompt_tokens") or 0))
     ct = max(0, int((usage or {}).get("completion_tokens") or 0))
     cat = max(0, int((usage or {}).get("cached_tokens") or 0))
-    cost = calculate_actual_cost(usage, pricing)
+    cost = calculate_actual_cost(usage, pricing) if actual_cost_cny is None else actual_cost_cny
 
     ledger = load_usage_ledger(proj)
     ledger["total_prompt_tokens"] += pt
@@ -212,6 +213,33 @@ def record_actual_usage(
     return {"cost_cny": cost, "ledger": ledger}
 
 
+def _estimate_plan(proj, dc, ui, cache, cfg):
+    from .scene_summary import load_scene_summary_texts
+    from .translation_jobs import build_jobs, job_sources, scene_window
+
+    summaries = load_scene_summary_texts(proj)
+    batches = lines = chars = 0
+    ui_sources = []
+    for job in build_jobs(dc, ui, cache, cfg):
+        if job['kind'] != 'scene':
+            batches += 1
+            ui_sources.extend(job_sources(job))
+            continue
+        for batch in job['batches']:
+            batches += 1
+            history, window, ahead = scene_window(batch, cfg)
+            refs = history + [row for idx, row in enumerate(window, batch['start']) if idx not in batch['pending']]
+            lines += len(refs) + len(ahead)
+            chars += sum(len(row['text']) + len(cache.get(row['text']) or '') for row in refs)
+            chars += sum(len(row['text']) for row in ahead) + len(summaries.get(job['label'], ''))
+    return batches, lines, chars, ui_sources
+
+
+def _target_tokens(chars, count):
+    base = int(chars / 3.8)
+    return int(base * 1.85) + count * 14, int(base * 1.1) + count * 6
+
+
 def estimate_project_translation(proj, st: dict, *, sources=None) -> dict:
     """区分预估用量与实际累计用量：保留所有历史字段，同时返回 estimated 与 actual 结构。"""
     dc, ui = load_json(proj.contexts_path, {"scenes": []}), load_json(proj.ui_path, {"items": []})
@@ -223,20 +251,38 @@ def estimate_project_translation(proj, st: dict, *, sources=None) -> dict:
         scope = set(sources)
         srcs = [src for src in srcs if src in scope]
     cache = proj.load_cache()
+    if sources is not None:
+        from .translation_scope import drop_blank_auto_entries
+        drop_blank_auto_entries(proj, cache, srcs)
     missing = [s for s in srcs if s not in cache]
     chars = sum(len(s) for s in missing)
-    base_tok = max(0, int(chars / 3.8))
-    in_tok = int(base_tok * 1.85) + (len(missing) * 14)
-    out_tok = int(base_tok * 1.1) + (len(missing) * 6)
-    bs = max(1, int(st.get("batch_size") or 30))
-    batches = (len(missing) + bs - 1) // bs if missing else 0
-
+    from .quality_presets import resolve_role_cfg
     pricing = resolve_model_pricing(st)
+    ui_pricing = resolve_model_pricing(resolve_role_cfg(st, st, 'ui'))
+    bs = max(1, int(st.get("batch_size") or 30))
+    batches = context_lines = context_chars = 0
+    ui_sources = []
+    if missing:
+        plan = dict(st, batch_size=bs, window=int(st.get('window') or 50), scope_sources=missing)
+        batches, context_lines, context_chars, ui_sources = _estimate_plan(proj, dc, ui, cache, plan)
+    ui_chars = sum(map(len, ui_sources))
+    ui_in, ui_out = _target_tokens(ui_chars, len(ui_sources))
+    in_tok, out_tok = _target_tokens(chars - ui_chars, len(missing) - len(ui_sources))
+    context_tokens = int(context_chars / 3.8 * 1.85) + context_lines * 14
+    in_tok += context_tokens
+
     est_cost_cny = round(
         (in_tok / 1_000_000.0) * pricing["input_cny_per_m"]
-        + (out_tok / 1_000_000.0) * pricing["output_cny_per_m"],
+        + (out_tok / 1_000_000.0) * pricing["output_cny_per_m"]
+        + (ui_in / 1_000_000.0) * ui_pricing['input_cny_per_m']
+        + (ui_out / 1_000_000.0) * ui_pricing['output_cny_per_m'],
         4,
     )
+    in_tok += ui_in
+    out_tok += ui_out
+    if ui_sources and ui_pricing != pricing:
+        label = ui_pricing['label'] if len(ui_sources) == len(missing) else f"{pricing['label']} + {ui_pricing['label']}"
+        pricing = dict(pricing, ui=ui_pricing, label=label)
     actual = load_usage_ledger(proj)
     return {
         "missing_lines": len(missing),
@@ -255,6 +301,10 @@ def estimate_project_translation(proj, st: dict, *, sources=None) -> dict:
             "missing_lines": len(missing),
             "total_chars": chars,
             "input_tokens": in_tok,
+            "context_lines": context_lines,
+            "context_chars": context_chars,
+            "context_tokens": context_tokens,
+            "context_cost_cny": round(context_tokens * pricing['input_cny_per_m'] / 1_000_000, 4),
             "output_tokens": out_tok,
             "total_tokens": in_tok + out_tok,
             "batches": batches,
@@ -273,17 +323,24 @@ class BudgetGuard:
         self._stop_event = stop_event
         self._lock = threading.Lock()
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0}
+        self._usage_by_rate = {}
         self.actual_cost_cny = 0.0
         self.paused = False
         self.pause_reason = ""
 
-    def record_usage(self, delta: dict | None) -> bool:
+    def record_usage(self, delta: dict | None, pricing=None) -> bool:
         """记录单次调用实际用量；返回 True 表示已触达预算上限并触发暂停。"""
         with self._lock:
+            prices = pricing or self.pricing
+            rates = tuple(prices.get(k) for k in ('input_cny_per_m', 'output_cny_per_m', 'cached_cny_per_m'))
+            _, group = self._usage_by_rate.setdefault(rates, (prices, dict.fromkeys(self.usage, 0)))
             if isinstance(delta, dict):
                 for k in ("prompt_tokens", "completion_tokens", "cached_tokens"):
-                    self.usage[k] += max(0, int(delta.get(k) or 0))
-            self.actual_cost_cny = calculate_actual_cost(self.usage, self.pricing)
+                    amount = max(0, int(delta.get(k) or 0))
+                    self.usage[k] += amount
+                    group[k] += amount
+            self.actual_cost_cny = round(sum(calculate_actual_cost(tokens, rate)
+                                             for rate, tokens in self._usage_by_rate.values()), 4)
             if self.limit_cny > 0 and self.actual_cost_cny >= self.limit_cny:
                 if not self.paused:
                     self.paused = True

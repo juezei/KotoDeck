@@ -24,7 +24,11 @@ from server.project_helpers import (
     list_project_scenes as _list_project_scenes,
     search_entries as _search_entries,
 )
-from server.routes_queue import build_translate_cfg as _build_translate_cfg, start_queued_translation as _start_queued_translation
+from server.routes_queue import (
+    build_translate_cfg as _build_translate_cfg,
+    preview_failed_translation,
+    start_queued_translation as _start_queued_translation,
+)
 from server.routes_translate_export import handle_project_export_and_dict_post
 from server.settings_store import resolve_secret as _resolve_secret
 from server.tasks import TaskConflictError, start_bg_task
@@ -366,6 +370,14 @@ def handle_project_translate_post(
                 return True
         st = load_settings_fn()
         cfg = _build_translate_cfg(proj, body, st)
+        if action == 'retranslate' and body.get('source') == 'failed' and body.get('preview') is True:
+            try:
+                handler._send_json(200, preview_failed_translation(proj, body, cfg))
+            except RuntimeConflict as exc:
+                handler._send_json(409, {'error': str(exc)})
+            except ValueError as exc:
+                handler._send_json(400, {'error': str(exc)})
+            return True
         eng, proto = cfg["engine"], cfg["protocol"]
         no_llm_key = eng != "google" and proto != "ollama" and not cfg["api_key"]
         upgrade_warning = ""

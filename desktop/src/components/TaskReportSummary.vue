@@ -75,6 +75,7 @@ function fmt(v: number | null): string {
         </span>
       </div>
 
+      <p v-if="report.costs" class="kt-text-sec text-xs tabular-nums">{{ report.costs }}</p>
       <div v-if="report.canRetryFailed || report.canContinueMount" class="flex flex-wrap items-center gap-2">
         <button
           v-if="report.canRetryFailed"

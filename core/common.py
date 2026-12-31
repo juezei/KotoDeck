@@ -10,7 +10,7 @@ import urllib.request
 
 from core.translation.engine_tokens import KAG_RE, RENPY_RE, ORDERED_TOKEN_RES, validate_kag_scope
 
-APP_VERSION = "0.20.37"
+APP_VERSION = "0.20.38"
 DEFAULT_UPDATE_REPO = "juezei/KotoDeck"
 RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else RESOURCE_DIR

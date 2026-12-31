@@ -112,6 +112,7 @@ def start_bg_task(
     title: str = "",
     exclusive: bool = False,
     project=None,
+    queue_id: str = "",
 ):
     from core.project import PROJECTS_DIR
 
@@ -151,6 +152,8 @@ def start_bg_task(
             "_stop": stop_ev,
             "_exclusive": bool(exclusive),
         }
+        if queue_id:
+            TASKS[tid]['queue_id'] = queue_id
         _prune_locked()
 
     def _run():
@@ -190,6 +193,7 @@ def start_bg_task(
                     TASKS[tid].update({
                         "status": "error",
                         "error": str(e),
+                        "result": getattr(e, 'task_result', None),
                         "finished_at": int(time.time()),
                     })
 

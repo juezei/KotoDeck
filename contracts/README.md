@@ -84,6 +84,12 @@
 - 收录请求为 `{installation, confirm: row.text, source: row.source, region: row.region}`。已存在的原文或译文保留。`{op: "estimate", installation, texts}` 按选句返回现有估价结构。用户确认送译后，再调用现有 `POST /api/projects/{id}/translate` 并传 `{runtime_selection: {installation, texts, confirmed: true}}`，返回原有 `task_id` 和 `queue_id`。
 - MV/MZ 和 Tyrano Loader 的 `POST /api/runtime/translate` 只查询作品已有译文。新版 Loader 同时携带安装 ID、引擎来源与作品运行期令牌，只有匹配当前安装和引擎、令牌有效且启用采集时才写观察记录。旧 Loader 可在从未切换目录、切换引擎或关联多安装的单安装作品中观察。`loopback_available` 表示当前引擎支持新版回环。
 
+### v0.20.38 选句、失败重试与续传
+
+- 运行期选句估价返回可选的 `selection_token`。新版桌面在 `runtime_selection` 中携带它与确认值，原文、安装或报价变化返回 409。旧版首次请求仍支持显式确认。
+- `POST /api/projects/{id}/retranslate` 的 `source: "failed"` 先传 `preview: true`。任务范围同时提供 `retry_task_id` 和 `retry_queue_id`，省略两者时预览当前安装的项目失败项。返回 `scope`、`installation`、`texts`、`reasons`、`estimated` 和 `preview_token`。提交时带原范围、令牌及 `confirmed: true`，缺确认返回 400，范围或报价过期返回 409。
+- `GET /api/queue?summary=1` 省略请求体，可返回 `report` 和 `failed_count`。`POST /api/queue/resume` 提交 `queue_id` 和可选的当次 `budget_limit_cny`，零为解除限额。过期快照或缺失绑定返回 409。任务结果中的 `queue_cost_cny`、`queue_usage` 为累计值。
+
 ## 6. 剧本目录与定位
 
 - `GET /api/projects/{id}/scenes` 支持按人物、来源、类型和场景过滤。`directory_label` 为显式标签或表示文件入口的 null，缺省沿用 label。地图摘要可含 map_id、event_id、event_name 和零起算的 page。locate_scene 和 locate_index 同时命中优先，索引失效时按唯一场景或 locate_position 定位。歧义返回 409。

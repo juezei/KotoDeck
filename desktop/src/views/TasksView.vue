@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +17,7 @@ import {
   fetchTaskQueue,
   removeQueueTask,
   resumeQueueTask,
+  restoredRetryTasks,
   type PersistedQueueItem,
 } from '@/api/budgetQueue'
 import {
@@ -33,7 +34,7 @@ import {
   type TaskItem,
 } from '@/api/projects'
 import { buildTaskCompletionReport } from '@/api/taskReport'
-import { startRetranslate } from '@/api/workbench'
+import FailedRetryDialog from '@/components/FailedRetryDialog.vue'
 import { wolfTranslationBlock, wolfSourceWarning } from '@/api/wolf'
 import TaskReportSummary from '@/components/TaskReportSummary.vue'
 import { useAppStore } from '@/stores/app'
@@ -44,7 +45,8 @@ const toast = useToastStore()
 
 const refreshing = ref(false)
 const cancellingId = ref<string | null>(null)
-const retryingId = ref<string | null>(null)
+const retryTask = ref<TaskItem>()
+const resumeBudgets = ref<Record<string, number | string>>({})
 const mountingId = ref<string | null>(null)
 const resumingQueueId = ref<string | null>(null)
 const queueItems = ref<PersistedQueueItem[]>([])
@@ -58,13 +60,13 @@ const resumableQueue = computed(() =>
     .map(q => ({ ...q, blocked: wolfBlocks.value.get(q.project_id) }))
 )
 
-const runningTasks = computed(() =>
-  app.tasks.filter((t) => t.status === 'running')
-)
+const runningTasks = computed(() => app.tasks.filter(t => t.status === 'running'))
+watch(() => app.tasks.filter(t => t.type === 'translate').map(t => t.id + t.status).join(','), loadQueue)
 
 const historyTasks = computed(() => {
   const mountable = new Set(app.projects.filter(p => getProjectCapabilities(p).canMount).map(p => p.id))
-  return app.tasks.filter(t => t.status !== 'running').map(t => {
+  const recovered = restoredRetryTasks(queueItems.value, app.tasks)
+  return [...app.tasks, ...recovered].filter(t => t.status !== 'running').map(t => {
     const report = buildTaskCompletionReport(t)
     if (!t.project_id || !mountable.has(t.project_id)) report.canContinueMount = false
     if (t.project_id && wolfBlocks.value.get(t.project_id)) report.canRetryFailed = false
@@ -77,10 +79,6 @@ function toggleError(id: string) {
   if (next.has(id)) next.delete(id)
   else next.add(id)
   expandedErrors.value = next
-}
-
-function formatPct(t: TaskItem): number {
-  return getTaskPercent(t)
 }
 
 function statusBadge(t: TaskItem): string {
@@ -96,12 +94,14 @@ function formatTime(ts?: number): string {
   return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
+let queueRead = 0
 async function loadQueue() {
+  const read = ++queueRead
   try {
-    const res = await fetchTaskQueue()
-    queueItems.value = res.items || []
+    const res = await fetchTaskQueue('', true)
+    if (read === queueRead) queueItems.value = res.items || []
   } catch {
-    queueItems.value = []
+    if (read === queueRead) queueItems.value = []
   }
 }
 
@@ -114,12 +114,17 @@ async function handleRefresh() {
   }
 }
 
-async function handleResumeQueue(item: PersistedQueueItem) {
-  if (wolfBlocks.value.get(item.project_id)) return
+function newLimit(id: string) {
+  const value = Number(resumeBudgets.value[id])
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+async function handleResumeQueue(item: PersistedQueueItem, nextBudget?: number) {
+  if (resumingQueueId.value || wolfBlocks.value.get(item.project_id)) return
   resumingQueueId.value = item.id
   try {
-    const nextBudget = item.status === 'paused_budget' ? 0 : undefined
     await resumeQueueTask(item.id, nextBudget)
+    delete resumeBudgets.value[item.id]
     toast.success(`已续传任务：${item.title}`)
     await Promise.all([app.refreshStatus(), loadQueue()])
   } catch (err) {
@@ -151,18 +156,10 @@ async function handleCancel(tid: string) {
   }
 }
 
-async function handleRetryFailed(t: TaskItem) {
-  if (!t.project_id || wolfBlocks.value.get(t.project_id)) return
-  retryingId.value = t.id
-  try {
-    await startRetranslate(t.project_id, 'failed')
-    toast.success('已启动「仅重试失败项」任务')
-    await app.refreshStatus()
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : '启动失败重试失败')
-  } finally {
-    retryingId.value = null
-  }
+function retryStarted(): void {
+  retryTask.value = undefined
+  toast.success('已启动失败项重试')
+  void handleRefresh()
 }
 
 async function handleContinueMount(t: TaskItem) {
@@ -255,11 +252,11 @@ onMounted(() => {
             <div class="kt-elevated h-1.5 flex-1 overflow-hidden rounded-full">
               <div
                 class="h-full rounded-full bg-[var(--accent)] transition-all"
-                :style="{ width: `${formatPct(t)}%` }"
+                :style="{ width: `${getTaskPercent(t)}%` }"
               />
             </div>
             <span class="font-mono text-xs tabular-nums text-zinc-500">
-              {{ formatPct(t) }}%
+              {{ getTaskPercent(t) }}%
             </span>
           </div>
         </div>
@@ -292,12 +289,20 @@ onMounted(() => {
             </p>
             <p v-if="q.blocked" class="text-[var(--amber)]">{{ q.blocked }} 请前往翻译流水线核对。</p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="kt-text-sec">本次限额 ¥
+              <input v-model.number="resumeBudgets[q.id]" type="number" min="0.0001" step="any"
+                :placeholder="String(q.budget_limit_cny || '金额')" :disabled="!!resumingQueueId || !!q.blocked"
+                class="kt-surface kt-border w-20 rounded border px-2 py-1.5" />
+            </label>
+            <button type="button" class="kt-border rounded-lg border px-2 py-1.5 disabled:opacity-50"
+              :disabled="!!resumingQueueId || !!q.blocked || !newLimit(q.id)"
+              @click="handleResumeQueue(q, newLimit(q.id))">按新限额续传</button>
             <button
               type="button"
-              :disabled="resumingQueueId === q.id || !!q.blocked"
+              :disabled="!!resumingQueueId || !!q.blocked"
               class="kt-accent-btn inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-50"
-              @click="handleResumeQueue(q)"
+              @click="handleResumeQueue(q, q.status === 'paused_budget' ? 0 : undefined)"
             >
               <Loader2 v-if="resumingQueueId === q.id" class="h-3.5 w-3.5 animate-spin" />
               <Play v-else class="h-3.5 w-3.5" />
@@ -305,7 +310,7 @@ onMounted(() => {
             </button>
             <button
               type="button"
-              title="移除队列记录"
+              title="移除队列记录" :disabled="!!resumingQueueId"
               class="rounded-lg border border-zinc-200 p-1.5 text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500 dark:border-white/10"
               @click="handleRemoveQueue(q)"
             >
@@ -374,10 +379,10 @@ onMounted(() => {
           <TaskReportSummary
             v-if="t.report.hasReport"
             :report="t.report"
-            :retrying="retryingId === t.id"
+            :retrying="!!retryTask"
             :mounting="mountingId === t.id"
             compact
-            @retry-failed="handleRetryFailed(t)"
+            @retry-failed="retryTask = t"
             @continue-mount="handleContinueMount(t)"
           />
 
@@ -388,5 +393,7 @@ onMounted(() => {
         </div>
       </div>
     </section>
+    <FailedRetryDialog v-if="retryTask?.project_id" :project-id="retryTask.project_id" :task="retryTask"
+      @close="retryTask = undefined" @started="retryStarted" />
   </div>
 </template>

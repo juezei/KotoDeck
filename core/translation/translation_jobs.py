@@ -32,8 +32,24 @@ def _is_short(text):
     return 1 <= len(words) <= 3
 
 
+def job_sources(job):
+    if job['kind'] == 'scene':
+        for batch in job['batches']:
+            for index in sorted(batch['pending']):
+                yield batch['seg'][index]['text']
+    else:
+        for item in job['items']:
+            yield item if isinstance(item, str) else item.get('src') or item.get('text')
+
+
+def scene_window(batch, cfg):
+    seg, start, end = batch['seg'], batch['start'], batch['end']
+    history, ahead = cfg.get('history', 5), cfg.get('lookahead', 3)
+    return seg[max(0, start - history):start], seg[start:end], seg[end:end + ahead] if ahead > 0 else []
+
+
 def build_jobs(dc, ui, cache, cfg, done_set=None):
-    batch_size = cfg.get("batch_size", 30)
+    batch_size = max(1, int(cfg.get("batch_size") or 30))
     max_batch_chars = int(cfg.get("max_batch_chars") or 2200)
     window = max(cfg.get("window", 50), batch_size)
     ui_bs = cfg.get("ui_batch_size", 40)
@@ -41,6 +57,9 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
     skip_set = cache if done_set is None else done_set
     scope_scenes = set(cfg.get("scope_scenes") or [])
     scope_sources = set(cfg.get("scope_sources") or [])
+    # An explicit empty upgrade diff means there are no new targets.
+    if 'scope_sources' in cfg and not scope_sources:
+        return []
     in_scope = lambda txt: (not scope_sources) or (txt in scope_sources)
 
     freq, owner, contextual = Counter(), {}, set()
@@ -53,15 +72,15 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
                 if e.get('role'):
                     contextual.add(e['text'])
                 freq[e["text"]] += 1
-                owner.setdefault(e["text"], e["id"])
+                owner.setdefault(e["text"], e)
     if not scope_scenes:
         for x in ui.get("items", []):
             if in_scope(x["text"]):
-                owner.setdefault(x["text"], x["id"])
+                owner.setdefault(x["text"], x)
 
     short_pool = [t for t, c in freq.items() if short_freq > 0 and c >= short_freq and t not in skip_set and t not in contextual and _is_short(t)]
     short_set = set(short_pool)
-    need = lambda e: in_scope(e["text"]) and e["text"] not in skip_set and e["text"] not in short_set and owner.get(e["text"]) == e["id"]
+    need = lambda e: in_scope(e["text"]) and e["text"] not in skip_set and e["text"] not in short_set and owner.get(e["text"]) is e
     jobs = [{"kind": "short_common", "label": f"short_{k}", "items": short_pool[k:k + ui_bs]}
             for k in range(0, len(short_pool), ui_bs)]
     for sc in dc.get("scenes", []):
@@ -78,7 +97,8 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
                         tlen = len(seg[j].get("text") or "")
                         if pend and max_batch_chars > 0 and chars + tlen > max_batch_chars:
                             break
-                        pend.add(seg[j]["id"])
+                        # Reused extraction IDs must not turn context lines into targets.
+                        pend.add(j)
                         chars += tlen
                     j += 1
                 if pend:
@@ -103,7 +123,8 @@ def build_jobs(dc, ui, cache, cfg, done_set=None):
 def build_retranslate_jobs(path, cache, cfg):
     data = load_json(path, {})
     cat = cfg.get("category", "")
-    seen, items = set(), []
+    # QA and Google intentionally include cached entries, but never repeat a completed batch on resume.
+    seen, items = set(cfg.get('scope_completed') or ()), []
     if isinstance(data, dict) and isinstance(data.get("issues"), list):
         for it in data["issues"]:
             if (cat and it.get("category") != cat) or it["src"] in seen:
@@ -117,7 +138,10 @@ def build_retranslate_jobs(path, cache, cfg):
             seen.add(src)
             old = cache.get(src, "")
             items.append({"src": src, "old_dst": old, "issue": "请润色为自然中文口语，保留人名与占位符" if old else str(v)})
-    bs = cfg.get("batch_size", 20)
+    if 'scope_sources' in cfg:
+        allowed = set(cfg['scope_sources'] or [])
+        items = [item for item in items if item['src'] in allowed]
+    bs = max(1, int(cfg.get("batch_size") or 20))
     return [{"kind": "retranslate", "label": f"re_{k}", "items": items[k:k + bs], "size": len(items[k:k + bs])}
             for k in range(0, len(items), bs)]
 
