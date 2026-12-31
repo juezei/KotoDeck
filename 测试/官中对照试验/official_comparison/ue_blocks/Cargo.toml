@@ -1,0 +1,8 @@
+[package]
+name = "ue_blocks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+oozextract = "=0.5.8"

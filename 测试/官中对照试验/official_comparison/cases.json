@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "id": "butterfly",
+      "title": "Butterfly Soup",
+      "edition": "2.20 PC",
+      "source": "official",
+      "mode": "original",
+      "scope": "reference_subset",
+      "scope_note": "English chapter scripts and selected UI fields from the shipped archive, paired against the official Traditional Chinese scripts. Includes independently observed English-only positions and labels Ren'Py framework string declarations.",
+      "provenance": "05-对照组清单 and the shipped game archive/translation scripts",
+      "reader": "butterfly",
+      "engine": "renpy",
+      "game_dir": "renpy-butterfly-soup/ButterflySoup-2.20-pc",
+      "watch": ["game/**/*.rpa", "game/**/*.rpy", "game/**/*.rpyc", "game/script_version.txt"]
+    },
+    {
+      "id": "3dcube",
+      "title": "rpgmv 3dcube",
+      "edition": "MV Chinese test copy",
+      "source": "official",
+      "mode": "original",
+      "scope": "complete",
+      "scope_note": "Player-visible native Chinese System and database fields for this isolated copy. Native Chinese is its own expected destination, including applicable Latin abbreviations.",
+      "provenance": "05-对照组清单 and shipped RPG Maker data",
+      "reader": "rpgmv-3dcube",
+      "engine": "rpgmaker",
+      "game_dir": "rpgmv-3dcube/game",
+      "watch": ["www/data/*.json", "www/js/plugins.js", "www/js/plugins/*.js"]
+    },
+    {
+      "id": "fallen",
+      "title": "Fallen Brand New World",
+      "edition": "English / official Simplified Chinese Addressables",
+      "source": "official",
+      "mode": "original",
+      "scope": "reference_subset",
+      "scope_note": "English StringTable IDs in the selected locale bundles, including English-only IDs. Other text formats are outside this denominator.",
+      "provenance": "05-对照组清单 and same-edition shipped Unity Localization bundles",
+      "reader": "fallen",
+      "engine": "unity",
+      "game_dir": "fallen-brand-new-world",
+      "watch": ["**/StreamingAssets/**/*", "**/resources.assets", "**/sharedassets*.assets"]
+    },
+    {
+      "id": "ria",
+      "title": "Ria game",
+      "edition": "2.0.0 five-language Content JSON",
+      "source": "official",
+      "mode": "original",
+      "scope": "reference_subset",
+      "scope_note": "Locale records in the shipped Content JSON, English to Simplified Chinese. Keep all independently observed positions.",
+      "provenance": "05-对照组清单 and the shipped StreamingAssets/Content tree",
+      "reader": "ria",
+      "engine": "unity",
+      "game_dir": "ria-game",
+      "watch": ["**/StreamingAssets/**/*", "**/resources.assets", "**/sharedassets*.assets"]
+    },
+    {
+      "id": "fallen-replay",
+      "title": "Fallen Brand New World",
+      "edition": "2026-12-31 archive, English/Chinese CSV intersection",
+      "source": "official",
+      "mode": "historical_replay",
+      "scope": "reference_subset",
+      "scope_note": "Historical StringTable pairs rebuilt as a synthetic stripped UnityFS game tree. The original game denominator is unknown.",
+      "provenance": "Unity-bundle试解-2026-12-31 and its local Fallen answer CSV",
+      "reader": "historical-csv",
+      "engine": "unity",
+      "game_dir": "Fallen",
+      "reference_path": "Fallen-Brand-New-World/Fallen-中英对照标准答案.csv",
+      "watch": ["**/StreamingAssets/**/*"]
+    },
+    {
+      "id": "ria-replay",
+      "title": "Ria game",
+      "edition": "2026-12-31 archive, CSV deduplicated by Simplified Chinese",
+      "source": "official",
+      "mode": "historical_replay",
+      "scope": "reference_subset",
+      "scope_note": "Historical CSV rebuilt as a synthetic five-language Content JSON tree. Duplicate positions and original-only records require the original copy.",
+      "provenance": "Ria-game/评估.md and its local answer CSV",
+      "reader": "historical-csv",
+      "engine": "unity",
+      "game_dir": "Ria",
+      "reference_path": "Ria-game/标准答案清单.csv",
+      "watch": ["**/StreamingAssets/**/*"]
+    }
+  ]
+}

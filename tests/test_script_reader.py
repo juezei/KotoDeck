@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 from time import perf_counter
@@ -285,7 +286,15 @@ class ScriptReaderTests(unittest.TestCase):
         hashes = {name: sha256((map_dir / name).read_bytes()).digest() for name in ('Map002.json', 'Map727.json', 'Map805.json')}
         proj = self.project('cultivator', 'rpgmaker', game)
         report = get_adapter('rpgmaker').extract(proj, str(game))
-        self.assertEqual(len(proj.extracted_sources()), 50651)
+        # v0.20.40 excludes 945 editor map names and a condition, and reads 116 item descriptions.
+        sources = set(proj.extracted_sources())
+        self.assertEqual(len(sources), 49821)
+        self.assertNotIn('if(false)', sources)
+        items = json.loads((map_dir / 'Items.json').read_bytes())
+        descriptions = {text for item in items if item
+                        for text in re.findall(r'<SG説明:([^>]+)>', item.get('note', '')) if text.strip()}
+        self.assertEqual(len(descriptions), 116)
+        self.assertFalse(descriptions - sources)
         self.assertEqual(report['coverage_summary']['by_speaker']['actor_1'], 12278)
 
         cold = perf_counter()
@@ -293,11 +302,17 @@ class ScriptReaderTests(unittest.TestCase):
         cold = perf_counter() - cold
         self.assertEqual((scene['map_id'], scene['event_id'], scene['page'], scene['total']), (2, 1, 0, 18))
         actor_start = perf_counter()
-        actors = get_scene_entries(proj, 0, size=50, actor_scenes=True, speaker_id='actor_1', scene_search='Map002.json',
-                                   kind='dialogue', origin='static', status='untranslated')
+        # The installed sample can supply a dictionary. The frozen script alone has no translations.
+        filters = dict(size=50, actor_scenes=True, speaker_id='actor_1', scene_search='Map002.json',
+                       kind='dialogue', origin='static')
+        actors = get_scene_entries(proj, 0, **filters)
         actor_time = perf_counter() - actor_start
         self.assertEqual(actors['total'], 7)
         self.assertEqual({r['speaker_id'] for r in actors['items']}, {'actor_1'})
+        for status in ('translated', 'untranslated'):
+            expected = [r['id'] for r in actors['items'] if bool(r['dst']) == (status == 'translated')]
+            filtered = get_scene_entries(proj, 0, **filters, status=status)
+            self.assertEqual([r['id'] for r in filtered['items']], expected)
         row = actors['items'][-1]
         start = perf_counter()
         target = get_scene_entries(proj, scene['index'], size=50, scene_id=row['scene']['id'], position_id=row['id'])
