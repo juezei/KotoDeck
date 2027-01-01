@@ -251,9 +251,9 @@ if ($Full) {
     }
 }
 
-# Python unit tests including cross-language task contract checks
+# Python unit tests, shared API contracts, and project-memory Markdown navigation
 Invoke-CheckStep `
-    -Name 'Run Python unit tests' `
+    -Name 'Run Python unit tests and agent-memory doc checks' `
     -WorkingDirectory $repoRoot `
     -Executable 'python' `
     -Arguments @('-m', 'unittest', 'discover', '-s', 'tests', '-v') `

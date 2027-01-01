@@ -1,6 +1,8 @@
 # CLAUDE.md — KotoDeck 开发规范与 AI 协作宪法
 
 > 本文档是 KotoDeck 的最高开发准则。每次新开 AI 会话进行开发前，必须先通读 [AGENTS.md](AGENTS.md)、本文件与 [PROGRESS.md](PROGRESS.md)。
+>
+> **读取范围补充（2027-01-01）**　上句中 `PROGRESS.md` 的默认必读范围为「当前状态」「待推进任务池」和本任务相关记录。按 [Agent 导航](docs/agent/INDEX.md) 和 [当前状态](docs/agent/CURRENT.md) 定位，历史日志和归档按需检索。本文件与 `AGENTS.md` 仍须通读。
 
 ---
 

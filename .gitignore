@@ -40,3 +40,6 @@ kotodeck-server.spec
 /测试/官中对照试验/MyBully-is-My-Lover/*回归样本*.json
 /测试/官中对照试验-*.zip
 /测试/archive/官中对照试验/*.zip
+
+# 新增的日常实测过程材料只保存在本地，正式对照工具和版本摘要沿用原路径
+/测试/本地记录/
