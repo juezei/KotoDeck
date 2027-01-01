@@ -41,7 +41,7 @@
 
 ## 4. 历史立项书与阶段归档（`docs/archive/`）
 
-> 以下文档对应的阶段任务或历史问题均已闭环交付，保留作历史溯源备查，**日常开发请以第 1、2 节的现行规范为准**。
+> 以下文档保留历史立项、阶段记录与任务快照，供溯源备查；任务记录中列出的后续计划以其实际状态为准。**日常开发请以第 1、2 节的现行规范及 PROGRESS 为准**。
 
 | 归档文档 | 历史阶段与用途 |
 |---|---|
@@ -50,6 +50,8 @@
 | [archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md](archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md) | 产品增强第一批（A1~C2）、第二批（A3~C4）及 D1~D4 原始立项与交接任务书 |
 | [archive/BLUEPRINT_INITIAL.md](archive/BLUEPRINT_INITIAL.md) | 项目早期「静态结构化提取 + 运行期非侵入 Hook」双轨架构概念立项草稿 |
 | [archive/COMPETITOR_ANALYSIS_V071.md](archive/COMPETITOR_ANALYSIS_V071.md) | 早期 `NextTrans v0.7.1` 同类工具调研与代码安全审计报告（所列缺陷均已修复） |
+| [archive/DOCUMENT_CLEANUP_2027-01-01.md](archive/DOCUMENT_CLEANUP_2027-01-01.md) | 母本恢复入仓、文档归档、现行口径与 v0.20.43 验证记录 |
+| [archive/REPOSITORY_CLEANUP_2027-01-01.md](archive/REPOSITORY_CLEANUP_2027-01-01.md) | 全目录文件盘点、旧开发副本无损归档、逐目录处置与后续代码合并顺序 |
 
 ## 5. 实测母本、现行结果与历史报告（`测试/`）
 

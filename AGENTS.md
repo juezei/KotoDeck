@@ -37,6 +37,14 @@
 .\scripts\check.ps1 -Full -SkipNpmCi
 ```
 
+目录整理前可生成逐文件元数据、占用、重复项与本地工作区状态清单（仅写盘点结果，不自动清除）：
+
+```powershell
+python scripts/audit_repository.py --out cache/repository-audit/latest
+```
+
+首轮盘点、保留项和后续合并顺序见 [仓库整理记录](docs/archive/REPOSITORY_CLEANUP_2027-01-01.md)。
+
 本地开发启动（Debug 模式前后端分离；并行多实例时用 `--port` 与 `--data-dir` 隔离）：
 ```powershell
 python run_server.py --port 8765
