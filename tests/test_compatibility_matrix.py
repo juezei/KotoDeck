@@ -117,7 +117,8 @@ class TestCompatibilityMatrix(unittest.TestCase):
                         file.parent.mkdir(parents=True, exist_ok=True)
                         file.write_bytes(payload.encode())
                     result = compat_matrix.verify_external_game_copy(root, expected_engine=engine)
-                    self.assertEqual(result['extracted_unique'], int(engine != 'generic'), engine)
+                    expected = {'generic': 0, 'tyrano': 2}.get(engine, 1)  # Includes the Tyrano HTML label.
+                    self.assertEqual(result['extracted_unique'], expected, engine)
 
     def test_empty_extraction_and_content_only_changes_fail(self):
         from unittest.mock import patch

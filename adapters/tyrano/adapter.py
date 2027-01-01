@@ -14,6 +14,7 @@ from core.library.asar_probe import (
     nwjs_exe_is_tyrano,
 )
 from core.library.installations import _make_install_id
+from .script_ui import ScriptUI, add_ptext
 
 LOADER_REL = os.path.join("tyrano", "nexttrans_loader.js")
 DICT_REL = os.path.join("data", "nexttrans_dict.json")
@@ -112,7 +113,9 @@ def _attribute_speech(scenes, chars, saved, name_macros):
     return merge_cast(chars.values(), saved, active=active)
 
 
-RE_LANGS_ENTRY = re.compile(r'["\']([A-Za-z0-9_.\-]+)["\']\s*:\s*(["\'])((?:\\.|(?!\2).)+)\2')
+RE_LANGS_ENTRY = re.compile(
+    r'''(?:["']([A-Za-z0-9_.-]+)["']|(?:^|(?<=[{,]))[ \t]*([A-Za-z_]\w*))\s*:\s*'''
+    r'''(["'])((?:\\.|(?!\3)[^\\\r\n])+)\3''', re.M)
 
 
 def _extract_tyrano_langs_js(root: str, ui_items: list) -> int:
@@ -129,7 +132,8 @@ def _extract_tyrano_langs_js(root: str, ui_items: list) -> int:
             continue
         original, resources = [], set()
         for idx, m in enumerate(RE_LANGS_ENTRY.finditer(raw), 1):
-            key, val = m.group(1), m.group(3).replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
+            key = m[1] or m[2]
+            val = m[4].replace('\\"', '"').replace("\\'", "'").replace("\\n", "\n")
             plain = _plain_text(val)
             if not plain:
                 continue
@@ -281,10 +285,7 @@ class TyranoAdapter(EngineAdapter):
                 if name in ('glink', 'button', 'ptext', 'link', 'endlink'):
                     add_text(ln, st[start:begin], start)
                     if name == 'ptext':
-                        label = _parse_attrs(body).get('text', '')
-                        if _meaningful(label) and not label.startswith(('&', '%')):
-                            ents.append(dict(id=f'{rel}:{ln}#ptext{begin}', line=ln, type='ui', kind='ui',
-                                             speaker_var=None, speaker=None, text=label, dst=''))
+                        add_ptext(ents, _parse_attrs(body), rel, ln, begin, _meaningful)
                     elif name in ('glink', 'button'):
                         attrs = _parse_attrs(parts[1] if len(parts) > 1 else '')
                         add_choice(ln, attrs.get('text', ''))
@@ -314,6 +315,7 @@ class TyranoAdapter(EngineAdapter):
         iscript_blocks = image_commands = 0
         source_kind = "loose"
         name_macros = set()
+        scripts = ScriptUI(root, ui_items, failures)
 
         def _count_iscript(lines_seq):
             nonlocal iscript_blocks, image_commands
@@ -340,6 +342,7 @@ class TyranoAdapter(EngineAdapter):
                         failures.append(dict(file=rel, stage='read', reason=str(exc)))
                         continue
                     _count_iscript(lines)
+                    scripts.scenario(lines, rel)
                     self._parse_ks_lines(lines, rel, {}, chars, scenes)
         elif asar_is_tyrano(game_dir):
             source_kind = "asar"
@@ -357,6 +360,7 @@ class TyranoAdapter(EngineAdapter):
                 self._parse_ks_lines(lines, rel, {}, chars, scenes)
 
         lang_items_count = _extract_tyrano_langs_js(root, ui_items)
+        scripts.finish()
         glossary = _attribute_speech(scenes, chars, saved, name_macros)
         save_json(proj.glossary_path, glossary)
         save_json(proj.contexts_path, {"engine": "TyranoScript", "total_scenes": len(scenes), "stats": {"scenes": len(scenes), "ui_text": len(ui_items), "lang_items": lang_items_count, "ks_files": ks_files}, "scenes": scenes})

@@ -6,7 +6,7 @@ import re
 
 from core.library.character_cards import merge_cast
 from adapters.base import EngineAdapter, is_resource_path
-from adapters.rpgmaker_rgss.dialogue import EventCast, discard_mojibake, mark_chinese
+from adapters.rpgmaker_rgss.dialogue import EventCast, choice_labels, discard_mojibake, mark_chinese
 from adapters.rpgmaker_rgss.marshal_reader import RubyObject, load_ruby_marshal, to_text
 from adapters.rpgmaker_rgss.rgss_archive import find_rgss_archive, read_rgss_data_files
 from core.common import iter_source_texts, load_json, save_json, validate
@@ -47,7 +47,12 @@ def _load_data_file(path: str):
         return load_ruby_marshal(f.read())
 
 
-def _extract_event_list(cmds, scene_id: str, entries: list):
+def _extract_event_list(cmds, scene_id: str, entries: list, *, previous_keys=None):
+    legacy_mode = previous_keys is None
+    if previous_keys:
+        historical = []
+        _extract_event_list(cmds, scene_id, historical)
+        legacy_mode = any(e.get('dialogue_text') and e['text'] in previous_keys for e in historical)
     speaker = None
     face = {}
     start = 0
@@ -57,12 +62,19 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
     def flush_buf(idx: int):
         nonlocal header, speaker, face
         if buf:
-            # Historical cache and context keys omit empty commands. The reader
-            # renders dialogue_text with the original line breaks.
-            txt = "\n".join(line for line in buf if line)
+            literal = "\n".join(buf)
+            legacy = "\n".join(line for line in buf if line)
+            # Preserve old locks and context keys; fresh projects keep the actual
+            # message's blank lines instead of silently discarding source data.
+            txt = (literal if previous_keys is not None and
+                   (literal in previous_keys or not legacy_mode) else legacy)
             reaction = re.sub(r'\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^{}]', '', txt)
-            if _meaningful(txt) or (re.search(r'[…！？!?♡♥～♪・。]', reaction)
-                                    and re.fullmatch(r'[「『（(]?[\s\d…！？!?♡♥～♪・。]+[」』）)]?', reaction.strip())):
+            old_reaction = (re.search(r'[…！？!?♡♥～♪・。]', reaction) and
+                            re.fullmatch(r'[「『（(]?[\s\d…！？!?♡♥～♪・。]+[」』）)]?', reaction.strip()))
+            literal_reaction = (re.search(r'\.{3}|[…！？!?♡♥～♪・。]', reaction) and
+                                re.fullmatch(r'[\s\d.…！？!?♡♥～♪・。"「」『』（）()]+', reaction))
+            meaningful = _meaningful(txt)
+            if meaningful or literal_reaction:
                 entries.append({
                     "id": f"{scene_id}:{idx}",
                     "type": "dialogue" if header == 101 else "narration",
@@ -73,8 +85,10 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
                     "text": txt,
                     "dst": "",
                 })
-                if "" in buf:
-                    entries[-1]["dialogue_text"] = "\n".join(buf)
+                if literal != txt:
+                    entries[-1]["dialogue_text"] = literal
+                if not meaningful and not old_reaction:
+                    entries[-1]['recovered_literal'] = True
             buf.clear()
         header = speaker = None
         face = {}
@@ -102,22 +116,18 @@ def _extract_event_list(cmds, scene_id: str, entries: list):
                 start, header = idx, code
             if params and isinstance(params[0], (str, bytes, bytearray)):
                 buf.append(to_text(params[0]))
-        elif code == 102:
+        elif code in (102, 108, 408):
             flush_buf(idx)
-            if params and isinstance(params[0], list):
-                for ci, ch in enumerate(params[0]):
-                    ct = to_text(ch)
-                    if _meaningful(ct):
-                        entries.append({
-                            "id": f"{scene_id}:{idx}#c{ci}",
-                            "type": "choice",
-                            "node": idx,
-                            "branch": ci,
-                            "speaker_var": None,
-                            "speaker": None,
-                            "text": ct,
-                            "dst": "",
-                        })
+            for ci, ch in enumerate(choice_labels(code, params)):
+                ct = to_text(ch)
+                if _meaningful(ct):
+                    entry = {
+                        'id': f'{scene_id}:{idx}#c{ci}', 'type': 'choice', 'node': idx, 'branch': ci,
+                        'speaker_var': None, 'speaker': None, 'text': ct, 'dst': '',
+                    }
+                    if code != 102:
+                        entry['raw_type'] = str(code)
+                    entries.append(entry)
         else:
             flush_buf(idx)
     flush_buf(len(cmds or []))
@@ -210,6 +220,11 @@ class RPGMakerRGSSAdapter(EngineAdapter):
             return sorted(os.listdir(data_dir))
 
         saved = load_json(proj.glossary_path, [])
+        previous_keys = None
+        # Original message-window whitespace is independently verified for VX.
+        # Keep XP/VX Ace's established keys until their snapshots are migrated.
+        if ext == '.rvdata' and hasattr(proj, 'extracted_sources'):
+            previous_keys = set(proj.extracted_sources()) | set(proj.load_cache())
 
         # 1. 地图事件
         maps = [fn for fn in _list_data_files() if re.fullmatch(rf"Map\d+{re.escape(ext)}", fn, re.I)]
@@ -239,7 +254,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                             continue
                         ents: list[dict] = []
                         sid = f"{fn}::ev{ev_id}_p{pi}"
-                        _extract_event_list(pg.get("@list"), sid, ents)
+                        _extract_event_list(pg.get("@list"), sid, ents, previous_keys=previous_keys)
                         if ents:
                             scenes.append({"scene_id": sid, "file": fn, "label": f"ev{ev_id}_p{pi}", "count": len(ents), "entries": ents})
 
@@ -260,7 +275,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                 if prefix == "ce":
                     ents = []
                     sid = f"{fn}::ce{iid}"
-                    _extract_event_list(it.get("@list"), sid, ents)
+                    _extract_event_list(it.get("@list"), sid, ents, previous_keys=previous_keys)
                     if ents:
                         scenes.append({"scene_id": sid, "file": fn, "label": to_text(it.get("@name")) or sid, "count": len(ents), "entries": ents})
                 else:
@@ -269,7 +284,7 @@ class RPGMakerRGSSAdapter(EngineAdapter):
                             continue
                         ents = []
                         sid = f"{fn}::tr{iid}_p{pi}"
-                        _extract_event_list(pg.get("@list"), sid, ents)
+                        _extract_event_list(pg.get("@list"), sid, ents, previous_keys=previous_keys)
                         if ents:
                             scenes.append({"scene_id": sid, "file": fn, "label": to_text(it.get("@name")) or sid, "count": len(ents), "entries": ents})
 

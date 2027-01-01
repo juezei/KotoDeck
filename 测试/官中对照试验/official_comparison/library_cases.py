@@ -63,19 +63,39 @@ SCOPE = {
     'home': 'KS 剧本正文与选项', 'company': 'KS 剧本正文与选项',
     'school': '已汉化的数据库和事件', 'maid': '已汉化的数据库和事件',
 }
+ORIGINALS = {
+    'original_ren': {'af1b6b': 'scarlet-041', '35ed93': 'charlie', '535352': 'digital'},
+    'original_unity': {'f77f88': 'untrust', '7cdc57': 'karlson'},
+    'original_rpg': {'fd4491': 'nothing', '34ad39': 'witchhouse'},
+    'original_novel': {'5a2846': 'remembrance', '754dc2': 'maysky'},
+    'original_tyrano': {'e0df91': 'sky', '85a8d0': 'wordless'},
+    'original_pong': {'793f5e': 'pong'},
+    'pending': {'f0ad69': 'madfather'},
+}
+SCOPE.update({
+    'scarlet-041': '0.4.1 英文剧本及选项', 'charlie': '原文剧本及选项',
+    'digital': '原文脚本、信箱可见字段和界面常量',
+    'untrust': 'Unity 场景界面文本', 'karlson': 'Unity 场景界面文本',
+    'nothing': 'MZ 已启用插件的提示、属性词汇和标题', 'witchhouse': 'VX 地图、事件及数据库',
+    'remembrance': '内嵌 XP3 的 KAG 剧本', 'maysky': '0.txt 原文及选项',
+    'sky': 'KS 正文、选项、设置及界面表和按钮', 'wordless': '界面表、设置、按钮、JS 标签、音键及片尾',
+    'pong': '场景文字标签及 GDC 胜负提示，排除动态比分',
+    'madfather': 'Data.wolf 与 Data 目录',
+})
 BLOCKED = {
+    'madfather': '现有冻结输入为 Data.wolf 与 Game.ini，未取得可核实的地图或数据库原文',
     'zixuan': 'ASAR 内为定制 payload，未取得独立语言表',
     'cleaner': 'UE PAK 索引受保护，缺可读译表', 'cleaner-ex': 'UE 正篇及 DLC 索引受保护，缺可读译表',
     'sickly': 'Hxv4 受保护 XP3，缺可读译表', 'dojo': '已定位 LocalizationDialogTable，tabledata 为非标准包',
 }
 
 
-def inventory(path: Path = STUDY / '00-官中游戏盘点-2026-12-31.csv') -> dict:
+def inventory(path: Path = STUDY / '00-官中游戏盘点-2026-12-31.csv', *, originals=False) -> dict:
     with path.open(encoding='utf-8-sig', newline='') as stream:
-        return from_rows(list(csv.DictReader(stream)))
+        return from_rows(list(csv.DictReader(stream)), originals=originals)
 
 
-def from_rows(rows):
+def from_rows(rows, *, originals=False):
     by_suffix = {}
     for row in rows:
         suffix = row['project_folder'].rsplit('_', 1)[-1]
@@ -83,17 +103,22 @@ def from_rows(rows):
             raise ValueError(f'盘点安装编号重复 {suffix}')
         by_suffix[suffix] = row
     cases = {}
-    for reader, keys in GROUPS.items():
+    groups = ORIGINALS if originals else GROUPS
+    for reader, keys in groups.items():
         for suffix, key in keys.items():
             if suffix not in by_suffix:
                 raise ValueError(f'盘点缺少 {key} ({suffix})')
             row = by_suffix[suffix]
             source = {'human': 'human_translation', 'mtool': 'mtool', 'localized': 'localized',
                       'script': 'script'}.get(reader, 'official')
+            if originals:
+                source = 'original'
             cases[key] = dict(id=key, reader=reader, engine=row['engine'], title=row['name'],
                               game_dir=row['game_dir'], source=source, mode='original',
                               edition=row['project_folder'], scope='reference_subset',
-                              scope_note=NOTES[reader], provenance=f'2026-12-31 / {suffix}', watch=['**/*'])
-    if len(cases) != 67:
-        raise ValueError('有中文的安装清单须有 67 个独立标识')
+                              scope_note=SCOPE[key] if originals else NOTES[reader],
+                              provenance=f'2026-12-31 / {suffix}', watch=['**/*'])
+    expected = 13 if originals else 67
+    if len(cases) != expected:
+        raise ValueError(f'清单须有 {expected} 个独立安装标识')
     return cases

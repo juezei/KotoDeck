@@ -159,6 +159,11 @@ class TestTranslateExtractAndMtoolExport(unittest.TestCase):
         self.assertEqual(compute_library_analytics(games)["overview"]["translated_games"], 2)
         house.update_cache(soup.load_cache(), source="imported")
         for game, expected in ((soup, (5202, 4713, 4718)), (house, (967, 2, 4718))):
+            from tests.extraction_counts import current_count
+            sample = 'renpy-butterfly-soup' if game is soup else 'rpgvx-witchhouse'
+            expected = (current_count(sample, expected[0]), *expected[1:])
+            if game is house:
+                expected = (expected[0], expected[1] + 1, expected[2])  # Recovered ASCII reaction matches the imported cache.
             stats = game.stats()
             self.assertEqual((stats["total_unique"], stats["translated"], stats["cache_size"]), expected)
         overview = compute_library_analytics(games)["overview"]

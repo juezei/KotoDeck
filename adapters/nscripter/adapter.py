@@ -1,4 +1,4 @@
-"""NScripter / ONScripter 引擎适配器：识别 0.txt + arc.nsa / nscript.dat，提供中文说明与 MTool 词库桥接。"""
+"""NScripter / ONScripter 引擎适配器：明文 0.txt 离线提取、只读预览与 MTool 词库桥接。"""
 from __future__ import annotations
 
 import os
@@ -6,6 +6,8 @@ import os
 from adapters.base import EngineAdapter
 from core.common import load_json, save_json, unique_source_texts, validate
 from core.library.archive_probes import probe_nscripter_dir
+
+from .script import has_plain_script, read_script
 
 _MAX_ITEMS = 50000
 
@@ -23,7 +25,7 @@ class NScripterAdapter(EngineAdapter):
     }
 
     def detect(self, game_dir: str) -> bool:
-        return bool(probe_nscripter_dir(game_dir).get("detected"))
+        return bool(game_dir and (probe_nscripter_dir(game_dir)["detected"] or has_plain_script(game_dir)))
 
     def preview(self, directory):
         from .preview import preview
@@ -32,8 +34,28 @@ class NScripterAdapter(EngineAdapter):
     def _extract(self, proj, game_dir, progress_cb, stop_event):
         root = os.path.abspath(game_dir)
         info = probe_nscripter_dir(root)
-        ui_items: list[dict] = []
-        seen: set[str] = set()
+        scenes, ui_items, gaps, failures = [], [], [], []
+        for name in info["scripts"]:
+            if name.lower() != "0.txt":
+                gaps.append({"file": name, "kind": "unparsed_segment", "reason": "仅解析明文 0.txt", "count": 1})
+                continue
+            try:
+                scenes, ui_items, skipped = read_script(root, stop_event)
+            except (OSError, ValueError) as exc:
+                failures.append({"file": name, "reason": str(exc)})
+                continue
+            if stop_event and stop_event.is_set():
+                return {}
+            if skipped:
+                gaps.append({
+                    "file": name, "kind": "unparsed_segment", "reason": "编码异常或非静态文本",
+                    "count": len(skipped), "lines": skipped[:50],
+                })
+            if not scenes and not ui_items:
+                gaps.append({"file": name, "kind": "unparsed_segment", "reason": "未发现支持的明文消息", "count": 1})
+        # Imported dictionary positions predate native script extraction. Preserve
+        # them even when the same source now also has a script or menu position.
+        seen = set()
         cache = proj.load_cache()
         imported_existing = 0
 
@@ -66,25 +88,24 @@ class NScripterAdapter(EngineAdapter):
         save_json(proj.glossary_path, load_json(proj.glossary_path, []))
         save_json(proj.contexts_path, {
             "engine": "NScripter",
-            "total_scenes": 0,
+            "total_scenes": len(scenes),
             "stats": {
-                "scenes": 0,
+                "scenes": len(scenes),
                 "ui_text": len(ui_items),
                 "scripts": len(info["scripts"]),
                 "archives": len(info["archives"]),
             },
-            "scenes": [],
+            "scenes": scenes,
         })
         save_json(proj.ui_path, {"count": len(ui_items), "items": ui_items})
-        gaps = [dict(file=f, kind="unparsed_segment", reason="脚本仅支持只读预览", count=1)
-                for f in info["scripts"]]
         save_json(proj.audit_path, {
             "missed_count": None, "samples": [], "gaps": gaps, "unread_archives": info["archives"],
-            "audit_note": "脚本和封包的漏句数无法核定，明文 0.txt 可单独只读预览",
+            "failed_files": failures,
+            "audit_note": "仅提取 0.txt 英文模式正文和静态菜单，未读封包及动态行的漏句数未知",
         })
 
         reason = ""
-        if not ui_items:
+        if not scenes and not ui_items:
             markers = (info["scripts"] + info["archives"])[:4]
             marker_txt = f"（{'、'.join(markers)}）" if markers else ""
             reason = (
@@ -92,7 +113,8 @@ class NScripterAdapter(EngineAdapter):
                 "明文 0.txt 可只读预览和导出，暂不支持自动挂载。可导入词典或使用局内 OCR"
             )
         return {
-            "scenes": 0,
+            "scenes": len(scenes),
+            "failed_count": len(failures),
             "ui_items": len(ui_items),
             "imported_existing": imported_existing,
             "scripts": info["scripts"],
@@ -103,7 +125,7 @@ class NScripterAdapter(EngineAdapter):
     def install_hook(self, proj, game_dir: str, capture_missed: bool = True, **kw) -> dict:
         return {
             "skipped": True,
-            "reason": "NScripter 当前仅支持识别、启动与存档管理，暂不支持静态提取与运行期挂载（建议使用局内 OCR）",
+            "reason": "NScripter 支持明文 0.txt 离线提取和导出，暂不支持运行期挂载（建议使用局内 OCR）",
         }
 
     def uninstall_hook(self, proj, game_dir: str) -> dict:

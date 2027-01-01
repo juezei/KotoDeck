@@ -6,6 +6,8 @@ from core.common import CJK_RE, iter_source_texts
 from core.library.chinese_detector import is_confirmed_local_chinese_title
 from core.library.text_evidence import signed_message
 
+from .marshal_reader import to_text
+
 
 _CONTROL = re.compile(r"\\[A-Za-z]+\[[^\]]*\]|\\[.$|!><^{}]|%\d+")
 _FOREIGN = re.compile(r"[ぁ-ゖァ-ヺｦ-ﾟ가-힣]")
@@ -20,6 +22,18 @@ _SYSTEM = re.compile(
     r"BONFIRE LIT|YOU DIED|VICTORY ACHIEVED|GAME (?:START|END)"
     r"|(?:要回想|是否|要强化).+[？?]|.*(?:不足|无法打开|强化好了)[。！？.?…]*", re.I,
 )
+
+
+def choice_labels(code, params):
+    if not params:
+        return []
+    if code == 102:
+        return params[0] if isinstance(params[0], list) else []
+    # A choice extension stores labels in one comment command. Ignore ordinary notes.
+    directive = re.fullmatch(r'選択肢\[[0-9]+\](?:\(\*\))?[:：]([^\r\n]+)', to_text(params[0]))
+    if not directive or '|' not in directive[1]:
+        return []
+    return directive[1].split('|')
 
 
 def _header(text):
@@ -145,6 +159,18 @@ def discard_mojibake(scenes, ui_items):
     """只排除有重复乱码特征的条目。正常半角日文和混杂未译句仍可查漏。"""
     ignored = 0
     for group in [scene['entries'] for scene in scenes]:
+        # Inserted options must not move existing position IDs or change locked context keys.
+        legacy = [item for item in group if item.get('raw_type') not in ('108', '408')
+                  and not item.get('recovered_literal')]
+        if len(legacy) != len(group):
+            for i, item in enumerate(legacy):
+                item.update(position_ordinal=i + 1,
+                            context_prev_src=legacy[i - 1]['text'] if i else '',
+                            context_next_src=legacy[i + 1]['text'] if i + 1 < len(legacy) else '',
+                            translation_prev_src=(legacy[i - 1]['text'] if i and
+                                legacy[i - 1].get('branch', '') == item.get('branch', '') else ''),
+                            translation_next_src=(legacy[i + 1]['text'] if i + 1 < len(legacy) and
+                                legacy[i + 1].get('branch', '') == item.get('branch', '') else ''))
         keep = [not _mojibake(item['text']) for item in group]
         if all(keep):
             continue
@@ -152,10 +178,10 @@ def discard_mojibake(scenes, ui_items):
         for index, item in enumerate(group):
             if keep[index]:
                 if index and not keep[index - 1]:
-                    item['context_prev_src'] = group[index - 1]['text']
+                    item.setdefault('context_prev_src', group[index - 1]['text'])
                 if index + 1 < len(group) and not keep[index + 1]:
-                    item['context_next_src'] = group[index + 1]['text']
-                item['position_ordinal'] = index + 1
+                    item.setdefault('context_next_src', group[index + 1]['text'])
+                item.setdefault('position_ordinal', index + 1)
                 retained.append(item)
         ignored += len(group) - len(retained)
         group[:] = retained

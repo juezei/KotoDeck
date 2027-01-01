@@ -148,8 +148,9 @@ class QualityQueueTests(unittest.TestCase):
         self.assertEqual(adapter.name, "rpgmaker_rgss")
         self.proj.set_engine(adapter.name)
         result = self.request("/api/projects/queue/extract", {})
-        self.assertEqual(result["project"]["total_unique"], 967)
-        self.check_damage_matrix(967)
+        from tests.extraction_counts import current_count
+        self.assertEqual(result["project"]["total_unique"], current_count('rpgvx-witchhouse', 967))
+        self.check_damage_matrix(current_count('rpgvx-witchhouse', 967))
 
     def check_damage_matrix(self, total):
         page = self.queue()

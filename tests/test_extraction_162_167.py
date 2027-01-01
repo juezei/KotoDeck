@@ -59,8 +59,10 @@ define nc = Character("NCrow")
         self.assertEqual([(r['speaker'], r['src']) for r in page['items']], [('Ryo', 'Hello.'), ('Ryo', 'Oh!')])
         self.assertEqual({c['name'] for c in load_json(project.glossary_path)}, {'Charlotte', 'Ryo'})
         page = search_entries(project, '', 'all', 1, 10, positions=True)
-        self.assertEqual([(r['speaker'], r['kind']) for r in page['items']][3:],
+        self.assertEqual([(r['speaker'], r['kind']) for r in page['items'] if r['kind'] != 'ui'][3:],
                          [('内心独白', 'narration'), ('未揭名', 'dialogue'), ('作者提示', 'system')])
+        self.assertEqual({r['src'] for r in page['items'] if r['kind'] == 'ui'},
+                         {'C harlotte', 'Thinking', 'NCrow'})
         self.assertEqual(get_scene_entries(project, 0)['items'][0]['context_dst'], '场景译文')
         self.extract(project)
         self.assertEqual(get_scene_entries(project, 0)['items'][0]['context_dst'], '场景译文')

@@ -144,6 +144,24 @@ def _tokens(text: str):
             pos = end.end()
 
 
+def _source_key(text, previous_keys, tags=()):
+    """旧词库和独立预览使用折叠空白的键，新安装保留正文内部空格。"""
+    compact = " ".join(text.split())
+    if previous_keys is not None and (text in previous_keys or compact not in previous_keys):
+        return text
+    if tags and text != compact:
+        # 标签按文本顺序排列，旧键的偏移必须同步去掉重复空格。
+        removed = 0
+        cursor = 0
+        for tag in tags:
+            end = tag["offset"]
+            for index in range(max(1, cursor), min(end, len(text))):
+                removed += text[index - 1:index + 1] == "  "
+            cursor = end
+            tag["offset"] -= removed
+    return compact
+
+
 class _Segment:
     """随正文记录标签在规范化文本中的字符偏移（从零开始）。"""
 
@@ -155,7 +173,7 @@ class _Segment:
         self.line_break = False
 
     def add(self, chunk, line):
-        chunk = re.sub(r"\s+", " ", chunk)
+        chunk = re.sub(r"[^\S ]", " ", chunk)
         if not self.parts or self.parts[-1].endswith(" "):
             chunk = chunk.lstrip()
         if not chunk:
@@ -179,7 +197,8 @@ class _Segment:
 
 
 class _Parser:
-    def __init__(self, path, ui_only=False):
+    def __init__(self, path, ui_only=False, previous_keys=None):
+        self.previous_keys = previous_keys
         self.path = path
         self.ui_only = ui_only
         self.ui_items = []
@@ -230,7 +249,7 @@ class _Parser:
         if choice != endlink:
             self.stats["malformed"] += 1
             return
-        text = part.visible()
+        text = _source_key(part.visible(), self.previous_keys, part.tags)
         if not text or _NON_TEXT.fullmatch(text) or (choice and _TARGET.fullmatch(text)):
             return
         supplemental = not any(c.isalpha() for c in text)
@@ -285,7 +304,8 @@ class _Parser:
             if hint := _button_hint(attributes):
                 self.ui_items.append({
                     "id": f"{self.path}:{line}#hint-{self.hint_ids[line]}", "file": self.path, "line": line,
-                    "type": "kirikiri_button_hint", "text": " ".join(hint.split()), "raw_hint": hint, "dst": "",
+                    "type": "kirikiri_button_hint", "text": _source_key(hint.strip(), self.previous_keys),
+                    "raw_hint": hint, "dst": "",
                 })
             return
         if self.ui_only:
@@ -353,13 +373,13 @@ class _Parser:
         self.stats["malformed"] += len(self.blocks) + len(self.branches)
 
 
-def parse_script(text: str, path: str, *, ui_items=None) -> tuple[list[dict], dict]:
+def parse_script(text: str, path: str, *, ui_items=None, previous_keys=None) -> tuple[list[dict], dict]:
     """解析一个逻辑路径，返回 Tyrano 兼容场景和可直接写入 JSON 的统计。"""
     source = PurePosixPath(path.replace("\\", "/").lower())
     system = bool(set(source.parts[:-1]) & {"system", "plugin", "plugins"}) or source.stem in {
         "system", "config", "settings", "setting", "menu", "gallery", "about", "rclick",
     }
-    parser = _Parser(path, ui_only=system)
+    parser = _Parser(path, ui_only=system, previous_keys=previous_keys)
     if source.suffix != ".ks":
         kind = "unsupported"
     elif system:

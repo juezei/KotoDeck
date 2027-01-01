@@ -77,6 +77,9 @@ class _Stage:
     def load_cache(self):
         return self.project.load_cache()
 
+    def extracted_sources(self):
+        return self.project.extracted_sources()
+
     def save_cache(self, mapping):
         self.additions.update(mapping)
 

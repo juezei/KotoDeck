@@ -46,8 +46,11 @@ class TestFlagshipFlows(unittest.TestCase):
         proj = project_mod.open_or_create_project(gdir, "renpy")
 
         def fake_call(_cfg, _msgs):
+            answers = {'Welcome back, [mc]!': '欢迎回来，[mc]！', 'Alice': '爱丽丝'}
+            rows = json.loads(_msgs[-1]['content'])['lines']
             return (
-                json.dumps([{"id": "1", "dst": "欢迎回来，[mc]！"}], ensure_ascii=False),
+                json.dumps([{"id": row['id'], "dst": answers[row['src']]}
+                            for row in rows if 'id' in row], ensure_ascii=False),
                 {"prompt_tokens": 50, "completion_tokens": 12, "cached_tokens": 0},
             )
 
@@ -60,7 +63,8 @@ class TestFlagshipFlows(unittest.TestCase):
                 auto_mount=True,
             )
 
-        self.assertEqual(res["stages"]["translate"]["translated"], 1)
+        self.assertEqual(res["stages"]["translate"]["translated"], 2)  # Dialogue plus static display name.
+        self.assertEqual(proj.get_cached('Alice'), '爱丽丝')
         self.assertTrue(os.path.isfile(os.path.join(gdir, "game", "00_nexttrans_loader.rpy")))
         self.assertTrue(os.path.isfile(os.path.join(gdir, "game", "nexttrans_dict.zlib")))
 
@@ -69,7 +73,8 @@ class TestFlagshipFlows(unittest.TestCase):
         v2_dir = self._make_renpy_game("game_v2", extra_line="A brand new chapter begins!")
         proj = project_mod.open_or_create_project(v1_dir, "renpy")
         proj.save_meta(save_dir=os.path.join(v1_dir, "game", "saves"))
-        proj.update_cache({"Welcome back, [mc]!": "老版本人工精校译文，[mc]！"}, source="manual", status="locked")
+        proj.update_cache({"Welcome back, [mc]!": "老版本人工精校译文，[mc]！", 'Alice': '爱丽丝'},
+                          source="manual", status="locked")
 
         called_lines = []
 

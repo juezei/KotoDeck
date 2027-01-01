@@ -6,6 +6,17 @@ import re
 _PERFORMANCE = re.compile(r'^(?:bg|lsp|csp|ld|cl|wait|delay|play|wave|dwave|bgm|stop|print|texton|textoff|effect|br|click|movemousecursor)(?:\s|$)', re.I)
 
 
+def decode_line(raw):
+    try:
+        return raw.decode('utf-8')
+    except UnicodeError:
+        return raw.decode('cp932')
+
+
+def is_stage_command(text):
+    return bool(_PERFORMANCE.match(text)) and ':' not in text
+
+
 def preview(directory):
     path = Path(directory, '0.txt')
     if not path.is_file():
@@ -26,20 +37,16 @@ def preview(directory):
             if number == 1:
                 raw = raw.removeprefix(b'\xef\xbb\xbf')
             try:
-                line = raw.decode('utf-8')
+                line = decode_line(raw)
             except UnicodeError:
-                try:
-                    line = raw.decode('cp932')
-                except UnicodeError:
-                    failures.append(number)
-                    # A CP932 decoding failure inside an ASCII-delimited comment
-                    # cannot change the active speaker or end their page.
-                    if raw.lstrip().startswith(b';'):
-                        comments += 1
-                        continue
-                    speaker = ''
-                    speaker_label = None
+                failures.append(number)
+                # A broken comment cannot change the active speaker or end their page.
+                if raw.lstrip().startswith(b';'):
+                    comments += 1
                     continue
+                speaker = ''
+                speaker_label = None
+                continue
             text = line.strip()
             if not text or text.startswith(';'):
                 comments += int(bool(text))
@@ -55,7 +62,7 @@ def preview(directory):
                 continue
             if not line.startswith(chr(96)):
                 commands.append(number)
-                if not _PERFORMANCE.match(text) or ':' in text:
+                if not is_stage_command(text):
                     speaker = ''
                     speaker_label = None
                 continue

@@ -17,8 +17,10 @@ class TranslationWorker:
                 items, i2k = [], {}
                 for idx_in_win, row in enumerate(win):
                     abs_idx = s + idx_in_win
-                    prev_s = seg[abs_idx - 1]["text"] if abs_idx > 0 else ""
-                    next_s = seg[abs_idx + 1]["text"] if abs_idx + 1 < len(seg) else ""
+                    prev_s = row.get('translation_prev_src',
+                                     row.get("context_prev_src", seg[abs_idx - 1]["text"] if abs_idx > 0 else ""))
+                    next_s = row.get('translation_next_src',
+                                     row.get("context_next_src", seg[abs_idx + 1]["text"] if abs_idx + 1 < len(seg) else ""))
                     spk = _speaker_label(row)
                     ctx_meta = {
                         "speaker": spk,

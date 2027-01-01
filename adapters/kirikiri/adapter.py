@@ -42,7 +42,11 @@ class KirikiriAdapter(EngineAdapter):
             progress_cb({"message": "检查 XP3 索引与 KAG 散件"})
         scripts, issues, resources = read_scripts(str(root))
         hints = []
-        scenes, details, unknown = collect_scenes(scripts, issues, encoding, progress_cb, stop_event, ui_items=hints)
+        previous_keys = set(proj.extracted_sources()) if hasattr(proj, "extracted_sources") else set()
+        previous_keys.update(proj.load_cache())
+        scenes, details, unknown = collect_scenes(
+            scripts, issues, encoding, progress_cb, stop_event, ui_items=hints, previous_keys=previous_keys,
+        )
         if stop_event and stop_event.is_set():
             return {}
         native = {entry["text"] for scene in scenes for entry in scene["entries"]}

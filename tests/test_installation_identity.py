@@ -85,7 +85,9 @@ class InstallationIdentityTests(unittest.TestCase):
         opened = self.open(path)["project"]
         self.assertEqual((opened["id"], opened["game_dir"], opened["engine"]), (project_id, path, "renpy"))
         extracted = self.post(f"projects/{project_id}/extract")["project"]
-        self.assertEqual((extracted["engine"], extracted["total_unique"], extracted["translated"]), ("renpy", 443, 8))
+        from tests.extraction_counts import current_count
+        self.assertEqual((extracted["engine"], extracted["total_unique"], extracted["translated"]),
+                         ("renpy", current_count('renpy-old-digital-outer', 443), 8))
 
     def test_digital_sample_with_inner_launcher_keeps_its_game_root(self):
         sample = self.digital_sample()
@@ -98,7 +100,9 @@ class InstallationIdentityTests(unittest.TestCase):
         identified = self.post("projects/identify", game_dir=str(sample))
         self.assertEqual((identified["match_type"], identified["matched_project"]["id"]), ("exact_dir", opened["id"]))
         extracted = self.post(f"projects/{opened['id']}/extract")["project"]
-        self.assertEqual((extracted["total_unique"], extracted["translated"]), (323, 2))
+        from tests.extraction_counts import current_count
+        self.assertEqual((extracted["total_unique"], extracted["translated"]),
+                         (current_count('renpy-old-digital', 323), 2))
 
     def assert_pending(self, game, kind):
         def snapshot():

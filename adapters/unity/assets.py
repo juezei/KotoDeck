@@ -8,6 +8,7 @@ from core.library.text_evidence import classify_text
 from .bundle_v9 import string_tables
 from .languages import SURROGATE as _RE_SURROGATE
 from .raw_string_table import read_raw_string_table
+from .scene_text import scene_component, scene_scripts
 from .tables import Tables
 from .worksheets import read_worksheet
 
@@ -202,7 +203,7 @@ def _text_asset(obj, tables, rel, scan, fallback, resource):
         fallback.append(dict(file=rel, asset=name, dst='', **row))
 
 
-def _binary(env, rel, tables, scan, fallback, stop_event, names):
+def _binary(env, rel, tables, scan, fallback, stop_event, names, scripts, scene_rows):
     bad_components = 0
     graph = rel.lower().endswith('graph.asset.bundle')
     for obj in getattr(env, 'objects', ()):
@@ -211,6 +212,11 @@ def _binary(env, rel, tables, scan, fallback, stop_event, names):
         kind = getattr(getattr(obj, 'type', None), 'name', '')
         resource = names.get(getattr(obj, 'path_id', None), '')
         try:
+            if scripts is not None and kind in ('MonoBehaviour', 'TextMesh'):
+                rows = scene_component(obj, rel, scripts)
+                if rows is not None:
+                    scene_rows.extend(rows)
+                    continue
             if kind == 'TextAsset':
                 _text_asset(obj, tables, rel, scan, fallback, resource)
             elif kind == 'MonoBehaviour':
@@ -260,6 +266,7 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
             targets = []
     tables = Tables()
     fallback = []
+    script_cache, scene_rows = {}, []
     for path in plain + targets:
         if stop_event and stop_event.is_set():
             break
@@ -278,7 +285,9 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
                         scan['read'] += 1
                         continue
                     names = _resource_names(path, unitypy_module, scan)
-                    _binary(unitypy_module.load(stream), rel, tables, scan, fallback, stop_event, names)
+                    scripts = scene_scripts(path, unitypy_module, script_cache, scan)
+                    _binary(unitypy_module.load(stream), rel, tables, scan, fallback, stop_event, names,
+                            scripts, scene_rows)
         except Exception as exc:
             scan['failed'] += 1
             scan['skipped'].append(rel)
@@ -286,8 +295,10 @@ def _extract_unity_text_assets(root: str, ui_items: list, seen: set, *, unitypy_
     paired = tables.finish()
     scan['localized_items'] = len(paired)
     scan['skipped'] = scan['skipped'][:20]
-    for idx, row in enumerate(paired + fallback, 1):
+    # Append scene positions last to preserve existing table and TextAsset IDs.
+    rows = paired + fallback + scene_rows
+    for idx, row in enumerate(rows, 1):
         seen.add(row['text'])
         ui_items.append(dict(id=f"{row['file']}::{row['asset']}:{idx}", type='unity_text_asset', **row))
     return dict(scan=scan, unitypy_available=unitypy_module is not None,
-                text_assets_scanned=scan['text_assets'], text_asset_items=len(paired) + len(fallback))
+                text_assets_scanned=scan['text_assets'], text_asset_items=len(rows))

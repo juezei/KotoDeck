@@ -19,7 +19,7 @@ from .kag import decode_script, parse_script
 _MAX_ITEMS = 50000
 
 
-def collect_scenes(scripts, issues, encoding, progress_cb, stop_event, *, ui_items=None):
+def collect_scenes(scripts, issues, encoding, progress_cb, stop_event, *, ui_items=None, previous_keys=None):
     scenes, details = [], []
     unknown = Counter()
     for index, script in enumerate(scripts):
@@ -34,7 +34,7 @@ def collect_scenes(scripts, issues, encoding, progress_cb, stop_event, *, ui_ite
             issues.append({"file": f"{source}/{path}", "stage": "decode", "reason": str(exc)})
             continue
         hints = []
-        parsed, counts = parse_script(text, path, ui_items=hints)
+        parsed, counts = parse_script(text, path, ui_items=hints, previous_keys=previous_keys)
         if counts["malformed"]:
             issues.append({"file": f"{source}/{path}", "reason": f"跳过 {counts['malformed']} 处不完整的 KAG 结构"})
         origin = {"source": source, "encoding": codec}

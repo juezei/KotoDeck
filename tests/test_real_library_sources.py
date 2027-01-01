@@ -13,6 +13,7 @@ from core.library.local_anchors import extract_local_game_anchors
 from core.library.chinese_detector import extract_local_chinese_title
 from core.project import Project
 from scripts.text_audit_sources import targets
+from tests.extraction_counts import CURRENT_0_20_42, current_count
 
 
 class LibrarySources(unittest.TestCase):
@@ -29,6 +30,9 @@ class LibrarySources(unittest.TestCase):
         expected = {'kirikiri-true-remembrance': 5157, 'renpy-butterfly-soup': 5202, 'renpy-old-digital': 323,
                     'godot4-survivor-wuxia': 1360,
                     'renpy8-charlies-trial': 344, 'rpgmv-3dcube': 175, 'rpgvx-witchhouse': 967, 'tyrano-sky-above': 182}
+        available = {Path(game['game_dir']).relative_to(root).parts[0] for game in games}
+        expected.update({name: current_count(name, expected.get(name, 0))
+                         for name in CURRENT_0_20_42 if name in available})
         titles = {'renpy-old-digital': 'Digital: A Love Story', 'rpgvx-witchhouse': "The Witch's House",
                   'nscripter-maysky': 'May Sky', 'tyrano-christmas-eve': '文字の消えた聖夜に捧ぐ',
                   'tyrano-sky-above': 'The_Sky_Above'}
@@ -70,9 +74,9 @@ class LibrarySources(unittest.TestCase):
                 entries = [e for sc in dc.get('scenes', []) for e in sc['entries']]
                 self.assertEqual(len({e['position_id'] for e in entries}), len(entries))
                 if name == 'tyrano-sky-above':
-                    self.assertEqual(dc['stats']['by_kind'], {'narration': 153, 'choice': 32, 'ui': 10})
+                    self.assertEqual(dc['stats']['by_kind'], {'narration': 153, 'choice': 32, 'ui': 13})
                     words = [p for p in targets('sky', Path(path)) if p.file == 'tyrano/lang.js']
-                    ui = load_json(project.ui_path)['items']
+                    ui = [row for row in load_json(project.ui_path)['items'] if row['raw_type'] == 'tyrano_lang']
                     self.assertEqual([(row['id'], row['text']) for row in ui],
                                      [(f'{p.file}:{p.address}:{i}', p.text) for i, p in enumerate(words, 1)])
                 if name == 'tyrano-christmas-eve':

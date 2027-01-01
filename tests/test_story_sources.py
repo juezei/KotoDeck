@@ -11,6 +11,7 @@ from core.project import Project
 from core.translation.token_protection import prepare_line, finish_line
 from scripts.text_audit_sources import targets
 from server.workbench_queries import get_scene_entries, list_project_scenes, search_entries
+from tests.extraction_counts import current_count
 
 
 class StorySources(unittest.TestCase):
@@ -33,14 +34,15 @@ class StorySources(unittest.TestCase):
     def test_butterfly_source_and_compiled_differences(self):
         path = next(self.sample('renpy-butterfly-soup').rglob('archive.rpa')).parents[1]
         proj, info = self.extract(path)
-        self.assertEqual(proj.stats()['total_unique'], 5202)
+        self.assertEqual(proj.stats()['total_unique'], current_count('renpy-butterfly-soup', 5202))
         framework = [row for row in load_json(proj.ui_path)['items'] if row['file'].endswith('/common.rpy')]
         self.assertEqual(len(framework), 57)
         self.assertEqual([info[k] for k in ('dialogue', 'narration', 'choices', 'ui', 'failed', 'missed')],
-                         [4111, 876, 111, 436, 0, 0])
+                         [4111, 876, 111, 438, 0, 0])  # v0.20.42: two additional screen labels
         self.assertEqual((info['read'], info['recovered'], info['excluded']), (9, [], ['trailer.rpy']))
-        self.assertEqual(Counter(d['file'].split(':')[0] for d in info['differences']),
-                         {'screens.rpyc': 5, '1_diya.rpyc': 6, '2_noelle.rpyc': 2, '3_akarsha.rpyc': 1, '4_min.rpyc': 8})
+        differences = {'screens.rpyc': 5, '1_diya.rpyc': 6, '2_noelle.rpyc': 2, '3_akarsha.rpyc': 1, '4_min.rpyc': 8}
+        differences['screens.rpyc'] -= 2  # Two screen labels now have verified display positions.
+        self.assertEqual(Counter(d['file'].split(':')[0] for d in info['differences']), differences)
         sources = set(proj.extracted_sources())
         self.assertTrue({'>Yeah', '>No'} <= sources)
         self.assertFalse(any(d['text'].lower().endswith('.png') for d in info['differences']))
@@ -94,7 +96,8 @@ class StorySources(unittest.TestCase):
     def test_digital_each_message_has_a_literal_source(self):
         path = self.sample('renpy-old-digital') / 'game'
         proj, info = self.extract(path)
-        self.assertEqual((proj.stats()['total_unique'], info['messages'], info['missed']), (323, 142, 0))
+        self.assertEqual((proj.stats()['total_unique'], info['messages'], info['missed']),
+                         (current_count('renpy-old-digital', 323), 142, 0))
         sources = {p.name: p.read_text(encoding='utf-8-sig').splitlines() for p in (path / 'game').glob('*.rpy')}
         items = [e for sc in load_json(proj.contexts_path)['scenes'] for e in sc['entries']]
         self.assertEqual(Counter(e['command'] for e in items), {'message': 141, 'last_message': 1})
@@ -150,7 +153,7 @@ class StorySources(unittest.TestCase):
                                         'label start:\n    a "Hello"\n    alice "Hello"\n    message "Skip" + name\n')
         proj, info = self.extract(path.parent)
         self.assertEqual((info['actors'], info['missed']), ({'Alice': 2}, 1))
-        self.assertEqual(proj.extracted_sources(), ('Hello',))
+        self.assertEqual(proj.extracted_sources(), ('Hello', 'Alice'))  # Static Character display name.
         proj.update_cache({'Hello': '你好'}, source='manual', status='locked')
         page = search_entries(proj, '', 'all', 1, 100, speaker_id='alice', positions=True)
         self.assertEqual([row['dst'] for row in page['items']], ['你好', '你好'])
@@ -197,7 +200,7 @@ class StorySources(unittest.TestCase):
         data[:len(raw_header)] = raw_header
         (base / 'story.rpa').write_bytes(data + zlib.compress(pickle.dumps(index)))
         proj, info = self.extract(self.tmp)
-        self.assertEqual(proj.extracted_sources(), ('Hello there',))
+        self.assertEqual(proj.extracted_sources(), ('Hello there', 'Ally'))
         self.assertEqual(info['actors'], {'Ally': 1})
         self.assertEqual(info['recovered'], ['story.rpyc'])
         self.assertEqual(extract_renpy_rpa_cover(self.tmp), (icon.getvalue(), '.png'))

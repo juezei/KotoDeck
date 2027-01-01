@@ -6,7 +6,7 @@ import shutil
 import struct
 from tempfile import TemporaryDirectory
 
-from library_cases import BLOCKED
+from library_cases import BLOCKED, ORIGINALS
 from reference import check_reference, fingerprint_id, load_json, make_reference, write_json
 
 MODULES = {'tables': 'gold_tables', 'unity': 'gold_assets', 'nani': 'gold_assets', 'resources': 'gold_resources',
@@ -18,6 +18,8 @@ def _select(case):
     key, reader = case['id'], case['reader']
     if key in BLOCKED:
         return None
+    if reader in ORIGINALS:
+        return 'gold_' + reader
     if reader == 'script':
         return 'gold_scripts'
     if key == 'butterfly':
@@ -31,7 +33,28 @@ def _select(case):
 
 def _patterns(case):
     key, engine = case['id'], case['engine']
-    if key == 'smartphone':
+    if key == 'madfather':
+        yield 'Data.wolf'
+        yield 'Game.ini'
+        yield 'Data/*.ttf'
+    elif key == 'remembrance':
+        yield 'true.exe'
+    elif key == 'maysky':
+        yield '0.txt'
+        yield 'arc.nsa'
+    elif key == 'witchhouse':
+        yield 'Game.rgss2a'
+        yield 'Game.ini'
+    elif case['reader'] == 'original_unity':
+        yield '*_Data/globalgamemanagers'
+        yield '*_Data/*.assets'
+        yield '*_Data/level[0-9]*'
+    elif case['reader'] == 'original_tyrano':
+        yield 'resources/app/index.html'
+        yield 'resources/app/data/scenario/**/*.ks'
+        yield 'resources/app/tyrano/lang.js'
+        yield 'resources/app/data/others/**/*.js'
+    elif key == 'smartphone':
         yield 'Game.exe'
         yield 'index.html'
         yield 'package.json'
@@ -79,6 +102,9 @@ def _patterns(case):
         if key in ('butterfly', 'agent17', 'scarlet-042'):
             yield 'game/archive.rpa'
     elif engine == 'rpgmaker':
+        if key == 'nothing':
+            yield 'index.html'
+            yield 'js/plugins/*.js'
         for prefix in ('', 'www/', 'resources/app/src/'):
             yield prefix + 'data/**/*.json'
             yield prefix + 'data_cn/**/*.json'
@@ -132,12 +158,13 @@ def stage(case, dest):
     if not source.is_dir() or dest.resolve().is_relative_to(source):
         raise ValueError('输入目录与快照目录必须相互独立')
     dest.mkdir()
-    if case['engine'] == 'tyrano':
+    if case['engine'] == 'tyrano' and case['reader'] != 'original_tyrano':
         _copy_scenarios(source / 'resources/app.asar', dest)
         return
     for pattern in _patterns(case):
         for path in source.glob(pattern):
-            if not path.is_file() or path.name.lower().startswith(('00_nexttrans', 'nexttrans', 'manualtransfile')):
+            if (not path.is_file() or path.suffix.lower() == '.ress'
+                    or path.name.lower().startswith(('00_nexttrans', 'nexttrans', 'manualtransfile'))):
                 continue
             relative = path.relative_to(source)
             if {part.lower() for part in relative.parts} & {'saves', 'cache', 'mtool', 'save'}:
@@ -178,7 +205,8 @@ def open_set(case, cache, refresh=False, frozen=False):
             if case['id'] == 'ria':
                 settings['reader'] = 'ria'
                 module = 'gold_unity'
-            reference = make_reference(settings, importlib.import_module(module).read if module else None)
+            reader = importlib.import_module(module) if module else None
+            reference = make_reference(settings, getattr(reader, 'read_complete', reader.read) if reader else None)
             identity = fingerprint_id(reference)
             write_json(new / 'reference.json', reference)
             final = folder / identity[:16]

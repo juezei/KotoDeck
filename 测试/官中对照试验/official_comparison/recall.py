@@ -14,7 +14,7 @@ import uuid
 from comparison_api import ComparisonAPI
 from freeze import open_set
 from gold_dictionary import dictionary_rows
-from library_cases import BLOCKED, SCOPE, inventory
+from library_cases import BLOCKED, GROUPS, ORIGINALS, SCOPE, inventory
 from recall_report import LABELS, PRIMARY, aggregate, line, save_summary
 from reference import check_reference, fingerprint_id, load_json, write_json
 from run_comparison import REPO, _build
@@ -158,7 +158,9 @@ def main(argv=None):
     parser.add_argument('--case', action='append', dest='ids', help='one or more installation IDs', nargs='+')
     parser.add_argument('--jobs', type=int, choices=range(1, 5), default=1, help='number of isolated backends')
     parser.add_argument('--list', action='store_true')
-    parser.add_argument('--primary', action='store_true', help='only bundled Chinese and human translations')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--primary', action='store_true', help='only bundled Chinese and human translations')
+    selection.add_argument('--originals', action='store_true', help='only the 13 installations without Chinese')
     parser.add_argument('--prepare', action='store_true', help='build missing references without a backend run')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--refresh', action='store_true', help='build a new edition from local game inputs')
@@ -180,16 +182,18 @@ def main(argv=None):
         args.previous = args.previous.resolve()
         if not args.previous.is_dir():
             parser.error('找不到指定的历史结果目录')
-    catalog = args.cache / 'catalog.json'
+    groups = ORIGINALS if args.originals else GROUPS
+    expected = {key for group in groups.values() for key in group.values()}
+    catalog = args.cache / ('originals.json' if args.originals else 'catalog.json')
     if args.frozen and not args.inventory and catalog.is_file():
         cases = load_json(catalog)
-        if len(cases) != 67 or any(case['id'] != key or not key.replace('-', '').isalnum()
-                                   for key, case in cases.items()):
+        if set(cases) != expected or any(case['id'] != key for key, case in cases.items()):
             parser.error('固定清单不完整或标识不合法')
     elif args.frozen and not args.inventory:
-        parser.error('缺少固定清单 catalog.json，请先用 --prepare 建库')
+        parser.error(f'缺少固定清单 {catalog.name}，请先用 --prepare 建库')
     else:
-        cases = inventory(args.inventory) if args.inventory else inventory()
+        paths = [args.inventory] if args.inventory else []
+        cases = inventory(*paths, originals=args.originals)
     ids = list(dict.fromkeys(k for group in args.ids for k in group)) if args.ids else list(cases)
     if unknown := set(ids).difference(cases):
         parser.error(f'unknown cases: {sorted(unknown)}')

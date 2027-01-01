@@ -1,10 +1,10 @@
 """Ren'Py .rpy 结构化源码提取器（支持立绘属性对话、Character 变体、三引号、局部 label、Python AST 补抓、漏抓自检）。"""
-import ast
 import re
-import textwrap
 from collections import defaultdict
 
 from adapters.base import is_numeric_choice, is_resource_path
+
+from . import display_text
 from .python_text import extract_python_block_strings, phone_signatures, phone_statement
 
 SKIP_DIRS = {"tl", "cache", "saves", "__pycache__"}
@@ -163,38 +163,6 @@ def collect_characters(sources):
     return chars, v2c
 
 
-def _display_functions(sources):
-    # Parse only the definition, never import the script or evaluate its expressions.
-    found = set()
-    for lines in sources.values():
-        for i, line in enumerate(lines):
-            if not re.match(r'^\s*def (last_message|message)\s*\(', line):
-                continue
-            indent = len(line) - len(line.lstrip())
-            end = i + 1
-            while end < len(lines) and end <= i + 200:
-                raw = lines[end]
-                if raw.strip() and len(raw) - len(raw.lstrip()) <= indent:
-                    break
-                end += 1
-            try:
-                fn = ast.parse(textwrap.dedent(''.join(lines[i:end]))).body[0]
-            except (SyntaxError, ValueError, RecursionError):
-                continue
-            if not isinstance(fn, ast.FunctionDef) or not fn.args.args:
-                continue
-            param = fn.args.args[0].arg
-            for statement in fn.body:
-                if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
-                    continue
-                call = statement.value
-                if (isinstance(call.func, ast.Attribute) and call.func.attr == 'text'
-                        and isinstance(call.func.value, ast.Name) and call.func.value.id == 'ui'
-                        and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id == param):
-                    found.add(fn.name)
-    return found
-
-
 def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()):
     translations = None
     if sources is None:
@@ -228,7 +196,10 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 v2c[alias] = char
     from .cast import source_chat_callbacks
     callbacks, continuations = source_chat_callbacks(sources)
-    display_functions = _display_functions(sources)
+    functions = display_text.display_functions(sources)
+    commands = functions & {'message', 'last_message'}
+    mailbox = display_text.mailbox_layout(sources, commands)
+    titles = display_text.title_labels(sources)
     signatures = phone_signatures(sources.values())
     contexts, ui_items, audit_missed = [], [], []
     stats, ui_cnt = defaultdict(int), defaultdict(int)
@@ -244,13 +215,16 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
         label_explicit = False
         cur_ents, literals, bstack, skip_until = [], [], [], -1
         py_buf, py_start_ln = [], 0
+        mail_positions = set()
         in_translation = False
 
         def flush_py():
             nonlocal py_buf, py_start_ln
             if py_buf:
                 for rel_ln, txt in extract_python_block_strings(py_buf):
-                    add_ui(rel, py_start_ln + rel_ln - 1, "python_ast", txt)
+                    number = py_start_ln + rel_ln - 1
+                    if (number, txt) not in mail_positions:
+                        add_ui(rel, number, "python_ast", txt)
                 py_buf, py_start_ln = [], 0
 
         def flush():
@@ -297,6 +271,8 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 continue
             st = raw.strip()
             if not st or st.startswith("#"):
+                if mailbox and py_start_ln:
+                    py_buf.append("\n")
                 continue
             previous, turn = turn, None
             ind = len(raw) - len(raw.lstrip(" \t"))
@@ -349,6 +325,11 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     if is_meaningful(text):
                         add_ui(rel, ln, 'message', text)
                 continue
+            if mailbox and (in_py or st.startswith('$')):
+                for field, text in display_text.mailbox_fields(st, functions, mailbox):
+                    if text and is_meaningful(text):
+                        add_ui(rel, ln, field, text)
+                        mail_positions.add((ln, text))
             if st.startswith("$"):
                 seen = set()
                 for rx, kind in ((RE_PY_CALL, "python_call"), (RE_TRANS_FUNC, "python_i18n")):
@@ -368,10 +349,18 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                 if in_py:
                     py_buf.append(raw)
                 found = False
+                if in_scr and st.startswith('label '):
+                    caption = parse_quoted_prefix(st[6:].lstrip())
+                    if caption and re.match(r'^(?:$|[:#]|[a-zA-Z_])', caption[1].lstrip()) and is_meaningful(caption[0]):
+                        add_ui(rel, ln, 'ui_label', caption[0])
+                        found = True
                 for m in RE_UI_TEXT.finditer(st):
                     t = unescape_renpy(m.group(3))
                     if is_meaningful(t):
-                        add_ui(rel, ln, f"ui_{m.group(1).lower()}", t); found = True
+                        add_ui(rel, ln, f"ui_{m.group(1).lower()}", t)
+                        if mailbox and in_py:
+                            mail_positions.add((ln, t))
+                        found = True
                 if not found:
                     for m in RE_TRANS_FUNC.finditer(st):
                         t = unescape_renpy(m.group(2))
@@ -383,7 +372,13 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
                     continue
                 cur_lbl = 'pre_label'
             command = st.split(None, 1)
-            if command[0] in display_functions and len(command) == 2:
+            if titles and command[0] == 'call':
+                heading = display_text.title_argument(st, titles)
+                if heading and is_meaningful(heading):
+                    add_ent(ln, 'narration', heading)
+                    cur_ents[-1]['inserted_position'] = True
+                    continue
+            if command[0] in commands and len(command) == 2:
                 literal = parse_quoted_prefix(command[1])
                 if literal and not literal[1].strip() and is_meaningful(literal[0]):
                     add_ent(ln, 'message', literal[0])
@@ -481,6 +476,9 @@ def extract_renpy_game(game_dir, old_glossary=None, *, sources=None, compiled=()
 
     for rel, lines in sorted(sources.items()):
         _extract_file(lines, rel)
+        for ln, name in display_text.character_names(lines):
+            if is_meaningful(name) and not any(e['file'] == rel and e['line'] == ln and e['text'] == name for e in ui_items):
+                add_ui(rel, ln, 'character_name', name)
     old_g = {g.get("var"): g for g in (old_glossary or [])}
     glossary = [{
         "var": c["var"], "name": c["name"],

@@ -75,6 +75,40 @@ def plugin_scenes(jdir, plugins, speakers, ui):
 RE_PLUGINS_JS_ARR = re.compile(r"var\s+\$plugins\s*=\s*(\[[\s\S]*\])\s*;?\s*$")
 
 
+def _decoded(value, expected):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return expected()
+    return value if isinstance(value, expected) else expected()
+
+
+def _visu_labels(params):
+    # VisuMZ serializes each struct separately. Only read known display fields,
+    # including the quoted note, never JS callbacks, key codes or identifiers.
+    gold = _decoded(params.get('Gold:struct'), dict)
+    yield gold.get('GoldOverlap:str')
+    keyboard = _decoded(params.get('KeyboardInput:struct'), dict)
+    if keyboard.get('EnableNameInput:eval') not in ('false', False):
+        yield _decoded(keyboard.get('NameInputMessage:eval'), str)
+        yield keyboard.get('Keyboard:str')
+        yield keyboard.get('Manual:str')
+    buttons = _decoded(params.get('ButtonAssist:struct'), dict)
+    if buttons.get('Enable:eval') not in ('false', False):
+        for action in ('Ok', 'Cancel', 'SwitchActor'):
+            yield buttons.get(action + 'Text:str')
+    layout = _decoded(params.get('MenuLayout:struct'), dict)
+    title = _decoded(layout.get('Title:struct'), dict)
+    yield title.get('DocumentTitleFmt:str')
+    yield title.get('Subtitle:str')
+    for key, value in _decoded(params.get('Param:struct'), dict).items():
+        if re.fullmatch(r'[XS]ParamVocab\d:str', key):
+            yield value
+    for item in _decoded(params.get('CustomParam:arraystruct'), list):
+        yield _decoded(item, dict).get('ParamName:str')
+
+
 def extract_plugins_js(jdir: str, ui_items: list, scenes=None, speakers=None) -> int:
     """解析 js/plugins.js 中已启用插件的 parameters，按白名单键提取可翻译界面文本。"""
     p = os.path.join(jdir, "plugins.js")
@@ -106,6 +140,17 @@ def extract_plugins_js(jdir: str, ui_items: list, scenes=None, speakers=None) ->
             continue
         p_texts = []
         _walk_plugin_args(params, p_texts)
+        if pname == 'VisuMZ_0_CoreEngine':
+            p_texts.extend(v for v in _visu_labels(params) if isinstance(v, str) and _plugin_text(v.strip()))
+        if pname == 'TinyGetInfoWndMZ':
+            # Only the notification templates and currency label are displayed.
+            for field, switch in (('textGainItem', None), ('textLoseItem', 'Display Loss'),
+                                  ('wordMoney', 'Display Money')):
+                if switch and params.get(switch) in ('false', False):
+                    continue
+                value = params.get(field)
+                if isinstance(value, str) and _plugin_text(value.strip()):
+                    p_texts.append(value)
         for pi, pt in enumerate(p_texts):
             ui_items.append({
                 "id": f"plugins.js:{pname}:{pi}",

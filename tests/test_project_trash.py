@@ -71,7 +71,8 @@ class ProjectTrashTests(unittest.TestCase):
             before = hashlib.file_digest(stream, "sha256").digest()
         p = project.open_or_create_project(str(game), "renpy")
         get_adapter("renpy").extract(p, str(game))
-        self.assertEqual(p.stats()["total_unique"], 5202)
+        from tests.extraction_counts import current_count
+        self.assertEqual(p.stats()["total_unique"], current_count('renpy-butterfly-soup', 5202))
         p.update_cache({"Yes": "是"}, source="manual", status="locked")
         cover = b"\x89PNG\r\n\x1a\nretained cover"
         (Path(p.dir) / "cover.png").write_bytes(cover)
@@ -89,7 +90,8 @@ class ProjectTrashTests(unittest.TestCase):
         trash = self.request("GET", "projects/trash?q=" + urllib.parse.quote("蝴蝶汤"))["projects"]
         self.assertEqual([(row["id"], row["trashed_at"]) for row in trash], [(p.id, deleted["trashed_at"])])
         restored = self.request("POST", base + "/restore")["project"]
-        self.assertEqual((restored["id"], restored["note"], restored["total_unique"]), (p.id, "keep", 5202))
+        self.assertEqual((restored["id"], restored["note"], restored["total_unique"]),
+                         (p.id, "keep", current_count('renpy-butterfly-soup', 5202)))
         self.assertEqual(self.request("POST", base + "/restore")["project"]["id"], p.id)
         rebuilt = project.Project(p.id)
         self.assertEqual(rebuilt.get_installations(), installs)

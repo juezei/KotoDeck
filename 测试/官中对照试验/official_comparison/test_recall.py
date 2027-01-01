@@ -9,7 +9,7 @@ from freeze import open_set
 from gold_dictionary import dictionary_rows
 from gold_events import pair_tables
 from gold_ue import _locres
-from library_cases import GROUPS, from_rows
+from library_cases import GROUPS, ORIGINALS, from_rows
 from recall import details, main, measure
 from recall_report import aggregate
 from reference import load_json, write_json
@@ -93,6 +93,19 @@ class RecallTests(unittest.TestCase):
             from_rows(rows[1:])
         with self.assertRaises(ValueError):
             from_rows(rows + rows[:1])
+
+    def test_original_installations_have_separate_denominators_and_scarlet_editions(self):
+        rows = [dict(name=k, engine='unity', game_dir='fixture', project_folder='game_' + suffix)
+                for groups in (GROUPS, ORIGINALS) for group in groups.values() for suffix, k in group.items()]
+        originals = from_rows(rows, originals=True)
+        translated = from_rows(rows)
+        self.assertEqual(len(originals), 13)
+        self.assertTrue(set(originals).isdisjoint(translated))
+        self.assertEqual(originals['scarlet-041']['edition'], 'game_af1b6b')
+        self.assertTrue(all(case['source'] == 'original' for case in originals.values()))
+        self.assertEqual(originals['madfather']['reader'], 'pending')
+        with self.assertRaisesRegex(ValueError, '缺少'):
+            from_rows([r for r in rows if r['project_folder'] != 'game_af1b6b'], originals=True)
 
     def test_frozen_cli_ignores_live_game_and_rejects_modified_input(self):
         with TemporaryDirectory() as scratch:

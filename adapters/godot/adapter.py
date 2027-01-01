@@ -185,7 +185,7 @@ def _extract_text_from_content(rel_path: str, content: str) -> list[tuple[str, s
     elif low.endswith((".tscn", ".tres")):
         for m in _RE_TSCN_PROP.finditer(content):
             val = _unescape(m.group(1))
-            if _is_meaningful(val):
+            if _is_meaningful(val) or re.fullmatch(r'[A-Za-z]{2,80}', val):
                 found.append(("godot_scene", val))
     elif low.endswith(".gd"):
         for m in _RE_GD_TR.finditer(content):

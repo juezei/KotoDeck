@@ -3,6 +3,7 @@ from pathlib import PurePosixPath
 import struct
 
 from core.common import CJK_RE
+from .gdscript3 import ui_assignments
 from .localization import _chinese_pair, _CHINESE_COLUMNS, _SOURCE_COLUMNS
 
 _MAX_BYTES = 16 << 20
@@ -82,6 +83,10 @@ class CompiledScripts:
         self.read = 0
 
     def ingest(self, rel, data):
+        if data.startswith(b'GDSC\x0d\x00\x00\x00'):
+            rows = ui_assignments(rel, data)
+            self.read += 1
+            return rows
         path = PurePosixPath(rel)
         is_locale = path.parent.name.lower() in ('locale', 'locales', 'localization', 'translations', 'i18n')
         language = _language(path.stem) if is_locale else None

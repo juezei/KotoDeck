@@ -69,7 +69,8 @@ class TestProjectRouteUrlDecoding(unittest.TestCase):
         proj = Project("butterfly")
         proj.save_meta(engine="renpy", game_dir=str(game.parent))
         get_adapter("renpy").extract(proj, str(game.parent))
-        self.assertEqual(proj.stats()["total_unique"], 5202)
+        from tests.extraction_counts import current_count
+        self.assertEqual(proj.stats()["total_unique"], current_count('renpy-butterfly-soup', 5202))
         self.assertIn("Yes", proj.load_cache())
         self.check_batch_replace(proj)
 

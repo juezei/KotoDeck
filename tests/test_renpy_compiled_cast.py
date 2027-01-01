@@ -11,6 +11,7 @@ from adapters.renpy.rpyc_reader import _DummyNode, _unpickle_rpyc_stmts, read_rp
 from core.common import load_json, save_json
 from core.library.runtime_sources import import_missed, installation_key, record, review_observations
 from core.project import Project
+from tests.original_samples import original_sample
 
 
 class CompiledCastTests(unittest.TestCase):
@@ -41,7 +42,7 @@ class CompiledCastTests(unittest.TestCase):
                 (self.game / path).write_bytes(data)
 
     def charlie(self):
-        script = self.samples / 'renpy8-charlies-trial/TheCharliesTrial-1.0-linux/game/script.rpyc'
+        script = original_sample('charlie') / 'game/script.rpyc'
         if not script.is_file():
             self.skipTest('需要 The Charlie’s Trial 1.0 授权样本')
         raw = script.read_bytes()

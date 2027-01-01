@@ -4,7 +4,8 @@ import csv
 
 from reference import write_json
 
-LABELS = {'official': '内置', 'human_translation': '精翻', 'localized': '改版', 'script': '仅原文', 'mtool': 'MTool'}
+LABELS = {'official': '内置', 'human_translation': '精翻', 'localized': '改版', 'script': '仅原文',
+          'mtool': 'MTool', 'original': '无中文'}
 PRIMARY = ('official', 'human_translation')
 STATUS = {'ok': '已对照', 'failed': '执行失败', 'pending': '待核分母', 'prepared': '已建库'}
 COLUMNS = {
@@ -77,7 +78,8 @@ def report_text(records, build, folder, planned):
     counts = Counter(x['status'] for x in records)
     versions = sorted({r['api_version'] for r in records if r.get('api_version')})
     version = ', '.join(versions)
-    lines = ['# KotoDeck 中文抓取率', '',
+    title = '无中文样本' if all(r['source'] == 'original' for r in records) else '中文'
+    lines = [f'# KotoDeck {title}抓取率', '',
              f"{folder.name} · 后端 {version} {build.get('git_head') or '本地源码'} · 源码指纹 {build['python_source_sha256'][:12]}", '',
              f"进度 {len(records)}/{planned}，已对照 {counts['ok']}，待核 {counts['pending']}，"
              f"执行失败 {counts['failed']}，仅建库 {counts['prepared']}。", '']
