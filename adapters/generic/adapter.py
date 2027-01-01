@@ -1,10 +1,10 @@
 """通用本地游戏适配器：支持通用明文文本扫描、MTool 词典导出，以及启动/游玩时长/存档/局内 OCR。"""
 from pathlib import Path
 
-from adapters.base import EngineAdapter
+from adapters.base import EngineAdapter, export_snapshot_mtool
 from adapters.generic.text_scanner import message_lines, scan_generic_game_texts
 from adapters.generic.unreal_text import extract_unreal
-from core.common import load_json, save_json, unique_source_texts, validate
+from core.common import load_json, save_json
 from core.library.character_cards import merge_cast
 from core.library.import_hygiene import detect_generic_game_signature, get_generic_signature_label, unreal_signature_paths
 
@@ -122,23 +122,4 @@ class GenericAdapter(EngineAdapter):
         return {"removed": [], "skipped": True}
 
     def export_mtool(self, proj, out_path: str = None, template_path: str = None, include_empty: bool = False) -> dict:
-        dc = load_json(proj.contexts_path, {"scenes": []})
-        ui = load_json(proj.ui_path, {"items": []})
-        srcs = unique_source_texts(dc, ui)
-        if not srcs:
-            return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
-        out_path = out_path or proj.mtool_path
-        cache = proj.load_cache()
-        mtool, translated, missing = {}, 0, 0
-        for src in srcs:
-            dst = cache.get(src)
-            if dst is None or validate(src, dst):
-                missing += 1
-                if include_empty:
-                    mtool[src] = src
-            else:
-                mtool[src] = dst
-                translated += 1
-        if mtool:
-            save_json(out_path, mtool, indent=4)
-        return {"out": out_path, "total": len(mtool), "translated": translated, "missing": missing}
+        return export_snapshot_mtool(proj, out_path, include_empty)

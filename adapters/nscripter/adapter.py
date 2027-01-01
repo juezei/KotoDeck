@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import os
 
-from adapters.base import EngineAdapter
-from core.common import load_json, save_json, unique_source_texts, validate
+from adapters.base import EngineAdapter, export_snapshot_mtool
+from core.common import load_json, save_json, validate
 from core.library.archive_probes import probe_nscripter_dir
 
 from .script import has_plain_script, read_script
@@ -132,23 +132,4 @@ class NScripterAdapter(EngineAdapter):
         return {"removed": [], "skipped": True}
 
     def export_mtool(self, proj, out_path: str = None, template_path: str = None, include_empty: bool = False) -> dict:
-        dc = load_json(proj.contexts_path, {"scenes": []})
-        ui = load_json(proj.ui_path, {"items": []})
-        srcs = unique_source_texts(dc, ui)
-        if not srcs:
-            return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
-        out_path = out_path or proj.mtool_path
-        cache = proj.load_cache()
-        mtool, translated, missing = {}, 0, 0
-        for src in srcs:
-            dst = cache.get(src)
-            if dst is None or validate(src, dst):
-                missing += 1
-                if include_empty:
-                    mtool[src] = src
-            else:
-                mtool[src] = dst
-                translated += 1
-        if mtool:
-            save_json(out_path, mtool, indent=4)
-        return {"out": out_path, "total": len(mtool), "translated": translated, "missing": missing}
+        return export_snapshot_mtool(proj, out_path, include_empty)

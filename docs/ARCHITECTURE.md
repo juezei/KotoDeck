@@ -120,7 +120,7 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 | | `adapters/rpgmaker/adapter.py` + `loader_template.js` | `RPGMakerAdapter.install_hook()` | 注册非侵入式 JS 插件并输出字典映射 |
 | | `adapters/tyrano/adapter.py` + `loader_template.js` | `TyranoAdapter.install_hook()` | 注入 Tyrano 文本拦截与运行时查询脚本 |
 | | `adapters/unity/adapter.py` | `UnityAdapter.install_hook()` | 配置 XUnity `AutoTranslator` 端点或生成译文文件 |
-| | `adapters/generic/adapter.py` | `GenericAdapter.install_hook()` | 通用游戏管理和 OCR，挂载与 MTool 导出均返回 `skipped` |
+| | `adapters/generic/adapter.py` | `GenericAdapter.install_hook()` | 通用游戏管理和 OCR，挂载返回 `skipped`。Generic 与 NScripter 共用 `adapters/base.py` 的快照词典导出 |
 
 ### 3.2 对应测试文件定位
 
@@ -133,6 +133,7 @@ KotoDeck 采用 **“桌面原生薄壳 + 现代前端 + 本地纯 API 后端”
 | SQLite 词库迁移、锁保护与按需查询 | `tests/regression/test_p1_features.py` | `test_sqlite_cache_migration_lock_and_ocr_isolation` |
 | | `tests/test_stability_v010.py` | `test_cache_store_indexed_queries_and_runtime_no_full_load` |
 | `.ntpack` / 词库导入导出往返 | `tests/regression/test_p3_packaging.py` | `test_ntpack_roundtrip_preserves_locks_glossary_terms_rules` |
+| Generic 与 NScripter 的 MTool 导出 | `tests/test_adapter_mtool.py` | 双入口的去重、控制符校验、模板输出和空数据保护 |
 | 各引擎提取、挂载与零残留卸载 | `tests/test_adapter_tyrano.py` | `test_detect_extract_mount_node_and_unmount` |
 | | `tests/regression/test_p1_features.py` | `test_renpy_loader_template_chains_original_hooks`、`test_rpgmaker_loader_word_wrap_and_cjk_font` |
 | | `tests/regression/test_p2_features.py` | `test_xunity_custom_translate_endpoint_and_ini_config` |

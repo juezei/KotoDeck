@@ -47,6 +47,7 @@ def build_sidecar(console: bool = False) -> str:
         "--clean",
         "--onedir",
         "--contents-directory", "_internal",
+        "--specpath", os.path.join(ROOT, "build", "specs"),
         "--noupx",
         "--add-binary", f"{codec}{sep}.",
         "--collect-all", "zstandard",

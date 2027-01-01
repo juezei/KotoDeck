@@ -1,6 +1,8 @@
 """引擎适配器抽象基类。每接入一个新引擎，只需继承并实现这 5 个方法。"""
 import re
 
+from core.common import load_json, save_json, unique_source_texts, validate
+
 _RESOURCE_PATH = re.compile(
     r'(?:https?://\S+|(?:[^\s/\\<>"|]*[/\\][^\r\n<>"|]+|[^\s/\\<>"|]+)\.'
     r'(?:png|jpe?g|webp|gif|bmp|svg|ico|avif|ogg|mp3|wav|m4a|opus|webm|mp4|ogv|ttf|otf|woff2?|ks|rpyc?|js|css|json)'
@@ -25,6 +27,31 @@ CHINESE_LANGUAGE_KEYS = frozenset({
     "zh-cn", "zh_cn", "zh-tw", "zh_tw", "zh-hans", "zh-hant", "zh_hans", "zh_hant",
     "simplified_chinese", "traditional_chinese",
 })
+
+
+def export_snapshot_mtool(proj, out_path: str | None, include_empty: bool) -> dict:
+    """Export MTool entries from the project's dialogue and UI snapshots."""
+    contexts = load_json(proj.contexts_path, {"scenes": []})
+    ui = load_json(proj.ui_path, {"items": []})
+    sources = unique_source_texts(contexts, ui)
+    if not sources:
+        return {"skipped": True, "total": 0, "translated": 0, "missing": 0}
+
+    out_path = out_path or proj.mtool_path
+    cache = proj.load_cache()
+    mtool, translated, missing = {}, 0, 0
+    for src in sources:
+        dst = cache.get(src)
+        if dst is None or validate(src, dst):
+            missing += 1
+            if include_empty:
+                mtool[src] = src
+        else:
+            mtool[src] = dst
+            translated += 1
+    if mtool:
+        save_json(out_path, mtool, indent=4)
+    return {"out": out_path, "total": len(mtool), "translated": translated, "missing": missing}
 
 
 class EngineAdapter:
