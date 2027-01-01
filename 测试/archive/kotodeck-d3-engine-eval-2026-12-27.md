@@ -26,7 +26,7 @@
 | **W2 · 在库**《Mad Father》 | 单包 `Data.wolf` 为 41,615,232 字节，`Data/` 只见两款字体，未见明文或 MTool 词典 | 历史 0 句。适合验证纯封包说明和 OCR 快捷入口。台账使用“加密”措辞，本次只确认封装，未独立验证保护方式 |
 | **W3 · 官方示例，库外** WOLF 3.739 | 本机仍有官方示例，含 4 张 `.mps` 和 `CommonEvent.dat` | 历史 5 场景、285 句对白、394 条 UI。用作回归起点，需复核 UI 噪声。不要把官方例子、重复下载、虚拟机记录和匿名台账累计成多款用户游戏 |
 
-历史依据见 [12 月 20 日实测](KotoDeck-测试报告-2026-12-20.md#L278)、[v0.20.1 官方示例回归](KotoDeck-v0.20.1-回归测试报告-2026-12-22.md#L167)、[扩展矩阵 #5–6](../docs/COMPATIBILITY_MATRIX.md#L47)、[v0.20.14 真实样本与 0 句记录](KotoDeck-v0.20.14-全面测试报告-2026-12-27.md#L14) 和 [仅 OCR 展示记录](KotoDeck-v0.20.14-全面测试报告-2026-12-27.md#L213)。项目路线按 [PROGRESS.md](../PROGRESS.md#L44) 和实际版本标签判断，[CLAUDE.md](../CLAUDE.md) 的版本概述仍写 v0.20.12。
+历史依据见 [12 月 20 日实测](KotoDeck-测试报告-2026-12-20.md#L278)、[v0.20.1 官方示例回归](KotoDeck-v0.20.1-回归测试报告-2026-12-22.md#L167)、[扩展矩阵 #5–6](../../docs/COMPATIBILITY_MATRIX.md#L47)、[v0.20.14 真实样本与 0 句记录](KotoDeck-v0.20.14-全面测试报告-2026-12-27.md#L14) 和 [仅 OCR 展示记录](KotoDeck-v0.20.14-全面测试报告-2026-12-27.md#L213)。项目路线按 [PROGRESS.md](../../PROGRESS.md#L44) 和实际版本标签判断，[CLAUDE.md](../../CLAUDE.md) 的版本概述仍写 v0.20.12。
 
 **补样顺序。** 先用 [官方 KAG3](https://github.com/krkrz/kag3) 生成自己可核对的散件、独立 XP3、带补丁版本，再用 [kag3_ham](https://github.com/krkrz/kag3_ham) 补定制脚本。另找一款授权外置标准 XP3 作品，避免 K1 成为唯一真实正例。Wolf 从 [官方完整包](https://silversecond.com/WolfRPGEditor/Download.shtml) 选 2.2961、3.396 和 3.740 等跨代样本，再补一款有地图和数据库的非官方可读授权工程。可公开下载与允许将资源放进仓库是两项独立授权，自动化测试优先用自制夹具。
 
@@ -47,9 +47,9 @@
 
 ### 2.2 KAG 只读提取策略
 
-[现有探针](../core/library/archive_probes.py#L53) 识别外置扩展名、PE 尾部内嵌标识和 DLL 线索，外置包存在时可跳过内嵌探测，EXE 检查最多 6 个。[注册顺序](../adapters/__init__.py#L15) 中 Tyrano 优先，[扫盘](../core/library/identity.py#L358) 命中专用适配器后停止下钻。提取时应独立枚举所有有效来源，覆盖“内嵌主包 + 外置补丁”。只凭 `.ks` 或单个扩展名容易与 Tyrano、容器父目录混淆。
+[现有探针](../../core/library/archive_probes.py#L53) 识别外置扩展名、PE 尾部内嵌标识和 DLL 线索，外置包存在时可跳过内嵌探测，EXE 检查最多 6 个。[注册顺序](../../adapters/__init__.py#L15) 中 Tyrano 优先，[扫盘](../../core/library/identity.py#L358) 命中专用适配器后停止下钻。提取时应独立枚举所有有效来源，覆盖“内嵌主包 + 外置补丁”。只凭 `.ks` 或单个扩展名容易与 Tyrano、容器父目录混淆。
 
-[当前 KirikiriAdapter](../adapters/kirikiri/adapter.py#L28) 仅桥接根目录 `ManualTransFile*.json`，上限 5 万条 UI，场景数固定为 0。外部词典有结果时，仍需单独说明剧情解析覆盖情况。[现有测试](../tests/test_adapter_kirikiri_and_nscripter.py#L53) 覆盖模拟标识、扫盘和提示，还需真实结构夹具。可借鉴 [Tyrano 的场景切分思路](../adapters/tyrano/adapter.py#L103)，独立实现 KAG 语法。
+[当前 KirikiriAdapter](../../adapters/kirikiri/adapter.py#L28) 仅桥接根目录 `ManualTransFile*.json`，上限 5 万条 UI，场景数固定为 0。外部词典有结果时，仍需单独说明剧情解析覆盖情况。[现有测试](../../tests/test_adapter_kirikiri_and_nscripter.py#L53) 覆盖模拟标识、扫盘和提示，还需真实结构夹具。可借鉴 [Tyrano 的场景切分思路](../../adapters/tyrano/adapter.py#L103)，独立实现 KAG 语法。
 
 1. 识别行首注释、`*label`、行首 `@` 指令、方括号标签与正文，处理转义、属性引号和跨行状态。`[iscript]` 到 `[endscript]`、TJS 表达式、宏定义和跳转参数默认排除。只读脚本，不执行代码。
 2. 以文件和场景标签建立上下文，按点击等待、分页及语义边界分句。`[r]` 等显示换行另记，`[link]…[endlink]` 只取可见选项。示例 `[link target="*yes"]同意[endlink]` 仅“同意”可译。姓名不是统一标记，未知姓名宏先保留来源，避免把舞台指令当说话人。
@@ -80,9 +80,9 @@
 
 ### 3.2 现有适配器的准确边界
 
-- [二进制读取器](../adapters/wolf/binary_reader.py#L93) 已有 LZ4、UTF-8/CP932 及 101/102 扫描，数据库依赖长度前缀候选。逐字节搜索可能误命中，也无法还原完整执行路径。字符过滤会漏掉短答、含半角片假名的 CP932 台词。优先用正反夹具校正，要求同时记录来源位置，避免直接放宽成全文件搜字符串。
-- [适配器](../adapters/wolf/adapter.py#L155) 通常把每张地图或公共事件文件合为一个场景。地图扫描有 400 文件、单文件 16 MiB 等边界，另有文本文件数量限制。遇到超限应告知实际扫描分母与被跳过数量。只在完全无结果时强调 `.wolf`，会掩盖 W1 这类“只读到了译文”的情况。
-- 建议把 `ManualTransFile*.json`、普通 TXT/JSON、多语言现成译文、地图事件、公共事件和数据库候选分开统计。按已选源语言分配扫描额度，语言不明时先展示抽样预览。W1 要能选日文并看见中文旁路来源，W2 要能直接进入 OCR。W3 用 [现有 Wolf 测试](../tests/test_adapter_wolf.py#L131) 加人工标注验证，任何数量变化都能解释到误收修正或漏收补回。
+- [二进制读取器](../../adapters/wolf/binary_reader.py#L93) 已有 LZ4、UTF-8/CP932 及 101/102 扫描，数据库依赖长度前缀候选。逐字节搜索可能误命中，也无法还原完整执行路径。字符过滤会漏掉短答、含半角片假名的 CP932 台词。优先用正反夹具校正，要求同时记录来源位置，避免直接放宽成全文件搜字符串。
+- [适配器](../../adapters/wolf/adapter.py#L155) 通常把每张地图或公共事件文件合为一个场景。地图扫描有 400 文件、单文件 16 MiB 等边界，另有文本文件数量限制。遇到超限应告知实际扫描分母与被跳过数量。只在完全无结果时强调 `.wolf`，会掩盖 W1 这类“只读到了译文”的情况。
+- 建议把 `ManualTransFile*.json`、普通 TXT/JSON、多语言现成译文、地图事件、公共事件和数据库候选分开统计。按已选源语言分配扫描额度，语言不明时先展示抽样预览。W1 要能选日文并看见中文旁路来源，W2 要能直接进入 OCR。W3 用 [现有 Wolf 测试](../../tests/test_adapter_wolf.py#L131) 加人工标注验证，任何数量变化都能解释到误收修正或漏收补回。
 
 ### 3.3 回写与挂载的投入边界
 
@@ -117,28 +117,28 @@ Wolf 目前缺少在这些样本上验证过的统一附加资源加载约定。
 | 链路 | 吉里吉里 | Wolf | 共同约束 |
 |---|---|---|---|
 | 引擎识别 | 小。复用 XP3 探针，补散文件结构证据和候选置信度 | 小。已有检测，补散件与容器共存、弱特征反例 | 扫盘只读小范围元数据，深入读取放在用户触发提取时。保留手动确认与改引擎 |
-| 离线提取 | 中到大。新增逻辑资源流和 KAG 解析器，沿用现有适配器 | 中。收紧事件边界和数据库字段，逐个版本加样本 | 只在 Python 适配器内处理格式。通过 [注册表](../adapters/__init__.py) 和 [基类](../adapters/base.py) 接入，禁止跨引擎导入或把解包下沉到 Rust |
+| 离线提取 | 中到大。新增逻辑资源流和 KAG 解析器，沿用现有适配器 | 中。收紧事件边界和数据库字段，逐个版本加样本 | 只在 Python 适配器内处理格式。通过 [注册表](../../adapters/__init__.py) 和 [基类](../../adapters/base.py) 接入，禁止跨引擎导入或把解包下沉到 Rust |
 | 用户入口 | 中。由统一的 `ocr_only` 改为按安装判断 | 小。已有 `extract_only`，纯封包时说明限制 | 桌面引擎能力、扫盘徽标、工作台分步操作、首次向导和后台校验一致 |
 | 挂载与同步 | 大。按作品验证补丁加载约定和脚本完整性 | 很大。先证明存在可撤销的加载入口 | 两者现有安装和卸载均返回 `skipped`。首期保持关闭，核验启动反馈 |
 | OCR 伴随窗 | 小。重点测姓名、注音、分页 | 小。重点测数字、图标、选项并排 | 复用原生框选、截屏、识别和项目词库。可共用一次命中率优化，无需新增引擎专属 Rust 代码 |
 
-**第一处断点在能力提示。** 桌面端 [projectMetadata.ts](../desktop/src/api/projectMetadata.ts#L119) 按引擎分档，[ScanModal.vue](../desktop/src/components/ScanModal.vue#L393) 另有徽标逻辑。吉里吉里后端已能桥接外部词典，前端的仅 OCR 档限制提取、导出。建议按当次安装和来源展示“可尝试提取”“仅可导入词典”“已提取部分内容”“仅 OCR”及原因。将可提取、可导入、可导出与可挂载分别判断。未知能力的旧项目可手动重探，避免升级后被历史 0 句结果锁住。[分步入口](../desktop/src/views/workbench/PipelineStepsGrid.vue#L18)
+**第一处断点在能力提示。** 桌面端 [projectMetadata.ts](../../desktop/src/api/projectMetadata.ts#L119) 按引擎分档，[ScanModal.vue](../../desktop/src/components/ScanModal.vue#L393) 另有徽标逻辑。吉里吉里后端已能桥接外部词典，前端的仅 OCR 档限制提取、导出。建议按当次安装和来源展示“可尝试提取”“仅可导入词典”“已提取部分内容”“仅 OCR”及原因。将可提取、可导入、可导出与可挂载分别判断。未知能力的旧项目可手动重探，避免升级后被历史 0 句结果锁住。[分步入口](../../desktop/src/views/workbench/PipelineStepsGrid.vue#L18)
 
-**第二处在任务入口。** 单独提取会记录非跳过的 0 句结果。全自动入口校验 `runtime_translate`，即使 `auto_mount=false` 也可能被拒，已有空上下文还可能让流水线跳过重新提取。首期用分步提取、校对/翻译、导出和 OCR。若增加离线一键流程，应同时覆盖任务恢复、版本升级、无文本提前结束和跳过挂载的终态。[后端路由](../server/routes_translate.py#L125) · [自动入口](../desktop/src/views/workbench/PipelineAutoCard.vue#L19) · [流水线](../core/translation/pipeline.py#L66)
+**第二处在任务入口。** 单独提取会记录非跳过的 0 句结果。全自动入口校验 `runtime_translate`，即使 `auto_mount=false` 也可能被拒，已有空上下文还可能让流水线跳过重新提取。首期用分步提取、校对/翻译、导出和 OCR。若增加离线一键流程，应同时覆盖任务恢复、版本升级、无文本提前结束和跳过挂载的终态。[后端路由](../../server/routes_translate.py#L125) · [自动入口](../../desktop/src/views/workbench/PipelineAutoCard.vue#L19) · [流水线](../../core/translation/pipeline.py#L66)
 
-**原文与来源。** 保持 `dialogue_contexts.json`、`ui_texts.json` 和既有项目结构，按场景保留重复出现位置。建议内部定位用“安装版本 + 有效资源逻辑路径 + 场景/事件 + 顺序”，另外保留来源类型、编码与跳过原因。`entries.src` 按原文精确匹配，场景歧义交给 `context_entries`。禁止将文件名或行号拼到原文键，OCR 显示形式另作候选。保留人工锁定、旧 `.ntpack` 和 MTool JSON 往返能力。[数据模型](../docs/DATA_MODEL.md#L42)
+**原文与来源。** 保持 `dialogue_contexts.json`、`ui_texts.json` 和既有项目结构，按场景保留重复出现位置。建议内部定位用“安装版本 + 有效资源逻辑路径 + 场景/事件 + 顺序”，另外保留来源类型、编码与跳过原因。`entries.src` 按原文精确匹配，场景歧义交给 `context_entries`。禁止将文件名或行号拼到原文键，OCR 显示形式另作候选。保留人工锁定、旧 `.ntpack` 和 MTool JSON 往返能力。[数据模型](../../docs/DATA_MODEL.md#L42)
 
-**两个引擎都要补控制符。** [core/common.py](../core/common.py#L16) 缺两者专用规则，默认规则可能只看到括号内部分，例如 `\cself[1]` 被改成 `\v[1]` 仍可能漏检。Wolf 局部过滤正则无法代替翻译校验。按引擎保护完整指令和参数，KAG 额外检查配对、作用域与顺序，补齐吉里吉里词典导入导出中的引擎参数。进入模型前保护，返回后调用 `validate`，失败隔离。[翻译分批](../core/translation/translation_jobs.py#L45) 已支持 `scene_id` 与 `branch`，可复用现有去重机制。
+**两个引擎都要补控制符。** [core/common.py](../../core/common.py#L16) 缺两者专用规则，默认规则可能只看到括号内部分，例如 `\cself[1]` 被改成 `\v[1]` 仍可能漏检。Wolf 局部过滤正则无法代替翻译校验。按引擎保护完整指令和参数，KAG 额外检查配对、作用域与顺序，补齐吉里吉里词典导入导出中的引擎参数。进入模型前保护，返回后调用 `validate`，失败隔离。[翻译分批](../../core/translation/translation_jobs.py#L45) 已支持 `scene_id` 与 `branch`，可复用现有去重机制。
 
 ### 5.2 提取以后，玩家能在哪里看到译文
 
-- **单次 Alt+Q** 走伴随窗截图和图片识别两步。普通文本识别在有项目时逐行走运行期译文查询，可处理空白归一、数字模板与校验。Vision 分支可直接返回。事先翻译的句子能否命中，取决于画面分行和原文的对应关系。[OverlayApp](../desktop/src/OverlayApp.vue#L113) · [请求封装](../desktop/src/api/overlay.ts#L52) · [单次处理](../core/ocr/screen_ocr.py#L375) · [运行期查询](../core/runtime/runtime_translator.py#L93)
-- **连续 OCR** 用稳定帧，整框按换行拼接后查项目原文，优先人工锁定和已有词库。姓名和台词同框、自动折行、注音、变量展开都能让同一对白失配。Vision 路径可能已经发生模型调用，命中词库也不能据此推断省掉识别成本。[连续循环](../desktop/src/composables/useLiveOcrLoop.ts#L64) · [后端](../core/ocr/live_ocr.py#L228) · [词库查询](../core/library/cache_store.py#L78)
+- **单次 Alt+Q** 走伴随窗截图和图片识别两步。普通文本识别在有项目时逐行走运行期译文查询，可处理空白归一、数字模板与校验。Vision 分支可直接返回。事先翻译的句子能否命中，取决于画面分行和原文的对应关系。[OverlayApp](../../desktop/src/OverlayApp.vue#L113) · [请求封装](../../desktop/src/api/overlay.ts#L52) · [单次处理](../../core/ocr/screen_ocr.py#L375) · [运行期查询](../../core/runtime/runtime_translator.py#L93)
+- **连续 OCR** 用稳定帧，整框按换行拼接后查项目原文，优先人工锁定和已有词库。姓名和台词同框、自动折行、注音、变量展开都能让同一对白失配。Vision 路径可能已经发生模型调用，命中词库也不能据此推断省掉识别成本。[连续循环](../../desktop/src/composables/useLiveOcrLoop.ts#L64) · [后端](../../core/ocr/live_ocr.py#L228) · [词库查询](../../core/library/cache_store.py#L78)
 - **先测再调。** 例：词库有“今天出发吗？”，画面是姓名行加“今天出发／吗？”两行。先让玩家单框正文，比较整框、逐行、仅合并软换行三种结果。建议仅在同项目、唯一候选、变量可还原且通过校验时复用。多候选或缺少上下文则交回当前 OCR 路径。额外覆盖仅译文包模式下的未命中与联网回退提示，避免把“离线提取”承诺成“所有识别都离线”。
 
 ### 5.3 真正打开挂载开关之前
 
-[挂载同步](../core/runtime/mount_sync.py#L26) 对四类完整引擎核验生成物并依赖指纹，OCR 来源有隔离规则。[启动服务](../core/runtime/launch_service.py#L88) 在首次自动挂载时存在把跳过误报为成功的路径。[流水线直接调用](../core/translation/pipeline.py#L125) 与手动挂载也需统一状态核验。这是源码审阅发现，未复现为实机故障。
+[挂载同步](../../core/runtime/mount_sync.py#L26) 对四类完整引擎核验生成物并依赖指纹，OCR 来源有隔离规则。[启动服务](../../core/runtime/launch_service.py#L88) 在首次自动挂载时存在把跳过误报为成功的路径。[流水线直接调用](../../core/translation/pipeline.py#L125) 与手动挂载也需统一状态核验。这是源码审阅发现，未复现为实机故障。
 
 建议仅在适配器报告成功、有有效条目、产物归属和可用性核验通过后设置已挂载。缓存非空、生成字典或执行过安装函数都不足以判定成功。除现有词库指纹外，若生成脚本覆盖物，还要校验原脚本版本、补丁优先级和生成器版本。译文包切换、停用、删除、撤销与启动前刷新走同一逻辑。运行中无法安全刷新时明确提示重启，失败保留可恢复状态。
 
@@ -187,7 +187,7 @@ Wolf 目前缺少在这些样本上验证过的统一附加资源加载约定。
 
 1. **RGSS 优先补真实场景验收**。已有 VX 样本 967 条去重原文。可共用 S2、离线自动化和 OCR 命中统计，验证成本低。
 2. **NScripter 先看可读的 `0.txt`**。已有识别，按命令、注释、正文和选择项单独解析。找到真实明文正例后可排在通用挂载之前，避免把 KAG 语法套到 NScripter。
-3. **Godot 等出现可读本地化资源再扩**。D1 的两个 PCK 样本能列出 35 和 2,865 个资源，均缺明文对白。优先找翻译表或可读场景，先验证文本价值再投入编译资源。[D1 扩展样本 #2–7](../docs/COMPATIBILITY_MATRIX.md#L44)
+3. **Godot 等出现可读本地化资源再扩**。D1 的两个 PCK 样本能列出 35 和 2,865 个资源，均缺明文对白。优先找翻译表或可读场景，先验证文本价值再投入编译资源。[D1 扩展样本 #2–7](../../docs/COMPATIBILITY_MATRIX.md#L44)
 
 ## 7. 验收设计与退出条件
 
@@ -208,8 +208,8 @@ Wolf 目前缺少在这些样本上验证过的统一附加资源加载约定。
 
 ### 7.3 现有工具能验到哪一步
 
-- 现有 [compat_matrix.py](../scripts/compat_matrix.py#L33) 的台账枚举含四个挂载引擎与 generic。[副本验证逻辑](../scripts/compat_matrix.py#L157) 要求非 generic 提取非零且实际挂载有词条，返回 `skipped` 会失败。建议新增独立只读验收模式，分别断言“预期提取成功”和“预期降级且给出原因”，保留完整挂载验收强度。此前可用隔离的适配器测试与 [D1 扩展表](../docs/COMPATIBILITY_MATRIX.md#L39) 记录。
-- 后续开发走 `.\scripts\check.ps1`，涉及桌面端走 `.\scripts\check.ps1 -Full -SkipNpmCi`（已有依赖时）。若增加任务/API 字段，同步 [契约与旧响应样例](../contracts/README.md)。若改变查询或批量策略，复测 [1 万与 10 万词库基线](../docs/PERFORMANCE_BASELINE.md)。实机结果按版本、封装和插件环境回填，样本内容与用户路径留在仓库外。
+- 现有 [compat_matrix.py](../../scripts/compat_matrix.py#L33) 的台账枚举含四个挂载引擎与 generic。[副本验证逻辑](../../scripts/compat_matrix.py#L157) 要求非 generic 提取非零且实际挂载有词条，返回 `skipped` 会失败。建议新增独立只读验收模式，分别断言“预期提取成功”和“预期降级且给出原因”，保留完整挂载验收强度。此前可用隔离的适配器测试与 [D1 扩展表](../../docs/COMPATIBILITY_MATRIX.md#L39) 记录。
+- 后续开发走 `.\scripts\check.ps1`，涉及桌面端走 `.\scripts\check.ps1 -Full -SkipNpmCi`（已有依赖时）。若增加任务/API 字段，同步 [契约与旧响应样例](../../contracts/README.md)。若改变查询或批量策略，复测 [1 万与 10 万词库基线](../../docs/PERFORMANCE_BASELINE.md)。实机结果按版本、封装和插件环境回填，样本内容与用户路径留在仓库外。
 
 #### v0.20.16 验收记录
 

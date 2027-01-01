@@ -23,7 +23,7 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 七层架构职责、AST 静态校验边界（`ARCH-001~004`）、F11 拆分映射及「JSON 导入 → 词库 → 挂载」全链路源码与测试定位 | 定位模块、新增路由或跨层调用前 |
 | [UI_DESIGN.md](UI_DESIGN.md) | 桌面端 UI v2 规范：无边框 `48px` 一体化单顶栏、单屏单工具栏、右侧快启抽屉、单游戏 5 Tab 压平、三套语义主题 Token | 修改 `desktop/src/` 页面、抽屉、弹窗或样式前 |
 | [DATA_MODEL.md](DATA_MODEL.md) | SQLite（`cache.db` / `game_catalog.db` / `history.db`）、`meta.json`、`.ntpack` 与存档库的数据归属、Schema 版本迁移与崩溃恢复 | 修改持久化存储结构、导入导出或数据迁移前 |
-| [DECISIONS.md](DECISIONS.md) | 架构决策记录（`ADR-001 ~ ADR-011`），记录技术选型、Runtime 安全隔离、多版本归并及 UI v2 顶栏一体化的取舍背景 | 评估重设计或疑惑“为什么这样实现”时 |
+| [DECISIONS.md](DECISIONS.md) | 架构决策记录（`ADR-001 ~ ADR-013`），记录技术选型、Runtime 安全隔离、多版本归并、原生热路径与中文有无及统一词库口径 | 评估重设计或疑惑“为什么这样实现”时 |
 | [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) | 各引擎与仓库外授权真实游戏副本的沙盒零残留哈希校验及局内兼容性台账（`scripts/compat_matrix.py`） | 修改 `adapters/` 钩子或登记新游戏实测结果时 |
 | [PERFORMANCE_BASELINE.md](PERFORMANCE_BASELINE.md) | 1 万 / 10 万条词库导入、按需查询、增量切分耗时与峰值内存回归基线（`scripts/benchmark_performance.py`） | 修改词库读写、统计查询或大表分页算法前 |
 | [COLLABORATION.md](COLLABORATION.md) | 多 Agent 并行 Git worktree 分工、`--data-dir` / `--port` 隔离矩阵、五级验收标准与独立审查清单 | 多会话并行开发或合并代码审查前 |
@@ -50,3 +50,13 @@
 | [archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md](archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md) | 产品增强第一批（A1~C2）、第二批（A3~C4）及 D1~D4 原始立项与交接任务书 |
 | [archive/BLUEPRINT_INITIAL.md](archive/BLUEPRINT_INITIAL.md) | 项目早期「静态结构化提取 + 运行期非侵入 Hook」双轨架构概念立项草稿 |
 | [archive/COMPETITOR_ANALYSIS_V071.md](archive/COMPETITOR_ANALYSIS_V071.md) | 早期 `NextTrans v0.7.1` 同类工具调研与代码安全审计报告（所列缺陷均已修复） |
+
+## 5. 实测母本、现行结果与历史报告（`测试/`）
+
+| 入口 | 用途 |
+|---|---|
+| [测试资料总索引](../测试/README.md) | 区分当前规格、最近两版验收、历史报告和不入仓的本地对照数据 |
+| [官中对照试验索引](../测试/官中对照试验/README.md) | 00 / 04 / 05 / 06 母本、逐款评估、固定参考工具和备份位置 |
+| [全库抓取率 CSV](../测试/官中对照试验/12-v0.20.42-全库抓取率.csv) / [JSON](../测试/官中对照试验/12-v0.20.42-全库抓取率.json) | 当前固定输入的机器可读汇总；比例只适用于列明资源 |
+| [最近方向与实施记录](../测试/KotoDeck-下一步方向评估-2026-12-31.md) | 当前方向及逐版本实施记录 |
+| [历史实测与方案归档](../测试/archive/README.md) | 旧报告、旧规格、01 / 02 / 03 与开工提示词，保留原文供追溯 |

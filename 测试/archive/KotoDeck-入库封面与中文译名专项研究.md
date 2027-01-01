@@ -1,3 +1,5 @@
+> **历史研究，译名分档仍现行**：本文按原阶段归档。官方译名 / 社区公认译名 / 机器拟译的分档、证据和确认规则继续有效；中文存在性、来源标签及工作台行为以 [ADR-013](../../docs/DECISIONS.md#adr-013中文有无来源标签统一词库与独立抓取率口径) 为准。
+
 # KotoDeck 入库封面与中文译名专项研究
 
 研究基线为 v0.20.17（`227fe78`）。上一轮由六个子 Agent 分别检查本地取图、在线刮削、中文译名、名称库、桌面端和测试，并用合成候选、模拟下载、临时项目和 SQLite 复核关键分支。本文给出选源和验收方案。当前版本的站点可用性、真实游戏库覆盖率和玩家对具体译名的认同仍待抽样验证。
@@ -15,9 +17,9 @@
 
 ## 2. 先把安装目录认成正确的作品
 
-当前入库先识别引擎、判断是否属于已有项目，再用清洗后的目录名初始化原名。引擎内标题通常作为别名，游戏目录中也可能读到 Steam AppID 和 DLsite 作品号。在线聚合会查本地名称库、Steam、DLsite、Bangumi、月幕、VNDB、BOOTH 和 itch.io。匹配器检查编号、续作、FD、重制版、开发商和标题相似度，精确同名在没有旁证时也可能得到 90 分，达到常用的 80 分自动写入门槛。 [项目初始化](../core/library/project.py#L380) · [本地锚点](../core/library/local_anchors.py#L201) · [在线聚合](../core/library/metadata_scraper.py#L305) · [匹配规则](../core/library/scrape_matcher.py#L255)
+当前入库先识别引擎、判断是否属于已有项目，再用清洗后的目录名初始化原名。引擎内标题通常作为别名，游戏目录中也可能读到 Steam AppID 和 DLsite 作品号。在线聚合会查本地名称库、Steam、DLsite、Bangumi、月幕、VNDB、BOOTH 和 itch.io。匹配器检查编号、续作、FD、重制版、开发商和标题相似度，精确同名在没有旁证时也可能得到 90 分，达到常用的 80 分自动写入门槛。 [项目初始化](../../core/library/project.py#L380) · [本地锚点](../../core/library/local_anchors.py#L201) · [在线聚合](../../core/library/metadata_scraper.py#L305) · [匹配规则](../../core/library/scrape_matcher.py#L255)
 
-建议把目录内编号读取提前到版本归并，记录编号来自目录标签、游戏配置、商店条目还是人工确认。先直查可信编号，再用**内部原名 + 开发商/社团**召回。缺编号时，精确原名、可辨识的社团和版本信息共同决定能否自动使用。目录名、中文别名和标题相似度可以扩大候选范围。遇到同名续作、FD、重制版或互斥编号，先留下待确认项。跨商店的发行版关系可以尝试从官方链接、VNDB 发行记录获得，具体关联仍需逐条验证。 [入库身份](../core/library/identity.py#L114) · [VNDB 适配器](../core/library/vndb_bangumi_scrapers.py#L13)
+建议把目录内编号读取提前到版本归并，记录编号来自目录标签、游戏配置、商店条目还是人工确认。先直查可信编号，再用**内部原名 + 开发商/社团**召回。缺编号时，精确原名、可辨识的社团和版本信息共同决定能否自动使用。目录名、中文别名和标题相似度可以扩大候选范围。遇到同名续作、FD、重制版或互斥编号，先留下待确认项。跨商店的发行版关系可以尝试从官方链接、VNDB 发行记录获得，具体关联仍需逐条验证。 [入库身份](../../core/library/identity.py#L114) · [VNDB 适配器](../../core/library/vndb_bangumi_scrapers.py#L13)
 
 **修复记录 [部分修复]**
 
@@ -27,14 +29,14 @@
 
 持续复用这套身份结果前，要修两处已离线确认的路径。
 
-1. **选图和选名共用通过核验的候选集合。** 现有匹配器可把候选记入冲突列表，同时在供下游读取的列表保留 `same`；实际复现过冲突 Steam 译名被选中、正确封面下载失败后尝试冲突图。DLsite 后台升级也可从 `needs_confirm` 取首项并写入编号。让未获确认的字段留空，同时保留候选供用户选择。 [候选聚合](../core/library/scrape_matcher.py#L410) · [选图](../core/library/title_translator.py#L93) · [DLsite 后台升级](../core/library/dlsite_cover_upgrader.py#L145)
+1. **选图和选名共用通过核验的候选集合。** 现有匹配器可把候选记入冲突列表，同时在供下游读取的列表保留 `same`；实际复现过冲突 Steam 译名被选中、正确封面下载失败后尝试冲突图。DLsite 后台升级也可从 `needs_confirm` 取首项并写入编号。让未获确认的字段留空，同时保留候选供用户选择。 [候选聚合](../../core/library/scrape_matcher.py#L410) · [选图](../../core/library/title_translator.py#L93) · [DLsite 后台升级](../../core/library/dlsite_cover_upgrader.py#L145)
 
    **修复记录 [已修复 · 2026-12-27]**
 
    - `scrape_matcher.py`、`metadata_selection.py` 统一核验，要求编号相符，或主原名与开发商均匹配，同时检查候选间冲突。`batch_scrape.py`、`analytics.py`、`title_translator.py`、`dlsite_cover_upgrader.py` 和 `metadata_scraper.py` 使用核验通过的集合做自动补全、回退和后台升级。疑似候选留在既有预览内。
    - `test_metadata_recorded_samples.py` 回放《洗脳学園》RJ318008／Steam 3773380、《あまえんぼ》RJ258362 与续作 RJ01043101，以及 Bangumi 667509《HOME》。`test_c1_batch_scrape_matching.py` 和 `test_import_pipeline_fixes.py` 验证自动写入、下载回退及待确认。
 
-2. **名称库按身份合并，别名用于查找。** 临时库中两个同名、不同社团和 RJ 的作品曾被合成一条，两个 RJ 也都指向后写的作品。允许同名记录并存，核对全部已知编号后才合并，完整保存及回传 Steam AppID 等编号。对旧库先生成疑似冲突清单，由项目和出处补证。 [名称库合并](../core/library/catalog.py#L125) · [项目回灌](../core/library/catalog.py#L306) · [本地候选](../core/library/metadata_scraper.py#L319)
+2. **名称库按身份合并，别名用于查找。** 临时库中两个同名、不同社团和 RJ 的作品曾被合成一条，两个 RJ 也都指向后写的作品。允许同名记录并存，核对全部已知编号后才合并，完整保存及回传 Steam AppID 等编号。对旧库先生成疑似冲突清单，由项目和出处补证。 [名称库合并](../../core/library/catalog.py#L125) · [项目回灌](../../core/library/catalog.py#L306) · [本地候选](../../core/library/metadata_scraper.py#L319)
 
    **修复记录 [部分修复]**
 
@@ -44,7 +46,7 @@
 
 ## 3. 怎么拿到对的封面
 
-本地提取已经能找 RPG Maker 配置指定的标题背景、Ren’Py 常用主菜单图、其他引擎常见素材和图标。在线排序目前倾向日文作品用 DLsite、英文作品用 Steam 或 itch.io。在作品已匹配的前提下，仍要区分主图、横幅、截图、无标题背景和图标。历史报告有过 42/42 张卡片有图，同时出现角色截图、低清图和卡片裁掉标题的情况。 [本地提取](../core/library/cover_extractor.py#L321) · [在线选源](../core/library/dlsite_cover_upgrader.py#L17) · [历史封面抽查](KotoDeck-测试报告-2026-12-20.md)
+本地提取已经能找 RPG Maker 配置指定的标题背景、Ren’Py 常用主菜单图、其他引擎常见素材和图标。在线排序目前倾向日文作品用 DLsite、英文作品用 Steam 或 itch.io。在作品已匹配的前提下，仍要区分主图、横幅、截图、无标题背景和图标。历史报告有过 42/42 张卡片有图，同时出现角色截图、低清图和卡片裁掉标题的情况。 [本地提取](../../core/library/cover_extractor.py#L321) · [在线选源](../../core/library/dlsite_cover_upgrader.py#L17) · [历史封面抽查](KotoDeck-测试报告-2026-12-20.md)
 
 建议按以下顺序筛选和回退，并保留出处。
 
@@ -69,7 +71,7 @@
    - `cover_extractor.py` 对本地标题图与兜底图做解码校验，坏候选不提交，图标单独标记。`import_hygiene.py` 拒绝无法完整解码的图片。`test_cover_submission.py`、`test_scrape_cover_and_search_title.py` 和 `test_routes_projects.py` 验证损坏本地图及 RGSS、RPG Maker、Ren’Py 提取分支。
    - 已有配置引用优先级继续使用。同层候选的标题字识别及视觉排序仍缺实现和人工标注样本。
 
-4. **提交前完整解码并保护已有图。** 把新图下载或提取至临时位置，验证后再在项目锁内切换引用。保留已手选的图，批量历史保留旧图和前后来源。记录商店条目 ID、出处 URL、图片类型和发行版，用户遇到疑似错图时可以直接核对。当前质检解码异常可放行，详情页重提图会先移除旧图，批量撤销也无法恢复被同名文件覆盖的旧图片字节。 [质检](../core/library/import_hygiene.py#L313) · [重提取](../server/routes_project_media.py#L222) · [批量撤销](../core/library/batch_scrape_history.py#L76)
+4. **提交前完整解码并保护已有图。** 把新图下载或提取至临时位置，验证后再在项目锁内切换引用。保留已手选的图，批量历史保留旧图和前后来源。记录商店条目 ID、出处 URL、图片类型和发行版，用户遇到疑似错图时可以直接核对。当前质检解码异常可放行，详情页重提图会先移除旧图，批量撤销也无法恢复被同名文件覆盖的旧图片字节。 [质检](../../core/library/import_hygiene.py#L313) · [重提取](../../server/routes_project_media.py#L222) · [批量撤销](../../core/library/batch_scrape_history.py#L76)
 
    **修复记录 [部分修复]**
 
@@ -80,7 +82,7 @@
 
 ## 4. 怎么找玩家认同的译名
 
-当前 `title_zh` 可以来自本地中文配置、社区词表或在线数据，并按 Steam、DLsite、Bangumi、VNDB、月幕等固定来源顺序挑选。这个顺序没有衡量玩家实际使用情况。Bangumi 缺中文字段时可能回退到纯汉字日文原名，DLsite 也可能将纯汉字原名提前当作中文名。默认关闭的展示机翻和默认可生成的隐藏检索词 `search_title_zh`，应该继续在证据和验收上分开看。 [译名链路](../core/library/title_translator.py#L224) · [当前来源顺序](../core/library/dlsite_cover_upgrader.py#L26) · [Bangumi 字段回退](../core/library/vndb_bangumi_scrapers.py#L109) · [DLsite 语言字段](../core/library/metadata_scraper.py#L96) · [检索词默认配置](../server/routes_library.py#L228)
+当前 `title_zh` 可以来自本地中文配置、社区词表或在线数据，并按 Steam、DLsite、Bangumi、VNDB、月幕等固定来源顺序挑选。这个顺序没有衡量玩家实际使用情况。Bangumi 缺中文字段时可能回退到纯汉字日文原名，DLsite 也可能将纯汉字原名提前当作中文名。默认关闭的展示机翻和默认可生成的隐藏检索词 `search_title_zh`，应该继续在证据和验收上分开看。 [译名链路](../../core/library/title_translator.py#L224) · [当前来源顺序](../../core/library/dlsite_cover_upgrader.py#L26) · [Bangumi 字段回退](../../core/library/vndb_bangumi_scrapers.py#L109) · [DLsite 语言字段](../../core/library/metadata_scraper.py#L96) · [检索词默认配置](../../server/routes_library.py#L228)
 
 建议以已验证作品的条目 ID 和原名找候选，再查看**谁在什么场景实际使用了这个名字**。
 
@@ -91,7 +93,7 @@
 | **少量使用、简称或多种叫法并存** | 保留来源能够明确关联到作品的说法。简繁与标点归一用于聚合，保留实际写法和地区差异。相互转载、镜像与聚合抓取按同一出处计。 | 展示原名或已确认名，让其他叫法可搜。证据接近时由用户确认。 |
 | **机器拟译** | 利用原名和已知语种生成。模型声称某译名通用时，仍需回到可核验出处。 | 放入隐藏检索字段。用户主动采用时记录为人工选择。 |
 
-**第一版可用一条能人工复查的规则。** 同一译名至少由两条独立来源支持，其中至少一条体现中文作者或玩家的实际用法，例如汉化发布、攻略标题或原发评测。两条都来自互相转载的资料站时，合并成一条证据。这是建议试跑的门槛，需用标注样本校准。官方名与旧社区名并存时，分别保存两者，默认展示官方名。用户选择社区名，或社区用法有明显、持续的优势并经人工核验时，可展示社区名，同时保持官方名可搜。简繁区偏好不同可分别评估。个人手填或主动清空应随项目保存，自动刷新和后到的在线结果都应保护。 [现有刷新入口](../desktop/src/views/LibraryView.vue#L225) · [名称库保留旧值](../core/library/catalog.py#L160)
+**第一版可用一条能人工复查的规则。** 同一译名至少由两条独立来源支持，其中至少一条体现中文作者或玩家的实际用法，例如汉化发布、攻略标题或原发评测。两条都来自互相转载的资料站时，合并成一条证据。这是建议试跑的门槛，需用标注样本校准。官方名与旧社区名并存时，分别保存两者，默认展示官方名。用户选择社区名，或社区用法有明显、持续的优势并经人工核验时，可展示社区名，同时保持官方名可搜。简繁区偏好不同可分别评估。个人手填或主动清空应随项目保存，自动刷新和后到的在线结果都应保护。 [现有刷新入口](../../desktop/src/views/LibraryView.vue#L225) · [名称库保留旧值](../../core/library/catalog.py#L160)
 
 **修复记录**
 
@@ -102,7 +104,7 @@
 
 ## 5. 首轮实现与验收
 
-1. **先固定反例，接上共享判定。** 用现有批量刮削预览承载候选和证据。补同名不同 RJ、同 RJ 但 AppID 冲突、本篇与 FD、无中译字段的纯汉字日文主标题。让手动入库、扫盘补全、DLsite 后台和批量应用走同一套字段准入。先阻断错误自动写入，再比较覆盖率。 [现有匹配回归](../tests/test_c1_batch_scrape_matching.py#L77) · [批量预览入口](../server/routes_library.py#L319)
+1. **先固定反例，接上共享判定。** 用现有批量刮削预览承载候选和证据。补同名不同 RJ、同 RJ 但 AppID 冲突、本篇与 FD、无中译字段的纯汉字日文主标题。让手动入库、扫盘补全、DLsite 后台和批量应用走同一套字段准入。先阻断错误自动写入，再比较覆盖率。 [现有匹配回归](../../tests/test_c1_batch_scrape_matching.py#L77) · [批量预览入口](../../server/routes_library.py#L319)
 
    **修复记录 [部分修复]**
 

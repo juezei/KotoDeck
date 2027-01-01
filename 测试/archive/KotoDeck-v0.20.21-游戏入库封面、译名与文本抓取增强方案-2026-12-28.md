@@ -1,3 +1,5 @@
+> **历史设计规格**：保留原方案及实施证据，架构入口见 [ARCHITECTURE](../../docs/ARCHITECTURE.md)。现行业务口径见 [ADR-013](../../docs/DECISIONS.md#adr-013中文有无来源标签统一词库与独立抓取率口径)，译名分档规则继续有效。
+
 # KotoDeck 游戏入库封面、中文译名与文本抓取增强方案
 
 2026-12-28　·　v0.20.21　·　提交 `eda74d5`　·　Windows / Python 3.13.2
@@ -57,22 +59,22 @@
 | Unity Mono / IL2CPP | 各图标 | 0 / 0 | 0 / 0 | 0 / 0 | 环境有 UnityPy。两份样本没有得到可用明文或现成词库 |
 | Mad Father · Wolf | 空 | 0 | 0 | 0 | 只有未读的 `Data.wolf` 包，未见可扫描文本 |
 
-默认入口用的是扫盘返回的 Digital 内层启动目录。历史报告另有外层目录 301 条的记录，复测口径固定为上表的 181 条。此前已有编号冲突过滤、名称库 v2、人工修改保护、手选封面回滚、旧版 Ren’Py 挂载限制、KAG 与 Wolf 提取审计，本报告以现行代码为准。[既有专项研究](KotoDeck-入库封面与中文译名专项研究.md) · [历次回归和目录差异](KotoDeck-v0.20.19-回归测试报告-2026-12-28.md) · [兼容性矩阵](../docs/COMPATIBILITY_MATRIX.md) · [原文去重](../core/common.py#L99)
+默认入口用的是扫盘返回的 Digital 内层启动目录。历史报告另有外层目录 301 条的记录，复测口径固定为上表的 181 条。此前已有编号冲突过滤、名称库 v2、人工修改保护、手选封面回滚、旧版 Ren’Py 挂载限制、KAG 与 Wolf 提取审计，本报告以现行代码为准。[既有专项研究](KotoDeck-入库封面与中文译名专项研究.md) · [历次回归和目录差异](KotoDeck-v0.20.19-回归测试报告-2026-12-28.md) · [兼容性矩阵](../../docs/COMPATIBILITY_MATRIX.md) · [原文去重](../../core/common.py#L99)
 
 ## 3. 从入库到自动补全，哪些地方决定结果
 
 | 入口 | 目前怎样工作 | 建议落点 |
 |---|---|---|
-| 单个文件夹 | 新建项目可开启 `auto_scrape`。先取本地图，缺图、仅图标或缺中文名时后台查询。桌面端约 3.5 秒后刷新 | 后台任务返回完成状态，避免慢请求与刷新后的补全重叠。[单个添加](../desktop/src/views/LibraryView.vue#L191) · [后台补全](../server/project_helpers.py#L262) |
-| 扫盘批量添加 | 服务端按项目去重，最多 4 并发提本地图。桌面刷新后分 4 款一批请求 `translate-titles`，并对可重试项再试一轮 | 单个和批量共用同一份查询计划，先处理本次触及的项目，再补历史缺项。[批量入口](../server/routes_library.py#L165) · [桌面调度](../desktop/src/stores/appAutoMetadata.ts#L112) |
-| 聚合与选择 | 单个后台入口走默认查询，批量补名支持分层检索。匹配器先核编号、主原名、开发商及版本冲突，再从通过的集合分别选图选名 | 增加证据应发生在匹配前。下载失败只尝试同样通过核验的候选。[聚合](../core/library/metadata_scraper.py#L321) · [准入](../core/library/scrape_matcher.py#L365) · [字段选择](../core/library/metadata_selection.py#L126) |
-| 文本提取 | 工作台可同步或后台调用适配器。自动流水线和跨版本升级也会直接调用 `extract()` | 共用提取摘要、安装校验和提交逻辑。仅修改 HTTP 返回值会漏掉流水线。[路由](../server/routes_translate.py#L145) · [流水线](../core/translation/pipeline.py#L66) · [升级](../core/translation/pipeline.py#L225) |
+| 单个文件夹 | 新建项目可开启 `auto_scrape`。先取本地图，缺图、仅图标或缺中文名时后台查询。桌面端约 3.5 秒后刷新 | 后台任务返回完成状态，避免慢请求与刷新后的补全重叠。[单个添加](../../desktop/src/views/LibraryView.vue#L191) · [后台补全](../../server/project_helpers.py#L262) |
+| 扫盘批量添加 | 服务端按项目去重，最多 4 并发提本地图。桌面刷新后分 4 款一批请求 `translate-titles`，并对可重试项再试一轮 | 单个和批量共用同一份查询计划，先处理本次触及的项目，再补历史缺项。[批量入口](../../server/routes_library.py#L165) · [桌面调度](../../desktop/src/stores/appAutoMetadata.ts#L112) |
+| 聚合与选择 | 单个后台入口走默认查询，批量补名支持分层检索。匹配器先核编号、主原名、开发商及版本冲突，再从通过的集合分别选图选名 | 增加证据应发生在匹配前。下载失败只尝试同样通过核验的候选。[聚合](../../core/library/metadata_scraper.py#L321) · [准入](../../core/library/scrape_matcher.py#L365) · [字段选择](../../core/library/metadata_selection.py#L126) |
+| 文本提取 | 工作台可同步或后台调用适配器。自动流水线和跨版本升级也会直接调用 `extract()` | 共用提取摘要、安装校验和提交逻辑。仅修改 HTTP 返回值会漏掉流水线。[路由](../../server/routes_translate.py#L145) · [流水线](../../core/translation/pipeline.py#L66) · [升级](../../core/translation/pipeline.py#L225) |
 
 ## 4. 入库身份和译名
 
 ### 4.1 先解决“编号正确，指向的却是别的游戏”
 
-**合成复现**　已有 Moon Oak，AppID 为 `9990001`。新游戏 Paper Night 的 README 第一行推荐 Moon Oak，第二行才是自己的 `9990002`。扫描得到首个链接 `9990001`，调用 `match_existing_project` 返回 `steam_app_id / 0.98 / auto_merge=True`。单独建项目再给它 Moon Oak 候选，匹配器返回 `matched`，预写入结果同时包含对方的中文名和封面 URL。另一例是目录标了 `RJ555555`，说明文件提及 `RJ666666`，新项目最终记录后者。这里验证到归并决策和待写字段，使用的是虚构条目与临时项目。[读取编号](../core/library/local_anchors.py#L77) · [归并入口](../core/library/identity.py#L117) · [初始化](../core/library/project.py#L420) · [同号判定](../core/library/scrape_matcher.py#L250)
+**合成复现**　已有 Moon Oak，AppID 为 `9990001`。新游戏 Paper Night 的 README 第一行推荐 Moon Oak，第二行才是自己的 `9990002`。扫描得到首个链接 `9990001`，调用 `match_existing_project` 返回 `steam_app_id / 0.98 / auto_merge=True`。单独建项目再给它 Moon Oak 候选，匹配器返回 `matched`，预写入结果同时包含对方的中文名和封面 URL。另一例是目录标了 `RJ555555`，说明文件提及 `RJ666666`，新项目最终记录后者。这里验证到归并决策和待写字段，使用的是虚构条目与临时项目。[读取编号](../../core/library/local_anchors.py#L77) · [归并入口](../../core/library/identity.py#L117) · [初始化](../../core/library/project.py#L420) · [同号判定](../../core/library/scrape_matcher.py#L250)
 
 建议把读取结果从“每站首个值”改成“每个安装的一组出处”，先做以下最小规则。
 
@@ -98,7 +100,7 @@
 | 精简的 `System.json` 写着 `locale=ja_JP`、`gameTitle=東京幻想`，没有假名时被采为中文。加入日文菜单后留空 | 显式语种优先。纯汉字且缺少中文依据时保留原名，等待本地化证据 | 日文原名、简体中文和繁体中文各做正反例。自带中文的判断与中文标题的判断独立 |
 | 实样查询词 `The Charlie s Trial` 变成 `The Charlie s`，`3D魔方rmmv` 变成 `3 D魔方rmmv`。Unity 某样本读到课程项目代号 | 保存原始标题、检索变体和发行版提示。先查内部原文，再试清洗名及有意义的目录名。保留原字距供展示 | 真实标题含 Trial 时可找回，真正的试玩版仍须与正式版区分。工程代号不独占查询 |
 
-已有中文名会触发 `has_display_title`，`force` 可跳过部分封面冷却，无法纠正已占位的误名。建议为来源可疑的旧值增加“重新核对”预览，列出旧值、新值和出处，逐项采纳并支持撤销。[本地中文检测](../core/library/chinese_detector.py#L175) · [内部原名](../core/library/local_anchors.py#L158) · [查询清洗和写入保护](../core/library/batch_scrape_helpers.py#L32) · [补名分支](../core/library/title_translator.py#L225)
+已有中文名会触发 `has_display_title`，`force` 可跳过部分封面冷却，无法纠正已占位的误名。建议为来源可疑的旧值增加“重新核对”预览，列出旧值、新值和出处，逐项采纳并支持撤销。[本地中文检测](../../core/library/chinese_detector.py#L175) · [内部原名](../../core/library/local_anchors.py#L158) · [查询清洗和写入保护](../../core/library/batch_scrape_helpers.py#L32) · [补名分支](../../core/library/title_translator.py#L225)
 
 **实施记录 [已实施·2026-12-29]**　`adapters/titles.py` 严格匹配标题字面量与相邻 old/new，`chinese_detector.py` 共用按字节限制 4 MiB 的完整 JSON 及显式语种。`batch_scrape_helpers.py` 保留原始字距和 Trial。`routes_project_media.py` 提供核对、采纳、撤销，手工值与主动清空受保护。菜单单独留空、调序两次均命中纸船夜航，日文和无依据纯汉字留空。身份、刮削、样本回放四组 44/44。
 
@@ -112,7 +114,7 @@
 |---|---|---|
 | Digital | `old digital` 的 Bangumi 首条为《老人之旅》，VNDB 唯一条目也与目标不符 | 读取 `options.rpy` 的 `config.window_title = u"Digital: A Love Story"` 后，两站首条均命中，Bangumi 提供“数码爱情故事”和封面。[Bangumi 28819](https://bgm.tv/subject/28819) · [VNDB v4111](https://vndb.org/v4111) |
 | The Witch’s House | `witchhouse` 的 Bangumi 返回两条其他作品 | 从 RGSS 的 `Game.ini → [Game] Title` 去掉版本和快捷键说明，以原名搜索，第 2 条为《魔女之家》，第 3 条为 MV 版。VX 样本应排除 MV。[原版](https://bgm.tv/subject/52337) · [MV 版](https://bgm.tv/subject/525135) |
-| 两款 Tyrano | 安装根读不到内部标题，Sky Above 的检索词带有 Portuguese | 用既有 `resolve_tyrano_root` 解析到 `resources/app`，再次调用本地锚点读取，两款分别得到 `文字の消えた聖夜に捧ぐ` 与 `The_Sky_Above`。安装根继续用于启动和版本识别。[根目录解析](../adapters/tyrano/adapter.py#L27) |
+| 两款 Tyrano | 安装根读不到内部标题，Sky Above 的检索词带有 Portuguese | 用既有 `resolve_tyrano_root` 解析到 `resources/app`，再次调用本地锚点读取，两款分别得到 `文字の消えた聖夜に捧ぐ` 与 `The_Sky_Above`。安装根继续用于启动和版本识别。[根目录解析](../../adapters/tyrano/adapter.py#L27) |
 | May Sky | `maysky` | 明文 `0.txt` 有 `caption "May Sky"`。两种检索词均在各站首位找到 VNDB v1371 与 Bangumi 526434，日文名称一致，中文名缺失，应保留原名供确认。[VNDB](https://vndb.org/v1371) · [Bangumi](https://bgm.tv/subject/526434) |
 
 建议在适配器公开入口提供轻量标题、开发商和资源根信息，供入库和手动搜索共用。Ren’Py 同时兼容带 `u` 前缀的字符串和归档中的 `options.rpy`，仅识别字面量。每轮先试 1 个主查询，未命中再试至多 2 个变体，按站点和条目 ID 去重，保留触发命中的变体。
@@ -123,15 +125,15 @@
 
 ### 4.4 站点已经搜到，为什么最后仍然没有中文名
 
-**Steam 先搜再查详情。** 实测 `Black Myth: Wukong` 前三条分别为游戏、音乐精选集、性能测试工具。搜索适配器对这三条都返回空开发商。当本地只提供原名和独立取得的开发商 `Game Science` 时，结果是 `needs_confirm`。用同 AppID 详情替换首条后，现有匹配器给出 `matched` 和“黑神话：悟空”。去掉本地开发商、换成其他开发商、标题末尾加 2，三组对照均仍需确认。该实验使用真实响应与构造的本地条件。[关键词实现](../core/library/steam_scraper.py#L137) · [详情实现](../core/library/steam_scraper.py#L60) · [Steam 2358720](https://store.steampowered.com/app/2358720/)
+**Steam 先搜再查详情。** 实测 `Black Myth: Wukong` 前三条分别为游戏、音乐精选集、性能测试工具。搜索适配器对这三条都返回空开发商。当本地只提供原名和独立取得的开发商 `Game Science` 时，结果是 `needs_confirm`。用同 AppID 详情替换首条后，现有匹配器给出 `matched` 和“黑神话：悟空”。去掉本地开发商、换成其他开发商、标题末尾加 2，三组对照均仍需确认。该实验使用真实响应与构造的本地条件。[关键词实现](../../core/library/steam_scraper.py#L137) · [详情实现](../../core/library/steam_scraper.py#L60) · [Steam 2358720](https://store.steampowered.com/app/2358720/)
 
 建议在开发商缺失且本地有独立证据时，优先对原名精确匹配的前 1–2 个编号补详情。复用本轮已经读过的同编号、同语言字段。先检查条目类型、版本和社团，再把完整候选交回现有匹配器。失败和限流仅记为暂缺证据。对无本地开发商且无编号的游戏，给用户一个同版候选确认入口。
 
-**保留语言对照。** Steam 845880 简中和日文都返回“東方紅輝心”，本轮程序正确留空。DLsite RJ01055128 在同号简中字段去除“【日文版】”后得到“退货兔子4-我要成为咪管博主了！？”。上述两款和 Steam 2358720 的候选封面地址都通过 HEAD 返回 200 和 `image/jpeg`，这里只验证响应头。把三例保留为正反回放，增加请求超时、错号和图片解码失败的分支。[语言核验测试](../tests/test_scraper_title_provenance.py#L54) · [DLsite 实现](../core/library/metadata_scraper.py#L103)
+**保留语言对照。** Steam 845880 简中和日文都返回“東方紅輝心”，本轮程序正确留空。DLsite RJ01055128 在同号简中字段去除“【日文版】”后得到“退货兔子4-我要成为咪管博主了！？”。上述两款和 Steam 2358720 的候选封面地址都通过 HEAD 返回 200 和 `image/jpeg`，这里只验证响应头。把三例保留为正反回放，增加请求超时、错号和图片解码失败的分支。[语言核验测试](../../tests/test_scraper_title_provenance.py#L54) · [DLsite 实现](../../core/library/metadata_scraper.py#L103)
 
-**给社区名一条可确认的路径。** 用 `Summer Pockets` 搜索，VNDB v20424 的简中字段仍是英文，Bangumi 200763 有“夏日口袋”，但搜索适配器未带开发商。实查 Bangumi 详情的“开发”为 `VISUAL ARTS / Key`。用 Steam 897220 的已核验信息和这两条 Bangumi 记录做字段回放，补入开发商后，现有规则可接收本篇别名“夏日口袋”，排除增强版 295957，展示名仍留空。建议在详情页直接提供“采用社区名”，让用户能搜到、能看出处、能主动选用。[Bangumi 本篇详情](https://api.bgm.tv/v0/subjects/200763) · [增强版详情](https://api.bgm.tv/v0/subjects/295957) · [候选转换](../core/library/vndb_bangumi_scrapers.py#L109)
+**给社区名一条可确认的路径。** 用 `Summer Pockets` 搜索，VNDB v20424 的简中字段仍是英文，Bangumi 200763 有“夏日口袋”，但搜索适配器未带开发商。实查 Bangumi 详情的“开发”为 `VISUAL ARTS / Key`。用 Steam 897220 的已核验信息和这两条 Bangumi 记录做字段回放，补入开发商后，现有规则可接收本篇别名“夏日口袋”，排除增强版 295957，展示名仍留空。建议在详情页直接提供“采用社区名”，让用户能搜到、能看出处、能主动选用。[Bangumi 本篇详情](https://api.bgm.tv/v0/subjects/200763) · [增强版详情](https://api.bgm.tv/v0/subjects/295957) · [候选转换](../../core/library/vndb_bangumi_scrapers.py#L109)
 
-另一个实样是 Butterfly Soup，Bangumi 有“蝴蝶汤”，VNDB 有“蝴蝶湯”，两站也都返回续作。建议只为已确认本篇建立简繁检索别名，保留实际写法和地区。两站同名可计为候选共识，自动标注“社区惯用名”还需要独立的中文使用证据。官译、社区候选和隐藏机翻检索词继续分开，手动决定优先。[Bangumi 242738](https://bgm.tv/subject/242738) · [VNDB v21875](https://vndb.org/v21875) · [桌面检索](../desktop/src/utils/projectSearch.ts#L27) · [译名出处](../desktop/src/components/TitleProvenance.vue)
+另一个实样是 Butterfly Soup，Bangumi 有“蝴蝶汤”，VNDB 有“蝴蝶湯”，两站也都返回续作。建议只为已确认本篇建立简繁检索别名，保留实际写法和地区。两站同名可计为候选共识，自动标注“社区惯用名”还需要独立的中文使用证据。官译、社区候选和隐藏机翻检索词继续分开，手动决定优先。[Bangumi 242738](https://bgm.tv/subject/242738) · [VNDB v21875](https://vndb.org/v21875) · [桌面检索](../../desktop/src/utils/projectSearch.ts#L27) · [译名出处](../../desktop/src/components/TitleProvenance.vue)
 
 **实施记录 [部分实施]**　Steam 在有独立开发商证据时补查最多两条原名精确候选；Bangumi 补开发字段，并继续拦截错号、非游戏条目、续作及发行版冲突。官译按同号语言对照，社区译名可作出处明确的别名或由用户采纳。离线回放覆盖 Summer Pockets 及 Steam 补证。独立中文使用证据、地区写法的人工共识与惯用名对照集待补。
 
@@ -147,7 +149,7 @@
 | [r102263](https://vndb.org/r102263) | [Steam 3418570](https://store.steampowered.com/app/3418570/) | REFLECTION BLUE，保留增强版标识 |
 | [r72534](https://vndb.org/r72534) | DLsite VJ013550 | REFLECTION BLUE 下载版，与上行存在版本关系，跨店共图仍需核验 |
 
-因此可以从已核实的 VNDB 作品按需查发行记录，过滤平台、补丁、试玩、语言、发行版名及商店外链。记录命中的 `release_id` 和对应站点编号。一个 VN 下多个 Steam ID 只能存在于候选列表中，项目现有 `external_ids` 只接收已确认适用的编号，维持每站单值约束。遇到歧义先让用户选择发行版。[VNDB 接口字段](https://api.vndb.org/kana/schema) · [编号合并](../core/library/metadata_selection.py#L102)
+因此可以从已核实的 VNDB 作品按需查发行记录，过滤平台、补丁、试玩、语言、发行版名及商店外链。记录命中的 `release_id` 和对应站点编号。一个 VN 下多个 Steam ID 只能存在于候选列表中，项目现有 `external_ids` 只接收已确认适用的编号，维持每站单值约束。遇到歧义先让用户选择发行版。[VNDB 接口字段](https://api.vndb.org/kana/schema) · [编号合并](../../core/library/metadata_selection.py#L102)
 
 **实施记录 [已实施·2026-12-29]**　确认 VNDB 作品后按需列官方 Windows 完整发行，跳过补丁与试玩，可按语种过滤。条目带 release_id、站点、外链编号及冲突原因，用户确认后才绑定，提交前重新核对安装。回放区分 Summer Pockets 本篇与 REFLECTION BLUE，覆盖单站单值和跨版拒绝。
 
@@ -157,11 +159,11 @@
 
 ### 5.1 两类可以马上改的本地漏图
 
-**Ren’Py 归档先选一张、再检查，首选失败就丢掉整包的其余图片。** 散文件已有循环质检。归档路径按文件名和大小只保留一个候选，再由上层检查。本轮 Butterfly Soup 的 RPA 列出 371 张图。`gui/main_menu.png` 为 1280×720，被判纯色。`gui/titleScreen.png` 等长图比例不合。`gui/title.png` 为 770×477，通过现有质量检查，且 `screens.rpy` 的主菜单明确引用。它约 49.5% 的像素全透明，适合当标题层候选。包内另有日语标题图，选图时要区分语言。[散文件候选](../core/library/cover_extractor.py#L198) · [归档取图](../core/library/cover_extractor.py#L222) · [已有图片枚举与读取](../adapters/renpy/rpyc_reader.py#L402)
+**Ren’Py 归档先选一张、再检查，首选失败就丢掉整包的其余图片。** 散文件已有循环质检。归档路径按文件名和大小只保留一个候选，再由上层检查。本轮 Butterfly Soup 的 RPA 列出 371 张图。`gui/main_menu.png` 为 1280×720，被判纯色。`gui/titleScreen.png` 等长图比例不合。`gui/title.png` 为 770×477，通过现有质量检查，且 `screens.rpy` 的主菜单明确引用。它约 49.5% 的像素全透明，适合当标题层候选。包内另有日语标题图，选图时要区分语言。[散文件候选](../../core/library/cover_extractor.py#L198) · [归档取图](../../core/library/cover_extractor.py#L222) · [已有图片枚举与读取](../../adapters/renpy/rpyc_reader.py#L402)
 
 建议复用 `adapters` 导出的 `list_rpa_images/read_rpa_member`，按用途、主菜单引用、语言和文件大小生成有序候选。先试前 6 张非图标，逐张执行尺寸限制、完整解码、纯色和透明度检查，失败继续下一张。透明标题层可在模糊或主题色背景上预览，只有可核验的背景与标题层配对才自动合成。界面标注“标题层”，允许手选。真正的主图不足时保留回退。加一例 RPA 3.2 回归，让文本和图片入口识别同一组归档版本。
 
-**Tyrano 目录修正要和模板识别一起交付。** 现有封面查找以安装目录下的 `data` 为起点，而两款 Electron 样本的资源均在 `resources/app/data`。改用脚本解析器的根目录重跑，两款都找到可用的 `bgimage/title.jpg`，尺寸均为 800×600，完整文件 SHA-256 相同，前 16 位为 `94849f744185c8ba`。Wordless 的 KS 未直接引用该文件，Sky Above 的标题脚本引用了它。引用和图像质量都不足以证明素材独属于这款游戏。[Tyrano 查图](../core/library/cover_extractor.py#L164) · [质量检查](../core/library/import_hygiene.py#L313)
+**Tyrano 目录修正要和模板识别一起交付。** 现有封面查找以安装目录下的 `data` 为起点，而两款 Electron 样本的资源均在 `resources/app/data`。改用脚本解析器的根目录重跑，两款都找到可用的 `bgimage/title.jpg`，尺寸均为 800×600，完整文件 SHA-256 相同，前 16 位为 `94849f744185c8ba`。Wordless 的 KS 未直接引用该文件，Sky Above 的标题脚本引用了它。引用和图像质量都不足以证明素材独属于这款游戏。[Tyrano 查图](../../core/library/cover_extractor.py#L164) · [质量检查](../../core/library/import_hygiene.py#L313)
 
 建议维护经过复核的常见模板摘要。两款无关作品出现相同图时先降为待确认，同作品多版本共用一张图可正常保留。对重压缩变体用感知哈希提示相似，禁止只凭相似度淘汰。文件名为 `title`、`main_menu` 或图片体积最大都只影响排序。RPG Maker 继续优先配置指定的标题图并过滤已知通用素材。
 
@@ -179,7 +181,7 @@
 | 安装内 | 配置指向的标题图、主菜单、透明标题层 | 过滤模板、样品、空白图。单独的标题层先预览 |
 | 兜底 | 应用图标、空卡片 | 继续标识图标，保留后续升级资格 |
 
-实现上先判断身份与图片用途，再在合格集合内部择优。保存可选的 `cover_evidence`，包含站点、条目 ID、发行版、用途、语言、原始尺寸、内容摘要、选择原因。来源与选择方式分开，例如“Steam 主图，由用户选定”。沿用临时文件、项目锁和 `expected_cover`，增加安装与编号快照复核。把证据和封面字段一起加入批量撤销，避免还原旧图后仍显示新出处。[选图排序](../core/library/metadata_selection.py#L16) · [提交保护](../core/library/cover_storage.py#L52) · [批量撤销](../core/library/batch_scrape_history.py#L15)
+实现上先判断身份与图片用途，再在合格集合内部择优。保存可选的 `cover_evidence`，包含站点、条目 ID、发行版、用途、语言、原始尺寸、内容摘要、选择原因。来源与选择方式分开，例如“Steam 主图，由用户选定”。沿用临时文件、项目锁和 `expected_cover`，增加安装与编号快照复核。把证据和封面字段一起加入批量撤销，避免还原旧图后仍显示新出处。[选图排序](../../core/library/metadata_selection.py#L16) · [提交保护](../../core/library/cover_storage.py#L52) · [批量撤销](../../core/library/batch_scrape_history.py#L15)
 
 **实施记录 [已实施·2026-12-29]**　同发行版候选、安装内图层和图标按出处展示。下载完成时在锁内复核当前封面、安装与身份，保留手选保护，并将图源、条目、发行版、用途、语言、尺寸、摘要及选择方式写入 cover_evidence。批量撤销一起恢复来源。15 款离线样本为 1 张本地主图、10 张图标、4 张留空，两个 Tyrano 模板均未自动采用。
 
@@ -187,7 +189,7 @@
 
 ### 5.3 先验证一个低成本的裁切改动
 
-本机 12 月 23 日的封面接口对照表有 61 行，其中 6 行标为 EXE 图标。对剩余 55 行的“接口封面尺寸”重算当前卡片布局。历史表位于 Git 忽略目录 `封面名字对照/接口测试对照报告.md`，仅使用尺寸和来源。其年代早于本次版本，不能当作当前在线正确率。现有画廊用 4∶3，游戏库使用 16∶10 或 3∶4。当前 `CoverImage` 在比例偏差大于 1.42 时完整显示，其余填满裁切。[卡片尺寸](../desktop/src/components/LibraryGameCard.vue#L96) · [裁切判断](../desktop/src/components/CoverImage.vue#L49) · [画廊](../desktop/src/views/detail/CoverScrapeGallery.vue#L267)
+本机 12 月 23 日的封面接口对照表有 61 行，其中 6 行标为 EXE 图标。对剩余 55 行的“接口封面尺寸”重算当前卡片布局。历史表位于 Git 忽略目录 `封面名字对照/接口测试对照报告.md`，仅使用尺寸和来源。其年代早于本次版本，不能当作当前在线正确率。现有画廊用 4∶3，游戏库使用 16∶10 或 3∶4。当前 `CoverImage` 在比例偏差大于 1.42 时完整显示，其余填满裁切。[卡片尺寸](../../desktop/src/components/LibraryGameCard.vue#L96) · [裁切判断](../../desktop/src/components/CoverImage.vue#L49) · [画廊](../../desktop/src/views/detail/CoverScrapeGallery.vue#L267)
 
 令原图宽高比为 `r`，卡片宽高比为 `t`，`m = max(r/t, t/r)`。完整显示时裁切为 0，填满时理论裁切面积占比为 `1 − 1/m`。忽略圆角、悬停缩放和渲染误差。
 
@@ -206,7 +208,7 @@
 
 ### 5.4 减少重复查询和无声失败
 
-现有传输层有按主机限流、连接复用和熔断，本地图有补查冷却。建议单个入库和批量补全共用进行中的请求，按“来源、查询词或编号、地区语言、请求字段”合并。项目写入前按各自最新的安装、手工状态和编号重新匹配。命中、确无结果、网络故障、身份冲突、图像无效分别计数，只有临时故障自动退避重试。把 `needs_confirm` 结果接到现有批量预览，刷新时只更新受影响卡片。[传输层](../core/library/http_client.py#L13) · [冷却规则](../core/library/dlsite_cover_upgrader.py#L25) · [重试与刷新](../desktop/src/stores/appAutoMetadata.ts#L154)
+现有传输层有按主机限流、连接复用和熔断，本地图有补查冷却。建议单个入库和批量补全共用进行中的请求，按“来源、查询词或编号、地区语言、请求字段”合并。项目写入前按各自最新的安装、手工状态和编号重新匹配。命中、确无结果、网络故障、身份冲突、图像无效分别计数，只有临时故障自动退避重试。把 `needs_confirm` 结果接到现有批量预览，刷新时只更新受影响卡片。[传输层](../../core/library/http_client.py#L13) · [冷却规则](../../core/library/dlsite_cover_upgrader.py#L25) · [重试与刷新](../../desktop/src/stores/appAutoMetadata.ts#L154)
 
 **实施记录 [部分实施]**　传输层合并完全相同的进行中请求，项目侧重新核对候选和写入状态。批量预览显示 needs_confirm，自动补全仅对标为暂时故障的项目再试，并保留刷新顺序。图像无效仍有与无需更新共用的状态，列表刷新仍走项目列表接口。缺逐卡增量刷新、完整失败分类和同批冷/热缓存 P50/P95。
 
@@ -216,7 +218,7 @@
 
 ### 6.1 Ren’Py 归档中的源码没有进入源码解析器
 
-`read_rpa_archive` 已返回 `.rpy` 与 `.rpyc`，后续归档循环只接收 `.rpyc`。源码解析器从磁盘遍历 `.rpy`。Butterfly Soup 在包里同时带有 9 个源码和 9 个编译脚本，当前有 4 个编译脚本读出，另外 4 个章节和 `trailer.rpyc` 记录为 `empty_or_unreadable_rpyc`。适配器把 5 项失败写在 `rpyc_failed_count`，对外的 `audit_missed` 仍取源码疑似漏句数，所以出现“0 处漏抓、0 句对白”的组合。[包内成员](../adapters/renpy/rpyc_reader.py#L106) · [归档筛选](../adapters/renpy/rpyc_reader.py#L328) · [审计与返回](../adapters/renpy/adapter.py#L134) · [源码遍历](../adapters/renpy/extractor.py#L310)
+`read_rpa_archive` 已返回 `.rpy` 与 `.rpyc`，后续归档循环只接收 `.rpyc`。源码解析器从磁盘遍历 `.rpy`。Butterfly Soup 在包里同时带有 9 个源码和 9 个编译脚本，当前有 4 个编译脚本读出，另外 4 个章节和 `trailer.rpyc` 记录为 `empty_or_unreadable_rpyc`。适配器把 5 项失败写在 `rpyc_failed_count`，对外的 `audit_missed` 仍取源码疑似漏句数，所以出现“0 处漏抓、0 句对白”的组合。[包内成员](../../adapters/renpy/rpyc_reader.py#L106) · [归档筛选](../../adapters/renpy/rpyc_reader.py#L328) · [审计与返回](../../adapters/renpy/adapter.py#L134) · [源码遍历](../../adapters/renpy/extractor.py#L310)
 
 **在内存中改变解析器可见的文件集合**，保持同一版本的角色识别和文本规则。以下各行是独立实验。
 
@@ -237,7 +239,7 @@
 3. 以“安装、相对文件、场景、行或节点、分支和序号”做位置标识。原文精确字符串继续作为共享词库键。相同台词在不同说话人或分支中的位置都保留，复用已有上下文译文能力。
 4. 同时报出脚本总数、成功、失败、由源码补回、仍未读以及疑似漏句数。当前示例可以提示“已读 4/9 个编译脚本，4 个正文章节未读取。当前只有选项和界面文字”，提供“预览包内源码”操作。提取规模明显变化时先刷新预算，复核后再排队。
 
-建议首个验收用自制小包覆盖跨文件角色、同名源码和编译件、坏编译件、分支重复、仅编译件和包内翻译目录。真实样本按 4 章抽查，保留原有 9 条差异 UI 的处置记录。实验数字用于定位差异，最终上线以人工对照正文和菜单为准。[已有回归](../tests/test_offline_extract_upgrades.py#L106) · [角色收集](../adapters/renpy/extractor.py#L126)
+建议首个验收用自制小包覆盖跨文件角色、同名源码和编译件、坏编译件、分支重复、仅编译件和包内翻译目录。真实样本按 4 章抽查，保留原有 9 条差异 UI 的处置记录。实验数字用于定位差异，最终上线以人工对照正文和菜单为准。[已有回归](../../tests/test_offline_extract_upgrades.py#L106) · [角色收集](../../adapters/renpy/extractor.py#L126)
 
 **实施记录 [已实施·2026-12-29]**　`adapters/renpy/script_index.py`、`rpyc_reader.py`、`extractor.py` 有界读包，先建立跨文件角色、别名和标签，再按相对路径优先散件与源码。`text_structure.py` 保留人物原写法、规范名、位置与顺序。`workbench_queries.py`、`SceneProofreader.vue`、`TextCoverage.vue` 提供跨场景人物过滤、上下句和来源审计，`translation_jobs.py` 让有归属的短句留在场景。实样 5,140 条，4,108 对白、876 旁白、109 选项、1 续句、379 UI，编译失败 5 个，补回 4 章，预告片排除，9 条编译差异仅供核对，源码疑似漏句 2。3,930/4,108（95.67%）有角色标识，含 NPC，178 条缺明确姓名保留未知。四章 Diya、DiyaT、cDiya 合计 845 处。位置覆盖非人工真值准确率。
 
@@ -245,9 +247,9 @@
 
 ### 6.2 旧版 Digital 的 142 条疑似漏抓可以逐条解释
 
-实样中有 141 处 `message` 和 1 处 `last_message` 跟单个引号字符串。`workbench.rpy` 的两个同名函数把参数传给 `ui.text`。只用现有 `parse_quoted_prefix` 解析字面量，要求无多余尾部且文本有意义，得到 142 条互异候选，与原 181 条无交集。**其中 26 条含旧式命名格式变量。** 合成验证中，`validate("Hello %(screen_name)s!", "你好！", engine="renpy")` 返回 `None`，而丢失 `[screen_name]` 会被拦截。[来源规则](../adapters/renpy/extractor.py#L269) · [控制符校验](../core/common.py#L114)
+实样中有 141 处 `message` 和 1 处 `last_message` 跟单个引号字符串。`workbench.rpy` 的两个同名函数把参数传给 `ui.text`。只用现有 `parse_quoted_prefix` 解析字面量，要求无多余尾部且文本有意义，得到 142 条互异候选，与原 181 条无交集。**其中 26 条含旧式命名格式变量。** 合成验证中，`validate("Hello %(screen_name)s!", "你好！", engine="renpy")` 返回 `None`，而丢失 `[screen_name]` 会被拦截。[来源规则](../../adapters/renpy/extractor.py#L269) · [控制符校验](../../core/common.py#L114)
 
-先用受限 AST 检查本地定义中“文本参数直接流向显示函数”的模式，只接受固定字面量。将 `%(name)s`、`%s`、`%%`、常规百分数和现有方括号、花括号混合写成测试，再扩充 Ren’Py 专用保护和校验，覆盖批量、单句和回退翻译。在保护生效前只给预览。对无法静态判定的动态表达式报告位置。Digital 继续按 v0.20.21 的兼容性结果走离线提取、原版启动和 OCR。[旧版运行限制](../adapters/renpy/adapter.py#L52) · [运行兼容回归](../tests/test_adapter_renpy_compat.py)
+先用受限 AST 检查本地定义中“文本参数直接流向显示函数”的模式，只接受固定字面量。将 `%(name)s`、`%s`、`%%`、常规百分数和现有方括号、花括号混合写成测试，再扩充 Ren’Py 专用保护和校验，覆盖批量、单句和回退翻译。在保护生效前只给预览。对无法静态判定的动态表达式报告位置。Digital 继续按 v0.20.21 的兼容性结果走离线提取、原版启动和 OCR。[旧版运行限制](../../adapters/renpy/adapter.py#L52) · [运行兼容回归](../../tests/test_adapter_renpy_compat.py)
 
 **实施记录 [已实施·2026-12-29]**　`extractor.py` 校验本地函数 AST 直接传参给 ui.text，限定单个字面量，动态表达式保留位置。`engine_tokens.py`、`common.py` 复用批量及单句占位保护。`test_story_sources.py` 逐条对照 Digital 141+1 条消息和 26 条含变量原文，内层 323、外层 443 条。混合占位删除 6/6 拦截。未声明发信人的消息按消息类型展示。
 
@@ -255,7 +257,7 @@
 
 ### 6.3 NScripter 先支持可读的 `0.txt` 子集
 
-May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以反引号开头。后者全部位于 `*start` 后，且都是 ASCII。按“反引号后以左方括号起、以右方括号止”筛出 1,244 个疑似姓名或标签位置，共 17 种写法。其余 3,559 行中有 3,381 行含英文字母，对这 3,559 行去掉前导反引号并保留行尾标记，按原串去重为 3,320。这里计的是脚本行，续行、停顿及标签都可能改变最终句数。[当前适配器](../adapters/nscripter/adapter.py#L28)
+May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以反引号开头。后者全部位于 `*start` 后，且都是 ASCII。按“反引号后以左方括号起、以右方括号止”筛出 1,244 个疑似姓名或标签位置，共 17 种写法。其余 3,559 行中有 3,381 行含英文字母，对这 3,559 行去掉前导反引号并保留行尾标记，按原串去重为 3,320。这里计的是脚本行，续行、停顿及标签都可能改变最终句数。[当前适配器](../../adapters/nscripter/adapter.py#L28)
 
 - 第一版识别 `*define`、`*start`、标签、注释、显式文本行、等待与分页。保留物理行范围和原始控制符，展示层再按规则拼接。命令参数、路径、变量表达式留在审计里。
 - 在 1,244 个方括号位置中，只有 197 个下一物理行直接出现反引号。说话人关联要跨过空行和已知演出命令，遇到跳转、分支、下一标签时停止。不确定时留空。注释区存在编码差异，解码失败应标出行号，避免整份脚本被拒绝。
@@ -273,9 +275,9 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 | 静态剧情 1 句。漏翻文件包含这句和 1 句运行期独有文本，导入返回 2，去重总数变 2。再导入返回 0，重新静态提取后总数降回 1 | 当前导入只比对 UI，重提会覆盖 UI 文件。运行期独有原文从待译集合消失 | 新增安装级的运行期原文记录。对照场景和 UI 合集，将“新原文、已知原文的新位置、已有译文”分别计数。重提后重新合并 |
 | 同一句在 OCR 区域 A、B、A 分别记录，历史最后只有 1 条 | 当前历史能展示最近结果，无法用于统计出现次数或顺序 | 保留现有历史语义。另计安装、区域、首次和末次时间、次数及来源。OCR 近似命中只作复核提示，校对后再写正式词条 |
 
-落地时把静态快照、审计和摘要一起提交。取消、解析失败或切换安装时保留上次成功快照，标明本次失败所属的安装。旧快照归属无法确定时备份并提示重提。手动提取、后台任务、自动流水线、升级、导入预览、工作量估算和导出须读取同一份合并结果。共享 `cache.db` 的锁定译文与各安装的原文快照分开管理。[安装文件绑定](../core/library/installations.py#L22) · [漏翻导入](../server/routes_translate.py#L229) · [OCR 历史与校对](../core/ocr/live_ocr_storage.py#L127) · [数据归属](../docs/DATA_MODEL.md)
+落地时把静态快照、审计和摘要一起提交。取消、解析失败或切换安装时保留上次成功快照，标明本次失败所属的安装。旧快照归属无法确定时备份并提示重提。手动提取、后台任务、自动流水线、升级、导入预览、工作量估算和导出须读取同一份合并结果。共享 `cache.db` 的锁定译文与各安装的原文快照分开管理。[安装文件绑定](../../core/library/installations.py#L22) · [漏翻导入](../../server/routes_translate.py#L229) · [OCR 历史与校对](../../core/ocr/live_ocr_storage.py#L127) · [数据归属](../../docs/DATA_MODEL.md)
 
-运行中分别接入 Ren’Py 漏翻文件、RPG Maker 和 Tyrano 已有回环请求、Unity 现成翻译文件与连续 OCR。正常游戏过程中只记录用户启用的来源。对每条屏幕文本分成“静态原文已存在但未译”“已有译文但屏幕显示原文”“静态没抓到”“OCR 识别存疑”。前两种分别进入翻译队列和挂载检查，后两种才进入查漏预览。OCR 记录沿用稳定帧去重，近似比较的归一化文本只用于找候选，不改写精确词库键。[运行期入口](../server/routes_runtime.py#L118) · [稳定帧与查库](../core/ocr/live_ocr.py#L148) · [行动队列](../core/library/quality_queue.py#L118)
+运行中分别接入 Ren’Py 漏翻文件、RPG Maker 和 Tyrano 已有回环请求、Unity 现成翻译文件与连续 OCR。正常游戏过程中只记录用户启用的来源。对每条屏幕文本分成“静态原文已存在但未译”“已有译文但屏幕显示原文”“静态没抓到”“OCR 识别存疑”。前两种分别进入翻译队列和挂载检查，后两种才进入查漏预览。OCR 记录沿用稳定帧去重，近似比较的归一化文本只用于找候选，不改写精确词库键。[运行期入口](../../server/routes_runtime.py#L118) · [稳定帧与查库](../../core/ocr/live_ocr.py#L148) · [行动队列](../../core/library/quality_queue.py#L118)
 
 **实施记录 [部分实施] · 2026-12-29**　`installations.py`、`extraction.py` 与 `adapters/base.py` 在临时目录解析，按安装绑定文件、切换时复核指纹，项目锁内复查安装，以 CrossMediaJournal 提交原文、界面、审计、人设、新增词条和摘要。旧多安装归属不明时备份并提示。`runtime_sources.py` 合并历史 UI 漏句、Ren’Py 手动导入、启用的回环捕获和 Unity 文本。`live_ocr_storage.py` 按安装与区域另记次数，`pipeline.py` 大增量暂停核价。`test_installation_snapshots.py` 验证 A→B→A、重复导入、已译锁定、取消、提交中断、切换冲突，误串 0、重复新增 0、OCR A/B/A 为 2/1。运行期四类状态已记录，近似比对与挂载检查的独立跳转未完成。既有质量队列测试改为各安装显式提供各自文本。
 
@@ -290,7 +292,7 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 | Unity、Godot、Generic | 记录按类型找到、实际读取、被大小或数量上限跳过的文件及示例。优先读取已有本地化表和字幕 | Unity 区分依赖缺失、扫描为空与上限截断。Godot 区分资源存在与有可读文字。Generic 排除配置键和路径 |
 | KAG、Wolf | 复用已有来源审计和空快照保护，补第二个可读 KAG 实样、Wolf 多语言与实际画面对照 | KAG 单样本 5,157 条继续做基线，选项分母为 0 时标“待测”。Wolf 纯包样本保留未读说明和 OCR 入口 |
 
-[MV/MZ 事件规则](../adapters/rpgmaker/adapter.py#L121) · [Tyrano 提取](../adapters/tyrano/adapter.py#L227) · [Unity 扫描上限](../adapters/unity/adapter.py#L26) · [Generic 扫描](../adapters/generic/text_scanner.py#L226) · [D3 研究](kotodeck-d3-engine-eval-2026-12-27.md)
+[MV/MZ 事件规则](../../adapters/rpgmaker/adapter.py#L121) · [Tyrano 提取](../../adapters/tyrano/adapter.py#L227) · [Unity 扫描上限](../../adapters/unity/adapter.py#L26) · [Generic 扫描](../../adapters/generic/text_scanner.py#L226) · [D3 研究](kotodeck-d3-engine-eval-2026-12-27.md)
 
 **实施记录 [部分实施] · 2026-12-29**　`adapters/{rpgmaker,rpgmaker_rgss,tyrano,unity,godot,generic,kirikiri}`、`wolf_extraction.py` 与 `text_structure.py` 共用位置计数和来源审计。15 个外部副本扫描后在临时项目只读提取，3D 魔方 208 UI，魔女之家 1,308 旁白与 6 选项，Sky Above 32 选项，Wordless 15 KS、48 脚本块、51 图片演出命令。Unity 7/7、27/27 资源文件扫描无明文。Godot 35/2,865 资源中 8/166 编译资源。KAG 5,157，选项分母零待测。Wolf 纯包未读，保留 OCR。授权集中无第二个可读 KAG 实样，局内画面及人工抽样待验。
 
@@ -316,7 +318,7 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 - **正确覆盖率** = 正确自动写入数 ÷ 有可接受答案的作品数。封面与中文展示名分别计算。
 - **文本召回率**以独立抽取的源文件窗口或逐帧人工标注为分母。控制符、重复位置、跨行拼接和 OCR 识别错误分别计数。对没有源码真值的游戏，标明“已观察的屏幕范围”。
 
-以上阈值为建议值。先记录当前版本，再逐项开启新策略，比较新增正确数、引入的错误数、确认次数和耗时。现有 KAG 抽样与性能脚本可作实现参考。[抽样工具](../scripts/audit_kirikiri.py#L141) · [性能基线](../docs/PERFORMANCE_BASELINE.md)
+以上阈值为建议值。先记录当前版本，再逐项开启新策略，比较新增正确数、引入的错误数、确认次数和耗时。现有 KAG 抽样与性能脚本可作实现参考。[抽样工具](../../scripts/audit_kirikiri.py#L141) · [性能基线](../../docs/PERFORMANCE_BASELINE.md)
 
 **实施记录 [部分实施]**　合成反例验证误并、错写、手工值覆盖、串版本和重复新增均为 0。15 款只读自动回归合计 12,299 条去重原文，May Sky 的 3,559 行是另行只读预览。运行期独有原文在重提后仍可读取。1 万与 10 万词库的基准阈值通过。尚缺 30–50 款独立标注与保留集、每类至少 100 位置或全量的人工精确率与召回率、两种卡片布局的可读性、实际翻译报价与在线冷/热耗时。
 
@@ -324,9 +326,9 @@ May Sky 的明文脚本共 21,115 行，9,367 行以分号开头，4,803 行以�
 
 ### 7.2 实施边界和回归入口
 
-- 资源解析放在各引擎适配器，经 `adapters` 注册表或公开函数提供给 `core/library`。来源选择、候选核验、快照提交在 Python 业务层完成。沿用 Vue 现有扫盘待确认、封面画廊、译名出处和工作台提取区域。[架构](../docs/ARCHITECTURE.md) · [界面约束](../docs/UI_DESIGN.md)
-- 优先用可选字段扩展旧响应。针对不同引擎新增通用文本覆盖摘要时保留 `total_unique`、KAG 的 `extraction_summary` 和 `wolf_summary` 原语义，同时覆盖同步、后台、SSE 与自动流水线。数据升级按版本预检、备份、校验和失败恢复执行。禁止改写原游戏资源，保留旧项目、SQLite、`.ntpack` 和 MTool 兼容。[任务契约](../contracts/README.md) · [存储约定](../docs/DATA_MODEL.md#L66)
-- 先给已有测试增加小型合成反例。站点回放只保留最小必要字段，发布门禁不依赖实时网站。授权原始脚本和封面留在仓库外。[身份与封面](../tests/test_metadata_recorded_samples.py) · [封面提交](../tests/test_cover_submission.py) · [译名来源](../tests/test_scraper_title_provenance.py) · [提取](../tests/test_offline_extract_upgrades.py) · [多版本](../tests/test_work_versions.py) · [连续 OCR](../tests/test_d2_live_ocr.py)
+- 资源解析放在各引擎适配器，经 `adapters` 注册表或公开函数提供给 `core/library`。来源选择、候选核验、快照提交在 Python 业务层完成。沿用 Vue 现有扫盘待确认、封面画廊、译名出处和工作台提取区域。[架构](../../docs/ARCHITECTURE.md) · [界面约束](../../docs/UI_DESIGN.md)
+- 优先用可选字段扩展旧响应。针对不同引擎新增通用文本覆盖摘要时保留 `total_unique`、KAG 的 `extraction_summary` 和 `wolf_summary` 原语义，同时覆盖同步、后台、SSE 与自动流水线。数据升级按版本预检、备份、校验和失败恢复执行。禁止改写原游戏资源，保留旧项目、SQLite、`.ntpack` 和 MTool 兼容。[任务契约](../../contracts/README.md) · [存储约定](../../docs/DATA_MODEL.md#L66)
+- 先给已有测试增加小型合成反例。站点回放只保留最小必要字段，发布门禁不依赖实时网站。授权原始脚本和封面留在仓库外。[身份与封面](../../tests/test_metadata_recorded_samples.py) · [封面提交](../../tests/test_cover_submission.py) · [译名来源](../../tests/test_scraper_title_provenance.py) · [提取](../../tests/test_offline_extract_upgrades.py) · [多版本](../../tests/test_work_versions.py) · [连续 OCR](../../tests/test_d2_live_ocr.py)
 
 **实施记录 [已实施·2026-12-29]**　解析归引擎层，业务和界面复用公开入口。文本模型增加可选位置与来源字段，旧快照继续可读，归属不明有备份和重提提示，既有词库键及统计字段保留。固定反例使用合成与离线回放，授权原始脚本、游戏和封面均留在仓库外。统一门禁覆盖任务契约、架构、Python、前端及 Rust。
 

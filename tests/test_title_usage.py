@@ -73,7 +73,7 @@ class CommunityTitleTests(unittest.TestCase):
     def replay_butterfly(self):
         # Real title/ID pair and report sentence. The listing, author match and links
         # are transport doubles, not archived Bangumi posts.
-        report = Path(__file__).parents[1] / "测试/KotoDeck-v0.20.12-全面测试报告-2026-12-26.md"
+        report = Path(__file__).parents[1] / "测试/archive/KotoDeck-v0.20.12-全面测试报告-2026-12-26.md"
         self.assertIn(CITATION["excerpt"], report.read_text(encoding="utf-8"))
         self.project.save_meta(developer="Sample Author")
         response = {"data": [{"id": 242738, "name": "Butterfly Soup", "name_cn": "蝴蝶汤", "type": 4}]}

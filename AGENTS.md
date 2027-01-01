@@ -16,7 +16,7 @@
 | [contracts/README.md](contracts/README.md) | 前后端接口与任务契约（`task_contract.schema.json`、跨语言共用样例与破坏性变更检查器） | 修改后台任务、SSE 推送、流水线结果或 API 响应字段前必读 |
 | [docs/COLLABORATION.md](docs/COLLABORATION.md) | 多 Agent 分支/worktree 协作、环境与端口隔离矩阵、五级验收与独立审查清单（任务卡见 [docs/TASK_CARD_TEMPLATE.md](docs/TASK_CARD_TEMPLATE.md)） | 并行开发、填写任务卡或执行合并审查前必读 |
 | [PROGRESS.md](PROGRESS.md) | 当前基线状态、已交付里程碑速览、待推进 Backlog 与近期迭代日志（历史归档见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)） | 领取任务或提交收尾更新进度时必读 |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 ~ ADR-011），解释历史防坑与架构取舍原因 | 怀疑某处设计“为什么这么写”时必读 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 架构决策记录（ADR-001 ~ ADR-013），解释历史防坑、现行业务口径与架构取舍原因 | 怀疑某处设计“为什么这么写”时必读 |
 | [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | 桌面端 UI v2 无边框 `48px` 顶栏一体化壳、单行工具栏、5 Tab 压平规范与三套语义主题契约（交互原型见 [docs/prototypes/](docs/prototypes/kotodeck-ui-v2-prototype.html)） | 修改 `desktop/src/` 页面、抽屉或弹窗前必读 |
 | [docs/README.md](docs/README.md) | `docs/` 现行规范、契约、交互原型与 `docs/archive/` 历史立项归档总目录 | 查找专项历史立项书或浏览全部文档时阅读 |
 
@@ -89,3 +89,5 @@ git push origin main v0.20.9
 1. **隔离变更**：架构重构与产品新功能分 Commit 提交，不混合。
 2. **先测试后提交**：改动提交前必须通过 `.\scripts\check.ps1`（涉及前端/Rust 时跑 `-Full`），并在交付记录中写明实际验证结果与未验证项。
 3. **兼容性底线**：不得破坏历史 `projects/` 目录结构、SQLite 词库（`cache.db` / `game_catalog.db`）、`.ntpack` 与 MTool `ManualTransFile.json` 兼容。
+4. **清理前先查跟踪与引用**：整理任何目录前先检查 `git ls-files`、`git status` 及代码、测试、文档引用；未入仓不等于无用，不得据此判断可以删除。
+5. **文档清理只归档、不删整文件**：禁止删除任何整文件；未入仓文件只许移动到归档目录，不许删除。移动前确认归档目标、保存原文与校验摘要，移动后同步引用并核验无文件丢失；母本、逐款评估和独立参考集必须保留。

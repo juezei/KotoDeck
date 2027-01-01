@@ -1,4 +1,4 @@
-# PROGRESS_ARCHIVE.md — KotoDeck 历史阶段与迭代归档（v0.9.5 → v0.10.0-beta.6）
+# PROGRESS_ARCHIVE.md — KotoDeck 历史阶段与迭代归档（含 2026-12-19 以前记录）
 
 > 本文件归档已完成的历史开发阶段清单（Phase 0 ~ Phase 4、专项 A ~ E）及早期迭代日志，保持根目录 [PROGRESS.md](../../PROGRESS.md) 精简聚焦。当前进行中的工程治理与后续计划请返回 [PROGRESS.md](../../PROGRESS.md)。
 
@@ -380,3 +380,40 @@
 - **做了什么**：在本地仓库写入 `CLAUDE.md`、`PROGRESS.md`、`docs/DECISIONS.md` 与 `docs/UI_DESIGN.md`，确立 Python 纯后端 + Vue 3 + Tauri 2 演进路线与简洁四入口 UI 布局。
 - **核心改动文件**：`CLAUDE.md`、`PROGRESS.md`、`docs/DECISIONS.md`、`docs/UI_DESIGN.md`。
 - **下一步**：确认工作区现有 3 个未提交改动，打 `v0.9.5-legacy` 标签留档，随后进入 Phase 1（移除旧前端、新增 `run_server.py` 并拆分 `server/app.py`）。
+
+
+## 2027-01-01 从 PROGRESS 移入的两周窗口之前日志
+
+### 2026-12-18 · 游戏中文名称与公认译名多级智能补全（Steam 简中源 + 真中文防污染 + AI 社区公认译名）
+- 真中文校验与多源公认译名：`game_inspector.py` 新增 `is_real_chinese_title` 与 `extract_local_chinese_title`（从 RPGM `System.json`、Ren'Py `tl/schinese` 及中文目录提取标题，拦截 VNDB 纯英文假 `zh-Hans` 污染并在 `auto-fill-covers` 中自动清洗）；`metadata_scraper.py` 新增 `scrape_steam`（`cc=US&l=schinese` 免 Key 拉取 Steam 官方简体中文名与横版封面）及 DLsite `locale=zh_CN/zh_TW` 中文标题查询。
+- 四级中文译名补全器：新增 `core/library/title_translator.py` 与 `/api/library/translate-titles`，按「本地配置 → 多源权威库（Steam/DLsite/Bangumi/VNDB）→ 大模型玩家社区公认译名 → 免 Key 在线翻译兜底」四层补全 `title_zh` 并完整保留日/英原名在副标题。
+- 桌面端交互与全局显示统一：游戏库首页（`LibraryCollectionsBar.vue`）、作品详情表单（`DetailOverviewTab.vue`）与批量刮削弹窗（`BatchScrapeModal.vue`）均支持「一键中文名 / 智能获取中文名」，`CoverScrapeGallery.vue` 与批量刮削同步开放 Steam 简中源，`SavesView.vue` 等视图统一展示中文标题；`check.ps1 -Full -SkipNpmCi` 全绿（Python 191、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
+### 2026-12-18 · 自带中文代码探测与极简界面、多版本底层编译指纹区分、详情页存档定位与 WebDAV 云设置直达
+- 新增 `core/library/game_inspector.py` 并接入 `project.py`/`installations.py`/`routes_library.py`：入库及老项目自动检测自带中文语言包（Unity `zh-hans`/`schinese`、Ren'Py `tl/`、RPGM `System.json`、Tyrano 脚本）默认设为 `official_zh`；从 PE COFF `TimeDateStamp`、引擎二进制头与差异上级目录提取真实编译日期、技术指纹与 `is_newest_build` 并支持自定义版本备注名。
+- 自带中文极简模式（`WorkbenchView.vue`/`DetailVersionsTab.vue`/`DetailHealthTab.vue`/`ProjectLaunchOptionsSection.vue`）：`official_zh` 下自动隐藏翻译工作台、翻译进度、挂载状态、原版启动、词库升级与漏翻回收等无关元素。
+- 存档自动定位与云存档设置：扩展 `save_detection.py`（补齐 Tyrano/Generic）与 `/api/saves/open-dir`，新增 `ProjectSavesCard.vue` 直接展示本游戏存档路径/文件数、打开存档文件夹、立即备份、WebDAV 同步及跳转云存档设置（`SavesView.vue` 顶栏同步补齐「云存档设置」按钮）；`check.ps1 -Full -SkipNpmCi` 全绿（Python 190、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
+### 2026-12-18 · 修复 Project.stats 缺失 cover 字段导致封面不显示，并支持候选按匹配度置顶与自动采用
+- `core/library/project.py` `stats()` 补齐 `cover` 与 `cover_is_icon` 字段（修复封面已下载入库但前端 `v-if="project.cover"` 恒为 `false` 无法渲染的 Bug），前端所有封面图片统一兼容 `cover || has_cover` 并附加 `updated_at` 防缓存。
+- `core/library/batch_scrape.py` 新增 `rank_metadata_results_for_project`（按同作品匹配分置顶精确命中并标记 `relation: same`）与 `auto_apply_best_online_match`（入库 `auto_scrape` 及无封面/仅 EXE 图标进入 `CoverScrapeGallery.vue` 时自动采用第一项最佳匹配封面与资料）。
+- `.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 189、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
+### 2026-12-18 · 游戏库秒开快照、双大菜单（游戏详情/翻译工作台）、PE 图标封面提取与可视化刮削画廊
+- 启动与整理体验：`app.ts` 持久化本地游戏库快照实现 0ms 秒开渲染并在连接后静默调用 `/api/library/auto-fill-covers` 为无封面老项目补提封面；`LibraryView.vue` 在批量整理模式下隐藏遮挡悬停按钮改为勾选角标，`LibraryCollectionsBar.vue` 新增全选当前与反选；新增带封面对比的 `VersionMatchModal.vue`。
+- 封面与刮削升级：新增 `core/library/pe_icon_extractor.py` 纯 Python 提取 Windows `.exe` 内嵌高清图标兜底，`metadata_scraper.py` 支持无 RJ 号时按游戏名关键词通过 DLsite 联想反查官方高清封面，`/cover` 路由支持 `Ctrl+V` 剪贴板 `data_b64` 与图片直链。
+- 详情与工作台双大菜单：重构 `WorkbenchView.vue`（后于 12-19 压平为 UI v2 单行头 + 5 Tab），新增 `desktop/src/views/detail/{DetailOverviewTab,CoverScrapeGallery,DetailVersionsTab,DetailHealthTab}.vue`；`check.ps1 -Full -SkipNpmCi` 全绿（Python 188、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
+### 2026-12-18 · 修复启动假断连、游戏库移出入口、本地 .rpa/.rpgmvp 封面提取与批量刮削体验
+- `desktop/src/stores/app.ts` 与 `LibraryView.vue`：Tauri 桌面端首次连接等待从 6s 增至 25s，新增连接中提示、3s 后台静默自动重连与桌面端友好报错；新增「移出游戏库 / 批量移出」（仅删记录不删游戏文件）。
+- 新增 `core/library/cover_extractor.py` 并接入 `project_helpers.py` / `routes_projects.py`：本地自动封面支持 Ren'Py `.rpa` 只读提取、RPG Maker `.rpgmvp`/`.png_` 免密钥标题图还原、TyranoScript 与 Unity 目录扫描。
+- `core/library/batch_scrape.py`、`analytics.py` 与 `BatchScrapeModal.vue`：修复缺封面字段 `!p.has_cover -> !p.cover`，预览改为 4 并发并清洗 `[DL版]`/`[汉化]` 等括号杂音，透传展示 `source_errors` 与跳过原因；`check.ps1 -Full -SkipNpmCi` 全绿（Python 187、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
+
+### 2026-12-18 · 更新 README.md 并升级版本至 0.10.0-beta.7
+- 重写根目录 `README.md`，对齐 Tauri v2 + Vue 3 + Python 纯 API 后端架构、5 类引擎/通用模式范围、A1~D2 完整功能与 `scripts/check.ps1` 验证/打包说明。
+- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 6 处版本号升级至 `0.10.0-beta.7`。
+
+### 2026-12-18 · 修复中文 project_id 路由解码错误与扫盘多版本归并失效
+- `server/app.py` 与 `server/routes_system.py` 在拆分路径段后对 URL 百分号编码的 `project_id`/动作段执行 `urllib.parse.unquote`，修复含中文/日文 `project_id` 报 `非法的 project_id` 并保持 `validate_project_id` 目录穿越拦截。
+- `core/library/identity.py` `scan_games_root` 补齐 `matched` 布尔字段，`desktop/src/components/ScanModal.vue` 移除硬编码 `force_new: true`，默认跳过已入库项并支持自动归并同作品不同版本（可切换关闭）。
+- 新增 `tests/test_routes_projects.py` 与 `desktop/tests/unit/scanModal.test.ts`，`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 185、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。

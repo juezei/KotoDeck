@@ -1,14 +1,15 @@
 # PROGRESS.md — KotoDeck 演进路线与开发存档点
 
 > 项目进度总控表。每次新开对话先读 [AGENTS.md](AGENTS.md)、[CLAUDE.md](CLAUDE.md) 和本文件，按勾选顺序推进。
-> 已完成的历史阶段（Phase 0 ~ 4、专项 A ~ E）及 `2026-12-17` 以前的详细迭代日志已归档至 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)。
+> 已完成的历史阶段（Phase 0 ~ 4、专项 A ~ E）及 `2026-12-19` 以前的详细迭代日志已归档至 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)。
 
 ---
 
 ## 当前状态（每次迭代覆盖更新此区）
 
-- **当前基线版本**：v0.20.42（无中文独立参考集与多引擎提取修复）
+- **当前基线版本**：v0.20.43（文档归档与官中对照母本入仓）
 - **当前阶段**：
+  - [x] **v0.20.43 文档整理**：恢复后的母本及逐款评估入仓，历史报告和提示词只移动归档，现行口径收敛到 ADR-013；[清理任务卡与验证](docs/archive/DOCUMENT_CLEANUP_2027-01-01.md)。
   - [x] **v0.20.42 无中文参考集与修复**：[逐款记录](测试/官中对照试验/11-v0.20.42-无中文参考集与逐款修复记录.md)。13 份中 12 份可计分，81.86% → 99.88%；纳入后 74 份合计 97.62%，补抓 5,895、新漏 0，6 份待核。
   - [x] **v0.20.41 抓取率修复**：[67 款逐项记录](测试/官中对照试验/10-v0.20.41-抓取率逐款修复记录.md)。主组 68.86% → 99.82%，62 款合计 76.96% → 97.54%，新漏 0。
   - [x] **中文抓取率回归**：[67 个固定输入与后端 API 逐句对比](测试/官中对照试验/09-全库固定参考集.md)。62 个有原文分母，5 个持续跟踪提取数。
@@ -22,24 +23,25 @@
   - [x] **v0.20.33 入库消歧、路径替换与卡组清理**：[修复记录](测试/KotoDeck-下一步方向评估-2026-12-31.md)。
   - [x] **v0.20.32 代码与自动化验证**：[#171–172 修复补页](测试/KotoDeck-v0.20.31-全面测试报告-2026-12-31.md)记录 Scarlet Law 卡片归并和 My Bully is My Lover 中文来源确认。
   - [x] **v0.20.31 代码与自动化验证**：封面标题区域保护、社区译名出处去重、批量刮削耗时统计、Ren’Py 动态署名、Wolf 事件页与 OCR 框选定位。
-  - [x] **v0.20.30 代码与自动化验证**：[#168–170 修复补页](测试/KotoDeck-TelegramDesktop整批入库测试-2026-12-31-修复记录.md)、[封面译名逐项记录](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md)、[文本残留](测试/KotoDeck-文本分段分人物设计规格-2026-12-29.md)与[增强方案 22 处复核](测试/KotoDeck-v0.20.21-游戏入库封面、译名与文本抓取增强方案-2026-12-28.md)。
+  - [x] **v0.20.30 代码与自动化验证**：[#168–170 修复补页](测试/KotoDeck-TelegramDesktop整批入库测试-2026-12-31-修复记录.md)、[封面译名逐项记录](测试/archive/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md)、[文本残留](测试/archive/KotoDeck-文本分段分人物设计规格-2026-12-29.md)与[增强方案 22 处复核](测试/archive/KotoDeck-v0.20.21-游戏入库封面、译名与文本抓取增强方案-2026-12-28.md)。
   - [x] **v0.20.29 D 版代码**：RPG Maker MV/MZ 地图、事件和页目录，Ren’Py、Tyrano、KAG 文件与标签导航，组合筛选、原文定位及校对冲突保护。
   - [x] **v0.20.28 C 版代码**：工作台与伴随窗共用运行期记录。Ren’Py、MV/MZ、Tyrano 与本地框选 OCR 按安装对照，选句估价后独立确认送译。
   - [x] **v0.20.27 B 版代码**：同版封面候选及失败报告、译名确认及晚到写入保护、回收站批量恢复和彻删。安装版和 58 款线上抽查由实测 Agent 验收。
   - [x] **v0.20.25 A 版**：统一三处封面显示，中文来源按安装核验且全库开放工作台，作品移出进入可恢复回收站。
   - [x] **v0.20.24 真机重导入复修**：补齐动态署名、Unity 词典统计、事件对白署名、译名统一与 Unreal 目录特征提示。
-  - [x] **v0.20.23 文本分段分人物与 #160/#161**：统一条目和来源，按 speaker_id 筛选，重提保留人设、安装快照和运行期原文。逐款验收和部分实施项见[规格](测试/KotoDeck-文本分段分人物设计规格-2026-12-29.md)与[真机报告](测试/KotoDeck-v0.20.22-真机验证报告-2026-12-29.md)。
-  - [x] **v0.20.22 增强首批**：安装编号冲突核验、原名和同版元数据候选、剧情结构与来源筛选、安装级重提保护。待验与后续能力逐项记录在[实施方案](测试/KotoDeck-v0.20.21-游戏入库封面、译名与文本抓取增强方案-2026-12-28.md)。
-  - [x] **v0.20.20 真机样本补测**：修复 Digital 旧版 Ren’Py 自动挂载后启动崩溃。见[回归测试报告 #159](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md)。
-  - [x] **v0.20.19 报告复修**：修复旧 Ren’Py 扫盘入库与 DLsite 官译前缀。见[回归测试报告](测试/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md#新问题157-起)。
-  - [x] **v0.20.17 与 v0.20.18 报告复修**：25 项均完成代码修复和回归。逐项证据见 [#132–#144](测试/KotoDeck-v0.20.17-全面测试报告-2026-12-27.md) 与 [#145–#156](测试/KotoDeck-v0.20.18-全面测试报告-2026-12-28.md)。
+  - [x] **v0.20.23 文本分段分人物与 #160/#161**：统一条目和来源，按 speaker_id 筛选，重提保留人设、安装快照和运行期原文。逐款验收和部分实施项见[规格](测试/archive/KotoDeck-文本分段分人物设计规格-2026-12-29.md)与[真机报告](测试/archive/KotoDeck-v0.20.22-真机验证报告-2026-12-29.md)。
+  - [x] **v0.20.22 增强首批**：安装编号冲突核验、原名和同版元数据候选、剧情结构与来源筛选、安装级重提保护。待验与后续能力逐项记录在[实施方案](测试/archive/KotoDeck-v0.20.21-游戏入库封面、译名与文本抓取增强方案-2026-12-28.md)。
+  - [x] **v0.20.20 真机样本补测**：修复 Digital 旧版 Ren’Py 自动挂载后启动崩溃。见[回归测试报告 #159](测试/archive/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md)。
+  - [x] **v0.20.19 报告复修**：修复旧 Ren’Py 扫盘入库与 DLsite 官译前缀。见[回归测试报告](测试/archive/KotoDeck-v0.20.19-回归测试报告-2026-12-28.md#新问题157-起)。
+  - [x] **v0.20.17 与 v0.20.18 报告复修**：25 项均完成代码修复和回归。逐项证据见 [#132–#144](测试/archive/KotoDeck-v0.20.17-全面测试报告-2026-12-27.md) 与 [#145–#156](测试/archive/KotoDeck-v0.20.18-全面测试报告-2026-12-28.md)。
   - **专项 F（F1 ~ F15 工程治理）**：15 项全部完成并纳入 `scripts/check.ps1` 门禁（立项归档见 [PLAN_ENGINEERING_GOVERNANCE_F.md](docs/archive/PLAN_ENGINEERING_GOVERNANCE_F.md)）。
   - **产品增强第一批（A1 / A2 / B0 / B1 / C1 / C2）、第二批（A3 / A4 / B2 / B3 / B4 / C3 / C4）与 D2（局内连续 OCR）**：全部完成（立项归档见 [PLAN_PRODUCT_ENHANCEMENTS_ABC.md](docs/archive/PLAN_PRODUCT_ENHANCEMENTS_ABC.md)）。
   - **桌面端 UI v2 重构**：按 [docs/UI_DESIGN.md](docs/UI_DESIGN.md) 与 [交互原型](docs/prototypes/kotodeck-ui-v2-prototype.html) 全面落地。
-  - **专项 D3**：已交付吉里吉里标准 XP3/KAG 实验性提取与 Wolf 来源审计。后续兼容验证事项见 [D3 评估报告](测试/kotodeck-d3-engine-eval-2026-12-27.md#61-首批-1220-人日)。
+  - **专项 D3**：已交付吉里吉里标准 XP3/KAG 实验性提取与 Wolf 来源审计。后续兼容验证事项见 [D3 评估报告](测试/archive/kotodeck-d3-engine-eval-2026-12-27.md#61-首批-1220-人日)。
 - **目标架构**：`Python 纯 API 后端 (core/ + adapters/ + server/)` + `Vue 3 + TS + Tailwind CSS v4` + `Tauri v2 (Rust 无边框原生壳 + OCR/截屏回环桥接)`（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、`ADR-012`）
 - **统一验证命令**：`.\scripts\check.ps1`（完整检查加 `-Full -SkipNpmCi`，覆盖 Python、Vitest、Playwright、Ruff、文件体积与架构边界、Vue 构建和 `cargo check --locked`）。本轮实测结果见下方迭代日志。
 - **当前已知约束 / 注意事项**：
+  - 中文仅分有 / 无，来源只作标签、全部工作台常开；有中文默认对照查漏且可全量，MTool 合并与双向转化见 [ADR-013](docs/DECISIONS.md#adr-013中文有无来源标签统一词库与独立抓取率口径)。以下迭代日志记录当时行为，不覆盖现行决策。
   - v0.20.42 的 13 份原文对照仍有 40 个参考键差异；Nothing 的 38 条仅为插件词汇，不代表剧情全文。Mad Father 缺可核实分母，另 5 份受保护样本未处理。所有比例限定于列明资源，目标安装版验收归 Muse。
   - v0.20.41 内置中文与精翻组尚有 736 个参考键未命中，主要涉及条件前缀、标点、转义、旧 UI 字符串与乱码。MTool 组残留 19,740 条，详见逐款记录。
   - 中文抓取率按列明的静态资源计算。Zixuan、清掃員伝説两版、Sickly Days 和 Self Defense Dojo 的原文分母待核，安装版实玩待验收。
@@ -57,13 +59,6 @@
   - Tauri v2 主窗口已启用 `decorations: false` 无边框一体化 `48px` 顶栏；严禁混用 Tauri v1 `allowlist`；退出时必须显式清理 Python Sidecar 进程树。
 
 ---
-
-### 2026-12-26 · v0.20.12 测试报告问题续修（#102–#111、方向 A1–A3）
-- 修复批量替换路由、译文包停用词库恢复与确认、Sidecar 进程树托管、根目录存档恢复范围、空规则集合、导出计数、扫盘权限警告、WebDAV 地址提示、封面搜索引擎前缀、引擎状态和体检评分；连续 OCR 增加项目切换代次保护。
-- A2 挂载同步结果在 API 与译文包页面呈现为部分修复。Python 全量 336/336、Vitest 26 文件 77/77、vue-tsc/Vite build、Rust cargo check --locked 通过；Playwright 两项均通过，但 WebServer 子进程在用例结束后未自行退出，收集到两个通过结果后中断了挂起的 runner。Vite/Vitest 使用 runner 配置加载器，以避开当前 Windows 运行器下 esbuild 读取上级目录 Access is denied。#105 仍部分修复，Job Object 测试未接入 Sidecar 运行时，目标安装版托盘退出仍待验收。
-### 2026-12-27 · v0.20.15 桌面测试报告 #112–#131
-- 修复行动队列异常文件自愈、WebDAV 坏快照隔离与云端管理、存档删除反馈、首次向导进度持久化、启动端口归属检查及引擎能力提示；补充真实样本回归、store 单测和 CI 向导脚本入口。报告逐条记录处置结果。
-- scripts/check.ps1 -Full -SkipNpmCi 全过：Python 353/353，Vitest 30 文件 109/109，Playwright 2/2，Vue build 与 Rust cargo check --locked 通过。
 
 ## 已交付里程碑速览
 
@@ -85,7 +80,12 @@
 
 ---
 
-## 近期迭代日志（2026-12-18 ~ 2027-01-01；更早记录见 [docs/archive/PROGRESS_ARCHIVE.md](docs/archive/PROGRESS_ARCHIVE.md)）
+## 近期迭代日志（2026-12-19 ~ 2027-01-01；更早日志见 [历史归档](docs/archive/PROGRESS_ARCHIVE.md)）
+
+### 2027-01-01 · v0.20.43 母本恢复与文档归档
+- 00 / 04 / 05 / 06 及逐款评估纳入 Git；01 / 02 / 03、提示词与旧报告仅移动归档，集合差 CSV 保留本地并注明备份。
+- README、UI_DESIGN、ADR-013 和资料索引统一现行口径，译名分档仍有效；旧日志先核对完整归档再移出，测试读取路径随归档更新。
+- 完整门禁 483.36 秒通过：Python 999 项（984 通过、15 跳过）、Vitest 265/265、Playwright 9/9、Vue 1,832 模块和 Cargo locked 通过；见[任务卡](docs/archive/DOCUMENT_CLEANUP_2027-01-01.md)。真机升级、真实游戏库与验收归 Muse。
 
 ### 2027-01-01 · v0.20.42 无中文独立分母与提取修复
 
@@ -177,12 +177,12 @@
 - 封面候选保留渠道、发行版和素材规格，后台按安装身份及封面修订保护手选与手工清空。译名保留来源、语言与确认状态，社区名和机器拟译由用户确认采用。批量报告列出候选、失败和保护原因。
 - 回收站支持批量恢复与二次确认彻删，逐项回报可重试错误。彻删校验最终路径、联接点与记录归属，保留游戏目录、另存导出、存档备份和共享名称库。
 - v0.20.26 在 GitHub Windows 打包前因短路径误判中止。`project_purge.py` 逐级检查重解析点后核对 8.3 长名和最终路径，使用与写入锁一致的项目目录。`review.csv` 由用户移出后再彻删。
-- `scripts/check.ps1 -Full -SkipNpmCi` 通过。Python 583 项（582 通过，Wolf W1 授权样本 1 跳过）、Vitest 33 文件 141 项、Playwright 4 项、Vue 构建和 Rust `cargo check --locked` 通过。安装版及全库抽查见[逐项验收记录](测试/KotoDeck-新问题整理与实施顺序-2026-12-30.md)。
+- `scripts/check.ps1 -Full -SkipNpmCi` 通过。Python 583 项（582 通过，Wolf W1 授权样本 1 跳过）、Vitest 33 文件 141 项、Playwright 4 项、Vue 构建和 Rust `cargo check --locked` 通过。安装版及全库抽查见[逐项验收记录](测试/archive/KotoDeck-新问题整理与实施顺序-2026-12-30.md)。
 
 ### 2026-12-30 · v0.20.25 A 版
 - 三处共用封面铺底与占位，中文来源按安装记录，取消旧极简功能门槛，回收站保留原 ID 与安装和词库。
 - 隔离重判、应用和回退各 58 款，原 9 条官中标记均待核验，9 款只读提取均出句。完整检查 Python 553 项（1 跳过）、Vitest 136、Playwright 3、Vue build 与 Cargo 通过。
-- 安装版界面尚待验收。下版补齐封面与译名候选以及回收站批量恢复、彻底删除。[逐项修复记录](测试/KotoDeck-新问题整理与实施顺序-2026-12-30.md)
+- 安装版界面尚待验收。下版补齐封面与译名候选以及回收站批量恢复、彻底删除。[逐项修复记录](测试/archive/KotoDeck-新问题整理与实施顺序-2026-12-30.md)
 
 ### 2026-12-29 · `v0.20.24` 真机重导入复修 #162–#167
 
@@ -221,10 +221,14 @@
 - `identity.py`、`catalog.py`、`batch_scrape_history.py` 等修复同名归并、编号与译名来源、手选封面、手工清空和乱序撤销。后续实机验收范围见原报告未验项。
 - 设置 W1 授权样本目录运行 `scripts/check.ps1 -Full -SkipNpmCi` 通过。Python 512/512、Vitest 33 文件 131/131、Playwright 2/2、vue-tsc、Vite 1,768 模块、Rust `cargo check --locked` 通过。
 
+### 2026-12-27 · v0.20.15 桌面测试报告 #112–#131
+- 修复行动队列异常文件自愈、WebDAV 坏快照隔离与云端管理、存档删除反馈、首次向导进度持久化、启动端口归属检查及引擎能力提示；补充真实样本回归、store 单测和 CI 向导脚本入口。报告逐条记录处置结果。
+- scripts/check.ps1 -Full -SkipNpmCi 全过：Python 353/353，Vitest 30 文件 109/109，Playwright 2/2，Vue build 与 Rust cargo check --locked 通过。
+
 ### 2026-12-27 · `v0.20.18` 入库封面与中文译名
 
 - 入库归并先核对商店编号，在线自动补全只采用已核验的候选。名称库按编号归属合并并隔离旧库冲突。封面完整解码后切换引用，批量撤销可恢复旧图标和原来源。
-- 中文展示名保存商店本地化出处，社区候选用于检索别名。保护手工改名及主动清空。社区惯用名的实际用法证据、旧库冲突清单和真实卡片裁切待验证。[专项研究与修复记录](测试/KotoDeck-入库封面与中文译名专项研究.md)
+- 中文展示名保存商店本地化出处，社区候选用于检索别名。保护手工改名及主动清空。社区惯用名的实际用法证据、旧库冲突清单和真实卡片裁切待验证。[专项研究与修复记录](测试/archive/KotoDeck-入库封面与中文译名专项研究.md)
 - 完整门禁通过。Python 451/451，Vitest 31 文件 125/125，Playwright 2/2，Vue 类型检查和 Vite 构建 1,762 模块，Rust `cargo check --locked` 通过。
 
 ### 2026-12-27 · `v0.20.16` D3 只读提取
@@ -241,6 +245,10 @@
 - 全量门禁：Python 417/417，Vitest 31 文件 125/125，Playwright 2/2，Vue build 1,762 模块，`cargo check --locked` 通过。含 K1 的真实样本浏览器向导也通过。
 - 残留为第二款可读吉里吉里真实正例、人工盲审、两引擎 30 帧 OCR 配对验收，以及通用挂载与 `patch.xp3`（暂缓）。
 
+### 2026-12-26 · v0.20.12 测试报告问题续修（#102–#111、方向 A1–A3）
+- 修复批量替换路由、译文包停用词库恢复与确认、Sidecar 进程树托管、根目录存档恢复范围、空规则集合、导出计数、扫盘权限警告、WebDAV 地址提示、封面搜索引擎前缀、引擎状态和体检评分；连续 OCR 增加项目切换代次保护。
+- A2 挂载同步结果在 API 与译文包页面呈现为部分修复。Python 全量 336/336、Vitest 26 文件 77/77、vue-tsc/Vite build、Rust cargo check --locked 通过；Playwright 两项均通过，但 WebServer 子进程在用例结束后未自行退出，收集到两个通过结果后中断了挂起的 runner。Vite/Vitest 使用 runner 配置加载器，以避开当前 Windows 运行器下 esbuild 读取上级目录 Access is denied。#105 仍部分修复，Job Object 测试未接入 Sidecar 运行时，目标安装版托盘退出仍待验收。
+
 ### 2026-12-26 · `v0.20.14` 第二轮 WebDAV、上手与校对闭环
 - 新增隔离本地 WebDAV 复跑验收脚本；Butterfly Soup 真样本覆盖双向、冲突、删除、中断恢复与友好错误。第三方账号验收待补。
 - 首次成功向导贯通入库、提取、查看、挂载/导出，支持跳过和重开；真实样本脚本覆盖四种引擎能力。
@@ -252,7 +260,13 @@
 - 词典撤销在归档失败时保留现有词库与快照，成功恢复时在同一事务内保留导入后人工锁定，并同步当前挂载。HTTP 导出入口拒绝空词库，已尝试提取 0 句时禁止全自动流水线。
 - 伴随窗跟随主窗口项目并丢弃切换项目时返回的旧 OCR 结果；首次 Alt+Q 唤起遇到后端未连接时重试并在失败时展示日志入口。工作台提取接入后台进度，RGSS 显示地图和数据库阶段，项目 WebDAV 按本地备份快照启用并持久显示错误。
 - 完整门禁通过。Python 316 项、Vitest 64 项、Playwright 2 项、Vue 类型检查与构建、Rust `cargo check --locked` 均通过。
-- Windows 真机待验收包括 Alt+Q 与原生框选、伴随窗切换项目、实际游戏挂载恢复、Monmusu 大库提取和真实 WebDAV。详细状态见 [v0.20.11 修复优先级](测试/kotodeck-v0.20.11-fix-priority-2026-12-24.md)。
+- Windows 真机待验收包括 Alt+Q 与原生框选、伴随窗切换项目、实际游戏挂载恢复、Monmusu 大库提取和真实 WebDAV。详细状态见 [v0.20.11 修复优先级](测试/archive/kotodeck-v0.20.11-fix-priority-2026-12-24.md)。
+
+### 2026-12-25 · v0.20.11 修复优先级续接（代码与自动化验收完成，未发布）
+- 修复健康检查与翻译路由的工作区结构损坏；新增 15 个仓库外真实样本只读引擎识别回归，并补接库排序、引擎分级徽章、热键与设置反馈等界面。
+- 补齐 P0/P1/P2/P3 自动化回归：词典撤销保留锁定项并需要确认、单次截屏 OCR 请求与持久错误提示、按引擎能力收口导入/流水线/导出入口、体检不适用状态、统计与状态刷新、集合/热键/WebDAV/退出与伴随窗接线。
+- 验证：`GIT_CONFIG_NOSYSTEM=1` 隔离环境下 `scripts/check.ps1 -Full -SkipNpmCi` 全绿，Python 314 项、Vitest、Playwright、Vue 构建与 `cargo check --locked` 均通过。
+- 备注：仅完成自动化验收，单次截屏 OCR、撤销锁定保留和不支持引擎按钮仍需按测试报告进行 P0 真机操作验收；版本未升级，未提交或推送。
 
 ### 2026-12-24 · 多引擎切包/停用自动同步挂载与启动前词库指纹静默刷新
 - **核心机制（四大挂载引擎通用）**：新增 `core/runtime/mount_sync.py` 与 `CacheStore.content_digest()`，基于 SQLite 流式摘要与人名/术语表状态计算 `mounted_cache_digest`；切包/停用/删除已启用译文包时（`translation_packs.py` / `routes_packs.py`），对已挂载游戏自动重刷目录词典（Ren'Py / RPG Maker MV·MZ / TyranoScript / Unity）或在剩余非 OCR 词库为空时自动卸载零残留还原，不支持挂载的引擎安静跳过。
@@ -545,43 +559,3 @@
 - 默认静默自动补全：去除首页冗余手动按钮，启动（`app.ts` `autoResolveMissingTitles`）与新游戏入库（`project_helpers.py` `ensure_auto_cover`）默认在后台静默清洗假中文名并按「本地配置 → Steam/DLsite/Bangumi/VNDB 公认译名 → AI 译名 → 免 Key 直译」自动补全所有游戏中文译名。
 - 突出中文与详情页全显示：游戏库卡片主标题醒目突出中文译名；`WorkbenchView.vue` 详情页顶部横幅大字突出主标题并完整并列展示中文名、日/英原名、目录名与开发商/社团。
 - 设置页显示偏好切换：`settings_store.py`、`titleDisplay.ts` 与 `SettingsView.vue`（界面与快捷键）新增 `title_display_mode`（突出中文+原名副标题 / 仅中文 / 突出原名+中文副标题 / 仅原名 4 种模式即时预览与持久化）与 `auto_translate_titles` 开关；`check.ps1 -Full -SkipNpmCi` 全绿（Python 191、Vitest 24、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-18 · 游戏中文名称与公认译名多级智能补全（Steam 简中源 + 真中文防污染 + AI 社区公认译名）
-- 真中文校验与多源公认译名：`game_inspector.py` 新增 `is_real_chinese_title` 与 `extract_local_chinese_title`（从 RPGM `System.json`、Ren'Py `tl/schinese` 及中文目录提取标题，拦截 VNDB 纯英文假 `zh-Hans` 污染并在 `auto-fill-covers` 中自动清洗）；`metadata_scraper.py` 新增 `scrape_steam`（`cc=US&l=schinese` 免 Key 拉取 Steam 官方简体中文名与横版封面）及 DLsite `locale=zh_CN/zh_TW` 中文标题查询。
-- 四级中文译名补全器：新增 `core/library/title_translator.py` 与 `/api/library/translate-titles`，按「本地配置 → 多源权威库（Steam/DLsite/Bangumi/VNDB）→ 大模型玩家社区公认译名 → 免 Key 在线翻译兜底」四层补全 `title_zh` 并完整保留日/英原名在副标题。
-- 桌面端交互与全局显示统一：游戏库首页（`LibraryCollectionsBar.vue`）、作品详情表单（`DetailOverviewTab.vue`）与批量刮削弹窗（`BatchScrapeModal.vue`）均支持「一键中文名 / 智能获取中文名」，`CoverScrapeGallery.vue` 与批量刮削同步开放 Steam 简中源，`SavesView.vue` 等视图统一展示中文标题；`check.ps1 -Full -SkipNpmCi` 全绿（Python 191、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-18 · 自带中文代码探测与极简界面、多版本底层编译指纹区分、详情页存档定位与 WebDAV 云设置直达
-- 新增 `core/library/game_inspector.py` 并接入 `project.py`/`installations.py`/`routes_library.py`：入库及老项目自动检测自带中文语言包（Unity `zh-hans`/`schinese`、Ren'Py `tl/`、RPGM `System.json`、Tyrano 脚本）默认设为 `official_zh`；从 PE COFF `TimeDateStamp`、引擎二进制头与差异上级目录提取真实编译日期、技术指纹与 `is_newest_build` 并支持自定义版本备注名。
-- 自带中文极简模式（`WorkbenchView.vue`/`DetailVersionsTab.vue`/`DetailHealthTab.vue`/`ProjectLaunchOptionsSection.vue`）：`official_zh` 下自动隐藏翻译工作台、翻译进度、挂载状态、原版启动、词库升级与漏翻回收等无关元素。
-- 存档自动定位与云存档设置：扩展 `save_detection.py`（补齐 Tyrano/Generic）与 `/api/saves/open-dir`，新增 `ProjectSavesCard.vue` 直接展示本游戏存档路径/文件数、打开存档文件夹、立即备份、WebDAV 同步及跳转云存档设置（`SavesView.vue` 顶栏同步补齐「云存档设置」按钮）；`check.ps1 -Full -SkipNpmCi` 全绿（Python 190、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-18 · 修复 Project.stats 缺失 cover 字段导致封面不显示，并支持候选按匹配度置顶与自动采用
-- `core/library/project.py` `stats()` 补齐 `cover` 与 `cover_is_icon` 字段（修复封面已下载入库但前端 `v-if="project.cover"` 恒为 `false` 无法渲染的 Bug），前端所有封面图片统一兼容 `cover || has_cover` 并附加 `updated_at` 防缓存。
-- `core/library/batch_scrape.py` 新增 `rank_metadata_results_for_project`（按同作品匹配分置顶精确命中并标记 `relation: same`）与 `auto_apply_best_online_match`（入库 `auto_scrape` 及无封面/仅 EXE 图标进入 `CoverScrapeGallery.vue` 时自动采用第一项最佳匹配封面与资料）。
-- `.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 189、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-18 · 游戏库秒开快照、双大菜单（游戏详情/翻译工作台）、PE 图标封面提取与可视化刮削画廊
-- 启动与整理体验：`app.ts` 持久化本地游戏库快照实现 0ms 秒开渲染并在连接后静默调用 `/api/library/auto-fill-covers` 为无封面老项目补提封面；`LibraryView.vue` 在批量整理模式下隐藏遮挡悬停按钮改为勾选角标，`LibraryCollectionsBar.vue` 新增全选当前与反选；新增带封面对比的 `VersionMatchModal.vue`。
-- 封面与刮削升级：新增 `core/library/pe_icon_extractor.py` 纯 Python 提取 Windows `.exe` 内嵌高清图标兜底，`metadata_scraper.py` 支持无 RJ 号时按游戏名关键词通过 DLsite 联想反查官方高清封面，`/cover` 路由支持 `Ctrl+V` 剪贴板 `data_b64` 与图片直链。
-- 详情与工作台双大菜单：重构 `WorkbenchView.vue`（后于 12-19 压平为 UI v2 单行头 + 5 Tab），新增 `desktop/src/views/detail/{DetailOverviewTab,CoverScrapeGallery,DetailVersionsTab,DetailHealthTab}.vue`；`check.ps1 -Full -SkipNpmCi` 全绿（Python 188、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-18 · 修复启动假断连、游戏库移出入口、本地 .rpa/.rpgmvp 封面提取与批量刮削体验
-- `desktop/src/stores/app.ts` 与 `LibraryView.vue`：Tauri 桌面端首次连接等待从 6s 增至 25s，新增连接中提示、3s 后台静默自动重连与桌面端友好报错；新增「移出游戏库 / 批量移出」（仅删记录不删游戏文件）。
-- 新增 `core/library/cover_extractor.py` 并接入 `project_helpers.py` / `routes_projects.py`：本地自动封面支持 Ren'Py `.rpa` 只读提取、RPG Maker `.rpgmvp`/`.png_` 免密钥标题图还原、TyranoScript 与 Unity 目录扫描。
-- `core/library/batch_scrape.py`、`analytics.py` 与 `BatchScrapeModal.vue`：修复缺封面字段 `!p.has_cover -> !p.cover`，预览改为 4 并发并清洗 `[DL版]`/`[汉化]` 等括号杂音，透传展示 `source_errors` 与跳过原因；`check.ps1 -Full -SkipNpmCi` 全绿（Python 187、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-18 · 更新 README.md 并升级版本至 0.10.0-beta.7
-- 重写根目录 `README.md`，对齐 Tauri v2 + Vue 3 + Python 纯 API 后端架构、5 类引擎/通用模式范围、A1~D2 完整功能与 `scripts/check.ps1` 验证/打包说明。
-- 同步将 `core/common.py`、`desktop/package.json`、`desktop/package-lock.json`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/Cargo.toml` 与 `desktop/src-tauri/Cargo.lock` 6 处版本号升级至 `0.10.0-beta.7`。
-
-### 2026-12-18 · 修复中文 project_id 路由解码错误与扫盘多版本归并失效
-- `server/app.py` 与 `server/routes_system.py` 在拆分路径段后对 URL 百分号编码的 `project_id`/动作段执行 `urllib.parse.unquote`，修复含中文/日文 `project_id` 报 `非法的 project_id` 并保持 `validate_project_id` 目录穿越拦截。
-- `core/library/identity.py` `scan_games_root` 补齐 `matched` 布尔字段，`desktop/src/components/ScanModal.vue` 移除硬编码 `force_new: true`，默认跳过已入库项并支持自动归并同作品不同版本（可切换关闭）。
-- 新增 `tests/test_routes_projects.py` 与 `desktop/tests/unit/scanModal.test.ts`，`.\scripts\check.ps1 -Full -SkipNpmCi` 全绿（Python 185、Vitest 23、Playwright 2、Vue 构建、Cargo 检查）。
-
-### 2026-12-25 · v0.20.11 修复优先级续接（代码与自动化验收完成，未发布）
-- 修复健康检查与翻译路由的工作区结构损坏；新增 15 个仓库外真实样本只读引擎识别回归，并补接库排序、引擎分级徽章、热键与设置反馈等界面。
-- 补齐 P0/P1/P2/P3 自动化回归：词典撤销保留锁定项并需要确认、单次截屏 OCR 请求与持久错误提示、按引擎能力收口导入/流水线/导出入口、体检不适用状态、统计与状态刷新、集合/热键/WebDAV/退出与伴随窗接线。
-- 验证：`GIT_CONFIG_NOSYSTEM=1` 隔离环境下 `scripts/check.ps1 -Full -SkipNpmCi` 全绿，Python 314 项、Vitest、Playwright、Vue 构建与 `cargo check --locked` 均通过。
-- 备注：仅完成自动化验收，单次截屏 OCR、撤销锁定保留和不支持引擎按钮仍需按测试报告进行 P0 真机操作验收；版本未升级，未提交或推送。

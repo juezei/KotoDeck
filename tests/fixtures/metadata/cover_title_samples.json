@@ -99,7 +99,7 @@
     "title_answers": [
       "堕落：崭新世界"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:277",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:279",
     "observed": {
       "source": "封面名字对照/测试输出/projects/Fallen_Brand_New_World_601476/meta.json",
       "cover": "449fc99a3a1ee8529f7ec2fc7f9cf707732a989c28ad09eea987f125286d5cb3",
@@ -143,7 +143,7 @@
     "title_answers": [
       "快乐岛幻想"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:277",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:279",
     "observed": {
       "source": "封面名字对照/测试输出/projects/Happy_Island_Fantasy_dca03f/meta.json",
       "cover": "c5bd577026070aefd44722cfc6899a0cabaddb98c91c68f021dc1356eb9a5885",
@@ -213,7 +213,7 @@
     "title_answers": [
       "与妹妹的黑白日常"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:324",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:326",
     "observed": {
       "source": "封面名字对照/测试输出/projects/Living_With_SIster_Monochrome_Fa_592d3d/meta.json",
       "cover": "3ffd61e1889e0209393dd91a7ede518be4111c7d6a07e94f7941317c1ca12135",
@@ -350,7 +350,7 @@
     "title_answers": [
       "防身术道场"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:277",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:279",
     "observed": {
       "source": "封面名字对照/测试输出/projects/PC_Self_Defense_Dojo_10ea83/meta.json",
       "cover": "904e3129f45cff1e261f3f86c4c56774b69b23a5fec2579e8eb8e0d004a3b188",
@@ -417,7 +417,7 @@
     "title_answers": [
       "社群审查 DX"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:336",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:338",
     "observed": {
       "source": "封面名字对照/测试输出/projects/The_Censor_DX_Edition_cd0c6e/meta.json",
       "cover": "d792518ccbcf3ab7cb6eb01c21e8c22768f2984b6107bff513c37c2ef312f4ba",
@@ -464,7 +464,7 @@
     "title_answers": [
       "H与女仆与无人岛"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:333",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:335",
     "observed": {
       "source": "封面名字对照/测试输出/projects/H_無人島_c42a08/meta.json",
       "cover": "54a78e4c3a2b4a68a883dbc9e191734748c6dedf6138ff623c4f6eada7b19b02",
@@ -550,7 +550,7 @@
     "title_answers": [
       "夏日狂想曲"
     ],
-    "title_evidence": "测试/KotoDeck-测试报告-2026-12-20.md:321",
+    "title_evidence": "测试/archive/KotoDeck-测试报告-2026-12-20.md:323",
     "observed": {
       "source": "封面名字对照/测试输出/projects/魔改版_ba770c/meta.json",
       "cover": "322ca0d432a29386410131a3ab5037cf0e72139c91e942e1e6c0504652296906",
@@ -595,7 +595,7 @@
     "title_answers": [
       "冬日狂想曲"
     ],
-    "title_evidence": "测试/KotoDeck-入库封面与中文译名专项研究.md:100",
+    "title_evidence": "测试/archive/KotoDeck-入库封面与中文译名专项研究.md:102",
     "observed": {
       "source": "封面名字对照/测试输出/projects/冬_7324ee/meta.json",
       "cover": "8175cead854f3f893b206f75a7441a2dffc7e9b10a07e4a9808e99a8c3d417b7",
@@ -722,7 +722,7 @@
     "checklist_title": "時姦勇者",
     "cover_review": "同 RJ 主图，日文图题一致",
     "title_answers": [],
-    "title_evidence": "测试/KotoDeck-入库封面与中文译名专项研究.md:99 仅日文原名与旧库字段，本次应留空",
+    "title_evidence": "测试/archive/KotoDeck-入库封面与中文译名专项研究.md:101 仅日文原名与旧库字段，本次应留空",
     "observed": {
       "source": "封面名字对照/测试输出/projects/時姦勇者_fbd9d5/meta.json",
       "cover": "df5c0baaf016ec21a288e9f0cea5b0dd38dcb6aac55743281c0b2ee904c906a8",

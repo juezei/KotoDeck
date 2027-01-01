@@ -92,6 +92,8 @@
 
 取消旧版「游戏详情模式 / 翻译工作台模式」两层嵌套，顶部合并为 **1 行紧凑头**，下方平铺 **5 个一级 Tab**，覆盖全部 20+ 子模块：
 
+全部游戏始终开放这 5 个工作台入口，不按 `official_zh`、人工精翻或 MTool 来源裁剪成极简标签。中文状态仅为「有中文 / 无中文」；来源只作证据标签。有中文默认对照查漏，用户仍可选择全量处理；MTool 合并到统一词库后采用同一套校对、锁定和双向导出规则。译名的官方 / 社区公认 / 机器拟译分档继续有效。完整口径见 [ADR-013](DECISIONS.md#adr-013中文有无来源标签统一词库与独立抓取率口径)。
+
 - **单行紧凑头**：`← 游戏库` + 标题与 RJ 号 + `[运行版本切换下拉]` + `[游玩状态下拉]` + `[已挂载/未挂载切换按钮]` + `[▶ 开始游戏]`（附原版启动选项）。
 - **5 个平铺 Tab**：
   1. **概览与启动**（原 `detailTabs` 3 合 1）：左栏为封面、标题、标签与「刮削资料」入口（`CoverScrapeGallery` / `ProjectMetadataLookup` / `ProjectInfoModal`）；右栏为多版本与启动选项（`ProjectVersionsSection` / `ProjectLaunchOptionsSection`）、版本升级差异预览（`UpgradeDiffPreview`）、项目体检与维护弹窗（`ProjectHealthModal`）及进度摘要。
